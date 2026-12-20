@@ -23,8 +23,8 @@ const run = (text, look = {}) => ({ text, ...look });
 const dim = text => run(text, { dim: true });
 const tone = color => ({ color });
 const loud = color => ({ color, bold: true });
-// As the terminal draws a button.
-const button = label => run(`[ ${label} ]`, { button: label });
+// As the terminal draws a button; `at` tells one of several with the same label.
+const button = (label, at) => run(`[ ${label} ]`, { button: label, ...(at === undefined ? {} : { at }) });
 
 /** Words wrapped greedily to `width` cells, a word longer than the row cut. */
 export function wrap(text, width) {
@@ -40,6 +40,21 @@ export function wrap(text, width) {
   }
   if (row !== '') rows.push(row);
   return rows;
+}
+
+/** Words over as many rows as they take, none cut: one longer than a row is broken after a slash or a dash. */
+function wrapWhole(text, width) {
+  const rows = [''];
+  const add = (part, lead) => {
+    const joined = `${rows[rows.length - 1]}${rows[rows.length - 1] === '' ? '' : lead}${part}`;
+    if (cellWidth(joined) <= width) rows[rows.length - 1] = joined;
+    else rows.push(part);
+  };
+  for (const word of String(withoutControls(text)).split(/\s+/).filter(Boolean)) {
+    if (cellWidth(word) <= width) add(word, ' ');
+    else (word.match(/[^/-]*[/-]|[^/-]+/g) ?? []).flatMap(part => (cellWidth(part) <= width ? [part] : [...part])).forEach((part, index) => add(part, index === 0 ? ' ' : ''));
+  }
+  return rows.filter(row => row !== '');
 }
 
 /** A path kept to `width` cells by dropping folders from its front. */
@@ -92,8 +107,10 @@ export function windowLabel(tokens) {
  * arrows take four cells each, so a narrow pane has no room for "12 of 14"
  * between the version and the buttons.
  */
-export function switcherText({ index, open, isNarrow = false }) {
+export function switcherText({ index, open, isNarrow = false, isList = false }) {
   if (open === 0) return 'no plan';
+  // The list of handoffs stands in the plans' place: its arrows lead to them.
+  if (isList) return counted(open, 'plan');
   if (open === 1) return 'plan 1 of 1';
   return `${index + 1}${isNarrow ? '/' : ' of '}${open}`;
 }
@@ -531,16 +548,78 @@ function plansHeadline(plan, report, stands, width) {
   return [lead, dim(SEPARATOR), approved];
 }
 
-// The handoff note under its rule: its title, its next step and its counts.
-function noteRows(note, width) {
+// ---- Handoffs: what a Resume goes on from (plan 2026-12-20-1505-resume-button) ----
+
+// A step whole, as it is sent: where a button stands beside it nothing is cut (UX-3).
+const stepRows = (step, width) => (step === null ? [] : wrapWhole(step, width - 2).map((text, index) => [index === 0 ? run('❯ ', loud('blue')) : run('  '), run(text)]));
+
+/**
+ * A head over its rows, with what stands at its end: a Resume, `at` naming it
+ * beside another one, or that the run uses the note. What does not fit there
+ * is the last row.
+ */
+function ended(head, rows, end, width) {
+  if (end === null) return [head, ...rows];
+  const isUsed = end === 'used';
+  const last = isUsed ? dim('in use by the run') : button('Resume', end === 'main' ? undefined : end.at);
+  const room = width - runsWidth(head) - cellWidth(last.text);
+  if (isUsed ? room < 3 : room < 1) return [head, ...rows, [last]];
+  return [[...head, run(' '.repeat(isUsed ? 3 : room)), last], ...rows];
+}
+
+// The handoff note: its title, its next step and its counts.
+function noteRows(note, end, width) {
   const title = ['handoff note' + (note.n === null ? '' : ` ${note.n}`), note.date].filter(Boolean).join(' · ');
-  const rows = [rule('blue', width), [run(`→ ${title}`, loud('blue'))]];
-  if (note.next !== null) rows.push([run('❯ ', loud('blue')), run(note.next)]);
+  const isPressed = end !== null && end !== 'used';
+  const step = isPressed ? stepRows(note.step, width) : note.next === null ? [] : [[run('❯ ', loud('blue')), run(note.next)]];
   const counts = [[run(`✓ ${note.done} done`, tone('green'))]];
   if (note.notVerified > 0) counts.push([run(`? ${note.notVerified} not verified`, tone('yellow'))]);
   if (note.gaps > 0) counts.push([run(`× ${note.gaps} ${note.gaps === 1 ? 'gap' : 'gaps'}`, tone('red'))]);
-  return [...rows, ...wrapParts(counts, width)];
+  return ended([run(`→ ${title}`, loud('blue'))], [...step, ...wrapParts(counts, width)], end, width);
 }
+
+// The step an answer ended with: to send, or only to copy.
+function nextRows({ text, isAsking, canResume }, width) {
+  const asks = isAsking ? wrap('A question above is still open.', width - 2).map((one, index) => [run(index === 0 ? '▲ ' : '  ', loud('yellow')), run(one, tone('yellow'))]) : [];
+  return [rule('blue', width), ...ended([run('→ next step', loud('blue'))], [...stepRows(text, width), ...asks], canResume ? 'main' : null, width)];
+}
+
+const othersRows = (n, width) => wrapParts([[run(`+${counted(n, 'other handoff')}`)], [button('Handoffs')]], width);
+
+const LISTED = 5;
+/** How many pages the list of `n` handoffs has. */
+export const handoffPages = n => Math.max(1, Math.ceil(n / LISTED));
+
+/** How long ago, in its largest unit alone; null for under a minute. */
+const ageOf = ms => /^\d+[dhm]/.exec(duration(ms))?.[0] ?? null;
+
+/**
+ * The list of handoffs in the place of the plan (D8), five to a page: each
+ * note with its own Resume and its whole next step. `usedPlan`: the plan whose
+ * auto run is on; `canResume`: a mod can clear only in the terminal (D12).
+ */
+export function handoffsCard({ notes, page, usedPlan, canResume, now }, width) {
+  const pages = handoffPages(notes.length);
+  const from = (page % pages) * LISTED;
+  const shown = notes.slice(from, from + LISTED);
+  const rows = [[run(`${counted(notes.length, 'handoff')} here`, { bold: true }), ...(from === 0 ? [] : [dim(` · ${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''}`)])]];
+  for (const { path, name, step, plan, mtimeMs, isQuestions } of shown) {
+    const end = plan !== null && plan === usedPlan ? 'used' : !canResume ? null : notes.length === 1 ? 'main' : { at: path };
+    const age = ageOf(now - mtimeMs);
+    const tail = isQuestions
+      ? [dim(SEPARATOR), run('questions for you', tone('yellow')), dim(`${SEPARATOR}${age ?? 'now'}`)]
+      : [dim(`${SEPARATOR}${plan === null ? `no plan yet · ${age ?? 'now'}` : age === null ? 'just now' : `${age} ago`}`)];
+    // The name gives way to what stands beside it.
+    const beside = width < NARROW - 4 || end === null ? 0 : end === 'used' ? 20 : 11;
+    const room = Math.max(1, width - 2 - runsWidth(tail) - beside);
+    rows.push(...ended([run(`→ ${cutText(String(withoutControls(name)), room)}`, loud('blue')), ...tail], stepRows(step, width), end, width));
+  }
+  if (pages > 1) rows.push([button('More')]);
+  return card('plans', [run('handoffs', loud('blue'))], rows, width);
+}
+
+/** The row under the header while something only watches (D10). */
+export const watchingRow = (text, width) => runsCut([dim(`◦ watching: ${withoutControls(text)}`)], width);
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
 // dots wrap under each other and the count stays whole. One left to CI is a ring.
@@ -673,11 +752,14 @@ function reportRows(report, reportPath, path, choices, width) {
  * its auto run (R1, R3–R7), then a rule and its handoff note, and last a rule
  * and its verification report with the choices a run took (V1). When the shown
  * plan cannot be read, `error` leads `last`, the reading kept; `isNoteStale`
- * says the note's last reread failed. `isLeft`: its phases marked building were so before this
+ * says the note's last reread failed. `noteEnd`: what stands beside the note,
+ * `main` for a Resume, `{ at }` for one beside the next step's, `used` while the
+ * plan's run is on; `others`: how many more handoffs are here; `next`: the step
+ * the last answer ended with. `isLeft`: its phases marked building were so before this
  * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
  * another branch or in a worktree (U1, U2, P3, P3b).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here' }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -687,21 +769,26 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   }
   if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
-  if (note) rows.push(...noteRows(note, width));
+  if (note || others > 0) rows.push(rule('blue', width));
+  if (note) rows.push(...noteRows(note, noteEnd, width));
+  if (others > 0) rows.push(...othersRows(others, width));
   if (report) rows.push(...reportRows(report, reportPath, path, choices, width));
+  if (next !== null) rows.push(...nextRows(next, width));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
 }
 
-/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11). */
-export function noPlansCard({ oldPlans }, width) {
+/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); `others` and `next` as plansCard's. */
+export function noPlansCard({ oldPlans, others = 0, next = null }, width) {
   const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
     rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
   }
+  if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
+  if (next !== null) rows.push(...nextRows(next, width));
   return card('plans', 'none', rows, width);
 }
 
@@ -839,9 +926,14 @@ export function askRows(ask, width) {
   return done();
 }
 
-/** The row under an answer that handed off and did not end with the prompt to go on with, once the work here has ended: what to do, then the prompt, whole and alone. */
-export const promptRows = prompt => [
-  { text: 'Next session: /clear, then', dim: true },
+/** The one line that says Resume exists, under an answer that handed off in the terminal (plan 2026-12-20-1505-resume-button). */
+export const RESUME_LINE = 'Go on: Resume in the cockpit, or /dforge:cockpit resume';
+export const resumeRows = () => [{ text: RESUME_LINE, dim: true }];
+
+/** The row under an answer that handed off and did not end with the prompt to go on with, once the work here has ended: what to do, then the prompt, whole and alone. `canResume`: in the terminal the cockpit can do it. */
+export const promptRows = (prompt, canResume = false) => [
+  ...(canResume ? resumeRows() : []),
+  { text: canResume ? 'Or by hand: /clear, then' : 'Next session: /clear, then', dim: true },
   { text: prompt, color: 'suggestion' },
 ];
 

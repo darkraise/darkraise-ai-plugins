@@ -4,8 +4,8 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
 import { accountFrom, modelName } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, nameOf, waitingOf, wakeText, workWords } from './agents.mjs'
-import type { Work } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, nameOf, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import type { Task, Work } from './agents.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
@@ -17,8 +17,8 @@ import { EARLIER, NUDGE, RETRY, advance, asideKeyIn, asideRuns, backgroundPick, 
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, contextCard, dueLines, leftWords, noPlansCard, plansCard, promptRows, repoCard, runButtons, stopRows, switcherText, waitingRows, windowLabel, wrap } from './view.mjs'
-import type { AutoRun } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, dueLines, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
@@ -30,7 +30,7 @@ import type { AutoRun } from './view.mjs'
 // session that waits for work, and has one whose owner has not answered hand
 // off; and it holds a shell in the foreground to two minutes.
 
-type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string }
+type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
@@ -79,6 +79,8 @@ const tokensAtom = atom({ plugin: 'dforge', key: 'tokens' } as const, { input: 0
 // The conversation's agents, kept beside its tokens; what the session waits for, drawn and never stored.
 const agentsAtom = atom({ plugin: 'dforge', key: 'agents' } as const, NO_AGENTS as CockpitAgents)
 const waitingAtom = atom({ plugin: 'dforge', key: 'waiting' } as const, null as CockpitWaiting | null)
+// What only watches, for its row under the header (plan 2026-12-20-1505-resume-button, D10).
+const watchingAtom = atom({ plugin: 'dforge', key: 'watching' } as const, null as string | null)
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
 const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
@@ -103,6 +105,7 @@ const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitS
 const nextAtom = atom({ plugin: 'dforge', key: 'next' } as const, null as CockpitNext | null)
 // Whether the list of handoffs stands in Plans by the owner's word; null: they have not said (D8).
 const listAtom = atom({ plugin: 'dforge', key: 'list' } as const, null as boolean | null)
+const pageAtom = atom({ plugin: 'dforge', key: 'page' } as const, 0)
 // The repository's runs set aside, by plan, for Plans (D2).
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 
@@ -755,7 +758,7 @@ const written = new Map<string, { mtimeMs: number; isNew: boolean }>()
 let questionAt: number | null = null
 /** The owner typed while a turn ran: their prompt counts once it has ended. */
 let hasOwnerQueued = false
-/** An answer named the note it wrote and did not end with the prompt, or it hands off while the run of the note's plan is stopped: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1). */
+/** An answer named the note it wrote: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1), `hasLine` that the answer ended with the prompt. */
 let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
 
 /** The handoff notes in this checkout now, by their whole path. */
@@ -841,8 +844,11 @@ async function appendPrompt($: any, note: { path: string; text: string; mtimeMs:
     await appendStop($, { why: '', way: EARLIER })
     return true
   }
-  // The run went on meanwhile: the plain row, unless the answer ended with the prompt.
-  if (hasLine) return true
+  // The answer ended with the prompt: one line says that the cockpit can do it, but for a run that went on meanwhile.
+  if (hasLine) {
+    if (!isStop && isTerminal) await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text: RESUME_LINE }], data: { resume: true } } })
+    return true
+  }
   const text = handoffPrompt(note.path, parseHandoff(note.text)?.step ?? null)
   await $.session.append({ message: { type: 'system', name: 'dforge.next', content: [{ type: 'text', text }] } })
   return true
@@ -864,16 +870,13 @@ async function appendStop($: any, { why, way }: { why: string; way: string }): P
 
 /**
  * At a main turn's end: an answer that names the note this conversation wrote
- * hands off, and its row is due unless the answer ends with the prompt; one
- * that does not name it hands nothing off (D14). Then the due row, if nothing runs.
+ * hands off, and its row is due; one that does not name it hands nothing off (D14). Then the due row, if nothing runs.
  */
 async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
   const note = await writtenNote($)
   if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
     // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
-    const isStop = (await stoppedFor($, note.path)) !== null
-    const hasLine = hasPrompt(answer, note.path)
-    rowDue = isStop || !hasLine ? { isOver, isStop, hasLine } : null
+    rowDue = { isOver, isStop: (await stoppedFor($, note.path)) !== null, hasLine: hasPrompt(answer, note.path) }
   }
   await showDue($)
 }
@@ -895,6 +898,8 @@ const openCalls = new Map<string, Work>()
 const beganAt = new Map<string, number>()
 /** The work the last main turn left running in the background, agents included, by the engine's id: until its end is heard, or the next main turn's first request (D9, D13). */
 let left: (Work & { id: string })[] = []
+/** What only watches (plan 2026-12-20-1505-resume-button, D10), as the last main turn left it: it lives on through a clear. */
+let watches: (Task & { id: string })[] = []
 /** How the engine's notification row says a task ended (D13). */
 const ENDED = ['completed', 'failed', 'killed']
 // A person is at this session, in a terminal or on the desktop.
@@ -962,6 +967,8 @@ async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
   const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, await $.clock.now())
   if (!same(await read($, waitingAtom), value)) await update($, waitingAtom, () => value)
+  const watching = watchText(watches)
+  if ((await read($, watchingAtom)) !== watching) await update($, watchingAtom, () => watching)
 }
 
 /** The conversation is left: nothing of it is waited for, and its cache is kept no longer. */
@@ -1250,7 +1257,7 @@ async function readings($: any): Promise<Record<CardKey, string>> {
     account: JSON.stringify([await read($, accountAtom), await read($, engineAtom), await read($, remoteAtom), await read($, usageAtom)]),
     context: JSON.stringify(await read($, contextAtom)),
     agents: JSON.stringify(await read($, agentsAtom)),
-    plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown]),
+    plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown, snapshot?.notes]),
     repo: JSON.stringify(await read($, repoAtom)),
   }
 }
@@ -1281,7 +1288,7 @@ function shownAt(snapshot: CockpitSnapshot | null): { index: number; list: strin
 }
 
 /** The next plan, remembered for the repository (UX-3). */
-async function step($: any, by: 1 | -1): Promise<void> {
+async function stepPlan($: any, by: 1 | -1): Promise<void> {
   const { index, list } = shownAt(await read($, snapshotAtom))
   if (list.length < 2) return
   const next = list[(index + by + list.length) % list.length]!
@@ -1371,8 +1378,8 @@ function drawChip(table: any, text: string) {
   )
 }
 
-// The auto run's buttons, in Plans and in its question, by the label the view gives them.
-const RUN_BUTTONS: Record<string, { key: string; hotkey?: string }> = {
+// The buttons of Plans and of the auto run's question, by the label the view gives them.
+const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   'Auto run': { key: 'run-ask', hotkey: 'a' },
   'Go on': { key: 'run-ask', hotkey: 'a' },
   Stop: { key: 'run-stop', hotkey: 'x' },
@@ -1384,10 +1391,15 @@ const RUN_BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   Mine: { key: 'run-mine' },
   Cancel: { key: 'run-cancel' },
   Back: { key: 'run-back' },
+  Resume: { key: 'resume', hotkey: 'e' },
+  Handoffs: { key: 'handoffs', hotkey: 'l' },
+  More: { key: 'handoffs-more' },
 }
 
-// One row of the view, already cut to its width: its words, and its buttons among them.
-function drawRow(table: any, key: string, row: Run[], onPress: (label: string) => unknown) {
+const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
+
+// One row of the view, already cut to its width: its words, and its buttons among them. The key is the one's alone that `at` does not tell from another.
+function drawRow(table: any, key: string, row: Run[], onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   if (!row.some(one => one.button !== undefined)) {
     return (
@@ -1401,8 +1413,8 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string) =
       {row.map((one, index) => {
         const label = one.button
         if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
-        const { key: name, hotkey } = RUN_BUTTONS[label]!
-        return <Button key={name} label={label} hotkey={hotkey} onPress={() => onPress(label)} />
+        const { key: name, hotkey } = BUTTONS[label]!
+        return <Button key={one.at === undefined ? name : `${name}-${one.at}`} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
       })}
     </Box>
   )
@@ -1410,7 +1422,7 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string) =
 
 // A rounded frame in the card's colour: its title button and headline on the
 // first row, its rows below, each already cut to the frame by the view.
-function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown, onPress: (label: string) => unknown) {
+function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown, onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
   return (
@@ -3227,7 +3239,7 @@ async function askForRun($: any): Promise<string> {
   await update($, askAtom, () => ask)
   await showView($, 'run')
   const opened = await openPane($, true)
-  await focus($, RUN_BUTTONS[askFocus(ask)]!.key)
+  await focus($, BUTTONS[askFocus(ask)]!.key)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 
@@ -3354,7 +3366,7 @@ async function hiddenButton($: any, hotkey: string): Promise<string | undefined>
   if (snapshot.shown.stands !== 'here') return hotkey === 'a' ? 'Auto run' : undefined
   if (!options.collapsed.includes('plans')) return undefined
   const run = autoRunOf(shownRun, snapshot.shown, asides)
-  return run === null ? undefined : runButtons(run).find(one => RUN_BUTTONS[one]!.hotkey === hotkey)
+  return run === null ? undefined : runButtons(run).find(one => BUTTONS[one]!.hotkey === hotkey)
 }
 
 // The auto run's question (R2): the view's rows under the heading.
@@ -3603,6 +3615,9 @@ async function pressResume($: any, due: Resumed): Promise<string | null> {
 
 const resumedNote = (at: string, note: CockpitNote): Resumed => ({ target: { kind: 'note', root: at, path: note.path, text: handoffPrompt(`${at}/${note.path}`, note.step) }, drawnAt: note.mtimeMs })
 
+/** The step of an answer as a press sends it; null for a line that is only to copy. */
+const resumedStep = (at: string, next: CockpitNext): Resumed | null => (next.kind === 'copy' || next.path === null ? null : { target: { kind: next.kind, root: at, path: next.path, text: next.text }, drawnAt: null })
+
 /** What this conversation ended with: the note written since the owner last wrote, else the step its last answer ended with, else an earlier note of its own (D8); null for none of them. */
 async function endedWith($: any, at: string, notes: readonly CockpitNote[]): Promise<Resumed | null> {
   const own: { note: CockpitNote; isNew: boolean }[] = []
@@ -3613,7 +3628,8 @@ async function endedWith($: any, at: string, notes: readonly CockpitNote[]): Pro
   const fresh = own.find(one => one.isNew)
   if (fresh !== undefined) return resumedNote(at, fresh.note)
   const next = await read($, nextAtom)
-  if (next !== null && next.kind !== 'copy' && next.path !== null) return { target: { kind: next.kind, root: at, path: next.path, text: next.text }, drawnAt: null }
+  const step = next === null ? null : resumedStep(at, next)
+  if (step !== null) return step
   return own.length === 0 ? null : resumedNote(at, own[0]!.note)
 }
 
@@ -3633,11 +3649,99 @@ async function askResume($: any): Promise<string> {
 async function openList($: any): Promise<string> {
   const options = await read($, optionsAtom)
   if (options.hidden.includes('plans')) return 'Several handoff notes are here: show the Plans card in the settings to choose one.'
-  await update($, listAtom, () => true)
+  await showList($, true)
   if (options.collapsed.includes('plans')) await toggleCollapsed($, 'plans')
   await showView($, 'cards')
   const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
+}
+
+async function showList($: any, isOpen: boolean): Promise<void> {
+  await update($, pageAtom, () => 0)
+  await update($, listAtom, () => isOpen)
+}
+
+/**
+ * What Plans says of the handoffs here: the list in the plan's place (D8), or
+ * what stands beside the plan. `resumes`: what each Resume sends, as it is
+ * drawn, by the name of its button, '' for the one on show (UX-1).
+ */
+type Shelf = { isList: boolean; usedPlan: string | null; noteEnd: NoteEnd; others: number; next: NextStep | null; resumes: Map<string, Resumed> }
+type ShelfSeen = { snapshot: CockpitSnapshot | null; shownRun: CockpitShownRun | null; step: CockpitNext | null; list: boolean | null; isNew: boolean; canResume: boolean }
+
+function shelfOf({ snapshot, shownRun, step, list, isNew, canResume }: ShelfSeen): Shelf {
+  const notes = snapshot?.notes ?? []
+  const shown = snapshot?.shown ?? null
+  const run = shownRun?.run ?? null
+  // One that waits for a limit goes on by itself: the note is its own until then.
+  const usedPlan = run !== null && (isLive(run) || run.auto === true) ? run.plan : null
+  // A run goes its own way from the step its last session ended with.
+  const due = usedPlan === null ? step : null
+  const resumes = new Map<string, Resumed>()
+  const isDue = shown === null ? due === null : isNew && run === null && due === null && notes.length > 1
+  if (notes.length > 0 && (list ?? isDue)) {
+    for (const note of notes) if (canResume && (note.plan === null || note.plan !== usedPlan)) resumes.set(notes.length === 1 ? '' : note.path, resumedNote(root, note))
+    return { isList: true, usedPlan, noteEnd: null, others: 0, next: null, resumes }
+  }
+
+  const sent = canResume && due !== null ? resumedStep(root, due) : null
+  if (sent !== null) resumes.set('', sent)
+  const path = shown === null ? null : placeOf(shown.path).note
+  // Only the note whose step is the one drawn: what you see is what is sent.
+  const own = notes.find(one => one.path === path && !shown!.isNoteStale && one.step === shown!.note?.step)
+  let noteEnd: NoteEnd = null
+  if (shown !== null && shown.path === usedPlan) noteEnd = 'used'
+  else if (canResume && own !== undefined) {
+    noteEnd = sent === null ? 'main' : { at: own.path }
+    resumes.set(sent === null ? '' : own.path, resumedNote(root, own))
+  }
+  return { isList: false, usedPlan, noteEnd, others: notes.filter(one => one.path !== path).length, next: due === null ? null : { text: due.text, isAsking: due.isAsking, canResume: sent !== null }, resumes }
+}
+
+/** The shelf as the pane would draw it now, for a key. */
+async function shelfNow($: any): Promise<Shelf> {
+  const [snapshot, shownRun, step, list, spent, picked] = await Promise.all([read($, snapshotAtom), read($, runAtom), read($, nextAtom), read($, listAtom), read($, tokensAtom), read($, planAtom)])
+  return shelfOf({ snapshot, shownRun, step, list, isNew: isNewChat(spent, picked), canResume: isTerminal })
+}
+
+/** A conversation with no turn yet, in which no plan was picked (D8): its counts are kept with it. */
+const isNewChat = (spent: unknown, picked: string | null): boolean => {
+  const { input, output } = tokensFrom(spent)
+  return input + output === 0 && picked === null
+}
+
+/** A press on a button of the handoffs: a Resume sends what was drawn beside it. */
+async function pressHandoff($: any, label: string, due: Resumed | undefined): Promise<void> {
+  if (label === 'More') {
+    const pages = handoffPages((await read($, snapshotAtom))?.notes.length ?? 0)
+    await update($, pageAtom, page => (page + 1) % pages)
+    return
+  }
+  if (label === 'Handoffs') return turnList($)
+  if (due === undefined) return
+  const why = await pressResume($, due).catch(() => STORE_BUSY)
+  if (why === null) return
+  notResumed($, why)
+  await readFiles($, true).catch(() => undefined)
+}
+
+/** Opens the list, unfolding its card, or closes it (UX-2). */
+async function turnList($: any): Promise<void> {
+  const isFolded = (await read($, optionsAtom)).collapsed.includes('plans')
+  const { isList } = await shelfNow($)
+  await showList($, isFolded || !isList)
+  if (isFolded) await toggleCollapsed($, 'plans')
+}
+
+/** What the keys of the handoffs do where no button has them: `e` with Plans folded, `l` to open the list there and to close it (UX-1, UX-2); undefined for nothing. */
+async function hiddenHandoff($: any, hotkey: string): Promise<{ label: string; due?: Resumed } | undefined> {
+  const [view, options, snapshot] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, snapshotAtom)])
+  if (view !== 'cards' || options.hidden.includes('plans') || snapshot === null) return undefined
+  const isFolded = options.collapsed.includes('plans')
+  const { isList, others, resumes } = await shelfNow($)
+  if (hotkey === 'l') return snapshot.notes.length > 0 && (isFolded || isList || others === 0) ? { label: 'Handoffs' } : undefined
+  const due = isFolded ? resumes.get('') : undefined
+  return due === undefined ? undefined : { label: 'Resume', due }
 }
 
 export const register: Register = on => {
@@ -3840,7 +3944,9 @@ export const register: Register = on => {
 
   // Just before a main turn's turn.complete, the engine says what it leaves running (D9). What only watches is no work: nothing waits for it (plan 2026-12-20-1505-resume-button, D10).
   on('classic.Stop', async ($, e, next) => {
-    const tasks = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status) && !isWatch(one))
+    const running = (e.background_tasks ?? []).filter(one => !ENDED.includes(one.status))
+    watches = running.filter(one => isWatch(one))
+    const tasks = running.filter(one => !isWatch(one))
     const now = await $.clock.now()
     const began = tasks.map(one => [one.id, beganAt.get(one.id) ?? now] as const)
     beganAt.clear()
@@ -3864,8 +3970,9 @@ export const register: Register = on => {
   // The engine's row of a task that ended: it leaves what the session waits for (D13). Between turns, the due row may come with it (D14).
   on('ui.render', { component: 'UserMessage', plugin: '*' }, async ($, e, next) => {
     const task = (e.props as { task?: { id?: string; status?: string } }).task
-    if (task?.id !== undefined && ENDED.includes(task.status ?? '') && left.some(one => one.id === task.id)) {
+    if (task?.id !== undefined && ENDED.includes(task.status ?? '') && [...left, ...watches].some(one => one.id === task.id)) {
       left = left.filter(one => one.id !== task.id)
+      watches = watches.filter(one => one.id !== task.id)
       later($, async () => {
         await showWaiting($)
         await showLive($).catch(() => undefined)
@@ -4014,12 +4121,21 @@ export const register: Register = on => {
     return {}
   })
 
+  // The handoffs' keys, held where no button has them, as the run's are above.
+  on('ui.key', { component: 'Pane', requestId: PANE, key: ['e', 'l'] }, async ($, e, next) => {
+    const press = await hiddenHandoff($, e.key)
+    if (press === undefined) return next(e)
+    later($, () => pressHandoff($, press.label, press.due))
+    return {}
+  })
+
   // The handoff prompt's row: whole, where the engine would cut it at a line, and nothing beside it to copy along; a stop's, why and the way on (D1).
   on('ui.render', { plugin: 'dforge', component: 'next' }, ($, e) => {
     const { Box, Text } = $.ui.resolve(e) as any
     const data = (e.props as any).data
     const isStop = data?.stop === true && typeof data.way === 'string'
-    const rows = isStop ? stopRows(e.props.text.endsWith(data.way) ? e.props.text.slice(0, -data.way.length).trim() : '', data.way) : promptRows(e.props.text)
+    const isLine = data?.resume === true
+    const rows = isStop ? stopRows(e.props.text.endsWith(data.way) ? e.props.text.slice(0, -data.way.length).trim() : '', data.way) : isLine ? resumeRows() : promptRows(e.props.text, e.surface === 'terminal')
     return (
       <Box flexDirection="column">
         {rows.map((row, index) => (
@@ -4037,7 +4153,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -4055,6 +4171,11 @@ export const register: Register = on => {
       agentsNow($),
       read($, waitingAtom),
       read($, asideAtom),
+      read($, watchingAtom),
+      read($, nextAtom),
+      read($, listAtom),
+      read($, pageAtom),
+      read($, planAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -4068,6 +4189,13 @@ export const register: Register = on => {
     // A run's plan is in flight from its first session (D6).
     const isRunning = shown !== null && shownRun?.run.plan === shown.path && isLive(shownRun.run)
     const isShownInFlight = readable !== null && shown!.stands === 'here' && isInFlight(readable, shown!.report, shown!.note !== null || isRunning)
+
+    const canResume = isTerminal && e.surface === 'terminal'
+    const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume })
+    const { isList, noteEnd, others, next } = shelf
+    // From the list the arrows lead to the plans.
+    const hasArrows = count > (isList ? 0 : 1)
+    const turnTo = (by: 1 | -1) => (isList ? showList($, false) : stepPlan($, by))
 
     const totals = agentTotals(agents)
 
@@ -4084,9 +4212,11 @@ export const register: Register = on => {
       plans:
         snapshot === null
           ? null
-          : shown === null
-            ? noPlansCard({ oldPlans: snapshot.oldPlans }, width)
-            : plansCard(
+          : isList
+            ? handoffsCard({ notes: snapshot.notes, page, usedPlan: shelf.usedPlan, canResume, now: minute }, width)
+            : shown === null
+              ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next }, width)
+              : plansCard(
                 {
                   plan: shown.error === null ? shown.plan : null,
                   path: shown.path,
@@ -4102,6 +4232,9 @@ export const register: Register = on => {
                   isCollapsed: options.collapsed.includes('plans'),
                   isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
                   stands: shown.stands,
+                  noteEnd,
+                  others,
+                  next,
                 },
                 width,
               ),
@@ -4119,16 +4252,16 @@ export const register: Register = on => {
               {drawChip(table, 'dforge')}
               {version !== null && <Text dimColor>{` v${version}${isNarrow ? '' : ' '}`}</Text>}
             </Box>
-            {count > 1 && (
-              <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => step($, -1)}>
+            {hasArrows && (
+              <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => turnTo(-1)}>
                 <Text color={paint(table.palette, ACCENT)}>◂</Text>
               </Button>
             )}
             <Box key="header-switcher">
-              <Text>{` ${switcherText({ index, open: count, isNarrow })}${count > 1 ? ' ' : ''}`}</Text>
+              <Text>{` ${switcherText({ index, open: count, isNarrow, isList })}${hasArrows ? ' ' : ''}`}</Text>
             </Box>
-            {count > 1 && (
-              <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => step($, 1)}>
+            {hasArrows && (
+              <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => turnTo(1)}>
                 <Text color={paint(table.palette, ACCENT)}>▸</Text>
               </Button>
             )}
@@ -4139,7 +4272,8 @@ export const register: Register = on => {
           </Box>
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), label => pressRun($, label)))}
+        {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })

@@ -1101,7 +1101,7 @@ for (const surface of SURFACES) {
   test(`P2 on ${surface}: a phase building since before this session`, async ($, on) => {
     world(on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
     await sessionStart($, { ...START, surface })
-    await expectState($, surface, 'P2')
+    await expectState($, surface, surface === 'terminal' ? 'P2r' : 'P2')
   })
 
   test(`P4 on ${surface}: closed with its report, then given up, while its stopped run is not dismissed`, async ($, on) => {
@@ -1501,7 +1501,9 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
   expect(await rowText(pane, 'context')).toEqual(context)
   expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases')
-  expect(await rowText(pane, 'plans')).toEqual(plans)
+  // The last reading is no text to send: the note has no Resume meanwhile.
+  expect(await buttonsOf(pane)).toEqual(['Auto run'])
+  expect((await rowText(pane, 'plans')).map(row => row.trim())).toEqual(plans.map(row => row.trim()))
   w.failRead.clear()
   w.failUsage = false
   await pane.press({ key: 'pane-refresh' })
@@ -3266,6 +3268,7 @@ for (const mode of ['auto', 'plan']) {
 // ---- The handoff prompt: the mod shows it when the session does not ----
 
 const ROW = `Continue from /repo/${NOTE}: Phase 3: write the streaming writer test.`
+const GO_ON_LINE = 'Go on: Resume in the cockpit, or /dforge:cockpit resume'
 const ROOT_NOTE = 'HANDOFF.md'
 const OTHER_NOTE = `${FOLDER}/2026-12-01-other.handoff.md`
 
@@ -3312,12 +3315,12 @@ test('prompt: a turn that wrote a note and names it, not ending with the prompt,
   }
 })
 
-test('prompt: no row when the answer ends with the prompt, in backticks or a fence', async ($, on) => {
+test('prompt: no prompt row when the answer ends with the prompt, in backticks or a fence: one line says that Resume exists', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
   await turnSays($, READY)
   await turnSays($, `Built.\n\n\`\`\`\nContinue from ${NOTE}: phase 3.\n\`\`\``)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE, GO_ON_LINE])
 })
 
 test('prompt: written with a shell or an edit, and a HANDOFF.md at the root; an interrupted turn names none', async ($, on) => {
@@ -3395,18 +3398,18 @@ test('prompt: of two new notes, the one this session named', async ($, on) => {
   expect(w.said()).toEqual([ROW])
 })
 
-test('prompt: none after an answer that ended with the prompt, nor in the turns after it', async ($, on) => {
+test('prompt: none but the line of Resume after an answer that ended with the prompt, nor in the turns after it', async ($, on) => {
   const w = await handsOff($, on)
   await writesNote($, w)
   await turnSays($, READY)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await mainStep($)
   await turnSays($, 'The CI run is green.')
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE])
   await ownerTypes($)
   await mainStep($)
   await turnSays($, 'Here is the answer.')
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([GO_ON_LINE])
 })
 
 test('prompt: what the owner types while the turn still runs does not take its row away', async ($, on) => {
@@ -5641,13 +5644,14 @@ test('UX-8: the row is on the run\'s own plan, and no other plan offers a run un
   const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
   expect(await buttons()).toEqual(['Stop'])
   await pane.press({ key: 'plan-next' })
-  expect(await buttons()).toEqual([])
+  // The other plan's note is one press away.
+  expect(await buttons()).toEqual(['Handoffs'])
   w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
   await w.clock.advance(1000)
-  expect(await buttons()).toEqual([])
+  expect(await buttons()).toEqual(['Handoffs'])
   w.stored.runs = { '/repo': { ...RUN, state: 'finished' } }
   await w.clock.advance(1000)
-  expect(await buttons()).toEqual(['Auto run'])
+  expect(await buttons()).toEqual(['Auto run', 'Handoffs'])
 })
 
 test('UX-9: Dismiss forgets the run, and a button does only what it says when the run moved under it', async ($, on) => {
@@ -6198,7 +6202,8 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
   w.engine = $
   const pane = await opened($)
   const why = 'Built on feat/gamed-studio: start it there.'
-  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([[], false])
+  // Its note has a Resume, which says where the work is (plan 2026-12-20-1505-resume-button, D3).
+  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([['Resume'], false])
   expect(await answered($, 'run')).toBe(why)
   for (const label of ['Auto run', 'New session']) {
     expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`), `No session can build it here: ${why}`)).toBe(true)
@@ -6326,7 +6331,7 @@ test('prompt: a note in its piece\'s folder gets the row with its full path, and
     expect({ answer, rows: w.said() }).toEqual({ answer, rows: Array.from({ length: n + 1 }, () => PIECE_ROW) })
   }
   for (const answer of [`\`${PIECE_ROW}\``, `\`Continue from D:\\work\\${PIECE_NOTE.replace(/\//g, '\\')}: phase 3.\``]) await turnSays($, answer)
-  expect(w.said().length).toBe(2)
+  expect(w.said().slice(2)).toEqual([GO_ON_LINE, GO_ON_LINE])
 })
 
 test('prompt: work with no plan, and the note for an owner who is away beside another session\'s', async ($, on) => {
@@ -7355,4 +7360,190 @@ test('resume: only two forms: a line to copy, a file that is not there, more wor
   expect(await next($, w, 'You are welcome.')).toBe(NONE)
   expect(await next($, w, VERIFIED(BUILD))).toBe(`Clearing, then: ${BUILD}`)
   expect(prompts(w)).toEqual([BUILD])
+})
+
+// ---- The handoffs in the pane (D8, D9, D12) ----
+
+/** A pane in a new conversation of a terminal, its repository clean. */
+async function panedWith($: any, on: any, given: Given = {}) {
+  const w = world(on, { status: CLEAN, ...given })
+  w.engine = $
+  await sessionStart($, START)
+  return { w, pane: await paneOf($) }
+}
+const hasKey = async (pane: any, key: string) => (await pane.find({ key })) !== undefined
+const PIECE_QUESTIONS = PIECE_NOTE.replace('handoff.md', 'questions.handoff.md')
+
+test('resume: clears and sends from the pane: the note on show, with its whole next step', async ($, on) => {
+  const LONG_STEP = 'Phase 3: write the streaming writer test, then the writer, and drive the download button at both widths'
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT.replace('Phase 3: write the streaming writer test', LONG_STEP) } })
+  const rows = await rowText(pane, 'plans')
+  const at = rows.findIndex(row => row.startsWith('❯ '))
+  expect(rows.slice(at, at + 3).map(row => row.slice(2)).join(' ')).toBe(LONG_STEP)
+  expect((await pane.find({ key: 'resume' })).props.hotkey).toBe('e')
+  // A press that does nothing says why, and draws the note again (UX-5).
+  w.draft = 'and then'
+  put(w, NOTE, NOTE_TEXT)
+  await pane.press({ key: 'resume' })
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the streaming writer test')]).toEqual([0, ['not resumed: the input holds text you have not sent.'], true])
+  w.draft = ''
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w), w.logs.length]).toEqual([1, [ROW], 1])
+})
+
+test('resume: a note written anew since it was drawn is not sent, and is drawn as it is now', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  put(w, NOTE, NOTE_TEXT.replace('streaming writer', 'other'))
+  await pane.press({ key: 'resume' })
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the other test')]).toEqual([0, ['not resumed: the note has changed: look again.'], true])
+})
+
+test('resume: the list: a new conversation with two notes shows both with a button each; the arrow shows the first plan, Handoffs the list again', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_PLAN]: { text: STUDIO(PLAN_TEXT), mtimeMs: NOW - 90_000 }, [PIECE_NOTE]: { text: NOTE_TEXT.replace('Phase 3: write the streaming writer test', 'Phase 2: draw it'), mtimeMs: NOW - 2 * HOUR } } })
+  const heads = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
+  expect([await headline(pane, 'plans'), await place(pane), (await rowText(pane, 'plans'))[0], await heads()]).toEqual(['handoffs', '2 plans', '2 handoffs here', [`→ ${CSV} · 1m ago`, '→ Studio roadmap · 2h ago']])
+  await pane.press({ key: 'plan-next' })
+  expect([await place(pane), (await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['1 of 2', CSV, true])
+  expect((await rowText(pane, 'plans')).at(-1)).toContain('+1 other handoff')
+  await pane.press({ key: 'handoffs' })
+  expect([(await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['2 handoffs here', false])
+  // Each button sends its own note.
+  await pane.press({ key: `resume-${PIECE_NOTE}` })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([`Continue from /repo/${PIECE_NOTE}: Phase 2: draw it.`])
+})
+
+test('resume: the list: not by itself after a turn, with a run on record or one note; alone with no open plan; five to a page', async ($, on) => {
+  const TWO = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT }
+  const { w, pane } = await panedWith($, on, { files: TWO })
+  const first = async () => (await rowText(pane, 'plans'))[0]
+  expect(await first()).toBe('2 handoffs here')
+  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  await w.clock.advance(1000)
+  expect(await first()).toBe(CSV)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  expect(await first()).toBe('2 handoffs here')
+  w.usage = { input_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 5 }
+  await mainStep($)
+  await turnEnd($, TURN)
+  expect(await first()).toBe(CSV)
+  // No plan: one note alone is on show, and six go over two pages.
+  delete w.files[`/repo/${D1}`]
+  delete w.files[`/repo/${NOTE}`]
+  await w.clock.advance(1000)
+  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff here', true, 'no plan', false])
+  for (const n of [1, 2, 3, 4, 5]) put(w, `${WORK}/2026-12-0${n}-0900-piece-${n}/handoff.md`, NOTE_TEXT)
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  const count = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).length
+  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+  await pane.press({ key: 'handoffs-more' })
+  expect([await first(), await count()]).toEqual(['6 handoffs here · 6', 1])
+  await pane.press({ key: 'handoffs-more' })
+  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+})
+
+test('resume: the list: the command opens it, and a press there is the last word', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT } })
+  await pane.press({ key: 'plan-next' })
+  expect((await rowText(pane, 'plans'))[0]).toBe(CSV)
+  expect(await answered($, 'resume')).toBe('Cockpit opened.')
+  expect([(await rowText(pane, 'plans'))[0], w.clears]).toEqual(['2 handoffs here', 0])
+})
+
+test("notes: a questions note has its own row beside the plan's; one in a folder of plans/ is listed, and is gone once its plan is closed; none has a button on the desktop", async ($, on) => {
+  const SUB = `${FOLDER}/2026-12-10-plant-physics`
+  const files = { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [PIECE_QUESTIONS]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * MINUTE }, [`${SUB}/plan.md`]: PLAN_TEXT.replace(CSV, 'Plant physics'), [`${SUB}/handoff.md`]: { text: NOTE_TEXT, mtimeMs: NOW - HOUR } }
+  const { w, pane } = await panedWith($, on, { files })
+  const heads = async (of: any) => (await rowText(of, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
+  expect(await heads(pane)).toEqual(['→ Studio roadmap · 1m ago', '→ Studio roadmap · questions for you · 2m', '→ Plant physics · 1h ago'])
+  const desktop = await $.ui.mount({ ...PANE(), surface: 'desktop' })
+  expect([await heads(desktop), (await desktop.findAll({ type: 'Button' })).filter((one: any) => one.props.label === 'Resume').length]).toEqual([await heads(pane), 0])
+  put(w, `${SUB}/plan.md`, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
+  await w.clock.advance(1000)
+  expect((await heads(pane)).length).toBe(2)
+})
+
+test("notes: in use by the run while that plan's run is on, waits or goes on by itself; its Resume again once it has stopped", async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT } })
+  const isUsed = async () => (await rowText(pane, 'plans')).some(row => row.includes('in use by the run'))
+  const USED: [Record<string, unknown>, boolean][] = [[{}, true], [{ owner: 'else' }, true], [{ state: 'waiting', waitingFor: 'you' }, true], [{ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + HOUR, auto: true, waitsIn: 's1' }, true], [{ state: 'stopped', kind: 'owner' }, false]]
+  for (const [over, used] of USED) {
+    w.stored.runs = { '/repo': { ...RUN, ...over, stampedAt: w.clock.now() } }
+    await w.clock.advance(1000)
+    expect({ over, used: await isUsed(), button: await hasKey(pane, 'resume') }).toEqual({ over, used, button: !used })
+  }
+  w.stored.runs = { '/repo': { ...RUN, stampedAt: w.clock.now() } }
+  await w.clock.advance(1000)
+  // The list says the same of that note, and the other keeps its button.
+  await pane.press({ key: 'handoffs' })
+  expect([await isUsed(), await hasKey(pane, `resume-${NOTE}`), await hasKey(pane, `resume-${PIECE_NOTE}`)]).toEqual([true, false, true])
+})
+
+test('resume: after a finish: Plans shows the next step with its Resume, the open question under it, and a line to copy with none', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: REPORT_TEXT, [DESIGN]: '# A list\n' } })
+  const tail = async () => {
+    const rows = (await rowText(pane, 'plans')).map(row => row.trim())
+    const at = rows.indexOf('→ next step')
+    return at < 0 ? null : rows.slice(at + 1)
+  }
+  await turn($, w, VERIFIED(PLAN_NEXT, ' Shall I land it?'))
+  expect([(await tail())!.slice(0, -1).join(' ').replace('❯ ', '').replace(/([-/]) /g, '$1'), (await tail())!.at(-1), await hasKey(pane, 'resume')]).toEqual([PLAN_NEXT, '▲ A question above is still open.', true])
+  await turn($, w, VERIFIED(`Close ${D1}: accepted.`))
+  expect([(await tail())!.join(' ').includes('Close'), await hasKey(pane, 'resume')]).toEqual([true, false])
+  await turn($, w, VERIFIED(PLAN_NEXT))
+  expect((await tail())!.some(row => row.includes('still open'))).toBe(false)
+  // A run that is on goes its own way.
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
+  await w.clock.advance(1000)
+  expect(await tail()).toBe(null)
+  w.stored.runs = {}
+  await w.clock.advance(1000)
+  // Beside another plan's note each has its own button, and the key is the next step's.
+  put(w, NOTE, NOTE_TEXT)
+  delete w.files[`/repo/${REPORT}`]
+  await w.clock.advance(1000)
+  expect([await hasKey(pane, `resume-${NOTE}`), (await pane.find({ key: `resume-${NOTE}` })).props.hotkey]).toEqual([true, undefined])
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([PLAN_NEXT])
+})
+
+test('watch: the watching row under the header, in a turn too and past a clear, until the watch ends', async ($, on) => {
+  const { w, pane } = await panedWith($, on)
+  const row = async () => {
+    const found = await pane.find({ key: 'watching' })
+    return found === undefined ? null : runsIn(found)
+  }
+  expect(await row()).toBe(null)
+  await leaves($, w, [WATCH, CI])
+  await w.clock.advance(1000)
+  expect([await row(), await waitText(pane)]).toEqual([[['◦ watching: comments on an artifact', 'd']], ['◷ waiting 0s · monitor: gh run watch 1']])
+  await leaves($, w, [WATCH])
+  await mainStep($)
+  await w.clock.advance(1000)
+  expect([await row() !== null, await waitText(pane)]).toEqual([true, []])
+  await turnEnd($, TURN)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  expect(await row() !== null).toBe(true)
+  await taskEnds($, WATCH.id)
+  await w.clock.advance(1000)
+  expect(await row()).toBe(null)
+})
+
+test('prompt: one line says that Resume exists under an answer that ends with the prompt, in the terminal and never in an auto run', async ($, on) => {
+  const LINE = GO_ON_LINE
+  const w = await handsOff($, on)
+  await writesNote($, w)
+  await turnSays($, READY)
+  expect(w.said()).toEqual([LINE])
+  const drawnRow = async (text: string, data: unknown, surface = 'terminal') => ((await $.ui.render({ surface, plugin: 'dforge', component: 'next', requestId: 'row:r1', props: { text, data } } as any)) as any)
+  expect(runsIn(await drawnRow(LINE, (w.rows().at(-1) as any).message.data))).toEqual([[LINE, 'd']])
+  // One that left the prompt out gets both ways, on the desktop the one by hand.
+  expect(runsIn(await drawnRow(ROW, undefined)).map(([text]) => text)).toEqual([LINE, 'Or by hand: /clear, then', ROW])
+  expect(runsIn(await drawnRow(ROW, undefined, 'desktop')).map(([text]) => text)).toEqual(['Next session: /clear, then', ROW])
 })
