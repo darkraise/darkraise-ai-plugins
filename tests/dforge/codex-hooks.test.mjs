@@ -484,6 +484,93 @@ test('F5: a start line for a plan with a report is refused', () => {
   }
 });
 
+// Plan 2026-12-20-1946-cockpit-bugs, asked 9: the reviews' Codex findings.
+test('finding: in Codex a quoted stop line does not end a run that is on, and a real one does', () => {
+  const args = message => ({ input: input({ last_assistant_message: message }), run: bound({ done: 1 }), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
+  const START = `Auto run ${PLAN_PATH} (dforge:handoff).`;
+  for (const message of [
+    'The skill now says how a run stops:\nAuto run stopped: the owner asked.\nand the test covers it. Phase 1 is committed.',
+    '```\nAuto run stopped: the owner asked.\n```\nThat is the line the parser reads.',
+    'A stop ends with:\n\n```\nAuto run stopped: the owner asked.\n```',
+    'Auto run stopped: <reason>',
+    '`Auto run stopped: <reason>`',
+    'Auto run stopped: the owner asked.\n\nAuto run <the plan\'s path> (dforge:handoff).',
+  ]) {
+    const out = decideStop(args(message));
+    assert.equal(out.answer?.decision, 'block', message);
+    assert.equal(out.run.state, 'on', message);
+  }
+  for (const [message, reason] of [
+    ['Auto run stopped: it needs your API key.', 'it needs your API key.'],
+    ['The note is written.\n\n`Auto run stopped: it needs your API key.`', 'it needs your API key.'],
+    [`Auto run stopped: no progress\n\n\`${START}\``, 'no progress'],
+    [`Auto run stopped: no progress\n\n\`\`\`\n${START}\n\`\`\``, 'no progress'],
+    ['Auto run stopped: no progress\n\n`Auto run x/plan.md (dforge:handoff).`', 'no progress'],
+  ]) {
+    const out = decideStop(args(message));
+    assert.deepEqual([out.answer, out.run.state, out.log], [null, 'stopped', `stopped: ${reason}`], message);
+  }
+});
+
+test('finding: in Codex a closed plan lets the session go, at a turn\'s end and at the owner\'s next words', () => {
+  const args = (state, over = {}) => ({ input: input({ last_assistant_message: 'Closed.', prompt: 'And now fix the footer.' }), run: bound({ state }), owner: { session: 'S1' }, plan: planText({ closed: '2026-12-19 — given up' }), note: NOTE, reportExists: false, now: NOW, ...over });
+  for (const state of ['on', 'waiting']) {
+    for (const decide of [decideStop, decidePrompt]) {
+      const out = decide(args(state));
+      assert.deepEqual([out.answer, out.run.state, out.log], [null, 'stopped', 'stopped: the plan is closed'], `${decide.name} ${state}`);
+    }
+    const reported = decidePrompt(args(state, { plan: planText({ done: 3 }), reportExists: true }));
+    assert.deepEqual([reported.answer, reported.run.state, reported.log], [null, 'finished', 'finished: the report is written'], state);
+  }
+  // A prompt with the plan open, or out of reach, is the owner's word as before.
+  assert.equal(decidePrompt(args('on', { plan: planText() })).run.state, 'waiting');
+  assert.equal(decidePrompt(args('on', { plan: null })).run.state, 'waiting');
+});
+
+test('finding: in Codex a refused start of another plan makes the run in hand wait, and does not force it on', () => {
+  const other = 'D:/repo/docs/dforge/work/2026-12-19-1000-other/plan.md';
+  const prompt = { input: input({ prompt: `Auto run ${other} (dforge:handoff).` }), owner: null, plan: planText({ approved: '-' }), note: null, reportExists: false, now: NOW, planPath: other };
+  for (const state of ['on', 'waiting']) {
+    const out = decidePrompt({ ...prompt, run: bound({ state }) });
+    assert.equal(out.run.state, 'waiting', state);
+    assert.equal(out.run.plan, PLAN_PATH);
+    assert.equal(ctx(out.answer), `Auto run not started: Not approved. The auto run of ${PLAN_PATH} waits until the owner writes go on.`);
+    const stop = decideStop({ input: input({ last_assistant_message: 'It is not approved.' }), run: out.run, owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW });
+    assert.deepEqual([stop.answer, stop.run.state], [null, 'waiting']);
+  }
+  for (const run of [null, bound({ state: 'stopped' }), bound({ state: 'finished' }), bound({ state: 'on', transcript: 'C:/codex/sessions/another.jsonl' })]) {
+    const out = decidePrompt({ ...prompt, run });
+    assert.equal(out.run, run);
+    assert.equal(ctx(out.answer), 'Auto run not started: Not approved.');
+  }
+});
+
+test('finding: a missing transcript path does not make the Codex hooks blind', () => {
+  const stop = (run, transcript_path) => decideStop({ input: input({ transcript_path, last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText(), note: NOTE, reportExists: false, now: NOW }).answer?.decision;
+  const start = transcript_path => decidePrompt({ input: input({ transcript_path, prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText(), note: NOTE, reportExists: false, now: NOW, planPath: PLAN_PATH }).run;
+  for (const none of [undefined, null]) {
+    assert.equal(stop(start(none), none), 'block', 'never given');
+    assert.equal(stop(start(none), TRANSCRIPT), 'block', 'given later');
+    assert.equal(stop(start(TRANSCRIPT), none), 'block', 'gone later');
+  }
+  assert.equal(stop(start(TRANSCRIPT), 'C:/codex/sessions/rollout-sub.jsonl'), undefined, 'a sub-agent\'s is not the run\'s');
+});
+
+test('folder plan: the note and report beside a plan.md in a folder of plans/, in Codex', () => {
+  assert.deepEqual(placeOfPlan('D:/repo/docs/dforge/plans/2026-12-18-ui/plan.md'), { note: 'D:/repo/docs/dforge/plans/2026-12-18-ui/handoff.md', report: 'D:/repo/docs/dforge/plans/2026-12-18-ui/verify.md' });
+  const worktree = '/home/me/shop/.claude/worktrees/2026-12-18-ui/docs/dforge/plans/2026-12-18-ui';
+  assert.deepEqual(placeOfPlan(`${worktree}/plan.md`), { note: `${worktree}/handoff.md`, report: `${worktree}/verify.md` });
+});
+
+test('report: one that cannot be read does not finish a Codex run', () => {
+  const args = { run: bound({ done: 3 }), owner: { session: 'S1' }, plan: planText({ done: 3 }), note: null, reportExists: true, reportError: 'No "## Asked items" table', now: NOW };
+  const out = decideStop({ ...args, input: input({ last_assistant_message: 'Report written.' }) });
+  assert.equal(out.run.state, 'on');
+  assert.match(out.answer.reason, /every phase built, the report not read: No "## Asked items" table\. /);
+  assert.equal(decideStop({ ...args, run: bound({ state: 'waiting' }), input: input({ last_assistant_message: 'x' }) }).run.state, 'waiting');
+  assert.match(ctx(decideStart({ ...args, input: input({ source: 'compact' }) }).answer), /Do not end your turn/);
+});
+
 // End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.
 
 function toy() {
@@ -575,6 +662,27 @@ test('hook.mjs: a broken session file and a missing plan give a line in runs.log
   fs.writeFileSync(sessionFile(toyDir), JSON.stringify(bound({ plan: path.join(toyDir.dir, 'gone/plan.md').replace(/\\/g, '/'), transcript: 'r.jsonl' })));
   assert.equal(hook(toyDir, 'Stop', { session_id: 'S1', turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, hook_event_name: 'Stop', last_assistant_message: 'x' }), null);
   assert.match(runsLog(toyDir), /S1 Stop error: .*gone\/plan\.md cannot be read/);
+});
+
+test('finding: hook.mjs answers a start line that names a folder, and takes a plan.md in a folder of plans/', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  const send = prompt => hook(toyDir, 'UserPromptSubmit', { session_id: 'S1', turn_id: 'T1', cwd: toyDir.dir, hook_event_name: 'UserPromptSubmit', prompt });
+  const folder = toyDir.folder.replace(/\\/g, '/');
+  assert.equal(send(`Auto run ${folder} (dforge:handoff).`)?.hookSpecificOutput.additionalContext, `Auto run not started: ${folder} cannot be read.`);
+  assert.equal(fs.existsSync(sessionFile(toyDir)), false);
+  const plans = path.join(toyDir.dir, 'docs/dforge/plans/2026-12-18-ui');
+  fs.mkdirSync(plans, { recursive: true });
+  fs.writeFileSync(path.join(plans, 'plan.md'), planText({ done: 3 }));
+  fs.writeFileSync(path.join(plans, 'handoff.md'), NOTE);
+  assert.match(send('Auto run docs/dforge/plans/2026-12-18-ui/plan.md (dforge:handoff).').hookSpecificOutput.additionalContext, /the note is .*\/2026-12-18-ui\/handoff\.md\.$/);
+  // The report there is found: one that cannot be read keeps the run, a read one ends it; no transcript path is given.
+  const stop = () => hook(toyDir, 'Stop', { session_id: 'S1', turn_id: 'T1', cwd: toyDir.dir, hook_event_name: 'Stop', last_assistant_message: 'x' });
+  fs.writeFileSync(path.join(plans, 'verify.md'), '# Report\n');
+  assert.match(stop().reason, /the report not read: No "## Asked items" table/);
+  fs.writeFileSync(path.join(plans, 'verify.md'), '# Report\n\n## Asked items\n\n| # | Asked | Result | Check |\n|---|---|---|---|\n| 1 | a toy | done and checked | seen |\n');
+  assert.equal(stop(), null);
+  assert.equal(JSON.parse(fs.readFileSync(sessionFile(toyDir), 'utf8')).state, 'finished');
 });
 
 test('hook.mjs without PLUGIN_DATA exits 0 and prints nothing', () => {

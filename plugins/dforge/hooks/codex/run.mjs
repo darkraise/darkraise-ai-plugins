@@ -1,13 +1,15 @@
 // What dforge's Codex hooks decide for an auto run in one long Codex session
 // (dforge:handoff's codex-run.md). Pure: hook.mjs reads the files and writes
 // what comes back. Every decision takes ({ input, run, owner, plan, note,
-// reportExists, now }) and gives { answer, run, owner, log }: `answer` is what
-// the hook prints (null for nothing), `run` the session's file, `owner` the
-// plan's owner record and `log` the line for runs.log (null for none).
+// reportExists, reportError, now }) and gives { answer, run, owner, log }:
+// `reportError` is why the report that is there cannot be read (null when it
+// can), `answer` what the hook prints (null for nothing), `run` the session's
+// file, `owner` the plan's owner record and `log` the line for runs.log (null
+// for none).
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { parseHandoff, parsePlan, WORK_FOLDER } from '../cockpit/model.mjs';
+import { parseHandoff, parsePlan, placeOf } from '../cockpit/model.mjs';
 
 /**
  * The plan's path in the owner's start line, `Auto run <plan> (dforge:handoff).`, the prompt's first line, also
@@ -25,12 +27,11 @@ export function resolveStart(started, cwd) {
   return resolve(cwd, started).replace(/\\/g, '/');
 }
 
-/** Where a plan's note and report are: beside a work-folder plan, or `<plan>.handoff.md` and `<plan>.verify.md` beside an old one. */
+/** Where a plan's note and report are, as the cockpit has it: beside a plan.md in its folder, or `<plan>.handoff.md` and `<plan>.verify.md` beside an old one. */
 export function placeOfPlan(planPath) {
-  const folder = planPath.slice(0, Math.max(0, planPath.lastIndexOf('/')));
-  if (planPath.endsWith('/plan.md') && folder.slice(0, folder.lastIndexOf('/')).endsWith(WORK_FOLDER)) return { note: `${folder}/handoff.md`, report: `${folder}/verify.md` };
-  const stem = planPath.replace(/\.md$/, '');
-  return { note: `${stem}.handoff.md`, report: `${stem}.verify.md` };
+  const at = Math.max(0, planPath.lastIndexOf('docs/dforge/'));
+  const { note, report } = placeOf(planPath.slice(at));
+  return { note: planPath.slice(0, at) + note, report: planPath.slice(0, at) + report };
 }
 
 // A path as plans are compared: forward slashes, lower-cased on Windows.
@@ -59,8 +60,9 @@ const NOTHING = run => ({ answer: null, run, owner: null, log: null });
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 const doneCount = plan => (plan.phases ?? []).filter(phase => phase.done).length;
 
-// Whether this event is the bound session's own: its transcript, and no sub-agent's.
-const isOwn = (input, run) => run !== null && !input.agent_id && input.transcript_path === run.transcript;
+// Whether this event is the bound session's own: its transcript, and no sub-agent's. Codex may give no transcript's
+// path, at the start or later: then the missing agent_id alone says so.
+const isOwn = (input, run) => run !== null && !input.agent_id && (!input.transcript_path || !run.transcript || input.transcript_path === run.transcript);
 
 // A bound session whose plan's owner record names another session lets every turn end from now on.
 function superseded(run, owner) {
@@ -69,15 +71,26 @@ function superseded(run, owner) {
   return { answer: null, run: { ...run, state: 'superseded' }, owner: null, log: `superseded by ${owner.session}` };
 }
 
+const isOn = run => run.state === 'on' || run.state === 'waiting';
+
+// A bound session lets go of a plan that is over, `on` or `waiting`: its report can be read, or it is closed.
+function letGo(run, { plan, reportExists, reportError = null }) {
+  const gone = (state, log) => ({ answer: null, run: { ...run, state }, owner: null, log: `${state}: ${log}` });
+  if (reportExists && reportError === null) return gone('finished', 'the report is written');
+  return plan !== null && parsePlan(plan).closed !== null ? gone('stopped', 'the plan is closed') : null;
+}
+
 const WAITING = 'The owner wrote during the auto run: answer them. The run waits until they write go on; if they ask to stop it, stop it as codex-run.md says.';
 
 /** UserPromptSubmit: the owner's start line binds this session; another prompt of theirs is D4's. */
-export function decidePrompt({ input, run, owner, plan, note, reportExists, now, planPath = null }) {
+export function decidePrompt({ input, run, owner, plan, note, reportExists, reportError = null, now, planPath = null }) {
   if (input.agent_id) return NOTHING(run);
   if (parseStart(input.prompt) !== null && planPath !== null) return start({ input, owner, plan, note, reportExists, now, planPath, run });
   if (!isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
+  const over = isOn(run) ? letGo(run, { plan, reportExists, reportError }) : null;
+  if (over !== null) return over;
   if (run.state === 'on') return { answer: context('UserPromptSubmit', WAITING), run: { ...run, state: 'waiting' }, owner: null, log: 'waiting: the owner wrote' };
   if (run.state !== 'waiting') return NOTHING(run);
   if (/^go on\b/i.test(String(input.prompt ?? '').trim())) {
@@ -91,7 +104,12 @@ export function decidePrompt({ input, run, owner, plan, note, reportExists, now,
 
 function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
   const why = refuseStart(plan, planPath, reportExists);
-  if (why !== null) return { answer: context('UserPromptSubmit', `Auto run not started: ${why}`), run, owner: null, log: `Auto run not started: ${why}` };
+  if (why !== null) {
+    // The owner wrote: the run this session has in hand waits for them, and is not sent on over their words.
+    const waits = isOwn(input, run) && isOn(run);
+    const said = waits ? `${why} The auto run of ${run.plan} waits until the owner writes go on.` : why;
+    return { answer: context('UserPromptSubmit', `Auto run not started: ${said}`), run: waits ? { ...run, state: 'waiting' } : run, owner: null, log: `Auto run not started: ${why}` };
+  }
   const place = placeOfPlan(planPath);
   const bound = {
     session: input.session_id, plan: planPath, transcript: input.transcript_path ?? null, note: place.note, report: place.report,
@@ -106,7 +124,6 @@ function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
 }
 
 const MAX_COUNTED = 20;
-const STOP_LINE = /^\s*`?Auto run stopped: (.*)$/m;
 
 // A fence line alone: three backticks or three tildes, the opening one with an info string of no space or fence mark.
 const FENCE_OPEN = /^(?:```|~~~)[^\s`~]*$/;
@@ -122,24 +139,27 @@ function isOwnStart(line, planPath, cwd) {
   return start !== '' && (plan === start || plan.endsWith(`/${start}`));
 }
 
-// A waiting run talks with the owner, who may ask how a stop is written: there the stop line counts only where
-// codex-run.md puts it, the message's last line or the one above this run's own last start line, the stop line bare
-// or in backticks, the start line bare, in backticks or alone in a closed fence. Another plan's start line or a
-// placeholder is not dropped, and a stop line inside a fence is not read.
-function endingStopReason(message, planPath, cwd) {
+// Whether a line is the start line of any plan, and not the skills' example of one.
+const isAnyStart = line => !(parseStart(line) ?? '<').startsWith('<');
+
+// A message may say how a stop is written, or quote the line from a file: the stop line counts only where
+// codex-run.md puts it, the message's last line or the one above its last start line, the stop line bare or in
+// backticks, the start line bare, in backticks or alone in a closed fence. `isStart` tells that start line: a waiting
+// run talks with the owner about it, and takes its own plan's alone. A placeholder is not dropped, and a stop line
+// inside a fence is not read.
+function endingStopReason(message, isStart) {
   const lines = String(message ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
   const n = lines.length;
-  if (n > 3 && FENCE_OPEN.test(lines[n - 3]) && lines[n - 1] === lines[n - 3].slice(0, 3) && isOwnStart(lines[n - 2], planPath, cwd)) lines.splice(-3);
-  else if (n > 1 && isOwnStart(lines[n - 1], planPath, cwd)) lines.pop();
+  if (n > 3 && FENCE_OPEN.test(lines[n - 3]) && lines[n - 1] === lines[n - 3].slice(0, 3) && isStart(lines[n - 2])) lines.splice(-3);
+  else if (n > 1 && isStart(lines[n - 1])) lines.pop();
   const last = lines.at(-1) ?? '';
   const reason = /^(`?)Auto run stopped: (.+)\1$/.exec(last)?.[2].trim();
   return reason && reason !== '<reason>' ? reason : null;
 }
 
-// What the bound session's plan leaves: null when the hooks let every turn end (closed, or the report is there).
-function leftOf(plan, note, reportExists) {
+// What the bound session's plan, one that is not over, leaves to do.
+function leftOf(plan, note) {
   const parsed = parsePlan(plan);
-  if (parsed.closed !== null || reportExists) return null;
   const phases = parsed.phases ?? [];
   const left = phases.filter(phase => !phase.done);
   const first = left[0];
@@ -151,49 +171,45 @@ function leftOf(plan, note, reportExists) {
  * Stop: an `on` run with a phase or the report left is sent on, with D7's cap; a stop line or the report ends it.
  * A `waiting` run is never sent on, but its stop line (the owner asked for the stop) and its report end it too.
  */
-export function decideStop({ input, run, owner, plan, note, reportExists }) {
+export function decideStop({ input, run, owner, plan, note, reportExists, reportError = null }) {
   if (!isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
-  if (run.state !== 'on' && run.state !== 'waiting') return NOTHING(run);
+  if (!isOn(run)) return NOTHING(run);
   const waiting = run.state === 'waiting';
-  const stopped = reason => ({ answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${reason}` });
-  if (waiting) {
-    const reason = endingStopReason(input.last_assistant_message, run.plan, typeof input.cwd === 'string' ? input.cwd : null);
-    if (reason !== null) return stopped(reason);
-  }
+  const cwd = typeof input.cwd === 'string' ? input.cwd : null;
+  const reason = endingStopReason(input.last_assistant_message, waiting ? line => isOwnStart(line, run.plan, cwd) : isAnyStart);
+  const stopped = { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: `stopped: ${reason}` };
+  if (waiting && reason !== null) return stopped;
   if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
-  if (!waiting) {
-    const stopLine = STOP_LINE.exec(String(input.last_assistant_message ?? ''));
-    if (stopLine !== null) return stopped(stopLine[1].replace(/`+$/, '').trim());
-  }
-  if (reportExists) return { answer: null, run: { ...run, state: 'finished' }, owner: null, log: 'finished: the report is written' };
+  if (reason !== null) return stopped;
+  const over = letGo(run, { plan, reportExists, reportError });
+  if (over !== null) return over;
   if (waiting) return NOTHING(run);
-  const left = leftOf(plan, note, reportExists);
-  if (left === null) return { answer: null, run, owner: null, log: 'let end: the plan is closed' };
+  const left = leftOf(plan, note);
   if (run.lastReason === 'no progress') return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: 'stopped: no progress' };
   const done = doneCount(left.parsed);
   const progress = done > run.done || note !== run.noteText;
   const counted = progress ? 0 : run.counted + 1;
   const next = { ...run, done, noteText: note, counted };
   if (counted > MAX_COUNTED) {
-    const reason = `dforge auto run of ${run.plan}: ${MAX_COUNTED} turns ended in a row with no phase done and no note rewritten. Now set the Run line stopped, write the note, and end with \`Auto run stopped: no progress\`.`;
-    return { answer: { decision: 'block', reason }, run: { ...next, lastReason: 'no progress' }, owner: null, log: 'block: no progress, the last reason' };
+    const words = `dforge auto run of ${run.plan}: ${MAX_COUNTED} turns ended in a row with no phase done and no note rewritten. Now set the Run line stopped, write the note, and end with \`Auto run stopped: no progress\`.`;
+    return { answer: { decision: 'block', reason: words }, run: { ...next, lastReason: 'no progress' }, owner: null, log: 'block: no progress, the last reason' };
   }
-  const what = left.left === 0 ? 'every phase built, the report not written' : `${left.left} phase${left.left === 1 ? '' : 's'} left`;
+  const what = left.left === 0 ? `every phase built, the report not ${reportError === null ? 'written' : `read: ${reportError}`}` : `${left.left} phase${left.left === 1 ? '' : 's'} left`;
   const read = note === null ? `Read ${run.plan} again and go on (there is no note yet)` : `Read ${run.note} and ${run.plan} again and go on from the note's \`## Next\``;
-  const reason = `dforge auto run of ${run.plan}: ${what}. ${read}: ${left.next}. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`;
-  return { answer: { decision: 'block', reason }, run: { ...next, lastReason: null }, owner: null, log: `block: ${what} (counted ${counted})` };
+  const words = `dforge auto run of ${run.plan}: ${what}. ${read}: ${left.next}. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`;
+  return { answer: { decision: 'block', reason: words }, run: { ...next, lastReason: null }, owner: null, log: `block: ${what} (counted ${counted})` };
 }
 
 /** SessionStart after a compaction: the rules again, under Stop's conditions. */
-export function decideStart({ input, run, owner, plan, note, reportExists }) {
+export function decideStart({ input, run, owner, plan, note, reportExists, reportError = null }) {
   if (input.source !== 'compact' || !isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
   if (run.state !== 'on') return NOTHING(run);
   if (plan === null) return { answer: null, run, owner: null, log: `error: ${run.plan} cannot be read` };
-  if (leftOf(plan, note, reportExists) === null) return NOTHING(run);
+  if (letGo(run, { plan, reportExists, reportError }) !== null) return NOTHING(run);
   const text = [
     `dforge auto run of ${run.plan}, after a compaction (dforge:handoff's codex-run.md):`,
     note === null

@@ -14,6 +14,13 @@ export function endAgent(agents: Agents, id: string): Agents
 export function keepRunning(agents: Agents, list: readonly { id: string; status: string }[], askedAt: number): Agents
 export function agentTotals(agents: Agents): AgentTotals
 export function nameOf(text: string): string
+export function shellName(run: { description?: string; command?: string }): string
+/** A background command of this conversation or run, as it is listed at a hand-off (plan 2026-12-20-1946-cockpit-bugs, D7). */
+export type Leftover = { id: string; name: string; since: number }
+export type Settled<T extends Leftover = Leftover> = { kept: (T & { why: string })[]; stopped: T[]; unknown: string[] }
+export function leftoverText(work: readonly Leftover[], now: number): string
+export function settleLeftover<T extends Leftover>(work: readonly T[], answer: string): Settled<T>
+export function leftoverRows(settled: Settled): string[]
 export function waitAge(ms: number): string
 export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running']; kept?: number }, now: number): CockpitWaiting | null
 export const MOST_WAKES: number

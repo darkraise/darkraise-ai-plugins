@@ -12,7 +12,9 @@ import {
   RETRY_WAITS,
   STALE_MS,
   BACKGROUND_WHY,
+  PLANNING_LINE,
   advance,
+  askedFolder,
   asideKey,
   backgroundPick,
   backgroundWords,
@@ -26,6 +28,8 @@ import {
   decide,
   dueThen,
   earlierAgents,
+  elsewhereWords,
+  endingOf,
   freshPrompt,
   fullLimit,
   goOn,
@@ -34,6 +38,7 @@ import {
   herePrompt,
   holdsPlan,
   isCleanStop,
+  isEnding,
   isTurnElsewhere,
   missedPick,
   modeRefusal,
@@ -49,6 +54,7 @@ import {
   runPlanOf,
   keptAt,
   pasteLine,
+  planAt,
   runKey,
   setAside,
   standsRefusal,
@@ -744,7 +750,7 @@ test('worktree: Where first: a linked worktree asks Build alone; a Build pick of
 // Plan 2026-12-19-1336-parallel-bg-sessions: Background, a third answer to Where (D1, D4), its line (D2, D3) and run <plan> (D5).
 const BG_PLAN = 'docs/dforge/work/2026-12-19-1400-export/plan.md';
 const BG_WT = 'D:/work/shop/.claude/worktrees/2026-12-19-1400-export';
-const bgLine = (mode = 'bypassPermissions') => `--bg --name '2026-12-19-1400-export' --permission-mode ${mode} '/dforge:cockpit run ${BG_PLAN}'`;
+const bgLine = (mode = 'bypassPermissions') => `--bg --name '2026-12-19-1400-export' --permission-mode ${mode} '/dforge:cockpit run ${BG_WT}/${BG_PLAN}'`;
 const SAY_REST = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then";
 
 test('background: Where and run <plan> — a main checkout\'s Where offers Background in its words, or goes back with them', () => {
@@ -808,12 +814,13 @@ test('background: Where and run <plan> — the line: the worktree, the piece, th
     `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it.\ncd '${BG_WT}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${bgLine()}\ncd '${BG_WT}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${bgLine()}`,
   );
   // The old layout: the piece is the plan's file name.
-  assert.ok(words({ plan: PLAN, mainRoot: '/home/me/shop' }).endsWith(`cd '/home/me/shop/.claude/worktrees/2026-12-10-export-csv'; claude --bg --name '2026-12-10-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run ${PLAN}'`));
+  assert.ok(words({ plan: PLAN, mainRoot: '/home/me/shop' }).endsWith(`cd '/home/me/shop/.claude/worktrees/2026-12-10-export-csv'; claude --bg --name '2026-12-10-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run /home/me/shop/.claude/worktrees/2026-12-10-export-csv/${PLAN}'`));
   // A quote in the folder: the two shells quote it each in its own way.
   const quoted = words({ mainRoot: "D:/work/o'neil" });
+  const inOneil = quote => `claude ${bgLine().replace('D:/work/shop', `D:/work/o${quote}neil`)}`;
   assert.equal(
     quoted,
-    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'\\''neil/.claude/worktrees/2026-12-19-1400-export' && claude ${bgLine()}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; claude ${bgLine()}`,
+    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'\\''neil/.claude/worktrees/2026-12-19-1400-export' && ${inOneil("'\\''")}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; ${inOneil("''")}`,
   );
   // run <plan>: a plan's path, either layout; anything else is no run of a plan.
   assert.equal(runPlanOf(`run ${BG_PLAN}`), BG_PLAN);
@@ -1169,4 +1176,79 @@ test('D4: the words of a taken note, and the claims that are old', () => {
   const day = 86_400_000;
   const file = (name, age, kind = 'file') => ({ name, kind, mtimeMs: NOW - age * day });
   assert.deepEqual(staleClaims([file('note-a.json', 31), file('note-b.json', 29), file('run-a.json', 99), file('note-c.json', 99, 'dir'), file('note-d.txt', 99)], NOW), ['note-a.json']);
+});
+
+// ---- Plan 2026-12-20-1946-cockpit-bugs ----
+
+test('background: the words are given: the cockpit\'s line under planning carries the description it checks for (D9)', () => {
+  assert.ok(PLANNING_LINE.startsWith('The dforge cockpit is on in this session: it carries out `Auto run` and `New session`.'));
+  // Asked as the line says, the dialog passes the first time.
+  const description = /`Background`[^"]*"([^"]+)"/.exec(PLANNING_LINE)?.[1];
+  assert.equal(checkQuestion(whereAlone(PLACES3, WHERE_Q, description), FACTS), null);
+  assert.match(PLANNING_LINE, /word for word/);
+});
+
+test('path: a plan\'s path keeps its folder, and one of another checkout is named with it (D10)', () => {
+  const root = 'D:/work/shop';
+  const here = { plan: BG_PLAN, folder: null };
+  for (const path of [BG_PLAN, `./${BG_PLAN}`, `${root}/${BG_PLAN}`, `d:\\Work\\shop\\${BG_PLAN.replaceAll('/', '\\')}`, `/d/work/shop/${BG_PLAN}`]) assert.deepEqual(planAt(path, root), here, path);
+  assert.deepEqual(planAt(`/srv/shop/${PLAN}`, '/srv/shop/'), { plan: PLAN, folder: null });
+  for (const [path, folder] of [
+    [`${BG_WT}/${BG_PLAN}`, BG_WT],
+    [`D:/work/other/${BG_PLAN}`, 'D:/work/other'],
+    [`D:/work/shop2/${BG_PLAN}`, 'D:/work/shop2'],
+    [`../other/${BG_PLAN}`, '../other'],
+    [`packages/app/${BG_PLAN}`, 'packages/app'],
+  ]) {
+    assert.deepEqual(planAt(path, root), { plan: BG_PLAN, folder }, path);
+    assert.equal(elsewhereWords(path, folder), `${path} belongs to ${folder}: start it there.`);
+  }
+  assert.deepEqual(planAt(`/Srv/shop/${PLAN}`, '/srv/shop').folder, '/Srv/shop', 'two folders where the case counts');
+  for (const path of ['notes.md', 'docs/dforge/work/plan.md', 'docs/dforge/work/../plan.md', '']) assert.equal(planAt(path, root), null, path);
+  // A plan in a folder of plans/ is one too.
+  assert.deepEqual(planAt('docs/dforge/plans/2026-12-18-ui/plan.md', root), { plan: 'docs/dforge/plans/2026-12-18-ui/plan.md', folder: null });
+});
+
+test('path: the folder a start dialog names its plan in, for either question; null where the path is not whole', () => {
+  const where = path => whereAlone(PLACES3, `Where should ${path} be built?`);
+  for (const ask of [where, path => dialog({ question: `How should ${path} be built?`, where: null })]) {
+    for (const [path, folder] of [
+      [PLAN, null],
+      [`./${PLAN}`, null],
+      [`D:/work/other/${PLAN}`, 'D:/work/other'],
+      [`\`D:\\My Repos\\other\\${PLAN.replaceAll('/', '\\')}\``, 'D:/My Repos/other'],
+      [`/srv/other/${PLAN}`, '/srv/other'],
+    ]) assert.equal(askedFolder(ask(path)), folder, path);
+  }
+  assert.equal(askedFolder({ questions: [{ header: 'Where', question: 'Where should it go?', options: [] }] }), null);
+});
+
+test('folder plan: a plan.md in a folder of plans/ starts by command, and by the pick in either question', () => {
+  const plan = 'docs/dforge/plans/2026-12-18-ui/plan.md';
+  assert.equal(runPlanOf(`run ${plan}`), plan);
+  const ask = dialog({ question: `How should ${plan} be built?`, where: null });
+  assert.equal(questionPlan(ask), plan);
+  assert.equal(startPick(ask, { answers: { [ask.questions[0].question]: 'Auto run' } })?.plan, plan);
+  assert.equal(questionPlan(whereAlone(PLACES3, `Where should ${plan} be built?`)), plan);
+  assert.equal(runPlanOf('run docs/dforge/plans/2026-12-18-ui/notes.md'), null);
+  assert.equal(runPlanOf('run docs/dforge/plans/../plan.md'), null);
+  // Its background session is named for its folder, as one in work/ is.
+  assert.match(backgroundWords({ mainRoot: 'D:/r', plan, mode: 'auto', profile: null }), /cd 'D:\/r\/\.claude\/worktrees\/2026-12-18-ui'; /);
+});
+
+test('leftover: of the answers a held turn gave, the first ending counts, and a stop line in either wins (D7)', () => {
+  const STOP = 'Auto run stopped: it needs the key.';
+  const PLAIN = 'Stays: b77 — you use it';
+  assert.deepEqual([READY, OLD_READY, STOP, `${STOP}\n\n\`Continue from ${NOTE}: go on.\``, PLAIN, 'Done.', ''].map(isEnding), [true, true, true, true, false, false, false]);
+  for (const [first, second, judged] of [
+    [READY, PLAIN, READY],
+    [READY, `${PLAIN}\n\n${READY}`, READY],
+    [READY, STOP, STOP],
+    [STOP, PLAIN, STOP],
+    // A stop stays one under the prompt alone.
+    [`${STOP}\n\n\`Continue from ${NOTE}: go on.\``, `\`Continue from ${NOTE}: go on.\``, `${STOP}\n\n\`Continue from ${NOTE}: go on.\``],
+    ['The report is written.', READY, READY],
+    ['The report is written. Merge it?', PLAIN, 'The report is written. Merge it?'],
+    ['The report is written.', STOP, STOP],
+  ]) assert.equal(endingOf(first, second), judged, `${first} / ${second}`);
 });

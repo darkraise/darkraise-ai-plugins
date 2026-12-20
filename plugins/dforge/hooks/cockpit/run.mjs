@@ -130,6 +130,31 @@ export function hasPrompt(answer, path) {
   return last.includes('Continue from ') && namesNote(last, path);
 }
 
+// How an answer ends a session: a stop's own words, null for none, and whether it hands off.
+function endOf(answer) {
+  const [line, before] = lastLines(answer);
+  const isHanded = HANDED.test(line);
+  // A stop with the prompt under it is a stop: it waits for the owner.
+  const stopped = STOPPED.exec(line) ?? (isHanded ? STOPPED.exec(before) : null);
+  return { stop: stopped === null ? null : stopped[1], isHanded };
+}
+
+/** Whether an answer ends its session: a hand-off or a stop line (plan 2026-12-20-1946-cockpit-bugs, D7). */
+export function isEnding(answer) {
+  const { stop, isHanded } = endOf(answer);
+  return stop !== null || isHanded;
+}
+
+/**
+ * The answer that counts of a turn held once for what it left running (D7), or
+ * of an ending and the turn it woke: the first, unless only the second stops,
+ * or only it hands off.
+ */
+export function endingOf(first, second) {
+  if (endOf(first).stop !== null) return first;
+  return endOf(second).stop !== null || (!isEnding(first) && isEnding(second)) ? second : first;
+}
+
 // The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
 const MOVED = { act: 'stop', kind: 'moved' };
 /** Hand-offs in a row that finish no phase, and Verify's hand-offs without its report, after which a run stops (D5). */
@@ -176,11 +201,8 @@ export function decide(run, seen) {
     const wait = RETRY_WAITS[run.retries];
     return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
   }
-  const [line, before] = lastLines(seen.answer);
-  const isHanded = HANDED.test(line);
-  // A stop with the prompt under it is a stop: it waits for the owner.
-  const stopped = STOPPED.exec(line) ?? (isHanded ? STOPPED.exec(before) : null);
-  if (stopped) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stopped[1]) || 'it gave no reason', REASON) };
+  const { stop, isHanded } = endOf(seen.answer);
+  if (stop !== null) return { act: 'stop', kind: 'session', reason: cut(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
   if (isHanded) {
     const isOnward = seen.isNoteFresh && (seen.phasesDone > run.phasesDone || seen.head !== run.head);
@@ -352,6 +374,10 @@ const PLACES = { 'This checkout': false, 'New worktree': true, Background: true,
 /** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
 export const BACKGROUND_WHY =
   "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in the permission mode its line names and waits at each prompt that mode raises, until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+
+/** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
+export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
+
 const isBackground = option => labelOf(option?.label ?? '') === 'Background' && String(option?.description ?? '').replace(/\s+/g, ' ').trim() === BACKGROUND_WHY;
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
 const labelOf = label => String(label).replace(/\s*\(Recommended\)\s*$/i, '').trim();
@@ -367,7 +393,28 @@ function isWorktreePicked(input, result) {
 const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs === undefined && !result.followUp;
 
 // A plan's path in either layout, at the end of one that may begin anywhere.
-const PLAN_PATH = /^(?:.*\/)?(docs\/dforge\/(?:plans\/[^/]+\.md|work\/(?!\.+\/)[^/]+\/plan\.md))$/;
+const PLAN_PATH = /^(?:.*\/)?(docs\/dforge\/(?:plans\/[^/]+\.md|(?:work|plans)\/(?!\.+\/)[^/]+\/plan\.md))$/;
+
+// A drive as Git Bash writes it, `/d/work`, where the checkout's own path has one.
+const withDrive = (path, root) => (/^[A-Za-z]:/.test(root) ? path.replace(/^\/([A-Za-z])(?=\/)/, '$1:') : path);
+
+/**
+ * A plan by its path as it was written, for the checkout at `root` (plan
+ * 2026-12-20-1946-cockpit-bugs, D10): its path from a checkout's root, and the
+ * folder that names another checkout; null for this one. Null for a path that
+ * is no plan's.
+ */
+export function planAt(path, root) {
+  const whole = path.replace(/\\/g, '/');
+  const plan = PLAN_PATH.exec(whole)?.[1];
+  if (plan === undefined) return null;
+  const folder = slashed(whole.slice(0, -plan.length));
+  const isHere = folder === '' ? whole === plan : folder === '.' || folderKey(withDrive(folder, root)) === folderKey(root);
+  return { plan, folder: isHere ? null : folder || '/' };
+}
+
+/** Why a plan of another checkout does not start in this one. */
+export const elsewhereWords = (path, folder) => `${withoutControls(path)} belongs to ${withoutControls(folder)}: start it there.`;
 
 /**
  * What the owner picked in the start question (D14): an auto run or a new
@@ -413,12 +460,13 @@ const BACKGROUND_SAID =
 export function backgroundWords({ mainRoot, plan, mode, profile }) {
   const piece = pieceOf(plan);
   const worktree = `${slashed(mainRoot)}/.claude/worktrees/${piece}`;
-  const rest = `--bg --name '${piece}' --permission-mode ${LINE_MODES.has(mode) ? mode : 'manual'} '/dforge:cockpit run ${plan}'`;
+  // The plan's whole path: a `cd` that failed starts nothing in another folder (plan 2026-12-20-1946-cockpit-bugs, D10).
+  const rest = quote => `--bg --name ${quote(piece)} --permission-mode ${LINE_MODES.has(mode) ? mode : 'manual'} ${quote(`/dforge:cockpit run ${worktree}/${plan}`)}`;
   const dir = profile ? slashed(profile) : null;
-  if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest}`;
+  if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
   const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
-  const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest}`;
-  const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest}`;
+  const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest(bashQuoted)}`;
+  const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest(psQuoted)}`;
   return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
 }
 
@@ -618,7 +666,7 @@ export function statusText(run, choices, now, retryAt = null, then = null, waits
 
 // The Build question, checked before the owner sees it (plan 2026-12-18-1153-auto-run-start, D1).
 const START_PICKS = ['auto', 'new'];
-const PLAN_IN = /docs\/dforge\/(?:plans\/[^/\s`"'*]+\.md|work\/(?!\.+\/)[^/\s`"'*]+\/plan\.md)/;
+const PLAN_IN = /docs\/dforge\/(?:plans\/[^/\s`"'*]+\.md|(?:work|plans)\/(?!\.+\/)[^/\s`"'*]+\/plan\.md)/;
 const namesPlan = one => PLAN_IN.test(String(one.question ?? '').replace(/\\/g, '/'));
 // Where, asked first and alone, is a start dialog too (plan 2026-12-19-1044-multi-plan-skills, D3).
 const isStartDialog = input => (input?.questions ?? []).some(one => one.header === 'Build' || (one.header === 'Where' && namesPlan(one)) || (one.options ?? []).some(option => START_PICKS.includes(pickOf(option.label))));
@@ -629,6 +677,19 @@ export function questionPlan(input) {
   for (const one of input.questions) {
     const found = PLAN_IN.exec(String(one.question ?? '').replace(/\\/g, '/'));
     if (found) return found[0];
+  }
+  return null;
+}
+
+// A whole path before a plan's, up to its checkout's root: a folder's name may hold a space.
+const FOLDER_BEFORE = /(?:^|[\s`"'*(])((?:[A-Za-z]:)?\/[^`"'*\n]*)\/$/;
+
+/** The folder a start dialog names its plan in (D10), as it stands there; null when its path is not whole, or it names none. */
+export function askedFolder(input) {
+  for (const one of isStartDialog(input) ? input.questions : []) {
+    const text = String(one.question ?? '').replace(/\\/g, '/');
+    const found = PLAN_IN.exec(text);
+    if (found !== null) return FOLDER_BEFORE.exec(text.slice(0, found.index))?.[1] ?? null;
   }
   return null;
 }

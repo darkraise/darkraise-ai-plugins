@@ -4,6 +4,9 @@ On `Background` (§5) a background session builds the plan in its own worktree,
 as an auto run to the report. The owner starts it with the cockpit's line; this
 session starts nothing.
 
+In the dialog `Background` has the description that the cockpit's line under
+dforge:planning gives, word for word: any other is sent back.
+
 1. **A part waits for its parents.** A design's part starts only when every part
    it `Depends on` has its report. Its report is its `verify.md` in its live
    folder: the worktree its main-checkout copy names in `**Worktree:**` while it

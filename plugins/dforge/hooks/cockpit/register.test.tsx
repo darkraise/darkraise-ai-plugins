@@ -5847,10 +5847,10 @@ test('worktree: Where first: New session picked in a session opened in the workt
 
 // Plan 2026-12-19-1336-parallel-bg-sessions: Background, a third answer to Where (D1-D4), and /dforge:cockpit run <plan> (D5, D7).
 const BG_PIECE = '2026-12-10-export-csv'
-const BG_REST = (mode: string) => `--bg --name '${BG_PIECE}' --permission-mode ${mode} '/dforge:cockpit run ${D1}'`
+const BG_REST = (mode: string) => `--bg --name '${BG_PIECE}' --permission-mode ${mode} '/dforge:cockpit run /repo/.claude/worktrees/${BG_PIECE}/${D1}'`
 const BG_HEAD = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end your message with"
 // The kit may hand a Windows folder: the line is compared without its drive letter.
-const undriven = (said: unknown) => String(said).replace(/cd '[A-Za-z]:\//g, "cd '/")
+const undriven = (said: unknown) => String(said).replace(/(cd '|run )[A-Za-z]:\//g, '$1/')
 const BG_PLACES = ['Background (Recommended)', 'This checkout', 'New worktree']
 
 test('background: Where and run <plan> — a Background pick sets no wish and gives the model the line, in this session\'s mode', async ($, on) => {
