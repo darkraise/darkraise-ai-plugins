@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, staleClaims } from './claims.mjs'
@@ -13,16 +13,16 @@ import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lac
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, pieceName, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
-import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
+import type { AutoRun, NextStep, NoteEnd, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
@@ -117,6 +117,7 @@ const nextAtom = atom({ plugin: 'dforge', key: 'next' } as const, null as Cockpi
 const listAtom = atom({ plugin: 'dforge', key: 'list' } as const, null as boolean | null)
 const pageAtom = atom({ plugin: 'dforge', key: 'page' } as const, 0)
 // The repository's runs set aside, by plan, for Plans (D2).
+const worktreeAtom = atom({ plugin: 'dforge', key: 'worktree' } as const, null as CockpitWorktree | null)
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 
 let timer: { cancel: () => void } | null = null
@@ -497,9 +498,10 @@ let overs: { root: string; plans: Map<string, Over> } | null = null
 /** The plans among these that are over, by path. A report that cannot be read ends nothing: Verify is owed. */
 const oversOf = (plans: readonly Pick<Found, 'path' | 'plan' | 'report' | 'isClosed'>[]): Map<string, Over> =>
   new Map(
-    plans.flatMap(({ path, plan, report, isClosed }) => {
+    plans.flatMap(({ path, plan, report }) => {
       const isByLine = plan.closed !== null
-      return isByLine || isReadable(report) ? [[path, { title: titleOf(plan.title), why: isByLine ? 'its plan is closed' : 'it has its report', isClosed }] as const] : []
+      // A plan in a worktree is over at a clean report, though it stays open until it lands (plan 2026-12-21-2012-worktrees, D3).
+      return isByLine || isReadable(report) ? [[path, { title: titleOf(plan.title), why: isByLine ? 'its plan is closed' : 'it has its report', isClosed: isOver(plan, report) }] as const] : []
     }),
   )
 const isReadable = (report: Report | null): boolean => report !== null && !('error' in report)
@@ -1898,6 +1900,7 @@ async function tick($: any): Promise<void> {
     lastFilesAt = now
     await readPlans($)
   }
+  await readWorktree($).catch(() => undefined)
   await showHand($).catch(() => undefined)
   if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
 }
@@ -2075,6 +2078,7 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   Handoffs: { key: 'handoffs', hotkey: 'l' },
   More: { key: 'handoffs-more' },
   'Hand off': { key: 'hand-off', hotkey: 'h' },
+  'Run in background': { key: 'run-background' },
 }
 
 const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
@@ -2679,7 +2683,7 @@ async function showRun($: any, run: CockpitRun): Promise<string> {
   const now = await $.clock.now()
   const text = statusText(run, plan === null ? 0 : choicesOf(plan.text).length, now, retryAt, then, heldBy(now))
   // A finished run whose plan is closed has no row in Plans, and so no Dismiss: its line goes with it.
-  if (run.state === 'finished' && plan?.isClosed) letGo($)
+  if (run.state === 'finished' && plan !== null && isOver(plan.plan, plan.report)) letGo($)
   // A later one, which had no plan to read, is drawn by now.
   if (no > linesDrawn) {
     linesDrawn = no
@@ -3432,7 +3436,8 @@ const modeContext = (mode: string): string =>
   `dforge: the auto run waits until ${MODE_NAMES[mode] ?? `${mode} mode`} is off; then the cockpit starts it, or tells the owner itself why it could not. A prompt the owner types cancels it. End the turn now, in one line that says no more than that.`
 const OLD_CONTEXT = 'dforge: once your turn ends the cockpit settles with the owner the auto run that this checkout holds, then starts this one or says why not. End the turn now, in one line that says no more than that.'
 // A pick of New worktree starts nothing here: the session opened in the worktree asks Build (plan 2026-12-19-1044-multi-plan-skills, D3).
-const ELSEWHERE_CONTEXT = "dforge: nothing starts in this session for a new worktree: make it as dforge:planning's worktree.md says, and give the owner the line to start there. End the turn once the line is given."
+const ELSEWHERE_CONTEXT = "dforge: nothing starts in this session for a new worktree yet: make it as dforge:planning's worktree.md says, steps 1-4, then end the turn with one line that it is made. When the turn ends the cockpit moves this session into it and tells you what comes next; give no line to paste."
+const BACKGROUND_CONTEXT = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end the turn with one line that it is made. When the turn ends the cockpit starts the plan's background session there and tells you what to say; give no line to paste."
 const OTHERS_CONTEXT = "dforge: that plan is another checkout's, so nothing starts here; the owner was told where it starts. Say so in one line and end the turn."
 const MISSED_CONTEXT = 'dforge: the cockpit could not read this pick, so nothing starts; the owner was told how to start it. Say so in one line and end the turn.'
 const MISSED = {
@@ -4021,14 +4026,172 @@ async function runPlanned($: any, path: string): Promise<string> {
   return `Auto run starting: ${path}.`
 }
 
-/** What the model reads after a Background pick (D4): the line, the mode of this session (D3) and its profile (D2). */
-async function backgroundSaid($: any, plan: string): Promise<string> {
+// ---- A plan in a worktree: its background session, this session moved in (plan 2026-12-21-2012-worktrees, D1-D3) ----
+
+/** What a Background or New worktree pick leaves for its turn's Stop (D1, D2). */
+let pendingStart: { kind: 'background' | 'move'; plan: string } | null = null
+const START_MS = 8000
+const AGENTS_MS = 3000
+
+/** The line a background session's start gives in place of what did not start, after `said` (D1). */
+async function backgroundSaid($: any, plan: string, said?: string): Promise<string> {
   const here = await currentRoot($)
-  const copy = await $.vcs.detect({ path: here }).catch(() => null)
-  const mainRoot = typeof copy?.mainRoot === 'string' ? copy.mainRoot : here
-  const profile = String((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => '')) || '')
-  return backgroundWords({ mainRoot, plan, mode: await permissionMode($), profile: profile || null })
+  const profile = await profileOf($)
+  return backgroundWords({ mainRoot: await mainRootOf($, here), plan, mode: await permissionMode($), profile }, said)
 }
+
+const profileOf = async ($: any): Promise<string | null> => String((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => '')) || '') || null
+async function mainRootOf($: any, here: string): Promise<string> {
+  const copy = await $.vcs.detect({ path: here }).catch(() => null)
+  return slash(typeof copy?.mainRoot === 'string' ? copy.mainRoot : here)
+}
+
+/** Where a plan picked or named in a main checkout is built: its worktree, when the live plan is there and the main copy's Worktree line names it; null otherwise. */
+async function worktreeOf($: any, plan: string): Promise<{ mainRoot: string; worktree: string } | null> {
+  const here = await currentRoot($)
+  const mainRoot = await mainRootOf($, here)
+  const main = await $.fs.read(`${mainRoot}/${plan}`).then((text: string) => parsePlan(text)).catch(() => null)
+  if (main === null || main.worktree === null) return null
+  const worktree = worktreeFolder({ worktree: main.worktree }, mainRoot)
+  const isLive = await $.fs.read(`${worktree}/${plan}`).then(() => true).catch(() => false)
+  return isLive ? { mainRoot, worktree } : null
+}
+
+let agentsSeen: { at: number; list: unknown[] } | null = null
+/** `claude agents --json` of this session's profile, read again past `maxAgeMs`; null when it cannot be read. */
+async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null> {
+  const now = await $.clock.now()
+  if (agentsSeen !== null && now - agentsSeen.at < maxAgeMs) return agentsSeen.list
+  const profile = await profileOf($)
+  const ran = await $.process.run(['claude', 'agents', '--json'], { timeoutMs: AGENTS_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch(() => null)
+  let list: unknown = null
+  try {
+    list = ran?.exitCode === 0 ? JSON.parse(String(ran.stdout)) : null
+  } catch {
+    list = null
+  }
+  if (!Array.isArray(list)) return null
+  agentsSeen = { at: now, list }
+  return list
+}
+
+type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
+const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
+
+/**
+ * Starts the plan's background session in its worktree (D1): `claude --bg` with
+ * the worktree as its folder, this session's mode never wider and its profile.
+ * Nothing starts outside a terminal session, from a background session, or
+ * while a session stands there.
+ */
+async function startBackground($: any, plan: string, worktree: string): Promise<Started> {
+  const mode = backgroundArgv({ piece: '', mode: await permissionMode($), plan })[5]!
+  const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree })
+  if (!isTerminal) return refused('this session has no terminal')
+  if (String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== '') return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
+  const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
+  if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
+  const profile = await profileOf($)
+  const argv = backgroundArgv({ piece: pieceName(plan), mode: await permissionMode($), plan: `${worktree}/${plan}` })
+  const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
+  const id = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran?.stdout ?? ''))?.[1] ?? null
+  if (ran?.exitCode === 0 && id !== null) {
+    agentsSeen = null
+    return { isStarted: true, id, why: null, mode, worktree }
+  }
+  return refused(firstLine(ran?.stderr) || firstLine(ran?.stdout) || `claude --bg ended with ${ran?.exitCode ?? 'no exit code'}`)
+}
+
+/** What the owner reads of a start: the session, where its run shows, how to see and stop it; or why nothing started. */
+const startedWords = (started: Started): string =>
+  started.isStarted
+    ? `Background session ${started.id} started in ${started.worktree}, in ${started.mode} mode: its run shows in the Plans card; claude attach ${started.id} shows it, claude stop ${started.id} stops it.`
+    : `Background session not started: ${started.why}.`
+
+/** At the Stop of a turn whose pick left a start (D1, D2): what holds it once, the words the model goes on with; null when the worktree is not made. */
+async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: string }): Promise<string | null> {
+  const place = await worktreeOf($, start.plan)
+  if (place === null) return null
+  if (start.kind === 'move') return moveIn($, place.worktree, start.plan)
+  const started = await startBackground($, start.plan, place.worktree)
+  const profile = await profileOf($)
+  if (started.isStarted) {
+    const named = profile === null ? '' : ` claude attach and claude stop need this session's profile, ${slash(profile)}, set as CLAUDE_CONFIG_DIR.`
+    return `dforge: ${startedWords(started)}${named} Tell the owner so in a few lines, and give no line to paste.`
+  }
+  if (started.id !== null) return `dforge: nothing was started: ${started.why}. Tell the owner so: claude attach ${started.id} shows it.`
+  return backgroundSaid($, start.plan, `dforge: the background session did not start: ${started.why}. Give the owner the line that starts it: end your message with`)
+}
+
+/** New worktree (D2): this session moves into it and asks Build there; when the move fails, the line to open Claude there. */
+async function moveIn($: any, worktree: string, plan: string): Promise<string> {
+  const called = await $.tool.call({ tool: 'EnterWorktree', path: worktree }).catch((error: unknown) => ({ isError: true, text: String((error as Error)?.message ?? error) }))
+  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
+  const why = firstLine(called?.text ?? called?.result ?? called?.deny) || 'the move was refused'
+  return `dforge: this session could not move into ${worktree} (${why}). End your message with this line, last and alone in backticks: cd '${worktree}'; claude 'Ask how ${worktree}/${plan} is built (dforge:planning §5).'`
+}
+
+/** `/dforge:cockpit run <plan>` in a main checkout for a plan one of its worktrees builds (D1): its background session starts; null for any other plan. */
+async function backgroundRun($: any, written: string): Promise<string | null> {
+  const here = await currentRoot($)
+  const mainRoot = await mainRootOf($, here)
+  const found = planPathAt(written, here)
+  if (found === null || folderKey(here) !== folderKey(mainRoot)) return null
+  const place = await worktreeOf($, found.plan)
+  if (place === null || (found.folder !== null && folderKey(found.folder) !== folderKey(place.worktree))) return null
+  const started = await startBackground($, found.plan, place.worktree)
+  await readWorktree($, true).catch(() => undefined)
+  return started.isStarted ? startedWords(started) : `Auto run not started: ${started.why}.`
+}
+
+/** Run in background (WT1e, UX-3): the same start for the shown plan; its answer stands in place of the button. */
+async function pressBackground($: any): Promise<void> {
+  const shown = (await read($, snapshotAtom))?.shown ?? null
+  if (shown === null) return
+  const place = await worktreeOf($, shown.path)
+  const words = place === null ? `Background session not started: ${shown.path} has no worktree here.` : startedWords(await startBackground($, shown.path, place.worktree))
+  const before = await read($, worktreeAtom)
+  await update($, worktreeAtom, () => ({ path: shown.path, view: before?.path === shown.path ? before.view : null, said: words }))
+  await readWorktree($, true).catch(() => undefined)
+}
+
+let worktreeReadAt = 0
+/**
+ * The main checkout's reading of a plan a worktree builds (D3): its report
+ * from the live copy, else the run's record of that worktree with the session
+ * there, a session with no run yet, or none. Read each REPO_MS at most; the
+ * sessions each LIST_MS.
+ */
+async function readWorktree($: any, isForced = false): Promise<void> {
+  const now = await $.clock.now()
+  if (!isForced && now - worktreeReadAt < REPO_MS) return
+  worktreeReadAt = now
+  const shown = (await read($, snapshotAtom))?.shown ?? null
+  const plan = shown?.plan ?? null
+  const before = await read($, worktreeAtom)
+  let value: CockpitWorktree | null = null
+  if (shown !== null && plan !== null && shown.stands === 'elsewhere' && plan.worktree !== null && plan.branch !== null) {
+    const folder = worktreeFolder({ worktree: plan.worktree }, await mainRootOf($, await currentRoot($)))
+    const said = before?.path === shown.path ? before.said : null
+    const text = await $.fs.read(`${folder}/${placeOf(shown.path).report}`).catch(() => null)
+    const report = text === null ? null : parseReport(text)
+    let view: WorktreeView
+    if (isReadable(report)) view = { kind: 'report', summary: reportSummary(report as any) }
+    else {
+      const list = await agentsListed($, LIST_MS)
+      const sessions = sessionsIn(list ?? [], folder)
+      const one = sessions.find(session => session.kind === 'background') ?? sessions[0]
+      const record = await readRun($, folder).catch(() => null)
+      view = one === undefined ? { kind: 'none', said } : record !== null ? { kind: 'run', record, id: one.id, now: 0 } : { kind: 'session', id: one.id }
+    }
+    // A start's answer stands until the worktree shows a session, a run or a report.
+    value = { path: shown.path, view, said: view.kind === 'none' ? said : null }
+  }
+  if (!same(before, value)) await update($, worktreeAtom, () => value)
+}
+
+/** A worktree's view as Plans draws it: the minute for a run's countdown. */
+const worktreeShown = (view: WorktreeView | null, minute: number): WorktreeView | null => (view?.kind === 'run' ? { ...view, now: minute } : view)
 
 /** Auto run, Go on and `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
 const askRun = ($: any): Promise<string> => askForRun($).catch(() => `Auto run not started: ${STORE_BUSY}`)
@@ -5028,7 +5191,12 @@ export const register: Register = on => {
     // Another hook that holds the turn brings its end here again.
     if (stopped.block !== undefined) return stopped
     const block = await holdEnd($, e.last_assistant_message ?? '').catch(() => null)
-    return block === null ? stopped : { ...stopped, block }
+    if (block !== null) return { ...stopped, block }
+    // A Background or New worktree pick of this turn: once, whatever it says (D1, D2).
+    const start = pendingStart
+    pendingStart = null
+    const said = start === null ? null : await startAtStop($, start).catch(() => null)
+    return said === null ? stopped : { ...stopped, block: said }
   }).catch(($, e, next) => next(e))
 
   // A main turn that failed: its error, heard before its turn.complete (plan 2026-12-18-2202-cockpit-run-stops, Phase 1, c8). A sub-agent's is not the run's (D8).
@@ -5138,6 +5306,8 @@ export const register: Register = on => {
         return { ...called, context: [...(called.context ?? []), OTHERS_CONTEXT] }
       }
       const isElsewhere = found?.isWorktree === true
+      // The cockpit starts the background session, or moves this session into the new worktree, when this turn ends (D1, D2).
+      pendingStart = background !== null ? { kind: 'background', plan: background } : isElsewhere ? { kind: 'move', plan: found!.plan } : null
       const picked = isElsewhere ? null : found
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true }
       const missed = missedPick(e, called.result)
@@ -5145,8 +5315,8 @@ export const register: Register = on => {
       // A pick in plan mode or dontAsk waits for the mode first (D5), whatever the checkout holds.
       const mode = picked?.pick === 'auto' ? await permissionMode($) : undefined
       const waits = modeRefusal(mode) === null ? null : modeContext(mode!)
-      // Background starts nothing here either: the model gets the line the owner runs (plan 2026-12-19-1336-parallel-bg-sessions, D2-D4).
-      const said = background !== null ? await backgroundSaid($, background) : isElsewhere ? ELSEWHERE_CONTEXT : picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
+      // Background starts nothing in this session: the cockpit starts it at the turn's end (plan 2026-12-21-2012-worktrees, D1).
+      const said = background !== null ? BACKGROUND_CONTEXT : isElsewhere ? ELSEWHERE_CONTEXT : picked !== null ? (waits ?? ((await holdsOld($, picked).catch(() => false)) ? OLD_CONTEXT : PICKED[picked.pick])) : missed !== null ? MISSED_CONTEXT : null
       if (said !== null) return { ...called, context: [...(called.context ?? []), said] }
     }
     return called
@@ -5183,6 +5353,9 @@ export const register: Register = on => {
     if (args === 'stop') return { text: await stopRun($) }
     if (args === 'resume') return { text: await askResume($).catch(() => `Not resumed: ${STORE_BUSY}`) }
     const written = runPlanOf(args)
+    // A plan a worktree of this main checkout builds, and no session there: its background session starts (D1).
+    const inBackground = typeof written === 'string' ? await backgroundRun($, written).catch(() => null) : null
+    if (inBackground !== null) return { text: inBackground }
     const planned = typeof written === 'string' ? await planHere($, written) : null
     if (planned !== null && planned.folder !== null) return { text: `Auto run not started: ${elsewhereWords(written!, planned.folder)}` }
     if (planned !== null) return { text: await runPlanned($, planned.plan).catch(() => `Auto run not started: ${STORE_BUSY}`) }
@@ -5275,7 +5448,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -5299,6 +5472,7 @@ export const register: Register = on => {
       read($, pageAtom),
       read($, planAtom),
       read($, handAtom),
+      read($, worktreeAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -5351,6 +5525,7 @@ export const register: Register = on => {
                   isCollapsed: options.collapsed.includes('plans'),
                   isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
                   stands: shown.stands,
+                  worktree: worktree?.path === shown.path ? worktreeShown(worktree.view, minute) : null,
                   noteEnd,
                   others,
                   next,
@@ -5392,7 +5567,7 @@ export const register: Register = on => {
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })

@@ -1181,7 +1181,7 @@ test('D4: the words of a taken note, and the claims that are old', () => {
 // ---- Plan 2026-12-20-1946-cockpit-bugs ----
 
 test('background: the words are given: the cockpit\'s line under planning carries the description it checks for (D9)', () => {
-  assert.ok(PLANNING_LINE.startsWith('The dforge cockpit is on in this session: it carries out `Auto run` and `New session`.'));
+  assert.ok(PLANNING_LINE.startsWith("The dforge cockpit is on in this session: it carries out `Auto run` and `New session`, and when the turn that made a worktree ends it starts `Background`'s session there or moves this session into a `New worktree`."));
   // Asked as the line says, the dialog passes the first time.
   const description = /`Background`[^"]*"([^"]+)"/.exec(PLANNING_LINE)?.[1];
   assert.equal(checkQuestion(whereAlone(PLACES3, WHERE_Q, description), FACTS), null);

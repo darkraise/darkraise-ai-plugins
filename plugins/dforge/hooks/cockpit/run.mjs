@@ -448,7 +448,7 @@ export const BACKGROUND_WHY =
   "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
 
 /** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
-export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
+export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`, and when the turn that made a worktree ends it starts \`Background\`'s session there or moves this session into a \`New worktree\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
 
 const isBackground = option => labelOf(option?.label ?? '') === 'Background' && String(option?.description ?? '').replace(/\s+/g, ' ').trim() === BACKGROUND_WHY;
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
@@ -529,18 +529,18 @@ const BACKGROUND_SAID =
  * What the model reads after a Background pick (D2, D4): the line that starts the plan's background session in its
  * worktree, the same in both shells; one line per shell where this session's profile is named, or a quote needs it.
  */
-export function backgroundWords({ mainRoot, plan, mode, profile }) {
+export function backgroundWords({ mainRoot, plan, mode, profile }, said = BACKGROUND_SAID) {
   const piece = pieceOf(plan);
   const worktree = `${slashed(mainRoot)}/.claude/worktrees/${piece}`;
   // The plan's whole path: a `cd` that failed starts nothing in another folder (plan 2026-12-20-1946-cockpit-bugs, D10).
   const [, bg, name, , flag, wide, prompt] = backgroundArgv({ piece, mode, plan: `${worktree}/${plan}` });
   const rest = quote => `${bg} ${name} ${quote(piece)} ${flag} ${wide} ${quote(prompt)}`;
   const dir = profile ? slashed(profile) : null;
-  if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
-  const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
+  if (dir === null && !worktree.includes("'")) return `${said} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
+  const named = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
   const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest(bashQuoted)}`;
   const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest(psQuoted)}`;
-  return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
+  return `${said} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${named}.\n${bash}\n${ps}`;
 }
 
 /**
