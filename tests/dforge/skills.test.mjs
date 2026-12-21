@@ -359,7 +359,8 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
-  assert.match(closing, /When Git ignores its folder they stay until the copy of step 3/);
+  // Phase 5's pr drive (plan 2026-12-21-2012-worktrees): the Worktree and Branch lines go at step 1, so the main checkout sees a pull request (D3); only the Landing line waits for the copy.
+  assert.match(closing, /When Git ignores its folder the Landing line stays until the copy of step 3/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
   assert.match(closing, /`pull request, before the push` \(step 1, then/);
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
@@ -383,7 +384,7 @@ test('asked 1: Where first, a line to start there', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
   assert.ok(making.includes("`cd '<the worktree's absolute path>'; claude 'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`"));
   assert.ok(making.includes("`Ask how <the plan's path> is built (dforge:planning §5).`"), 'the folder and the prompt on another host');
-  assert.match(making, /the same in PowerShell and bash/);
+  assert.match(making, /in either shell/);
   assert.match(making, /the last line of your message, alone, in backticks/i);
   assert.doesNotMatch(read('skills/planning/worktree.md'), /EnterWorktree|ExitWorktree/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
@@ -394,7 +395,7 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
   // Verify review F1: the four landings D4 names, and the line a pull request's second Close takes.
   for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
-  inOrder(closing, ['`pull request, before the push` (step 1, then the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
+  inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
   assert.match(closing, /the branch the Log says it was made from, or for a stacked part the default branch, the merge/);
   const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
@@ -428,16 +429,17 @@ test('asked 1: Background', async () => {
   inOrder(background, [
     '1. **A part waits for its parents.**', '`Depends on`', "its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout", 'gets no worktree',
     '2. **The worktree.**', '"Make it", steps 1-4',
-    '3. **The message.**', 'built in the background once the line runs', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
-    "4. **The cockpit's line, last.**", 'bash, then PowerShell',
+    '3. **The message.**', 'one line that the worktree is made', "The message comes after the cockpit's words", 'built in the background', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', "or the cockpit's Remove of its worktree once the plan has landed, which stops it first", "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
+    "4. **The cockpit's line, last.**", 'Only when its words give it', 'bash, then PowerShell',
   ]);
-  assert.match(background, /this session starts nothing/);
+  assert.match(background, /The cockpit starts it when the turn that made the worktree ends, and tells you what to say; this session starts nothing/);
   assert.match(background, /`Background` has the description that the cockpit's line under dforge:planning gives, word for word/);
   // The description the cockpit gives word for word says what the session asks no more.
   assert.match(BACKGROUND_WHY, /with no more questions/);
   assert.ok(flatText('skills/planning/parts.md').includes("Its report is its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout."));
   const step5 = flatText('skills/planning/worktree.md').split('## Close it')[0].split('5. ')[1];
-  assert.match(step5, /^The last line of your message, alone, in backticks: on `Background` background\.md's; on Claude Code `cd/);
+  // With the cockpit it moves this session in, or starts the background session, at the turn's end (plan 2026-12-21-2012-worktrees, D1, D2).
+  assert.match(step5, /^With the cockpit none: it moves this session in or starts the background one\. Else the last line of your message, alone, in backticks: on `Background` background\.md's; on Claude Code `cd/);
   const readme = flatText('README.md');
   for (const part of ['`Background`', 'background session', '`claude agents --json --cwd', '`claude attach <id>`', '`claude stop`', '`claude rm`', '`CLAUDE_CONFIG_DIR`', 'set as the lines set it', "one account's usage limits", '`/dforge:cockpit run <plan>`']) assert.ok(readme.includes(part), part);
   assert.match(readme, /the permission mode of the session that planned it, or `manual`/);
@@ -1532,4 +1534,22 @@ test('skills: what a resume reads (D11)', () => {
   assert.match(resume.replace(/\s+/g, ' '), /When the plan's `\*\*Branch:\*\*` line names this branch, leave work-folder\.md unread/);
   assert.match(flatText('skills/using-dforge/SKILL.md'), /When it names this branch, build\. Else, before the first change, take \[work-folder\.md\]/);
   assert.match(flatText('skills/handoff/reconcile.md'), /When the plan's `\*\*Branch:\*\*` line does not name this branch, take dforge:using-dforge's work-folder\.md/);
+});
+
+// Plan 2026-12-21-2012-worktrees, D4, D5 (asked 2, 3): a session in a worktree never moves itself or merges; the cockpit's press is the owner's word.
+test('worktrees: a session in the worktree never moves itself or merges; Merge, Pull request or Leave are pressed, and the press closes the plan', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1].split('1. ')[0];
+  assert.match(closing, /A session in the worktree never moves itself or merges: with the cockpit the owner presses Merge, Pull request or Leave, else it gives the line\./);
+  assert.ok(closing.includes("The prompt is their word: `**Closed:** <date> — landed on the owner's word`."));
+  assert.match(flatText('skills/verifying/SKILL.md'), /In a worktree never move or merge: with the cockpit have the owner press Merge, Pull request or Leave; else end with `cd '<the main checkout>'; claude 'Close/);
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /One in the worktree never moves or merges: the owner presses Merge, Pull request or Leave\./);
+  for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /EnterWorktree|ExitWorktree/, rel);
+});
+
+// Plan 2026-12-21-2012-worktrees, D7, D9 (asked 2): the Remove press is the owner's word, and the README names the presses and what they run.
+test('worktrees: Remove is the owner\'s word in Close it, and the README names every press and the commands the cockpit runs', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
+  const readme = flatText('README.md');
+  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -d dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
 });

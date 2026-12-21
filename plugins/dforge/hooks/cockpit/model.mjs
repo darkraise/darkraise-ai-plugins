@@ -57,7 +57,7 @@ function unfenced(rows) {
 const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `.
-const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'Worktree', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
 const FIELD_PATTERNS = [...FIELDS.values()];
 // Every label begins its line with - or *: any other line is read no further.
 const mayBeField = line => line[0] === '-' || line[0] === '*';
@@ -207,6 +207,12 @@ function parseWorktree(value) {
 function parseBranch(value) {
   const name = bare(value);
   return isPlaceholder(name) ? null : name;
+}
+
+// Where a plan built in a worktree landed (worktree.md, "Close it"); null before.
+function parseLanded(value) {
+  const text = bare(value).trim();
+  return isPlaceholder(text) ? null : text;
 }
 
 const DONE = '(done)';
@@ -371,6 +377,7 @@ export function readPlan(text) {
     closed: dated(fieldOf('Closed')),
     worktree: parseWorktree(fieldOf('Worktree')),
     branch: parseBranch(fieldOf('Branch')),
+    landed: parseLanded(fieldOf('Landed')),
     phases,
     marked: isMarked(phases),
     sessions,
@@ -812,9 +819,49 @@ export function reportSummary(report) {
  */
 export function isClosed(plan, report) {
   if (plan.closed !== null) return true;
+  // A plan in a worktree stays open until it lands: Close takes its Worktree line out (plan 2026-12-21-2012-worktrees, D3).
+  return plan.worktree === null && isClean(plan, report);
+}
+
+function isClean(plan, report) {
   if (report === null || 'error' in report) return false;
   const { finished, gatesPass, gatesTotal } = reportSummary(report);
   return finished && report.unread.length === 0 && asksWithoutRow(plan.askNumbers, report).length === 0 && hasGates(report) && gatesPass === gatesTotal;
+}
+
+/** Whether a plan's work is over: closed, or its report clean, a Worktree line or not (D3): a run's record and line go then. */
+export const isOver = (plan, report) => plan.closed !== null || isClean(plan, report);
+
+/**
+ * What a plan built in a worktree offers for its landing (D3, D4): 'land' for
+ * Merge and Pull request, 'pull request' while one is open and not merged,
+ * null for none. `main` is the main checkout's copy, `live` the worktree's,
+ * `report` the live copy's; `track` is trackFrom's of `dforge/<piece>`. A
+ * pull request is open when the live copy lost its Worktree line, the main
+ * copy has it, and the branch is pushed: an upstream it is not ahead of, or
+ * one the remote deleted. Read from the files and git, so every profile sees the same.
+ */
+export function landingState(main, live, report, track) {
+  if (main === null || live === null || main.worktree === null || main.landed !== null) return null;
+  if (report === null || 'error' in report) return null;
+  const isPushed = Boolean(track?.upstream) && (track.isGone || track.ahead === 0);
+  return live.worktree === null && isPushed ? 'pull request' : 'land';
+}
+
+/**
+ * The landed worktrees to remove (D7): each `.claude/worktrees/<piece>` of the
+ * main checkout, the first of `worktrees`, on `dforge/<piece>`, whose piece is
+ * in `landed`, the pieces whose plan here has a Landed line.
+ */
+export function toRemove(worktrees, landed) {
+  const [main, ...rest] = worktrees;
+  if (main === undefined) return [];
+  const pieces = new Set(landed);
+  return rest.flatMap(({ folder, branch }) => {
+    const piece = slashed(folder).split('/').pop();
+    const isOwn = folderKey(folder) === folderKey(`${slashed(main.folder)}/.claude/worktrees/${piece}`);
+    return isOwn && branch === `dforge/${piece}` && pieces.has(piece) ? [{ piece, folder: slashed(folder), branch }] : [];
+  });
 }
 
 /**

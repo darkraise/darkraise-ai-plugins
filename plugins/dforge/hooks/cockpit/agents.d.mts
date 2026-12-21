@@ -38,3 +38,6 @@ export function awayText(idleMs: number, isDialog: boolean): string
 export type Task = { type: string; description?: string; command?: string; server?: string; tool?: string }
 export function isWatch(task: Task): boolean
 export function watchText(watches: readonly Task[]): string | null
+/** A Claude session as claude agents --json lists it; `id` is its short id. */
+export type Listed = { id: string; sessionId: string; kind: string; status: string; cwd: string }
+export function sessionsIn(agentsJson: string | readonly unknown[], folder: string): Listed[]

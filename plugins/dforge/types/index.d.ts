@@ -15,6 +15,8 @@ export type Plan = {
   /** The folder it is built in, from the main checkout; null when that is the checkout itself. */
   worktree: string | null
   branch: string | null
+  /** Its Landed line's words: where a plan built in a worktree landed. */
+  landed: string | null
   /** `building`: the commit the phase's work started from, or true when its mark names none. */
   phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
   marked: boolean
@@ -341,6 +343,39 @@ export type CockpitAway = {
   isTold: boolean
 }
 
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. */
+/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
+export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
+
+/** A landed worktree in the main checkout's Repo, and where its removal stands (D7, D8); `shown`: the list the last press showed. */
+export type CockpitRemoval = {
+  piece: string
+  folder: string
+  branch: string
+  step:
+    | { kind: 'listed' }
+    | { kind: 'reading' }
+    | { kind: 'removing'; size?: number | null }
+    | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
+    | { kind: 'held'; session: string | null }
+    | { kind: 'failed'; words: string }
+    | { kind: 'kept' }
+  shown: CockpitSeen | null
+}
+
+export type CockpitWorktree = {
+  path: string
+  view:
+    | { kind: 'run'; record: CockpitRun; id: string; now: number }
+    | { kind: 'session'; id: string }
+    | { kind: 'none'; said?: string | null }
+    | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
+    | null
+  said: string | null
+  /** Land it (Merge, Pull request) or a pull request open (It is merged), and why the last press landed nothing (plan 2026-12-21-2012-worktrees, D3, D4). */
+  land?: { kind: 'land' | 'pull request'; refusal: string | null } | null
+}
+
 declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
@@ -374,6 +409,11 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      worktree: CockpitWorktree | null
+      /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
+      leave: { piece: string; refusal: string | null } | null
+      /** The landed worktrees Repo lists, and the removal each is in (D7). */
+      removals: CockpitRemoval[]
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */
