@@ -15,6 +15,8 @@ export type Plan = {
   worktree: string | null
   /** Where it is built; the line is written when the build starts. */
   branch: string | null
+  /** Its Landed line's words: where a plan built in a worktree landed. */
+  landed: string | null
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
@@ -71,6 +73,11 @@ export function reportProblems(report: GoodReport, askNumbers: readonly number[]
 export function hasGates(report: GoodReport): boolean
 export function reportSummary(report: GoodReport): ReportSummary
 export function isClosed(plan: Plan, report: Report | null): boolean
+export function isOver(plan: Plan, report: Report | null): boolean
+export type Track = { upstream: string | null; ahead: number; behind: number; isGone: boolean }
+export function landingState(main: Plan | null, live: Plan | null, report: Report | null, track: Track | null): 'land' | 'pull request' | null
+export type Removable = { piece: string; folder: string; branch: string }
+export function toRemove(worktrees: readonly { folder: string; branch: string | null }[], landed: Iterable<string>): Removable[]
 export function planOrder(plans: PlanEntry[]): string[]
 export function isInFlight(plan: Plan, report: Report | null, hasNote: boolean): boolean
 export const WORK_FOLDER: string

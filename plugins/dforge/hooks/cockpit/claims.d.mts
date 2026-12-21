@@ -7,3 +7,8 @@ export function claimText(session: string, at: number): string
 export function claimFrom(text: string): Claim | null
 export function claimWords(claim: Claim | null, now: number): string
 export function staleClaims(files: readonly { name: string; kind: string; mtimeMs: number }[], now: number): string[]
+export function mergeClaimName(mainRoot: string): string
+export const MERGE_STALE_MS: number
+export function isMergeStale(claim: Claim | null, now: number): boolean
+export function mergeClaimWords(claim: Claim, now?: number): string
+export function mergeTurnWords(claim: Claim, now?: number): string
