@@ -7,7 +7,7 @@ import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
@@ -4289,8 +4289,10 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   const here = await currentRoot($)
   const mainRoot = await mainRootOf($, here)
   const isInside = folderKey(here) !== folderKey(mainRoot)
-  if (!isInside && plan.worktree === null) return null
-  const folder = isInside ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
+  // The plan's own worktree: this one only when the plan stands here, never another worktree that carries a copy of it.
+  const stands = (await read($, snapshotAtom))?.shown?.stands ?? null
+  if (!(isInside && stands === 'here') && plan.worktree === null) return null
+  const folder = isInside && stands === 'here' ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
   const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
   if (why !== null) return why
   if (isInside) {
@@ -4349,17 +4351,25 @@ async function buildAt($: any, at: string): Promise<string | null> {
 
 /** The merge claim of the main checkout at `mainRoot`, in the claims' folder (D6). */
 const mergeFile = async ($: any, mainRoot: string): Promise<string> => `${await homeOf($)}/${CLAIMS_FOLDER}/${mergeClaimName(await realOf($, mainRoot))}`
-/** The merge claim a press was refused for: pressed again, it is taken all the same (decision 3). */
-let toldMerge: { file: string; session: string | null } | null = null
+/** The merge claim a press was refused for: pressed again while that claim stands, within its ten minutes, it is taken all the same (decision 3). */
+let toldMerge: { file: string; session: string | null; at: number } | null = null
+/** Whether `claim` in `file` is the one a press was refused for, told of within the claim's ten minutes. */
+const isToldOf = (file: string, claim: { session: string } | null, now: number): boolean =>
+  toldMerge !== null && toldMerge.file === file && toldMerge.session === (claim?.session ?? null) && now - toldMerge.at <= MERGE_STALE_MS
 
 /** Another session's merge claim, fresh, in the way of a press (WT2c); null when there is none or it was told of. */
 async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
   const file = await mergeFile($, mainRoot)
   const text = await $.fs.read(file).catch(() => null)
   const claim = text === null ? null : claimFrom(text)
-  if (claim === null || isMergeStale(claim, await $.clock.now()) || ownSessions.has(claim.session) || claim.session === (await $.session.id())) return null
-  if (toldMerge?.file === file && toldMerge.session === claim.session) return null
-  toldMerge = { file, session: claim.session }
+  const now = await $.clock.now()
+  if (claim === null || isMergeStale(claim, now) || ownSessions.has(claim.session) || claim.session === (await $.session.id())) {
+    // The claim told of has gone: a later one of the same session refuses anew.
+    if (toldMerge?.file === file) toldMerge = null
+    return null
+  }
+  if (isToldOf(file, claim, now)) return null
+  toldMerge = { file, session: claim.session, at: now }
   return mergeClaimWords(claim)
 }
 
@@ -4397,12 +4407,13 @@ async function takeMerge($: any): Promise<void> {
   const made = await $.fs.write(file, own, { ifVersion: 0 })
   if (made?.isSet) {
     mergeHeld = { file, version: made.version }
+    if (toldMerge?.file === file) toldMerge = null
     await tellWhere($)
     return
   }
   const { version } = await $.fs.stat(file)
   const claim = claimFrom(await $.fs.read(file))
-  const isTold = toldMerge !== null && toldMerge.file === file && toldMerge.session === (claim?.session ?? null)
+  const isTold = isToldOf(file, claim, now)
   if (claim !== null && !ownSessions.has(claim.session) && !isTold && !isMergeStale(claim, now)) {
     await tell($, mergeTurnWords(claim))
     return
@@ -4538,7 +4549,8 @@ async function sizeOf($: any, path: string, kind: string, size: number): Promise
 async function seeIn($: any, folder: string, branch: string): Promise<CockpitSeen> {
   const status = await $.vcs.status({ path: folder }).catch(() => null)
   const changes = Array.isArray(status?.changes) ? status.changes.map((one: any) => ({ path: String(one.path), state: String(one.state) })) : []
-  const ran = await gitAt($, folder, ['status', '--porcelain', '--ignored=matching', '--untracked-files=no'])
+  // Git refuses --ignored beside an untracked-files mode: only the `!!` lines are read.
+  const ran = await gitAt($, folder, ['status', '--porcelain', '--ignored=matching'])
   const tops = new Set<string>()
   for (const line of String(ran?.stdout ?? '').split(/\r?\n/)) if (line.startsWith('!! ')) tops.add(line.slice(3).replace(/^"|"$/g, '').split('/')[0]!)
   const entries = await $.fs.list(folder).catch(() => [])
