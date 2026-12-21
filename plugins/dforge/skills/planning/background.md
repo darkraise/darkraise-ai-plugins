@@ -25,7 +25,8 @@ dforge:planning gives, word for word: any other is sent back.
      checkout>'`;
    - answer it, or go on after a stop with `a`, in `claude attach <its id>`;
      there too the owner sees why one sits idle with no run;
-   - it stays until `claude stop <its id>`: dforge stops and removes none;
+   - it stays until `claude stop <its id>`, or the cockpit's Remove of its
+     worktree once the plan has landed, which stops it first;
    - the runs share one account's limits;
    - in `manual` it waits at each prompt until answered in `claude attach`:
      say so, and that the mode in the line may be changed;

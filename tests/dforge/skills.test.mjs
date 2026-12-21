@@ -359,7 +359,8 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
-  assert.match(closing, /When Git ignores its folder they stay until the copy of step 3/);
+  // Phase 5's pr drive (plan 2026-12-21-2012-worktrees): the Worktree and Branch lines go at step 1, so the main checkout sees a pull request (D3); only the Landing line waits for the copy.
+  assert.match(closing, /When Git ignores its folder the Landing line stays until the copy of step 3/);
   assert.match(closing, /those alone that the branch brings \(`git diff --name-only HEAD\.\.\.dforge\/<piece>`\)/);
   assert.match(closing, /`pull request, before the push` \(step 1, then/);
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
@@ -394,7 +395,7 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
   // Verify review F1: the four landings D4 names, and the line a pull request's second Close takes.
   for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
-  inOrder(closing, ['`pull request, before the push` (step 1, then the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
+  inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
   assert.match(closing, /the branch the Log says it was made from, or for a stacked part the default branch, the merge/);
   const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
@@ -428,7 +429,7 @@ test('asked 1: Background', async () => {
   inOrder(background, [
     '1. **A part waits for its parents.**', '`Depends on`', "its `verify.md` in its live folder: the worktree its main-checkout copy names in `**Worktree:**` while it has one, else the main checkout", 'gets no worktree',
     '2. **The worktree.**', '"Make it", steps 1-4',
-    '3. **The message.**', 'one line that the worktree is made', "The message comes after the cockpit's words", 'built in the background', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', 'dforge stops and removes none', "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
+    '3. **The message.**', 'one line that the worktree is made', "The message comes after the cockpit's words", 'built in the background', 'a plain `claude` may start another', '`claude agents`, `claude attach` and `claude stop` too need that profile, set as the lines set it', "`claude agents --json --cwd '<the main checkout>'`", '`a`', '`claude attach <its id>`', 'idle with no run', '`claude stop <its id>`', "or the cockpit's Remove of its worktree once the plan has landed, which stops it first", "one account's limits", '`manual`', "`Plan <the design's path> part <n> with dforge:planning.`",
     "4. **The cockpit's line, last.**", 'Only when its words give it', 'bash, then PowerShell',
   ]);
   assert.match(background, /The cockpit starts it when the turn that made the worktree ends, and tells you what to say; this session starts nothing/);

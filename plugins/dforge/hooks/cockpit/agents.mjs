@@ -407,7 +407,9 @@ const isUnder = (path, folder) => {
 /**
  * The Claude sessions of `claude agents --json`, its text or its list, that
  * stand in `folder` or under it (plan 2026-12-21-2012-worktrees): `id` is the
- * short one that claude attach and claude stop take. Only this profile's are listed.
+ * short one that claude attach and claude stop take: a background session's
+ * own `id`, which outlives its conversation (each clear gives a new
+ * sessionId), else the first eight of `sessionId`. Only this profile's are listed.
  */
 export function sessionsIn(agentsJson, folder) {
   let list = agentsJson;
@@ -421,5 +423,5 @@ export function sessionsIn(agentsJson, folder) {
   if (!Array.isArray(list)) return [];
   return list
     .filter(one => typeof one?.cwd === 'string' && typeof one.sessionId === 'string' && isUnder(one.cwd, folder))
-    .map(one => ({ id: one.sessionId.slice(0, 8), sessionId: one.sessionId, kind: String(one.kind ?? ''), status: String(one.status ?? ''), cwd: one.cwd }));
+    .map(one => ({ id: typeof one.id === 'string' && one.id !== '' ? one.id : one.sessionId.slice(0, 8), sessionId: one.sessionId, kind: String(one.kind ?? ''), status: String(one.status ?? ''), cwd: one.cwd }));
 }

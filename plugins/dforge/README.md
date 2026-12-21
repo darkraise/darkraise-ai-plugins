@@ -96,7 +96,8 @@ main checkout (press again to land all the same). Otherwise a session in the
 worktree first goes back to the main checkout, and `Close <the plan in the
 worktree>: merge.` (or `pull request, before the push.`) goes into the
 conversation, cleared first only when its context is over 75% of the handoff
-budget. Once the pull request is pushed, Plans shows `[ It is merged ]`, which
+budget. The pull request's Close pushes `dforge/<name>` with `-u`; you open the
+pull request. Once the branch is pushed, Plans shows `[ It is merged ]`, which
 sends `… pull request, merged.` after you merge it on the remote. One session at a
 time lands into a main checkout: it holds a claim under
 `~/.darkraise/dforge/claims/` during its turns only, and one stamped over ten
@@ -113,7 +114,8 @@ second press, `Remove`, or `Force remove` when untracked or changed files would
 go, reads it all again and removes nothing if anything changed. Then the cockpit
 runs `claude stop <id>` for each background session there, moves the folder
 aside and back with `git worktree move` to see that nothing holds it (on Windows
-only: elsewhere a terminal standing in it is not seen), then `git worktree remove
+only: elsewhere a terminal standing in it is not seen; after a stop it tries for
+ten seconds while the session lets go), then `git worktree remove
 <folder>`, with `--force` only for Force remove, and `git branch -d
 dforge/<name>`. A branch `-d` refuses stays: `-D` is yours.
 

@@ -516,6 +516,17 @@ export function backgroundPick(input, result) {
   return questionPlan(input);
 }
 
+/**
+ * The plan a pick of New worktree in a Where question is for (D2), Where asked
+ * alone as dforge:planning §5 asks it: this session moves in at the turn's
+ * end. Null for any other answer.
+ */
+export function worktreePick(input, result) {
+  const where = input?.questions?.find(one => one.header === 'Where');
+  if (where === undefined || !isAnswered(result) || labelOf(result.answers[where.question] ?? '') !== 'New worktree') return null;
+  return questionPlan(input);
+}
+
 // The modes a background session's line takes as they are; any other, or none, is manual: never wider than this session's (D3).
 const LINE_MODES = new Set(['acceptEdits', 'auto', 'bypassPermissions']);
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');

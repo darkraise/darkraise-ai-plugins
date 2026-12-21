@@ -7,7 +7,7 @@ import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, mergeClaimName, mergeClaimWords, mergeTurnWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
@@ -17,7 +17,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -4364,7 +4364,7 @@ async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
 }
 
 /** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6). */
-let closing: { mainRoot: string; main: string } | null = null
+let closing: { mainRoot: string; main: string; isTold: boolean } | null = null
 /** The merge claim this turn holds, and the version it stands at. */
 let mergeHeld: { file: string; version: number } | null = null
 
@@ -4376,7 +4376,7 @@ async function heardClose($: any, text: string): Promise<void> {
   const mainRoot = await mainRootOf($, here)
   const at = close.plan.indexOf('/docs/dforge/')
   if (at === -1 || folderKey(here) !== folderKey(mainRoot)) return
-  closing = { mainRoot, main: `${mainRoot}/${close.plan.slice(at + 1)}` }
+  closing = { mainRoot, main: `${mainRoot}/${close.plan.slice(at + 1)}`, isTold: false }
 }
 
 /** Whether the closing's plan has landed: its main copy has its Landed line. */
@@ -4397,6 +4397,7 @@ async function takeMerge($: any): Promise<void> {
   const made = await $.fs.write(file, own, { ifVersion: 0 })
   if (made?.isSet) {
     mergeHeld = { file, version: made.version }
+    await tellWhere($)
     return
   }
   const { version } = await $.fs.stat(file)
@@ -4410,6 +4411,14 @@ async function takeMerge($: any): Promise<void> {
   if (!over?.isSet) return
   mergeHeld = { file, version: over.version }
   toldMerge = null
+  await tellWhere($)
+}
+
+/** Once a Close: where this session stands, whatever folder a cd left its shell in (phase 5's pr drive). */
+async function tellWhere($: any): Promise<void> {
+  if (closing === null || closing.isTold) return
+  closing = { ...closing, isTold: true }
+  await tell($, closeWhereWords(closing.mainRoot))
 }
 
 /** At each later step of that turn the claim is stamped anew. */
@@ -4432,6 +4441,9 @@ async function giveMerge($: any): Promise<void> {
 const REMOVE_LABELS = ['Remove', 'Force remove', 'Keep it', 'Retry', 'OK']
 const STOP_MS = 30_000
 const REMOVE_MS = 10 * 60_000
+/** The hold check's tries after a background session there was stopped, and the pause between them. */
+const HOLD_TRIES = 10
+const HOLD_PAUSE_MS = 1000
 const GIT_MS = 30_000
 /** Ignored files counted under one entry before it reads "over". */
 const IGNORED_FILES = 20_000
@@ -4585,7 +4597,12 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
   const main = slash(dirOf(dirOf(dirOf(folder))))
   // Renamed there and back: a process standing in the folder refuses it on Windows, and git would half remove it (D8).
   const aside = `${folder}${CHECK_SUFFIX}`
-  if ((await gitAt($, main, ['worktree', 'move', folder, aside]))?.exitCode !== 0) return void (await step({ kind: 'held', session: null }))
+  // A session just stopped lets go of the folder a few seconds later (phase 5's bg drive): ten tries, a second apart.
+  let tries = now.sessions.length === 0 ? 1 : HOLD_TRIES
+  while ((await gitAt($, main, ['worktree', 'move', folder, aside]))?.exitCode !== 0) {
+    if ((tries -= 1) === 0) return void (await step({ kind: 'held', session: null }))
+    await $.clock.sleep(HOLD_PAUSE_MS)
+  }
   if ((await gitAt($, main, ['worktree', 'move', aside, folder]))?.exitCode !== 0) return void (await step({ kind: 'failed', words: `the folder is now at ${aside}, and nothing else ran.` }))
   const removed = await gitAt($, main, ['worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
   if (removed?.exitCode === null || removed?.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
@@ -5708,15 +5725,17 @@ export const register: Register = on => {
     if (isMain && called.deny === undefined && !called.isError) {
       const found = startPick(e, called.result)
       const background = backgroundPick(e, called.result)
-      const folder = found === null && background === null ? null : await otherFolder($, e)
+      // New worktree in Where asked alone, as dforge:planning §5 asks it (plan 2026-12-21-2012-worktrees, D2; phase 5's nw drive).
+      const moved = found === null ? worktreePick(e, called.result) : null
+      const folder = found === null && background === null && moved === null ? null : await otherFolder($, e)
       if (folder !== null) {
-        const what = found === null ? 'Background session' : found.pick === 'auto' ? 'Auto run' : 'New session'
-        say($, `${what} not started: ${elsewhereWords(`${folder}/${found?.plan ?? background}`, folder)}`)
+        const what = found !== null ? (found.pick === 'auto' ? 'Auto run' : 'New session') : background !== null ? 'Background session' : 'New worktree'
+        say($, `${what} not started: ${elsewhereWords(`${folder}/${found?.plan ?? background ?? moved}`, folder)}`)
         return { ...called, context: [...(called.context ?? []), OTHERS_CONTEXT] }
       }
-      const isElsewhere = found?.isWorktree === true
+      const isElsewhere = found?.isWorktree === true || moved !== null
       // The cockpit starts the background session, or moves this session into the new worktree, when this turn ends (D1, D2).
-      pendingStart = background !== null ? { kind: 'background', plan: background } : isElsewhere ? { kind: 'move', plan: found!.plan } : null
+      pendingStart = background !== null ? { kind: 'background', plan: background } : isElsewhere ? { kind: 'move', plan: found?.plan ?? moved! } : null
       const picked = isElsewhere ? null : found
       if (picked !== null) wish = { kind: picked.pick === 'auto' ? 'start' : 'new', plan: picked.plan, isPicked: true }
       const missed = missedPick(e, called.result)

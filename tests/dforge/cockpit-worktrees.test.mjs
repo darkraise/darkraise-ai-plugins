@@ -146,6 +146,15 @@ test('sessionsIn: the sessions that stand in a folder, in both spellings', () =>
   assert.deepEqual(sessionsIn(JSON.parse(json), 'C:/src/orders').length, 5 - 1, 'a parsed list too; one without a cwd is nowhere');
 });
 
+test('sessionsIn: a background session goes by the short id claude agents gives it, which outlives its conversation (phase 5, bg drive)', () => {
+  // Claude Code 2.1.353: a background session's `id` is what claude --bg printed; its sessionId is the conversation's, new after each clear.
+  const json = JSON.stringify([
+    { pid: 3196, id: '49fea3d9', cwd: 'C:\\src\\orders\\.claude\\worktrees\\export-csv', kind: 'background', sessionId: 'ee4c40a0-05df-4eb7-aa4f-c22936124be2', status: 'busy', state: 'working' },
+    { pid: 2, cwd: 'C:/src/orders/.claude/worktrees/export-csv', kind: 'interactive', sessionId: '1a2b3c4d-aaaa-bbbb-cccc-dddddddddddd', status: 'idle' },
+  ]);
+  assert.deepEqual(sessionsIn(json, 'C:/src/orders/.claude/worktrees/export-csv').map(one => one.id), ['49fea3d9', '1a2b3c4d']);
+});
+
 test('sizeText', () => {
   assert.equal(sizeText(0), '0 B');
   assert.equal(sizeText(512), '512 B');
