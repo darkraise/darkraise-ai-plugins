@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRepo, CockpitRun, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting } from '../../types'
-import { accountFrom, modelName } from './account.mjs'
+import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
@@ -15,7 +15,8 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
-import { repoFrom } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
+import type { FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
@@ -37,7 +38,7 @@ import type { AutoRun, NextStep, NoteEnd } from './view.mjs'
 // the session's own commands that still run, and stops those nobody names.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
-type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
+type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
@@ -171,7 +172,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 async function loadOptions($: any): Promise<CockpitOptions> {
   const stored: Record<string, unknown> = {}
-  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget']) stored[key] = await $.store.get(key)
+  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'fetch']) stored[key] = await $.store.get(key)
   const options = optionsFrom(stored) as CockpitOptions
   await update($, optionsAtom, () => options)
   return options
@@ -623,18 +624,17 @@ async function readAccount($: any): Promise<void> {
 }
 
 // The session's model, and the effort the last step sent while that model
-// holds, else the effort setting.
+// holds, else the one the settings keep for the model, else the top-level one (D1).
 async function readEngine($: any): Promise<void> {
   let model: string | null = null
-  let effort: string | null = null
+  let effort: string | number | null = null
   try {
     model = (await $.session.model()) || null
   } catch {
     // The first request names it.
   }
   try {
-    const level = ((await $.settings.read()) as { effortLevel?: unknown }).effortLevel
-    effort = typeof level === 'string' ? level : null
+    effort = startEffort(await $.settings.read(), model)
   } catch {
     // The first request names it.
   }
@@ -674,12 +674,139 @@ async function readVersion($: any): Promise<void> {
 
 const isUnknown = (answer: any) => answer !== null && typeof answer === 'object' && typeof answer.unknown === 'string'
 
-// The repository as the engine reads it: no process. A failed read keeps the last reading, stale.
-function readRepo($: any): Promise<void> {
+/** How long git's answer on the upstream holds while nothing it reads has changed (D3). */
+const TRACK_MS = 60_000
+// The upstream's reading, what it was read for and when (D3): git runs again only when that changes.
+let trackKept: { sign: string; at: number; track: Track | null } | null = null
+// The common git folder of each root, as its .git says: a checkout's layout holds.
+const commons = new Map<string, string | null>()
+// The linked worktrees of a common folder, listed again only when its worktrees folder changed, or on open and Refresh: a list each read would cost D24's idle minute.
+let worktreesKept: { common: string; mtimeMs: number | null; names: string[] } | null = null
+
+// Whether Repo is shown and unfolded: only then does the cockpit run git or read the fetch times (D3).
+async function isRepoOpen($: any): Promise<boolean> {
+  const { hidden, collapsed } = await read($, optionsAtom)
+  return !hidden.includes('repo') && !collapsed.includes('repo')
+}
+
+/** The common git folder of the checkout at `at`: its .git folder, or what a linked worktree's .git file and commondir name (D4). */
+async function commonOf($: any, at: string): Promise<string | null> {
+  if (commons.has(at)) return commons.get(at)!
+  const kind = (await $.fs.stat(`${at}/.git`).catch(() => null))?.kind
+  const text = kind === 'file' ? await $.fs.read(`${at}/.git`).catch(() => '') : null
+  const gitdir = gitDirOf(text, at)
+  const commondir = gitdir !== null && kind === 'file' ? await $.fs.read(`${gitdir}/commondir`).catch(() => null) : null
+  const common = gitdir === null ? null : fetchHeadPaths({ gitdir, commondir, worktrees: [] }).common
+  commons.set(at, common)
+  return common
+}
+
+/** The size and time of every FETCH_HEAD of the repository, null for one not there (D4). */
+async function fetchHeads($: any, at: string, isForced: boolean): Promise<FileStat[]> {
+  const common = await commonOf($, at)
+  if (common === null) return []
+  const mtimeMs = await $.fs.stat(`${common}/worktrees`).then((one: any) => Number(one.mtimeMs), () => null)
+  if (isForced || worktreesKept === null || worktreesKept.common !== common || worktreesKept.mtimeMs !== mtimeMs) {
+    const listed = await $.fs.list(`${common}/worktrees`).catch(() => [])
+    worktreesKept = { common, mtimeMs, names: (Array.isArray(listed) ? listed : []).filter((one: any) => one?.kind === 'dir').map((one: any) => String(one.name)) }
+  }
+  const { paths } = fetchHeadPaths({ gitdir: common, commondir: null, worktrees: worktreesKept.names })
+  return Promise.all(paths.map(path => $.fs.stat(path).then((one: any) => ({ mtimeMs: Number(one.mtimeMs), size: Number(one.size) }), () => null)))
+}
+
+/** How old the last fetch may grow before the cockpit fetches by itself (D5). */
+const FETCH_EVERY_MS = 15 * 60_000
+// This session's fetch (D5): whether one runs, and how the last one failed.
+let fetchOwn: { isRunning: boolean; failure: { at: number; words: string } | null } = { isRunning: false, failure: null }
+// When this session last started a fetch, and whether one was asked for (turned on) and waits for its moment.
+let fetchTriedAt = 0
+let isFetchAsked = false
+// The newest good fetch seen, per common folder, as the store keeps it: a failed fetch empties FETCH_HEAD (D4).
+let fetchedKept: Record<string, unknown> | null = null
+
+async function keptFetch($: any, common: string): Promise<number | null> {
+  fetchedKept ??= recordsFrom(await $.store.get('fetched').catch(() => null))
+  const at = fetchedKept[common]
+  return typeof at === 'number' && Number.isFinite(at) ? at : null
+}
+
+async function keepFetch($: any, common: string, at: number): Promise<void> {
+  const stored = recordsFrom(await $.store.get('fetched').catch(() => null))
+  const newest = Math.max(at, typeof stored[common] === 'number' ? (stored[common] as number) : 0)
+  fetchedKept = { ...stored, [common]: newest }
+  await $.store.set('fetched', fetchedKept).catch(() => undefined)
+}
+
+// A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
+const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
+
+/**
+ * Whether a fetch may start now (D5): on, Repo open (checked by the caller),
+ * the pane placed, due or asked for, and no turn and no auto run live: the
+ * run's record is read from the store, since the drawn one may lag a tick.
+ */
+async function isFetchDue($: any, at: string, fetch: { goodAt: number | null; failedAt: number | null }): Promise<boolean> {
+  if (fetchOwn.isRunning || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchTriedAt)
+  if (!isFetchAsked && (await $.clock.now()) - last < FETCH_EVERY_MS) return false
+  return !isLive((await readRuns($, at).catch(() => null))?.run ?? null)
+}
+
+// Git's words in English, whatever language the host speaks: `trackFrom` reads `ahead`, `behind` and `gone`, `fetchWords` drops `fatal: ` (review F1).
+const GIT_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' }
+
+/** `git fetch --quiet` of the branch's remote, one at a time, 60 s at most, never asking a password (D5); then the repository is read again. */
+async function fetchNow($: any, at: string): Promise<void> {
+  const startedAt = (fetchTriedAt = await $.clock.now())
+  const shown = await read($, repoAtom)
+  if (shown?.repo?.fetch) await update($, repoAtom, () => ({ ...shown, repo: { ...shown.repo!, fetch: { ...shown.repo!.fetch!, isRunning: true } } }))
+  const askpass = askpassOf($)
+  const env = { ...GIT_LOCALE, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: askpass, SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force' }
+  let failure: { at: number; words: string } | null = null
+  try {
+    const ran = await $.process.run(['git', 'fetch', '--quiet'], { cwd: at, timeoutMs: FETCH_TIMEOUT_MS, env })
+    if (ran?.exitCode !== 0) failure = { at: await $.clock.now(), words: fetchWords({ stderr: String(ran?.stderr ?? ''), exitCode: ran?.exitCode ?? null }, askpass) }
+  } catch {
+    const now = await $.clock.now()
+    failure = { at: now, words: fetchWords({ rejectedAfterMs: now - startedAt }, askpass) }
+  }
+  fetchOwn = { isRunning: false, failure }
+  trackKept = null
+  await repoRead?.catch(() => undefined)
+  await readRepo($, true)
+}
+
+/** A new session reads the repository's layout, the upstream and the fetches anew. */
+function forgetRepo(): void {
+  trackKept = null
+  commons.clear()
+  worktreesKept = null
+  fetchOwn = { isRunning: false, failure: null }
+  fetchTriedAt = 0
+  isFetchAsked = false
+  fetchedKept = null
+}
+
+/** How far the branch stands from its upstream, by `git branch --list` (D2); null when git fails. */
+async function readTrack($: any, at: string, branch: string): Promise<Track | null> {
+  try {
+    const ran = await $.process.run(['git', 'branch', '--list', branch, '--format=%(upstream:short)%09%(upstream:track,nobracket)'], { cwd: at, timeoutMs: 5_000, env: GIT_LOCALE })
+    return ran?.exitCode === 0 ? trackFrom(ran.stdout) : null
+  } catch {
+    return null
+  }
+}
+
+// The repository as the engine reads it, and, while Repo is open on a whole
+// reading, the upstream by git and the fetch times (D2-D4). A failed read keeps
+// the last reading, stale. `isForced` runs git whatever changed (Refresh, open).
+function readRepo($: any, isForced = false): Promise<void> {
   if (repoRead !== null) return repoRead
   let startedAt = 0
   repoRead = (async () => {
     startedAt = lastRepoAt = await $.clock.now()
+    // Hidden, Repo is not read at all, by any caller (D6).
+    if ((await read($, optionsAtom)).hidden.includes('repo')) return
     const at = await currentRoot($)
     // An answer about a root the session has left since is dropped.
     const keep = async (value: CockpitRepo) => {
@@ -695,7 +822,27 @@ function readRepo($: any): Promise<void> {
     try {
       const detect = await $.vcs.detect({ path: at })
       const status = detect === null || isUnknown(detect) ? detect : await $.vcs.status({ path: at })
-      await keep({ ...repoFrom(session, detect, status), failed: false })
+      const reading = repoFrom(session, detect, status)
+      const branch = reading.state === null ? (reading.repo?.branch ?? null) : null
+      if (branch === null || !(await isRepoOpen($))) {
+        await keep({ ...reading, failed: false })
+        return
+      }
+      const stats = await fetchHeads($, at, isForced)
+      const sign = JSON.stringify([at, branch, reading.repo?.revision, reading.repo?.unpublished, stats])
+      const now = await $.clock.now()
+      if (isForced || trackKept === null || trackKept.sign !== sign || now - trackKept.at >= TRACK_MS) trackKept = { sign, at: now, track: await readTrack($, at, branch) }
+      const track = trackKept.track
+      const common = await commonOf($, at)
+      const kept = common === null ? null : await keptFetch($, common)
+      const fetch = fetchFrom(stats, kept, fetchOwn)
+      if (common !== null && fetch.goodAt !== null && fetch.goodAt !== kept) await keepFetch($, common, fetch.goodAt)
+      await keep({ ...repoFrom(session, detect, status, track, fetch), failed: false })
+      if (track?.upstream && root === at && (await isFetchDue($, at, fetch))) {
+        isFetchAsked = false
+        fetchOwn = { ...fetchOwn, isRunning: true }
+        later($, () => fetchNow($, at).catch(() => (fetchOwn = { ...fetchOwn, isRunning: false })))
+      }
     } catch {
       const kept = before !== null && before.state === null && before.repo !== null
       await keep(kept ? { ...before, failed: true } : { ...repoFrom(session, undefined, undefined), failed: false })
@@ -1644,7 +1791,7 @@ async function holdShell($: any, e: ShellCall, next: (e: any) => Promise<any>): 
 
 /** A main-loop step: the model and effort its request goes out with, then the budget (UX-10). */
 async function stepped($: any, e: { model: string; effort?: unknown }, isTurnsFirst: boolean): Promise<void> {
-  const value = { model: e.model, effort: typeof e.effort === 'string' ? e.effort : null }
+  const value = { model: e.model, effort: effortValue(e.effort) }
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
   await decideAtStep($, isTurnsFirst)
 }
@@ -1664,7 +1811,7 @@ async function knownFor($: any, skill: string): Promise<string[]> {
 /** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
   stir()
-  const reading = [readFiles($, true), readContext($, true).then(() => showHand($)), readAccount($), readEngine($), readRemote($), readVersion($), readRepo($), redrawMinute($), showRunRow($)]
+  const reading = [readFiles($, true), readContext($, true).then(() => showHand($)), readAccount($), readEngine($), readRemote($), readVersion($), readRepo($, true), redrawMinute($), showRunRow($)]
   await Promise.all(reading.map(one => one.catch(() => undefined)))
 }
 
@@ -1791,10 +1938,11 @@ async function toggleCollapsed($: any, key: CardKey): Promise<void> {
   const options = await read($, optionsAtom)
   const collapsed = options.collapsed.includes(key) ? options.collapsed.filter(one => one !== key) : CARDS.filter(one => one === key || options.collapsed.includes(one))
   await setOption($, 'collapsed', collapsed)
+  if (key === 'repo' && !collapsed.includes('repo')) await reopenRepo($)
 }
 
 // Reset deletes the new keys and the old ones (D8).
-const OPTION_KEYS = ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'cards', 'folders'] as const
+const OPTION_KEYS = ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'fetch', 'cards', 'folders'] as const
 const OPEN_LABELS: Record<string, string> = { never: 'Never', 'with-plan': 'With a plan', always: 'Always' }
 const RESET_QUESTION = 'Reset every option to the defaults? The handoff budget goes back to 50%.'
 
@@ -1823,6 +1971,7 @@ async function toggleCardShown($: any, key: CardKey): Promise<void> {
     return
   }
   await setOption($, 'hidden', next)
+  if (key === 'repo' && !next.includes('repo')) await reopenRepo($)
 }
 
 // The budget steps by 5%; at an end it stays and a toast says why. The focus stays on the button (UX-7).
@@ -1837,9 +1986,31 @@ function stepBudgetBy($: any, by: number, key: string): Promise<void> {
   return budgetPress
 }
 
+// Fetch remote pressed: on or off at once, stored, the focus kept on it;
+// turned on, a fetch starts, or waits for Repo and the turn (UX-1, D5).
+async function pressFetch($: any): Promise<void> {
+  const isOn = !(await read($, optionsAtom)).fetch
+  await setOption($, 'fetch', isOn)
+  isFetchAsked = isOn
+  await focus($, 'option-fetch')
+  if (isOn) void readRepo($, true).catch(() => undefined)
+}
+
+// Repo shown or unfolded again is read at once, `reading` until the answer comes (UX-3, D6).
+async function reopenRepo($: any): Promise<void> {
+  const before = await read($, repoAtom)
+  const session = before?.repo ? null : await $.session.repo().catch(() => null)
+  const name = before?.repo?.name ?? (session === null ? null : repoFrom(session, undefined, undefined).repo?.name)
+  if (name) await update($, repoAtom, () => ({ repo: { name }, state: 'reading' as const, failed: false }))
+  void readRepo($, true).catch(() => undefined)
+}
+
 async function resetOptions($: any): Promise<void> {
+  const { hidden, collapsed } = await read($, optionsAtom)
   for (const key of OPTION_KEYS) await $.store.delete(key)
   await update($, optionsAtom, () => ({ ...DEFAULT_OPTIONS, hidden: [], collapsed: [] }))
+  isFetchAsked = false
+  if (hidden.includes('repo') || collapsed.includes('repo')) await reopenRepo($)
   await showView($, 'settings')
   await focus($, 'options-reset')
 }
@@ -1916,12 +2087,18 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
 function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown, onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
+  const tint = paint(table.palette, card.color)
   return (
     <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={paint(table.palette, card.color)} backgroundColor={table.isDesktop ? FILL : undefined} paddingX={1}>
       <Box key={`${card.key}-head`} flexDirection="row" justifyContent="space-between">
         <Button key={`${card.key}-title`} label={label} plain hover={{ bold: true }} onPress={onToggle}>
-          <Text color={paint(table.palette, card.color)}>{isCollapsed ? '▸ ' : '▾ '}</Text>
-          <Text color={paint(table.palette, card.color)} bold>{`${card.icon} ${card.title}`}</Text>
+          <Text color={tint}>{isCollapsed ? '▸ ' : '▾ '}</Text>
+          {card.titleColor === '' ? (
+            // A title of its own (the email) in the ink: the account's pastels do not read on a light theme (D7).
+            [<Text key="icon" color={tint} bold>{`${card.icon} `}</Text>, <Text key="title" bold>{card.title}</Text>]
+          ) : (
+            <Text color={tint} bold>{`${card.icon} ${card.title}`}</Text>
+          )}
         </Button>
         <Box key={`${card.key}-headline`}>
           <Text wrap="truncate-end">{drawRuns(table, `${card.key}-headline`, card.headline)}</Text>
@@ -2006,6 +2183,15 @@ async function drawSettings($: any, table: any, columns: number) {
     )
   })
   const limits = toggle('option-limits', options.limits, 'shown in Account', () => setOption($, 'limits', !options.limits))
+  // Fetching by itself (D5): its toggle, and why it waits while Repo is hidden or folded (mockups D1F, D1F2).
+  const fetching = toggle('option-fetch', options.fetch, 'every 15 min', () => pressFetch($))
+  const [pausedBy, paused] = options.hidden.includes('repo') ? ['hidden', true] : options.collapsed.includes('repo') ? ['folded', true] : ['', false]
+  const fetchNote = (prefix: string) =>
+    options.fetch && paused ? (
+      <Text key="fetch-note" color={table.palette.yellow}>{`${prefix}paused: Repo ${pausedBy}`}</Text>
+    ) : (
+      <Text key="fetch-note" dimColor>{`${prefix}never asks a password`}</Text>
+    )
   const budget = [
     <Button key="budget-lower" label="lower" hotkey="-" onPress={() => stepBudgetBy($, -BUDGET.step, 'budget-lower')} />,
     <Box key="budget-value">
@@ -2054,6 +2240,9 @@ async function drawSettings($: any, table: any, columns: number) {
   if (isNarrow) {
     row(heading('settings-limits-label', 'Usage limits'))
     row(limits, { paddingLeft: 2 })
+    row(heading('settings-fetch-label', 'Fetch remote'))
+    row(fetching, { paddingLeft: 2 })
+    row(fetchNote(''), { paddingLeft: 2 })
     row(heading('settings-budget-label', 'Handoff budget'))
     row(budget, { paddingLeft: 2 })
     tailRow()
@@ -2069,6 +2258,7 @@ async function drawSettings($: any, table: any, columns: number) {
     )
   } else {
     row([heading('settings-limits-label', 'Usage limits'), limits])
+    row([heading('settings-fetch-label', 'Fetch remote'), fetching, fetchNote('  ')])
     row([heading('settings-budget-label', 'Handoff budget'), ...budget])
     tailRow()
     row([
@@ -4582,6 +4772,7 @@ export const register: Register = on => {
     letGo($)
     wish = null
     isTurnLive = false
+    forgetRepo()
     forgetWork()
     forgetWritten()
     // A question asked before a resume, or before this load, still stands.
@@ -5147,7 +5338,7 @@ export const register: Register = on => {
                 },
                 width,
               ),
-      repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state }, width),
+      repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute }, width),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))
       .map(key => built[key])

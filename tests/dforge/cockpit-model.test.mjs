@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { accountFrom, accountKey } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { accountFrom, accountKey, effortValue, startEffort } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { checkWords, kindOf, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
 import {
   asksWithoutRow,
@@ -35,7 +35,7 @@ import {
   whereOf,
   worktreeFolder,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { repoFrom, repoName } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
   CARDS,
   DEFAULT_OPTIONS,
@@ -594,20 +594,22 @@ test('isInFlight: approved, not closed, no report, and a phase marked or a hando
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
   assert.deepEqual(CARDS, ['account', 'context', 'agents', 'plans', 'repo']);
-  assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50 });
+  assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50, fetch: false });
   assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
   assert.deepEqual(optionsFrom(old), { ...DEFAULT_OPTIONS, limits: false, openAtStart: 'never', collapsed: ['context'] });
 });
 
 test('options: bad values read as their defaults', () => {
-  const bad = { hidden: 'repo', limits: 'yes', openAtStart: 'sometimes', collapsed: [1, 'nope'], budget: '40' };
+  const bad = { hidden: 'repo', limits: 'yes', openAtStart: 'sometimes', collapsed: [1, 'nope'], budget: '40', fetch: 'yes' };
   assert.deepEqual(optionsFrom(bad), DEFAULT_OPTIONS);
   assert.deepEqual(optionsFrom({ hidden: ['verify'], collapsed: ['verify', 'plans'] }), { ...DEFAULT_OPTIONS, collapsed: ['plans'] }, 'the Verify card, now part of Plans, is dropped');
   assert.deepEqual(optionsFrom({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
   assert.deepEqual(optionsFrom({ hidden: [...CARDS] }).hidden, [], 'every card hidden shows them all');
   for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(optionsFrom({ budget }).budget, 50, String(budget));
   for (const budget of [20, 35, 90]) assert.equal(optionsFrom({ budget }).budget, budget);
+  assert.equal(optionsFrom({ fetch: true }).fetch, true, 'fetching by itself, once turned on');
+  assert.equal(optionsFrom({ fetch: 1 }).fetch, false);
 });
 
 test('stepBudget: 5% steps from 20 to 90, refused at either end', () => {
@@ -668,7 +670,7 @@ test('repoFrom: a reading of every Repo state', () => {
     unpublished: 2,
   };
   assert.deepEqual(repoFrom(REPO, WORKING, status), {
-    repo: { name: 'acme/orders', branch: 'main', revision: 'a1b2c3d4e5f6', unpublished: 2, counts: { conflict: 1, modified: 2, added: 1, deleted: 1, untracked: 1 } },
+    repo: { name: 'acme/orders', branch: 'main', revision: 'a1b2c3d4e5f6', unpublished: 2, counts: { conflict: 1, modified: 2, added: 1, deleted: 1, untracked: 1 }, track: null, fetch: null },
     state: null,
   });
   const detached = repoFrom(REPO, { ...WORKING, branch: null }, { changes: [], unpublished: 0 }).repo;
@@ -681,6 +683,76 @@ test('repoFrom: the name is the engine\'s, else owner/name from the origin, else
   assert.equal(repoFrom({ ...REPO, remote: null }, undefined, undefined).repo.name, 'orders');
   assert.equal(repoFrom(null, WORKING, { changes: [], unpublished: 0 }).repo.name, 'orders', 'detect alone still names it');
   assert.equal(repoName('https://host/group/sub/repo.git/', 'C:/x'), 'sub/repo');
+});
+
+test("startEffort: the effort the settings keep for the session's model, then the top-level one (D1)", () => {
+  const kept = { modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } };
+  assert.equal(startEffort(kept, 'claude-opus-5-5'), 'high', "the owner's profiles keep it only in modelSettings");
+  assert.equal(startEffort(kept, 'claude-opus-5-5[1m]'), 'high', 'the 1M window is the same model');
+  assert.equal(startEffort({ ...kept, effortLevel: 'low' }, 'claude-opus-5-5'), 'high', "the model's own is the more precise");
+  assert.equal(startEffort({ ...kept, effortLevel: 'low' }, 'claude-haiku-5-5'), 'low');
+  assert.equal(startEffort(kept, 'claude-haiku-5-5'), null, 'no effort kept for the model');
+  assert.equal(startEffort({ modelSettings: { 'claude-opus-5-5': { effortLevel: 42 } } }, 'claude-opus-5-5'), 42, 'a number too');
+  assert.equal(startEffort({ modelSettings: { 'claude-opus-5-5': { effortLevel: '' } }, effortLevel: 'max' }, 'claude-opus-5-5'), 'max');
+  for (const settings of [null, undefined, 'x', [], { modelSettings: null }, { modelSettings: { 'claude-opus-5-5': 'high' } }]) assert.equal(startEffort(settings, 'claude-opus-5-5'), null);
+  assert.equal(startEffort({ effortLevel: 'high' }, null), 'high', 'no model known: the top-level one');
+});
+
+test('effortValue: a level or a finite number, else null', () => {
+  assert.deepEqual(['high', 42, '', 0, NaN, Infinity, null, undefined, {}, -1].map(effortValue), ['high', 42, null, 0, null, null, null, null, null, -1]);
+});
+
+test("trackFrom: every form of git's upstream:track (D2)", () => {
+  assert.deepEqual(trackFrom('origin/feat/export-csv\tahead 3, behind 5\n'), { upstream: 'origin/feat/export-csv', ahead: 3, behind: 5, isGone: false });
+  assert.deepEqual(trackFrom('origin/main\tbehind 1\n'), { upstream: 'origin/main', ahead: 0, behind: 1, isGone: false });
+  assert.deepEqual(trackFrom('origin/main\tahead 12\r\n'), { upstream: 'origin/main', ahead: 12, behind: 0, isGone: false });
+  assert.deepEqual(trackFrom('origin/main\t\n'), { upstream: 'origin/main', ahead: 0, behind: 0, isGone: false }, 'level with it');
+  assert.deepEqual(trackFrom('origin/feat/old-export\tgone\n'), { upstream: 'origin/feat/old-export', ahead: 0, behind: 0, isGone: true });
+  assert.deepEqual(trackFrom('\t\n'), { upstream: null, ahead: 0, behind: 0, isGone: false }, 'no upstream');
+  assert.deepEqual(trackFrom(''), { upstream: null, ahead: 0, behind: 0, isGone: false }, 'no such branch');
+});
+
+test('gitDirOf and fetchHeadPaths: every FETCH_HEAD of the repository, the main one and each worktree (D4)', () => {
+  assert.equal(gitDirOf(null, 'C:/src/orders'), 'C:/src/orders/.git', 'a .git folder');
+  assert.equal(gitDirOf('gitdir: C:/src/orders/.git/worktrees/wt\n', 'C:/src/orders-wt'), 'C:/src/orders/.git/worktrees/wt');
+  assert.equal(gitDirOf('gitdir: ../orders/.git/worktrees/wt\n', 'C:/src/orders-wt'), 'C:/src/orders/.git/worktrees/wt', 'relative to the worktree');
+  assert.equal(gitDirOf('gitdir: C:\\src\\orders\\.git\\worktrees\\wt', 'C:\\src\\wt'), 'C:/src/orders/.git/worktrees/wt');
+  assert.equal(gitDirOf('nonsense', 'C:/src/wt'), null);
+  const main = fetchHeadPaths({ gitdir: 'C:/src/orders/.git', commondir: null, worktrees: ['wt', 'b'] });
+  assert.deepEqual(main, { common: 'C:/src/orders/.git', paths: ['C:/src/orders/.git/FETCH_HEAD', 'C:/src/orders/.git/worktrees/wt/FETCH_HEAD', 'C:/src/orders/.git/worktrees/b/FETCH_HEAD'] });
+  const linked = fetchHeadPaths({ gitdir: 'C:/src/orders/.git/worktrees/wt', commondir: '../..\n', worktrees: ['wt'] });
+  assert.deepEqual(linked, { common: 'C:/src/orders/.git', paths: ['C:/src/orders/.git/FETCH_HEAD', 'C:/src/orders/.git/worktrees/wt/FETCH_HEAD'] }, 'a linked worktree finds the same files');
+  assert.equal(fetchHeadPaths({ gitdir: '/home/dev/x/.git/worktrees/y', commondir: '/home/dev/x/.git', worktrees: [] }).common, '/home/dev/x/.git');
+});
+
+test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () => {
+  const at = (mtimeMs, size) => ({ mtimeMs, size });
+  const T = 1_000_000_000;
+  assert.deepEqual(fetchFrom([null, null], null, null), { goodAt: null, failedAt: null, isRunning: false }, 'never fetched');
+  assert.deepEqual(fetchFrom([at(T, 90), at(T + 5000, 80)], null, null), { goodAt: T + 5000, failedAt: null, isRunning: false }, 'the newest file with content');
+  assert.deepEqual(fetchFrom([at(T, 90)], T + 9000, null), { goodAt: T + 9000, failedAt: null, isRunning: false }, 'the kept time survives a file emptied since');
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null), { goodAt: T, failedAt: T + 60_000, isRunning: false }, 'an empty file newer: a failed fetch elsewhere');
+  assert.deepEqual(fetchFrom([at(T - 60_000, 0), at(T, 90)], null, null), { goodAt: T, failedAt: null, isRunning: false }, 'an empty file older than the good one is no failure now');
+  const own = { at: T + 61_000, words: 'terminal prompts disabled' };
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0)], T, { isRunning: false, failure: own }), { goodAt: T, failedAt: T + 61_000, isRunning: false, own }, "this session's own failure, with git's words");
+  assert.deepEqual(fetchFrom([at(T + 90_000, 0)], T, { isRunning: false, failure: own }), { goodAt: T, failedAt: T + 90_000, isRunning: false }, 'a failure elsewhere after ours');
+  assert.deepEqual(fetchFrom([at(T + 90_000, 50)], T, { isRunning: false, failure: own }), { goodAt: T + 90_000, failedAt: null, isRunning: false }, 'a good fetch after ours');
+  assert.deepEqual(fetchFrom([], null, { isRunning: true, failure: null }), { goodAt: null, failedAt: null, isRunning: true });
+  const noStart = { at: T + 5000, words: 'git could not start' };
+  assert.deepEqual(fetchFrom([at(T, 90)], null, { isRunning: false, failure: noStart }), { goodAt: T, failedAt: T + 5000, isRunning: false, own: noStart }, 'a failure that left FETCH_HEAD alone');
+});
+
+test("fetchWords: git's own words for a failed fetch, or why there are none (D5)", () => {
+  const ASK = 'C:/Users/dev/AppData/Local/Temp/dforge-no-askpass';
+  const https = `error: unable to start ${ASK}: No such file or directory\nfatal: could not read Username for 'https://git.example-company.com': terminal prompts disabled\n`;
+  assert.equal(fetchWords({ stderr: https, exitCode: 128 }, ASK), "could not read Username for 'https://git.example-company.com': terminal prompts disabled");
+  const ssh = '\nssh: connect to host git.example-company.com port 22: Connection refused\r\nfatal: Could not read from remote repository.\n';
+  assert.equal(fetchWords({ stderr: ssh, exitCode: 128 }, ASK), 'ssh: connect to host git.example-company.com port 22: Connection refused');
+  assert.equal(fetchWords({ rejectedAfterMs: 60_000 }, ASK), 'no answer in 60 s');
+  assert.equal(fetchWords({ rejectedAfterMs: 61_250 }, ASK), 'no answer in 60 s');
+  assert.equal(fetchWords({ rejectedAfterMs: 40 }, ASK), 'git could not start');
+  assert.equal(fetchWords({ stderr: '  \n', exitCode: 1 }, ASK), 'git ended with code 1');
+  assert.equal(fetchWords({ stderr: `error: cannot run ${ASK}\n`, exitCode: 128 }, ASK), 'git ended with code 128', 'only the askpass line');
 });
 
 // ---- No text freezes the cockpit (2026-12-17, D9): a hook has 10 s of its own time ----

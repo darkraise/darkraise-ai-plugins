@@ -188,11 +188,11 @@ in `docs/dforge/plans`, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
-| Account | The account's plan and email, the model and effort, Remote Control, the config folder, and the usage limits with their reset times. |
+| Account | Titled with the account's email (`Account` without a claude.ai login): the plan, the model and effort, Remote Control on or off, the config folder, and the usage limits with their reset times. The effort shows from the start when the settings keep one for the model; one given by `--effort` or typed in the session, from the first request. |
 | Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
-| Repo | The repository's name, branch, unpublished commits and changes by state, read by the session itself, in a trusted workspace only. |
+| Repo | The repository's name, the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; read by the session in a trusted workspace only, and not at all while the card is hidden. |
 
 While the session waits, a row under the header says for what and for how long:
 for a shell, an agent or other work in the background once the turn is over, or
@@ -232,9 +232,13 @@ of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
 switch of branch shows within seconds; a closed plan you open again by hand, after
 the next turn or at Refresh. A card's title folds it; `s` opens the settings, `r` reads again. The
-settings choose the cards shown, the usage limits, the handoff budget and when
-the pane opens at start (Always, With a plan, Never), and show the work
-folder, which is fixed. Plans left in `docs/plans`, dforge 6.0's default, are
+settings choose the cards shown, the usage limits, fetching the remote, the
+handoff budget and when the pane opens at start (Always, With a plan, Never),
+and show the work folder, which is fixed. Fetch remote, off by default, runs
+`git fetch --quiet` of the branch's remote at once and then whenever the last
+fetch is 15 minutes old, while Repo is shown and unfolded and no turn and no
+auto run is live; it never asks a password, and a failure shows on Repo with
+git's own words. Plans left in `docs/plans`, dforge 6.0's default, are
 counted but not shown: `git mv` them to `docs/dforge/plans`.
 
 The handoff budget is the share of the context window past which a session
@@ -250,7 +254,9 @@ session is told which files to read again. What it told lasts with the
 conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
-repository's status: it runs no process, and the only files it writes are small
+repository's status. The only processes it runs are `git branch --list`, for
+the upstream while Repo is open, when the branch, a commit, a push or a fetch
+changed and once a minute otherwise, and `git fetch` when you turn fetching on. The only files it writes are small
 records of who went on from a note, in `~/.darkraise/dforge/claims`, which go
 after thirty days. Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
