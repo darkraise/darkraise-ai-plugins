@@ -1,0 +1,214 @@
+// Part B, worktrees without manual steps (plan 2026-12-21-2012-worktrees): the
+// pure rules of the cockpit for a plan in a worktree, its landing and removal.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { claimFrom, claimText, isMergeStale, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
+
+const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
+const PLAN = fixture('export-csv.md');
+const REPORT = fixture('export-csv.verify.md');
+const CLEAN = parseReport(REPORT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |'));
+const GAPS = parseReport(REPORT);
+const LINES = '**Branch:** dforge/2026-12-21-0930-export-csv\n**Worktree:** .claude/worktrees/2026-12-21-0930-export-csv\n';
+const withLines = text => text.replace('**Approved:** 2026-12-10\n', `**Approved:** 2026-12-10\n${LINES}`);
+const landed = text => text.replace('**Approved:** 2026-12-10\n', '**Approved:** 2026-12-10\n**Landed:** 2026-12-22 a1b2c3d, from e4f5a6b\n');
+const PLAIN = parsePlan(PLAN);
+const IN_WT = parsePlan(withLines(PLAN));
+
+test('isClosed: a clean report does not close a plan that still has its Worktree line; isOver does', () => {
+  assert.equal(isClosed(PLAIN, CLEAN), true);
+  assert.equal(isClosed(IN_WT, CLEAN), false, 'it stays open until Close takes the line out');
+  assert.equal(isOver(IN_WT, CLEAN), true, "a finished run's record still goes at the report");
+  assert.equal(isOver(PLAIN, CLEAN), true);
+  assert.equal(isOver(IN_WT, GAPS), false);
+  assert.equal(isOver(IN_WT, null), false);
+  const closed = parsePlan(withLines(PLAN).replace('**Approved:** 2026-12-10\n', '**Approved:** 2026-12-10\n**Closed:** 2026-12-22 — landed on the owner\'s word\n'));
+  assert.equal(isClosed(closed, null), true);
+  assert.equal(isOver(closed, null), true);
+});
+
+test('parsePlan reads the Landed line', () => {
+  assert.equal(PLAIN.landed, null);
+  assert.equal(parsePlan(landed(PLAN)).landed, '2026-12-22 a1b2c3d, from e4f5a6b');
+  assert.equal(parsePlan(PLAN.replace('**Approved:** 2026-12-10\n', '**Approved:** 2026-12-10\n**Landed:** -\n')).landed, null);
+});
+
+test('landingState: land, a pull request opened, a Close stopped after its step 1, landed', () => {
+  const pushed = trackFrom('origin/dforge/2026-12-21-0930-export-csv\t\n');
+  const gone = trackFrom('origin/dforge/2026-12-21-0930-export-csv\tgone\n');
+  const ahead = trackFrom('origin/dforge/2026-12-21-0930-export-csv\tahead 1\n');
+  const none = trackFrom('\t\n');
+  assert.equal(landingState(IN_WT, IN_WT, CLEAN, none), 'land');
+  assert.equal(landingState(IN_WT, IN_WT, GAPS, none), 'land', 'under a report with gaps too');
+  assert.equal(landingState(IN_WT, IN_WT, CLEAN, pushed), 'land', 'the live copy still has its line: no Close ran');
+  assert.equal(landingState(IN_WT, PLAIN, CLEAN, pushed), 'pull request');
+  assert.equal(landingState(IN_WT, PLAIN, CLEAN, gone), 'pull request', 'the remote deleted the branch after its merge');
+  assert.equal(landingState(IN_WT, PLAIN, CLEAN, none), 'land', 'a Close that stopped after its step 1, or leave the branch');
+  assert.equal(landingState(IN_WT, PLAIN, CLEAN, ahead), 'land', 'a push that failed leaves the branch ahead');
+  assert.equal(landingState(IN_WT, PLAIN, CLEAN, null), 'land');
+  assert.equal(landingState(parsePlan(landed(withLines(PLAN))), PLAIN, CLEAN, pushed), null, 'landed');
+  assert.equal(landingState(IN_WT, IN_WT, null, none), null, 'no report');
+  assert.equal(landingState(IN_WT, IN_WT, { error: 'x' }, none), null);
+  assert.equal(landingState(PLAIN, PLAIN, CLEAN, none), null, 'not a plan in a worktree');
+  assert.equal(landingState(IN_WT, null, CLEAN, none), null, 'no live copy');
+});
+
+test('toRemove: landed worktrees of dforge, no other', () => {
+  const main = 'C:/src/orders';
+  const one = (piece, branch = `dforge/${piece}`, folder = `${main}/.claude/worktrees/${piece}`) => ({ folder, branch });
+  const worktrees = [
+    { folder: main, branch: 'main' },
+    one('2026-12-21-0930-export-csv'),
+    one('2026-12-20-1946-unlanded'),
+    one('bgtry2', 'bgtry2'),
+    one('2026-12-19-1336-elsewhere', 'dforge/2026-12-19-1336-elsewhere', 'C:/src/other/2026-12-19-1336-elsewhere'),
+    one('2026-12-10-export-csv'),
+    one('2026-12-18-1000-detached', null),
+  ];
+  const landedHere = ['2026-12-21-0930-export-csv', '2026-12-10-export-csv', 'bgtry2', '2026-12-19-1336-elsewhere', '2026-12-18-1000-detached'];
+  assert.deepEqual(
+    toRemove(worktrees, landedHere).map(one => one.piece),
+    ['2026-12-21-0930-export-csv', '2026-12-10-export-csv'],
+  );
+  assert.deepEqual(toRemove(worktrees, landedHere)[0], { piece: '2026-12-21-0930-export-csv', folder: `${main}/.claude/worktrees/2026-12-21-0930-export-csv`, branch: 'dforge/2026-12-21-0930-export-csv' });
+  const windows = [{ folder: 'C:\\src\\orders', branch: 'main' }, { folder: 'c:\\SRC\\orders\\.claude\\worktrees\\2026-12-21-0930-export-csv', branch: 'dforge/2026-12-21-0930-export-csv' }];
+  assert.equal(toRemove(windows, landedHere).length, 1, 'a folder in either spelling');
+  assert.deepEqual(toRemove([], landedHere), []);
+});
+
+test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
+  const path = 'D:/work/orders/.claude/worktrees/2026-12-21-0930-export-csv/docs/dforge/work/2026-12-21-0930-export-csv/plan.md';
+  assert.equal(landingPrompt(path, 'merge'), `Close ${path}: merge.`);
+  assert.equal(landingPrompt(path, 'pr'), `Close ${path}: pull request, before the push.`);
+  assert.equal(landingPrompt(path, 'pr-merged'), `Close ${path}: pull request, merged.`);
+  for (const landing of ['merge', 'pr', 'pr-merged']) assert.deepEqual(closeOf(landingPrompt(path, landing)), { plan: path, landing });
+  assert.deepEqual(closeOf(`  Close ${path.replace(/\//g, '\\')}: merge  `), { plan: path, landing: 'merge' }, 'backslashes, no period');
+  assert.deepEqual(closeOf(`Close '${path}': pull request, merged.`), { plan: path, landing: 'pr-merged' }, 'quoted');
+  assert.equal(closeOf(`Close ${path}: leave the branch.`), null, 'nothing lands in the main checkout');
+  assert.equal(closeOf('Close the door: merge.'), null);
+  assert.equal(closeOf(`Close ${path}: merge it later.`), null);
+  assert.equal(closeOf(`Please Close ${path}: merge.`), null);
+  assert.equal(closeOf(`Close ${path}: merge.\nAnd more.`), null);
+  assert.equal(closeOf(''), null);
+  assert.equal(closeOf(undefined), null);
+});
+
+test('backgroundArgv: the call the cockpit makes, the same as the line it gives', () => {
+  const plan = 'C:/src/orders/.claude/worktrees/2026-12-21-0930-export-csv/docs/dforge/work/2026-12-21-0930-export-csv/plan.md';
+  assert.deepEqual(backgroundArgv({ piece: '2026-12-21-0930-export-csv', mode: 'auto', plan }), ['claude', '--bg', '--name', '2026-12-21-0930-export-csv', '--permission-mode', 'auto', `/dforge:cockpit run ${plan}`]);
+  assert.equal(backgroundArgv({ piece: 'x', mode: 'default', plan })[5], 'manual', 'never wider than the session');
+  assert.equal(backgroundArgv({ piece: 'x', mode: undefined, plan })[5], 'manual');
+  const words = backgroundWords({ mainRoot: 'C:/src/orders', plan: 'docs/dforge/work/2026-12-21-0930-export-csv/plan.md', mode: 'bypassPermissions', profile: null });
+  const line = words.split('\n').at(-1);
+  assert.equal(line, `cd 'C:/src/orders/.claude/worktrees/2026-12-21-0930-export-csv'; claude --bg --name '2026-12-21-0930-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run ${plan}'`);
+});
+
+test("BACKGROUND_WHY: it runs in this session's mode", () => {
+  assert.match(BACKGROUND_WHY, /It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion\.$/);
+  assert.doesNotMatch(BACKGROUND_WHY, /its line names/);
+});
+
+test('the merge claim: one file per main checkout, stale after ten minutes, words for a press and a turn', () => {
+  assert.equal(mergeClaimName('C:/src/orders'), mergeClaimName('c:\\SRC\\orders\\'));
+  assert.notEqual(mergeClaimName('C:/src/orders'), mergeClaimName('C:/src/other'));
+  assert.match(mergeClaimName('C:/src/orders'), /^merge-[0-9a-f]{28}\.json$/);
+  const at = new Date(2026, 11, 21, 14, 2).getTime();
+  const claim = claimFrom(claimText('7c1d0e2a-1111-2222-3333-444455556666', at));
+  assert.equal(MERGE_STALE_MS, 600_000);
+  assert.equal(isMergeStale(claim, at + 10 * 60_000), false);
+  assert.equal(isMergeStale(claim, at + 11 * 60_000), true);
+  assert.equal(isMergeStale(null, at), true, 'one that cannot be read');
+  assert.equal(mergeClaimWords(claim, at + 60_000), 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.');
+  assert.equal(mergeTurnWords(claim, at + 60_000), 'dforge: session 7c1d0e2a is landing a plan in this checkout since 14:02: land nothing now; say so and stop.');
+  assert.deepEqual(staleClaims([{ name: mergeClaimName('C:/src/orders'), kind: 'file', mtimeMs: 0 }], at), [], 'not a note claim');
+});
+
+test('sessionsIn: the sessions that stand in a folder, in both spellings', () => {
+  const json = JSON.stringify([
+    { pid: 1, cwd: 'C:\\src\\orders\\.claude\\worktrees\\export-csv', kind: 'background', sessionId: '5f3a9c1e-aaaa-bbbb-cccc-dddddddddddd', name: 'export-csv', status: 'busy' },
+    { pid: 2, cwd: 'c:/SRC/orders/.claude/worktrees/export-csv/src', kind: 'interactive', sessionId: '1a2b3c4d-aaaa-bbbb-cccc-dddddddddddd', name: 'x', status: 'idle' },
+    { pid: 3, cwd: 'C:/src/orders', kind: 'interactive', sessionId: '99999999-aaaa', status: 'idle' },
+    { pid: 4, cwd: 'C:/src/orders/.claude/worktrees/export-csv-2', kind: 'background', sessionId: '88888888-aaaa', status: 'idle' },
+    { pid: 5, kind: 'background' },
+  ]);
+  const found = sessionsIn(json, 'C:/src/orders/.claude/worktrees/export-csv');
+  assert.deepEqual(found.map(one => [one.id, one.kind, one.status]), [['5f3a9c1e', 'background', 'busy'], ['1a2b3c4d', 'interactive', 'idle']]);
+  assert.deepEqual(sessionsIn('not json', 'C:/x'), []);
+  assert.deepEqual(sessionsIn('{}', 'C:/x'), []);
+  assert.deepEqual(sessionsIn(JSON.parse(json), 'C:/src/orders').length, 5 - 1, 'a parsed list too; one without a cwd is nowhere');
+});
+
+test('sessionsIn: a background session goes by the short id claude agents gives it, which outlives its conversation (phase 5, bg drive)', () => {
+  // Claude Code 2.1.353: a background session's `id` is what claude --bg printed; its sessionId is the conversation's, new after each clear.
+  const json = JSON.stringify([
+    { pid: 3196, id: '49fea3d9', cwd: 'C:\\src\\orders\\.claude\\worktrees\\export-csv', kind: 'background', sessionId: 'ee4c40a0-05df-4eb7-aa4f-c22936124be2', status: 'busy', state: 'working' },
+    { pid: 2, cwd: 'C:/src/orders/.claude/worktrees/export-csv', kind: 'interactive', sessionId: '1a2b3c4d-aaaa-bbbb-cccc-dddddddddddd', status: 'idle' },
+  ]);
+  assert.deepEqual(sessionsIn(json, 'C:/src/orders/.claude/worktrees/export-csv').map(one => one.id), ['49fea3d9', '1a2b3c4d']);
+});
+
+test('sizeText', () => {
+  assert.equal(sizeText(0), '0 B');
+  assert.equal(sizeText(512), '512 B');
+  assert.equal(sizeText(1024), '1 KB');
+  assert.equal(sizeText(1.2 * 1024 ** 3), '1.2 GB');
+  assert.equal(sizeText(15.4 * 1024 ** 2), '15 MB');
+});
+
+const SEEN = {
+  status: [
+    { path: 'notes.txt', state: 'untracked' },
+    { path: 'tmp/run.log', state: 'untracked' },
+    { path: 'a.txt', state: 'untracked' },
+    { path: 'b.txt', state: 'untracked' },
+  ],
+  ignored: [{ name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }, { name: 'node_modules/', bytes: 0, isOver: true }, { name: '.env', bytes: 1024, isOver: false }],
+  sessions: ['5f3a9c1e'],
+  branch: 'dforge/2026-12-21-0930-export-csv',
+};
+const text = rows => rows.map(row => row.map(one => one.text).join(''));
+
+test('goesWith: what goes with a worktree, and which button removes it', () => {
+  const nothing = goesWith({ status: [], ignored: [], sessions: [], branch: 'dforge/x' }, 52);
+  assert.equal(nothing.button, 'Remove');
+  assert.deepEqual(text(nothing.rows), ['  Goes with it: its branch, nothing else.']);
+  const much = goesWith(SEEN, 52);
+  assert.equal(much.button, 'Force remove');
+  assert.deepEqual(text(much.rows), [
+    '  Goes with it:',
+    '  ? 4 untracked: notes.txt, tmp/run.log, a.txt, and',
+    '    1 more',
+    '  ◌ ignored: artifacts/ 1.2 GB, node_modules/ over',
+    '    20,000 files, .env 1 KB',
+    '  ■ background session 5f3a9c1e will be stopped',
+    '  ▸ its branch dforge/2026-12-21-0930-export-csv',
+  ]);
+  const changed = goesWith({ ...SEEN, status: [{ path: 'src/a.mjs', state: 'modified' }], ignored: [], sessions: [] }, 52);
+  assert.equal(changed.button, 'Force remove', 'a changed file goes too');
+  assert.deepEqual(text(changed.rows).slice(1, 2), ['  ● 1 changed: src/a.mjs']);
+  const only = goesWith({ ...SEEN, status: [], sessions: [] }, 52);
+  assert.equal(only.button, 'Remove', 'ignored files alone need no force');
+  const many = goesWith({ ...SEEN, status: [], sessions: [], ignored: Array.from({ length: 7 }, (_, i) => ({ name: `f${i}`, bytes: 1, isOver: false })) }, 80);
+  assert.deepEqual(text(many.rows).slice(1, 2), ['  ◌ ignored: f0 1 B, f1 1 B, f2 1 B, f3 1 B, f4 1 B, and 2 more']);
+  assert.deepEqual(text(goesWith({ ...SEEN, isUnseen: true }, 52).rows).at(-1), '  A terminal standing in it is not seen here.');
+});
+
+test('changedSince: nothing, a file that came, and other changes', () => {
+  assert.equal(changedSince(SEEN, SEEN), null);
+  assert.equal(changedSince(SEEN, structuredClone(SEEN)), null);
+  const more = { ...SEEN, status: [...SEEN.status, { path: 'out.csv', state: 'untracked' }] };
+  assert.equal(changedSince(SEEN, more), '1 more untracked file, out.csv.');
+  const two = { ...SEEN, status: [...SEEN.status, { path: 'x', state: 'modified' }, { path: 'y', state: 'modified' }] };
+  assert.equal(changedSince(SEEN, two), '2 more changed files, x, y.');
+  assert.equal(changedSince(SEEN, { ...SEEN, sessions: ['5f3a9c1e', '1a2b3c4d'] }), '1 more session, 1a2b3c4d.');
+  assert.equal(changedSince(SEEN, { ...SEEN, ignored: SEEN.ignored.slice(1) }), 'the list is not the same.');
+  assert.equal(changedSince(SEEN, { ...SEEN, ignored: [{ ...SEEN.ignored[0], bytes: 2 * 1024 ** 3 }, ...SEEN.ignored.slice(1)] }), 'the list is not the same.');
+});

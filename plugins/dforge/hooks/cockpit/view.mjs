@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
-import { choiceWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -515,7 +515,7 @@ function closedRows({ date, why }, width) {
 }
 
 // A plan built on another branch (U1), and in a worktree of dforge's own (U2).
-function branchedRows(plan, path, width) {
+function branchedRows(plan, path, width, wt = null, land = null) {
   const branch = String(withoutControls(plan.branch));
   const isOwn = plan.worktree !== null;
   const indented = (texts, look = {}) => texts.map(text => [run(`  ${text}`, look)]);
@@ -523,17 +523,17 @@ function branchedRows(plan, path, width) {
   const inline = [...where, run(` ${branch}`)];
   const rows = runsWidth(inline) <= width ? [inline] : [where, ...indented(branchRows(branch, width - 2))];
   const dimmed = text => indented(wrap(text, width - 2), { dim: true });
-  if (isOwn) return [...rows, ...indented([endOf(`…/${plan.worktree.split('/').pop()}`, width - 2)]), ...dimmed("Its phases show in that checkout's cockpit.")];
+  if (isOwn) return [...rows, ...indented([endOf(`…/${plan.worktree.split('/').pop()}`, width - 2)]), ...(wt === null ? dimmed("Its phases show in that checkout's cockpit.") : worktreeRows(wt, land, width))];
   return [...rows, ...dimmed('not the branch of this checkout'), ...dimmed('Its phases show where that branch is.'), ...indented(sayRows('Merged or renamed? Say: Continue', path, width - 2))];
 }
 
 // A plan built elsewhere: where, or that its worktree is gone and how to settle it. Its phases here are a copy's.
-function elsewhereRows(plan, path, stands, width) {
+function elsewhereRows(plan, path, stands, width, wt, land) {
   if (stands === 'gone') {
     const say = sayRows('Say: Continue', path, width - 2).map(text => [run(`  ${text}`)]);
     return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${folderText(plan.worktree, width - 2)}`)], ...say];
   }
-  if (plan.branch !== null) return branchedRows(plan, path, width);
+  if (plan.branch !== null) return branchedRows(plan, path, width, wt, land);
   const where = [run('⌂ ', tone('blue')), run('built in a worktree', tone('blue'))];
   const inline = [...where, run(': ', tone('blue')), run(plan.worktree)];
   const rows = runsWidth(inline) <= width ? [inline] : [where, [run(`  ${plan.worktree}`)]];
@@ -551,13 +551,13 @@ function leftRows(plan, path, width) {
 const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
-function planRows(plan, path, { isReported, isLeft, stands }, width) {
+function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
   rows.push(...problemRows(plan.problems, width));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
   rows.push(rule('magenta', width));
-  if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width)];
+  if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width, wt, land)];
   if (plan.phases === null || plan.phases.length === 0) return [...rows, [dim('The plan has no phases to show.')]];
   const current = currentPhase(plan.phases);
   if (plan.marked) {
@@ -582,7 +582,7 @@ function planRows(plan, path, { isReported, isLeft, stands }, width) {
 }
 
 // The card's headline: what matters first, in its colour, then the approval.
-function plansHeadline(plan, report, stands, width) {
+function plansHeadline(plan, report, stands, width, wt = null, land = null) {
   if (report && 'error' in report) return [run('report unreadable', loud('red'))];
   if (report) {
     const summary = reportSummary(report);
@@ -591,6 +591,11 @@ function plansHeadline(plan, report, stands, width) {
   if (plan.closed !== null) return [run('closed', loud('green'))];
   const isWide = width >= NARROW - 4;
   const approved = plan.approved === null ? run('not approved', loud('yellow')) : dim(isWide ? `approved ${plan.approved}` : 'approved');
+  if (stands === 'elsewhere' && land?.kind === 'pull request') return [...(isWide ? [run('in a worktree', loud('blue')), dim(SEPARATOR)] : []), run('pull request', loud('cyan'))];
+  if (stands === 'elsewhere' && wt?.kind === 'report') {
+    const { done, total, finished } = wt.summary;
+    return [run('in a worktree', loud('blue')), dim(SEPARATOR), run(`${done} of ${total}${isWide ? ' checked' : ''}`, loud(finished ? 'green' : 'yellow'))];
+  }
   if (stands === 'elsewhere' && plan.branch !== null && plan.worktree === null) return [run('on another branch', loud('blue')), ...(width >= BRANCH_HEAD ? [dim(SEPARATOR), approved] : [])];
   if (stands !== 'here') return [stands === 'gone' ? run('worktree gone', loud('yellow')) : run('in a worktree', loud('blue')), dim(SEPARATOR), approved];
   if (plan.phases === null || plan.phases.length === 0) return [approved];
@@ -817,7 +822,7 @@ function reportRows(report, reportPath, path, plan, choices, width) {
  * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
  * another branch or in a worktree (U1, U2, P3, P3b).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land = null }, width) {
   const shown = error ? last : plan;
   const rows = [];
   if (error) {
@@ -825,14 +830,15 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
     rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands }, width));
+  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   if (note || others > 0) rows.push(rule('blue', width));
   if (note) rows.push(...noteRows(note, noteEnd, width));
   if (others > 0) rows.push(...othersRows(others, width));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
+  if (land !== null && stands === 'here') rows.push(...landRows(land, width));
   if (next !== null) rows.push(...nextRows(next, width));
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width);
+  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width, wt, land);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
@@ -848,6 +854,172 @@ export function noPlansCard({ oldPlans, others = 0, next = null }, width) {
   if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
   if (next !== null) rows.push(...nextRows(next, width));
   return card('plans', 'none', rows, width);
+}
+
+// ---- A plan in a worktree, its landing and its removal (plan 2026-12-21-2012-worktrees) ----
+
+// Parts joined with " · " while they fit, the rows after the first indented two.
+function wtParts(parts, width) {
+  const rows = [];
+  for (const part of parts) {
+    const last = rows[rows.length - 1];
+    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
+    else rows.push(rows.length === 0 ? [...part] : [run('  '), ...part]);
+  }
+  return rows;
+}
+
+// Dim words under a row, indented two, the parts joined while they fit: a command is never broken.
+function wtDetail(parts, width, joiner = SEPARATOR) {
+  const rows = [];
+  for (const part of parts) {
+    if (rows.length > 0 && cellWidth(`${rows[rows.length - 1]}${joiner}${part}`) <= width - 2) rows[rows.length - 1] += `${joiner}${part}`;
+    else rows.push(part);
+  }
+  return rows.map(text => [dim(`  ${text}`)]);
+}
+
+// A mark, then words wrapped under it, indented two.
+const saidRows = (mark, look, text, width) => wrap(withoutControls(text), width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
+
+// "lead: what" on one row when it fits, else the words under the lead.
+function wtLead(lead, look, what, width) {
+  if (cellWidth(`${lead}: ${what}`) <= width) return [[run(lead, look), run(`: ${what}`)]];
+  return [[run(lead, look)], ...wrap(what, width - 2).map(text => [run(`  ${text}`)])];
+}
+
+const WT_WAITS = { 'permission prompt': 'a permission prompt', 'input needed': 'a question', you: 'you' };
+const keyRows = (...labels) => [labels.flatMap(label => [run('  '), button(label)])];
+
+// The run of a plan a background session builds, seen from the main checkout (WT1-WT1f).
+function backgroundRunRows({ record, id, now }, width) {
+  const attach = `claude attach ${id}`;
+  if (record.state === 'waiting') return [...wtLead('■ auto run waits for you', loud('yellow'), WT_WAITS[record.waitingFor] ?? 'a dialog', width), ...wtDetail(['answer it in', attach], width, ' ')];
+  if (record.state === 'running') return [...wtParts([[run('▶ auto run', loud('blue'))], [run(sessionWords(record))], [run('in the background')]], width), ...wtDetail([`session ${id}`, attach], width)];
+  if (record.state === 'finished') return [[run('✓ auto run finished', loud('green'))]];
+  if (isLimitWait(record)) {
+    const rows = wrap(`◷ auto run waits for the limit's reset at ${clockWords(record.resetsAt, now)}`, width - 2);
+    return [[dim(rows[0])], ...rows.slice(1).map(text => [dim(`  ${text}`)]), ...wtDetail([`session ${id}`], width)];
+  }
+  return [...wtLead('■ auto run stopped', loud('yellow'), stopWords(record, now), width), ...wtDetail(['go on in', attach], width, ' ')];
+}
+
+// What stands under a worktree's folder in the main checkout's Plans (D3): its run, its session, none, or its report.
+function worktreeRows(wt, land, width) {
+  if (wt.kind === 'run') return backgroundRunRows(wt, width);
+  if (wt.kind === 'session') {
+    const lead = wtParts([[run(`◷ background session ${wt.id}`)], [run('no run yet')]], width).map(row => row.map(one => ({ ...one, dim: true })));
+    return [...lead, ...wtDetail([`claude attach ${wt.id}`, 'shows why'], width, ' ')];
+  }
+  if (wt.kind === 'none') return [[run('▲ no session builds it', loud('yellow'))], ...(wt.said ? saidRows('  ', {}, wt.said, width) : [[run('  '), button('Run in background')]])];
+  if (land?.kind === 'pull request') return landRows(land, width);
+  const { done, total, gatesPass, gatesTotal } = wt.summary;
+  const counts = [run(`${done} of ${total}`), ...(gatesTotal > 0 ? [dim(SEPARATOR), run(`gates ${gatesPass} of ${gatesTotal}`)] : [])];
+  return [...wtParts([[run('✓ verification report', loud('green'))], counts], width), ...(land === null ? [] : landRows(land, width))];
+}
+
+// Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); a refusal under them.
+function landRows({ kind, refusal = null }, width) {
+  const refused = refusal === null ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
+  if (kind === 'pull request') {
+    const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
+    const ask = [run('  Merged on the remote?'), run('  '), button('It is merged')];
+    return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
+  }
+  const keys = [button('Merge'), run('  '), button('Pull request')];
+  return [rule('magenta', width), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
+}
+
+// Repo in a linked worktree: its name and Leave (WT3), a refusal under them.
+function inWorktreeRows({ piece, refusal = null }, width) {
+  const lead = [run('⌂ ', tone('blue')), run(`worktree ${piece}`), run('  '), button('Leave')];
+  const rows = runsWidth(lead) <= width ? [lead] : [[lead[0], run('worktree'), run('  '), lead[3]], [run(`  ${endOf(piece, width - 2)}`)]];
+  return refusal === null ? rows : [...rows, ...saidRows('× ', loud('red'), `Not left: ${refusal}`, width)];
+}
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+/** A size in bytes as the Remove list gives it: "1.2 GB", "15 MB", "1 KB". */
+export function sizeText(bytes) {
+  let n = Math.max(0, bytes);
+  let unit = 0;
+  while (n >= 1024 && unit < UNITS.length - 1) {
+    n /= 1024;
+    unit += 1;
+  }
+  const figure = n >= 10 || unit === 0 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${figure} ${UNITS[unit]}`;
+}
+
+const IGNORED_COUNTED = '20,000';
+const named = (names, shown) => `${names.slice(0, shown).join(', ')}${names.length > shown ? `, and ${names.length - shown} more` : ''}`;
+const itemRows = (mark, look, text, width) => wrap(withoutControls(text), width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
+const untrackedOf = status => status.filter(one => one.state === 'untracked').map(one => one.path);
+const changedOf = status => status.filter(one => one.state !== 'untracked').map(one => one.path);
+
+/**
+ * What goes with a worktree that Remove takes away (D7, WT4b, WT4c): its
+ * untracked and changed files, three named; its ignored entries with their
+ * size, five named; its background sessions; its branch. `button` is Force
+ * remove when untracked or changed files would go. `isUnseen`: on Linux and
+ * macOS, where a terminal standing in the folder is not seen.
+ */
+export function goesWith({ status, ignored, sessions, branch, isUnseen = false }, width) {
+  const [untracked, changed] = [untrackedOf(status), changedOf(status)];
+  const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
+  const button = untracked.length + changed.length > 0 ? 'Force remove' : 'Remove';
+  if (untracked.length + changed.length + ignored.length + sessions.length === 0) return { rows: [...wrap('Goes with it: its branch, nothing else.', width - 2).map(text => [run(`  ${text}`)]), ...unseen], button };
+  const rows = [[run('  Goes with it:')]];
+  if (untracked.length > 0) rows.push(...itemRows('? ', loud('yellow'), `${untracked.length} untracked: ${named(untracked, 3)}`, width));
+  if (changed.length > 0) rows.push(...itemRows('● ', loud('yellow'), `${changed.length} changed: ${named(changed, 3)}`, width));
+  if (ignored.length > 0) rows.push(...itemRows('◌ ', { dim: true }, `ignored: ${named(ignored.map(one => `${one.name} ${one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`), 5)}`, width));
+  for (const id of sessions) rows.push(...itemRows('■ ', tone('blue'), `background session ${id} will be stopped`, width));
+  rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
+  return { rows: [...rows, ...unseen], button };
+}
+
+const sameSeen = seen => JSON.stringify({
+  status: [...seen.status].map(one => `${one.state} ${one.path}`).sort(),
+  ignored: [...seen.ignored].map(one => `${one.name} ${one.isOver ? 'over' : one.bytes}`).sort(),
+  sessions: [...seen.sessions].sort(),
+  branch: seen.branch,
+});
+
+/** What came between the two readings of a Remove (WT4d): words, or null when nothing changed. */
+export function changedSince(before, now) {
+  const fresh = (all, old) => all.filter(one => !old.includes(one));
+  const words = [];
+  const add = (list, one, many) => list.length > 0 && words.push(`${list.length} more ${list.length === 1 ? one : many}, ${named(list, 3)}`);
+  add(fresh(untrackedOf(now.status), untrackedOf(before.status)), 'untracked file', 'untracked files');
+  add(fresh(changedOf(now.status), changedOf(before.status)), 'changed file', 'changed files');
+  add(fresh(now.sessions, before.sessions), 'session', 'sessions');
+  if (words.length > 0) return `${words.join('; ')}.`;
+  return sameSeen(before) === sameSeen(now) ? null : 'the list is not the same.';
+}
+
+// The landed worktrees in the main checkout's Repo (WT4), and the one a Remove is on (WT4b-WT4i).
+function removalRows(removals, width) {
+  const listed = removals.filter(one => one.step.kind === 'listed');
+  const rows = listed.length === 0 ? [] : [[run('⌂ ', tone('blue')), run('landed, to remove:')]];
+  listed.forEach(({ piece }) => {
+    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', piece)]);
+    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', piece)]);
+  });
+  for (const { piece, step } of removals.filter(one => one.step.kind !== 'listed')) {
+    const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
+    if (step.kind === 'reading') rows.push(...head, [dim('  ◷ reading what goes with it…')]);
+    else if (step.kind === 'removing') rows.push(...head, [dim(`  ◷ removing…${step.size ? ` (${sizeText(step.size)})` : ''}`)]);
+    else if (step.kind === 'seen') {
+      const { rows: list, button: label } = goesWith(step.seen, width);
+      rows.push(...head, ...(step.changed ? saidRows('▲ ', loud('yellow'), `Changed since you looked: ${step.changed}`, width) : []), ...list, ...keyRows(label, 'Keep it'));
+    } else if (step.kind === 'held') {
+      const words = step.session ? `In use: session ${step.session} stands in it. Leave it there, or close it, then Retry.` : 'In use: a terminal or a program stands in the folder. Close it, then Retry.';
+      rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
+    } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
+    else if (step.kind === 'kept') {
+      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), 'Its branch is kept: git branch -d says it is not merged. Delete it with -D once its pull request is merged.', width), ...keyRows('OK'));
+    }
+  }
+  return rows;
 }
 
 // ---- Repo ----
@@ -901,7 +1073,7 @@ function fetchParts(repo, now, width) {
  * its upstream, the changes by state and the last fetch. `state` is repoFrom's;
  * `failed` keeps the reading, stale.
  */
-export function repoCard({ repo, failed, state, now = 0 }, width) {
+export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [] }, width) {
   if (state === 'none' || repo === null) return card('repo', 'none', [[dim('Not a git repository.')]], width);
   const name = [run('⬢ ', tone('blue')), run(repo.name, { bold: true })];
   if (state === 'untrusted') return card('repo', 'not read', [name, ...wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)])], width);
@@ -914,11 +1086,12 @@ export function repoCard({ repo, failed, state, now = 0 }, width) {
   const changes = CHANGE_STATES.filter(key => repo.counts[key] > 0).map(key => CHANGE_PARTS[key](repo.counts[key]));
   const { age, failure } = fetchParts(repo, now, width);
   const below = [...(changes.length > 0 ? changes : [[run('✓ no changes', tone('green'))]]), ...age];
-  const rows = [name];
+  const rows = [name, ...(worktree === null ? [] : inWorktreeRows(worktree, width))];
   if (runsWidth(where) > width) rows.push(where, ...wrapParts([...track, ...below], width));
   else rows.push(...wrapParts([where, ...track], width), ...wrapParts(below, width));
   rows.push(...failure);
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
+  if (removals.length > 0) rows.push(rule('blue', width), ...removalRows(removals, width));
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);
 }

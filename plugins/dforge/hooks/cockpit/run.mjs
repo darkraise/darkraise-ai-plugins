@@ -445,10 +445,10 @@ const PLACES = { 'This checkout': false, 'New worktree': true, Background: true,
 
 /** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
 export const BACKGROUND_WHY =
-  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in the permission mode its line names and waits at each prompt that mode raises, until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
 
 /** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
-export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
+export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`, and when the turn that made a worktree ends it starts \`Background\`'s session there or moves this session into a \`New worktree\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
 
 const isBackground = option => labelOf(option?.label ?? '') === 'Background' && String(option?.description ?? '').replace(/\s+/g, ' ').trim() === BACKGROUND_WHY;
 // A model adds "(Recommended)" to the option it puts first, as its tool tells it to.
@@ -516,6 +516,17 @@ export function backgroundPick(input, result) {
   return questionPlan(input);
 }
 
+/**
+ * The plan a pick of New worktree in a Where question is for (D2), Where asked
+ * alone as dforge:planning §5 asks it: this session moves in at the turn's
+ * end. Null for any other answer.
+ */
+export function worktreePick(input, result) {
+  const where = input?.questions?.find(one => one.header === 'Where');
+  if (where === undefined || !isAnswered(result) || labelOf(result.answers[where.question] ?? '') !== 'New worktree') return null;
+  return questionPlan(input);
+}
+
 // The modes a background session's line takes as they are; any other, or none, is manual: never wider than this session's (D3).
 const LINE_MODES = new Set(['acceptEdits', 'auto', 'bypassPermissions']);
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
@@ -529,17 +540,43 @@ const BACKGROUND_SAID =
  * What the model reads after a Background pick (D2, D4): the line that starts the plan's background session in its
  * worktree, the same in both shells; one line per shell where this session's profile is named, or a quote needs it.
  */
-export function backgroundWords({ mainRoot, plan, mode, profile }) {
+export function backgroundWords({ mainRoot, plan, mode, profile }, said = BACKGROUND_SAID) {
   const piece = pieceOf(plan);
   const worktree = `${slashed(mainRoot)}/.claude/worktrees/${piece}`;
   // The plan's whole path: a `cd` that failed starts nothing in another folder (plan 2026-12-20-1946-cockpit-bugs, D10).
-  const rest = quote => `--bg --name ${quote(piece)} --permission-mode ${LINE_MODES.has(mode) ? mode : 'manual'} ${quote(`/dforge:cockpit run ${worktree}/${plan}`)}`;
+  const [, bg, name, , flag, wide, prompt] = backgroundArgv({ piece, mode, plan: `${worktree}/${plan}` });
+  const rest = quote => `${bg} ${name} ${quote(piece)} ${flag} ${wide} ${quote(prompt)}`;
   const dir = profile ? slashed(profile) : null;
-  if (dir === null && !worktree.includes("'")) return `${BACKGROUND_SAID} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
-  const said = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
+  if (dir === null && !worktree.includes("'")) return `${said} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
+  const named = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
   const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest(bashQuoted)}`;
   const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest(psQuoted)}`;
-  return `${BACKGROUND_SAID} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${said}.\n${bash}\n${ps}`;
+  return `${said} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${named}.\n${bash}\n${ps}`;
+}
+
+/**
+ * The call that starts a plan's background session in its worktree (plan
+ * 2026-12-21-2012-worktrees, D1), run with the worktree as its folder: the
+ * same as the line backgroundWords gives. `plan` is the plan's path there.
+ */
+export const backgroundArgv = ({ piece, mode, plan }) => ['claude', '--bg', '--name', piece, '--permission-mode', LINE_MODES.has(mode) ? mode : 'manual', `/dforge:cockpit run ${plan}`];
+
+// A Close prompt's landings (worktree.md, "Close it"), by their key (D4).
+const LANDINGS = { merge: 'merge', pr: 'pull request, before the push', 'pr-merged': 'pull request, merged' };
+
+/** The prompt that lands a worktree's plan from the main checkout: `planPath` is the plan's absolute path in the worktree. */
+export const landingPrompt = (planPath, landing) => `Close ${planPath}: ${LANDINGS[landing]}.`;
+
+/**
+ * The plan and landing of a Close prompt that merges into the main checkout
+ * (D6), its whole text; null for any other text, and for `leave the branch`.
+ */
+export function closeOf(text) {
+  const found = /^Close\s+(.+?):\s+(merge|pull request, before the push|pull request, merged)\.?$/.exec(String(text ?? '').trim());
+  if (found === null) return null;
+  const plan = found[1].trim().replace(/^(['"`])(.*)\1$/, '$2').replace(/\\/g, '/');
+  const landing = Object.keys(LANDINGS).find(key => LANDINGS[key] === found[2]);
+  return PLAN_PATH.test(plan) ? { plan, landing } : null;
 }
 
 /** `/dforge:cockpit run <plan>`'s plan (D5), its path as it was written: planAt says whose it is. Undefined for other words, null for a path that is no plan's. */
@@ -671,7 +708,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const two = n => String(n).padStart(2, '0');
 
 /** The local clock time of `at`, with its day when that is not the day of `now`: a transcript row does not change. */
-function clockWords(at, now) {
+export function clockWords(at, now) {
   const when = new Date(at);
   const time = `${two(when.getHours())}:${two(when.getMinutes())}`;
   return new Date(now).toDateString() === when.toDateString() ? time : `${DAYS[when.getDay()]} ${time}`;

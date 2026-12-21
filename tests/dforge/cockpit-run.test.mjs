@@ -756,7 +756,7 @@ const SAY_REST = "dforge: nothing starts in this session. Unless a part this pla
 test('background: Where and run <plan> — a main checkout\'s Where offers Background in its words, or goes back with them', () => {
   assert.equal(
     BACKGROUND_WHY,
-    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in the permission mode its line names and waits at each prompt that mode raises, until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
+    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
   );
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['Background (Recommended)', 'This checkout', 'New worktree']), FACTS), null, 'the order is the model\'s, from §5');
@@ -1181,7 +1181,7 @@ test('D4: the words of a taken note, and the claims that are old', () => {
 // ---- Plan 2026-12-20-1946-cockpit-bugs ----
 
 test('background: the words are given: the cockpit\'s line under planning carries the description it checks for (D9)', () => {
-  assert.ok(PLANNING_LINE.startsWith('The dforge cockpit is on in this session: it carries out `Auto run` and `New session`.'));
+  assert.ok(PLANNING_LINE.startsWith("The dforge cockpit is on in this session: it carries out `Auto run` and `New session`, and when the turn that made a worktree ends it starts `Background`'s session there or moves this session into a `New worktree`."));
   // Asked as the line says, the dialog passes the first time.
   const description = /`Background`[^"]*"([^"]+)"/.exec(PLANNING_LINE)?.[1];
   assert.equal(checkQuestion(whereAlone(PLACES3, WHERE_Q, description), FACTS), null);

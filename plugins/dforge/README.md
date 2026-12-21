@@ -73,41 +73,78 @@ after `This checkout`. When another plan is being built here, a worktree or
 `Not now` is all it offers. The session makes
 `.claude/worktrees/<the folder's name>` on the branch `dforge/<the folder's name>`,
 installs the project there and gives it ports and a database of its own where the
-project has them; your uncommitted changes stay behind. It builds nothing itself
-and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
+project has them; your uncommitted changes stay behind. With the cockpit, when
+its turn ends the cockpit moves this session into the worktree, and it asks there
+how to build the plan; you open nothing. Without the cockpit it builds nothing
+itself and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
 <the plan> is built (dforge:planning §5).'`, which starts the host's plain `claude`
 in PowerShell and in bash; the session it opens asks how to build it. The plan
 and its note live there from then on, and the copy in the main checkout only says
 where. Remove a worktree through dforge: `git worktree remove` by hand takes an
 ignored note with it and says nothing. Once you accept the report you choose a
 merge, a pull request or leaving the branch, and a session in your main checkout
-closes it, started with the `cd '<the main checkout>'; claude 'Close …'` line the
-report ends with: the branch lands in the default branch, and the worktree goes
-after you have seen which ignored files go with it.
+closes it: the branch lands in the default branch, and the worktree goes after
+you have seen which ignored files go with it.
+
+With the cockpit you land it by a press. Under the report, in the worktree's own
+cockpit and in the main checkout's, Plans shows `Land it  [ Merge ]  [ Pull
+request ]`. A press is your word on the report as it stands. It is refused, with
+the reason under the buttons, while this session works, holds unsent text or runs
+an auto run; while the main checkout is not on its default branch, has a build in
+hand or has tracked changes; and while another session lands a plan into the same
+main checkout (press again to land all the same). Otherwise a session in the
+worktree first goes back to the main checkout, and `Close <the plan in the
+worktree>: merge.` (or `pull request, before the push.`) goes into the
+conversation, cleared first only when its context is over 75% of the handoff
+budget. The pull request's Close pushes `dforge/<name>` with `-u`; you open the
+pull request. Once the branch is pushed, Plans shows `[ It is merged ]`, which
+sends `… pull request, merged.` after you merge it on the remote. One session at a
+time lands into a main checkout: it holds a claim under
+`~/.darkraise/dforge/claims/` during its turns only, and one stamped over ten
+minutes ago is taken over. In a linked worktree, Repo shows `⌂ worktree <name>
+[ Leave ]`, which takes this session back to the main checkout. Without the
+cockpit a session in a worktree never moves itself or merges from there: it gives
+the `cd '<the main checkout>'; claude 'Close …'` line the report ends with.
+
+In the main checkout, Repo lists each landed worktree under `⌂ landed, to
+remove:` with `[ Remove ]`. The first press shows what goes with it: its
+untracked and changed files, its ignored entries with their size, its background
+sessions and its branch, and removes nothing; `Keep it` takes that back. The
+second press, `Remove`, or `Force remove` when untracked or changed files would
+go, reads it all again and removes nothing if anything changed. Then the cockpit
+runs `claude stop <id>` for each background session there, moves the folder
+aside and back with `git worktree move` to see that nothing holds it (on Windows
+only: elsewhere a terminal standing in it is not seen; after a stop it tries for
+ten seconds while the session lets go), then `git worktree remove
+<folder>`, with `--force` only for Force remove, and `git branch -d
+dforge/<name>`. A branch `-d` refuses stays: `-D` is yours.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is
-being built here. The session makes the worktree as for `New worktree`, starts
-nothing itself, and ends with the line you run: `cd '<the worktree>'; claude --bg
---name '<the folder's name>' --permission-mode <mode> '/dforge:cockpit run <the
-plan>'`. It starts a Claude Code background session in the worktree, which
-builds the plan as an auto run to its report, with no more questions, and never
-pushes or merges. The mode is the permission mode of the session that planned it,
-or `manual` where that one cannot build (`default`, `plan`, `dontAsk`); change it
-in the line if you want another. In `manual` the run waits at each prompt until
-you answer it. When the session runs under a profile of its own
-(`CLAUDE_CONFIG_DIR`), a plain `claude` may start another profile, so the session
-names it and gives two lines, bash and PowerShell, that start this one;
+being built here. The session makes the worktree as for `New worktree`, and when
+its turn ends the cockpit starts a Claude Code background session in the
+worktree, with `claude --bg --name '<the folder's name>' --permission-mode <mode>
+'/dforge:cockpit run <the plan>'`, and the session tells you its id: you paste
+nothing. Where it cannot start one (no terminal, a background session itself, a
+session already there, or a failed start), the session ends with that line for you
+to run. The background session builds the plan as an auto run to its report,
+with no more questions, and never pushes or merges; the main checkout's Plans
+shows its run, a session with no run yet, or `▲ no session builds it  [ Run in
+background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
+does. The mode is the permission mode of the session that planned it, or `manual`
+where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
+waits at each prompt until you answer it. When the session runs under a profile
+of its own (`CLAUDE_CONFIG_DIR`), the cockpit starts the background session under
+it; a line it gives names the profile in two lines, bash and PowerShell;
 `claude agents`, `claude attach` and `claude stop` too need that profile, set as
-the lines set it. Several
-plans run at once this way, each in its own worktree with its own run: `claude
-agents` lists them (`claude agents --json --cwd '<the main checkout>'`), and
-`claude attach <id>` answers a prompt, goes on after a stop with `a`, or shows
-why one sits idle with no run. `claude stop` and `claude rm` are yours: dforge
-stops and removes no background session. The runs share one account's usage
-limits. A design's part gets no worktree until the parts it depends on have
-their reports, read in their worktrees, and the session names the parts you can
-plan next.
+the lines set it. Several plans run at once this way, each in its own worktree
+with its own run: `claude agents` lists them (`claude agents --json --cwd '<the
+main checkout>'`), and `claude attach <id>` answers a prompt, goes on after a stop
+with `a`, or shows why one sits idle with no run. `claude rm` is yours, and so is
+`claude stop` but for a background session in a worktree you Remove. The runs
+share one account's usage limits. A design's part gets no worktree until the
+parts it depends on have their reports, read in their worktrees, and the session
+names the parts you can plan next.
 
 A design too big for one plan is split into parts, each a plan of its own that
 lands and is useful alone. Its roadmap names each part's asks, the areas it

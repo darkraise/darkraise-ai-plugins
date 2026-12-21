@@ -86,7 +86,8 @@ export const BACKGROUND_WHY: string
 /** The cockpit's line under dforge:planning (plan 2026-12-20-1946-cockpit-bugs, D9). */
 export const PLANNING_LINE: string
 export function backgroundPick(input: unknown, result: unknown): string | null
-export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }): string
+export function worktreePick(input: unknown, result: unknown): string | null
+export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }, said?: string): string
 export function runPlanOf(args: string | undefined): string | null | undefined
 /** A plan's path from its checkout's root, and the folder of another checkout than `root`'s; null when it is no plan's (D10). */
 export function planAt(path: string, root: string): { plan: string; folder: string | null } | null
@@ -130,3 +131,8 @@ export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string,
 export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
 export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run, head?: string | null): Record<string, unknown>
 export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string, head?: string | null): Record<string, unknown> | null
+export function clockWords(at: number, now: number): string
+export function backgroundArgv(seen: { piece: string; mode: string | null | undefined; plan: string }): string[]
+export type Landing = 'merge' | 'pr' | 'pr-merged'
+export function landingPrompt(planPath: string, landing: Landing): string
+export function closeOf(text: string | null | undefined): { plan: string; landing: Landing } | null
