@@ -43,8 +43,11 @@ export function accountCard(
 export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'
 export function meterRow(label: string, share: number, ramp: 'heat' | 'flow', width: number, marks?: TrackMark[], full?: number): Run[]
 export function tokenParts(tokens: TokenCounts | null): Run[][]
-export function dueLines(plan: Plan, report: Report | null): [string, string] | null
-export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; due: [string, string] | null; spent?: TokenCounts | null }, width: number): Card
+export function dueWords(of: { plan: Pick<Plan, 'phases'> | null; isFar?: boolean; isVerifying?: boolean }): string
+export function handKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isWriting: boolean; hasButton: boolean }): 'busy' | 'press' | null
+/** What Context's first rows say: `words` past the budget; or that the session writes its note, or what that lacks. */
+export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string | null; hasButton: boolean }
+export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
 export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null }, width: number): Card

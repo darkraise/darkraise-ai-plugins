@@ -140,6 +140,10 @@ type World = {
   failKill: boolean
   /** What a tool changes as it runs, once; and what a Write or an Edit answers. */
   onRun: (() => void) | null
+  /** The conversation's transcript, as the engine names it; empty for none. */
+  transcript: string
+  /** The conversation was left: what was kept with it is gone, until the mod keeps something anew. */
+  isForgotten: boolean
   writeAnswer: Record<string, unknown>
   /** The cockpit's last reading of the folders. */
   snapshot: any
@@ -351,6 +355,8 @@ function world(on: any, given: Given = {}): World {
     killed: [],
     failKill: false,
     onRun: null,
+    transcript: '',
+    isForgotten: false,
     writeAnswer: { result: {} },
     snapshot: null,
     manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
@@ -371,7 +377,12 @@ function world(on: any, given: Given = {}): World {
   w.rows = () => session.appended().filter((row: any) => row.origin.kind === 'plugin')
   w.said = () => w.rows().map((row: any) => row.message.content.map((block: any) => block.text).join(''))
   on('session.append', { door: 'note' }, (_: unknown, e: any, next: any) => (w.denyAppend ? { deny: 'refused by the test' } : next(e)))
+  on('state.get', { plugin: 'dforge', key: 'handoff' }, async (_: unknown, e: any, next: any) => {
+    const kept = await next(e)
+    return w.isForgotten ? { value: { ...kept.value, value: { told: false, noted: null } } } : kept
+  })
   on('state.set', { plugin: 'dforge', key: 'handoff' }, (_: unknown, e: any, next: any) => {
+    w.isForgotten = false
     w.sets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
@@ -569,7 +580,7 @@ function world(on: any, given: Given = {}): World {
     w.onMode?.()
     return { value: { value: w.mode, version: 1 } }
   })
-  on('session.info', () => ({ value: { transcriptPath: '', state: w.doing } }))
+  on('session.info', () => ({ value: { transcriptPath: w.transcript, state: w.doing } }))
   on('classic.Stop', () => ({}))
   on('classic.StopFailure', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
@@ -585,6 +596,8 @@ function world(on: any, given: Given = {}): World {
     const left = w.sessionId
     w.clears += 1
     w.sessionId = `n${w.clears}`
+    // The new conversation's transcript keeps nothing yet.
+    w.isForgotten = true
     const during = w.onClear
     w.onClear = null
     await during?.()
@@ -861,6 +874,8 @@ async function expectState($: any, surface: Surface, key: string, pick: (cards: 
 
 // The states of C1–C11 were drawn before the auto run: no one is at the prompt here, so Plans offers none.
 const start = async ($: any, surface: Surface, isInteractive = false) => sessionStart($, { ...START, surface, isInteractive })
+/** The session's first prompt starts on a plan: it is the one the session is on (plan 2026-12-20-2304-handoff-in-time, D2). */
+const onPlan = ($: any, path = D1) => $.prompt.submit({ text: `Continue ${path} (dforge:using-dforge)`, origin: { kind: 'composer' } } as any)
 
 // ---- C1–C11: the cards view against the mockups ----
 
@@ -883,22 +898,28 @@ for (const surface of SURFACES) {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 450_000, compactAt: 650_000 })
     w.stored.budget = 40
     await start($, surface)
+    await onPlan($)
+    await turnEnd($, TURN)
     await expectState($, surface, 'C3')
   })
 
   test(`C3u on ${surface}: past the budget with an unmarked plan and a note`, async ($, on) => {
     world(on, { files: { [D1]: UNMARKED, [NOTE]: NOTE_TEXT }, tokens: 560_000 })
     await start($, surface)
+    await onPlan($)
+    await turnEnd($, TURN)
     await expectState($, surface, 'C3u')
   })
 
   test(`C3b on ${surface}: past the budget, all built and no report`, async ($, on) => {
     world(on, { files: { [D1]: BUILT(PLAN_TEXT) }, tokens: 560_000 })
     await start($, surface)
+    await onPlan($)
+    await turnEnd($, TURN)
     await expectState($, surface, 'C3b')
   })
 
-  test(`C3n on ${surface}: past the budget with no plan in flight, no due line`, async ($, on) => {
+  test(`C3n on ${surface}: past the budget a session on no plan is due a handoff, whatever Plans shows`, async ($, on) => {
     world(on, { files: { [D1]: UNMARKED }, tokens: 560_000 })
     await start($, surface)
     await expectState($, surface, 'C3n')
@@ -1078,6 +1099,7 @@ for (const surface of SURFACES) {
   test(`B3, B4 on ${surface}: the context before, at and past the handoff budget`, async ($, on) => {
     const w = world(on)
     await start($, surface)
+    await onPlan($)
     for (const [key, at, tokens] of [['B3', 0, 240_000], ['B3', 1, 260_000], ['B3', 2, 380_000], ['B3', 3, 440_000], ['B4', 0, 490_000], ['B4', 1, 560_000]] as const) {
       w.tokens = tokens
       await turnEnd($, TURN)
@@ -1420,7 +1442,7 @@ test('control characters from a plan, a note, the account and git are stripped',
 test('UX-10: control characters in a plan title never reach the model', async ($, on) => {
   const w = await closedSession($, on, { tokens: 560_000, files: { [D1]: PLAN_TEXT.replace('# Export orders to CSV', '# Export\u001b[2J\u202E orders to CSV') } })
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('a report that cannot be parsed says so in Plans', async ($, on) => {
@@ -1596,7 +1618,7 @@ test('UX-10: with the pane closed the reminder names the plans of the root the s
   await mainStep($)
   w.tokens = 560_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', 'Moved plan')])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('560k', '500k', '"Moved plan"')])
 })
 
 test('UX-9: a plan file is read again only when its mtime changes, in the pane and at a step', async ($, on) => {
@@ -1836,15 +1858,16 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
-test('UX-9: while the pane is closed only a main-loop step reads, the context alone', async ($, on) => {
+test('UX-9: while the pane is closed only a main-loop step reads, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
   await w.clock.advance(6000)
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await stepTurn($, STEP)
+  await stepTurn($, { ...STEP, index: 1 })
   await turnEnd($, TURN)
-  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage'])
+  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage', 'usage breakdown', 'usage'])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
@@ -1888,7 +1911,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -2178,14 +2201,34 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
 
 // ---- UX-10: the budget reaches the model ----
 
+const DUE = 'inish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
+const OFFER = 'inish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.'
+const past = (tokens: string, budget: string) => `dforge: the context is past the handoff budget (${tokens} of ${budget}).`
+/** A session on no plan, beside one in flight. */
 const remind = (tokens: string, budget: string, plan: string) =>
-  `dforge: the context is past the handoff budget (${tokens} of ${budget}). If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop.`
+  `${past(tokens, budget)} If you are building or verifying ${plan}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, f${DUE}`
+/** A session on no plan, with none in flight; on a plan; in Verify. */
+const remindPlain = (tokens: string, budget: string, due = DUE) => `${past(tokens, budget)} F${due}`
+const NOTE_DUE = "When you write the note, dforge:handoff's note.md has what it holds."
+const remindOwn = (tokens: string, budget: string) => `${past(tokens, budget)} Finish the phase in hand, commit it, run dforge:handoff and stop. ${NOTE_DUE}`
+const stopInside = (tokens: string, budget: string) =>
+  `dforge: the context is far past the handoff budget (${tokens} of ${budget}). Stop inside the phase now, do not finish it: commit what stands on its own, leave the phase marked \`(building from …)\`, name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop.`
+/** What a run's session hears with any of these: a hand-off is no stop. */
+const GOES_ON = "This hands the auto run on, it does not stop it: end with the note's `Continue from …` line, and write no `Auto run stopped:` line."
 const noted = (percent: number, tokens: string) => `dforge: the handoff budget is ${percent}% of the context window (${tokens}); hand off at a phase end past it.`
 const HALF = 'dforge: the handoff budget is back to half the window.'
 const CSV = 'Export orders to CSV'
 // Each step a turn of its own, as the main loop numbers them.
 let stepNo = 0
 const mainStep = ($: any) => stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
+
+/** The context back under the budget for a request, then past it again. */
+async function crossesAgain($: any, w: World, tokens = 560_000) {
+  w.tokens = 300_000
+  await mainStep($)
+  w.tokens = tokens
+  await mainStep($)
+}
 
 async function closedSession($: any, on: any, given: Given = {}) {
   const w = world(on, given)
@@ -2197,7 +2240,7 @@ async function closedSession($: any, on: any, given: Given = {}) {
 test('UX-10: one reminder above the budget with the pane closed, and none again until a reading at or under it', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 560_000 })
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
   const lists = w.calls.filter(call => call.startsWith('list ')).length
   w.tokens = 600_000
   await mainStep($)
@@ -2209,7 +2252,7 @@ test('UX-10: one reminder above the budget with the pane closed, and none again 
   expect(w.said().length).toBe(1)
   w.tokens = 510_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('510k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('510k', '500k', `"${CSV}"`)])
   expect(w.calls.filter(call => /^vcs\.|^session\.repo|^write |^process /.test(call))).toEqual([])
 })
 
@@ -2221,7 +2264,7 @@ test('UX-10: a crossing in a turn\'s last reply reminds at the next turn\'s firs
   await turnEnd($, TURN)
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('UX-10: with no token reading (a fresh or compacted context) nothing, until a reading', async ($, on) => {
@@ -2255,7 +2298,7 @@ test('UX-10: the reminder names one plan, two, or a count past two', async ($, o
   await again()
   w.files[`/repo/${FOLDER}/2026-11-20-third.md`] = { text: OTHER('Third plan'), mtimeMs: NOW - 99_000 }
   await again()
-  expect(w.said()).toEqual([remind('560k', '500k', CSV), remind('560k', '500k', `${CSV} or Other plan`), remind('560k', '500k', 'one of 3 plans in flight')])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`), remind('560k', '500k', `"${CSV}" or "Other plan"`), remind('560k', '500k', 'one of the 3 plans in flight here')])
 })
 
 test('UX-10: a subagent\'s step decides nothing', async ($, on) => {
@@ -2264,10 +2307,10 @@ test('UX-10: a subagent\'s step decides nothing', async ($, on) => {
   expect(w.said()).toEqual([])
   expect(w.calls.filter(call => call === 'usage')).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
-test('UX-10: none with no plan in flight, an unapproved plan or a report; one when a plan comes into flight', async ($, on) => {
+test('UX-10: an unapproved plan, an unmarked one or one with a report is not in flight; one that comes into flight is named at the next crossing', async ($, on) => {
   const w = await closedSession($, on, {
     tokens: 560_000,
     files: {
@@ -2279,10 +2322,10 @@ test('UX-10: none with no plan in flight, an unapproved plan or a report; one wh
   })
   await mainStep($)
   await mainStep($)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW }
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('UX-10: a budget lowered under the context reminds at the next step; one raised above it re-arms', async ($, on) => {
@@ -2293,23 +2336,23 @@ test('UX-10: a budget lowered under the context reminds at the next step; one ra
   for (let i = 0; i < 3; i += 1) await pane.press({ key: 'budget-lower' })
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV)])
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', `"${CSV}"`)])
   await pane.press({ key: 'budget-raise' })
   await mainStep($)
   await pane.press({ key: 'budget-lower' })
   await mainStep($)
-  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', CSV), noted(40, '400k'), noted(35, '350k'), remind('380k', '350k', CSV)])
+  expect(w.said()).toEqual([noted(35, '350k'), remind('380k', '350k', `"${CSV}"`), noted(40, '400k'), noted(35, '350k'), remind('380k', '350k', `"${CSV}"`)])
 })
 
 test('UX-10: a refused append is told again at the next step', async ($, on) => {
-  const w = await closedSession($, on, { tokens: 560_000 })
+  const w = await closedSession($, on, { tokens: 450_000 })
   w.stored.budget = 40
   w.denyAppend = true
   await mainStep($)
   expect(w.said()).toEqual([])
   w.denyAppend = false
   await mainStep($)
-  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+  expect(w.said()).toEqual([noted(40, '400k'), remind('450k', '400k', `"${CSV}"`)])
 })
 
 test('UX-10: the note, none at 50%, one with the last value after presses, back to half, and again after a compaction', async ($, on) => {
@@ -2530,10 +2573,10 @@ test("waiting: a command's text is never stored", async ($, on) => {
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
-  const w = await closedSession($, on, { tokens: 560_000 })
+  const w = await closedSession($, on, { tokens: 450_000 })
   w.stored.budget = 40
   await mainStep($)
-  expect(w.said()).toEqual([noted(40, '400k'), remind('560k', '400k', CSV)])
+  expect(w.said()).toEqual([noted(40, '400k'), remind('450k', '400k', `"${CSV}"`)])
   w.sessionId = 's2'
   await sessionStart($, START)
   await mainStep($)
@@ -2739,7 +2782,7 @@ test('wake-up: one that does not go in is not counted, and leaves the next turn 
   w.tokens = 560_000
   for (let n = 1; n <= 3; n += 1) {
     await leaves($, w, [SERVER])
-    if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+    if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
     await w.clock.advance(5 * MINUTE)
     expect(wakeUps(w).length).toBe(n)
   }
@@ -2752,7 +2795,7 @@ test('wake-up: no budget reminder in its turn, and the reminder in the next one'
   await leaves($, w, [SERVER])
   expect([wakeUps(w).length, w.said()]).toEqual([1, []])
   await leaves($, w, [SERVER])
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 // ---- An unanswered question hands off before the prompt cache expires ----
@@ -2954,7 +2997,7 @@ test('away: no budget reminder in the turn that hands off, and the reminder in t
   await turnEnd($, TURN)
   expect(w.said()).toEqual([])
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('away, chat: one prompt at 50 minutes after an answer that asks, and no second', LONG, async ($, on) => {
@@ -3692,8 +3735,15 @@ let builtNo = 0
 function builds(w: World, text = PLAN_TEXT) {
   builtNo += 1
   w.files[`/repo/${D1}`] = { text, mtimeMs: NOW + builtNo }
-  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * 86_400_000 + builtNo }
-  w.detect = detect({ revision: `head-${builtNo}` })
+  w.detect = detect({ revision: (0xb000000 + builtNo).toString(16) })
+  w.files[`/repo/${NOTE}`] = { text: wholeNote(w), mtimeMs: NOW + 30 * 86_400_000 + builtNo }
+}
+
+/** A note that lacks nothing for the checkout as it stands: its place, its plan, and every uncommitted file. */
+function wholeNote(w: World, plan = D1, at = '/repo'): string {
+  const { branch, revision } = typeof w.detect === 'function' ? (w.detect as any)(at) : (w.detect as any)
+  const paths = ((w.status as any).changes ?? []).map((one: any) => `\`${one.path}\``)
+  return NOTE_TEXT.replace('\n\n', `\n**Where:** ${at} · ${branch ?? 'detached'} · ${revision.slice(0, 7)}\n**Resume:** with dforge:handoff.\n\n- The plan: ${plan}\n- Uncommitted: ${paths.join(', ')}\n\n`)
 }
 
 /** The model asks the start question and the owner picks `label`: what the mod answers the call with, a deny when it sends the dialog back (D1). */
@@ -4298,7 +4348,7 @@ test('limit: waited out: no press, a fresh session from the note at the first be
   const w = await started($, on)
   fullAt(w, 'five_hour', 4 * MINUTE)
   const resetsAt = w.clock.now() + 4 * MINUTE
-  await turn($, w, '', 'error', () => builds(w))
+  await turn($, w, '', 'error', () => (builds(w), commits(w)))
   expect(record(w)).toMatchObject({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt, auto: true, waitsIn: record(w).owner })
   expect(w.line).toMatch(WAIT_LINE)
   expect([w.notices, w.logs]).toEqual([[], []])
@@ -4449,7 +4499,7 @@ test('limit: a wait unstamped for 3 minutes reads as a plain stop in another ses
 test('context: once: a step stopped by a full window goes on in a fresh session with no row or notice; twice in a row stops (D8)', async ($, on) => {
   const w = await started($, on)
   w.stopReason = 'model_context_window_exceeded'
-  await turn($, w, 'Half of the step.', 'answer', () => builds(w))
+  await turn($, w, 'Half of the step.', 'answer', () => (builds(w), commits(w)))
   await w.clock.advance(SETTLE)
   expect([record(w).state, record(w).renewed, record(w).sessions.length, w.clears, w.notices, w.logs, w.said()]).toEqual(['running', true, 2, 2, [], [], []])
   expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
@@ -4593,7 +4643,7 @@ test('run: its plan is in flight from its first session, so the budget reminder 
   const w = await started($, on)
   w.tokens = 560_000
   await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  expect(w.said()).toEqual([`${remindOwn('560k', '500k')} ${GOES_ON}`])
 })
 
 test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts nothing', async ($, on) => {
@@ -4711,7 +4761,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -5693,13 +5743,15 @@ test('the desktop offers no run, and shows a stopped one it cannot go on with', 
   expect(await buttons()).toEqual(['Dismiss'])
 })
 
-test("a run's plan is due a hand-off past the budget from its first session, in the pane too", async ($, on) => {
+test("a run's hand-off past the budget: a session beside it is due its own, with no button", async ($, on) => {
   const w = await withRun($, on, null, { files: { [D1]: UNMARKED }, tokens: 560_000 })
   const pane = await paneOf($)
-  expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
+  const context = async () => [(await rowText(pane, 'context'))[0]!.trimEnd(), await buttonsOf(pane, 'context-row-')]
+  // This session is on no plan, whatever Plans shows; beside a run of another session there is no button.
+  expect(await context()).toEqual(['▲ handoff due', ['Hand off']])
   w.stored.runs = { '/repo': { ...RUN, owner: 'else' } }
   await w.clock.advance(1000)
-  expect((await rowText(pane, 'context'))[0]).toBe('▲ Hand off at the end of this phase.')
+  expect(await context()).toEqual(['▲ handoff due', []])
 })
 
 test('the time to a limit\'s reset is drawn again each minute in the row', async ($, on) => {
@@ -5791,12 +5843,12 @@ test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-
   const pane = await paneOf($)
   expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(one => !Array.isArray(one))).toEqual([])
   expect((await rowText(pane, 'plans')).some(row => row.includes('auto run'))).toBe(false)
-  expect((await rowText(pane, 'context'))[0]).not.toContain('Hand off')
+  expect((await rowText(pane, 'context'))[0]).toBe('▲ handoff due')
   await mainStep($)
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   stands(w, WORKTREE)
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', CSV)])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', `"${CSV}"`)])
 })
 
 test('worktree: Where first: Auto run picked in a session opened in the worktree starts there, and leaves the main checkout alone', async ($, on) => {
@@ -5808,7 +5860,7 @@ test('worktree: Where first: Auto run picked in a session opened in the worktree
   // Its hand-off stays there.
   await turn($, w, READY, 'answer', () => {
     w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(PLAN_TEXT), mtimeMs: NOW + 50 }
-    w.files[`${WORKTREE}/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 30 * DAY }
+    w.files[`${WORKTREE}/${NOTE}`] = { text: wholeNote(w, D1, WORKTREE), mtimeMs: NOW + 30 * DAY }
   })
   expect([prompts(w).at(-1), recordAt(w, WORKTREE).owner]).toEqual([NEXT_PROMPT, 'n2'])
 })
@@ -5944,7 +5996,7 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   makesWorktree(w)
   expect(await answered($, `run ${D1}`)).toBe(`Auto run not started: ${START_THERE}`)
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
-  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume]')
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
   await w.clock.advance(SETTLE)
   expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
 })
@@ -6218,18 +6270,18 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
   const pane = await opened($)
   const why = 'Built on feat/gamed-studio: start it there.'
   // Its note has a Resume, which says where the work is (plan 2026-12-20-1505-resume-button, D3).
-  expect([await buttonsOf(pane), (await rowText(pane, 'context')).join(' ').includes('Hand off')]).toEqual([['Resume'], false])
+  expect([await buttonsOf(pane), (await rowText(pane, 'context'))[0]!.trimEnd()]).toEqual([['Resume'], '▲ handoff due'])
   expect(await answered($, 'run')).toBe(why)
   for (const label of ['Auto run', 'New session']) {
     expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`), `No session can build it here: ${why}`)).toBe(true)
     await turn($, w, 'Asked again.')
     expect([w.toasts, w.clears]).toEqual([[], 0])
   }
-  expect(w.said()).toEqual([])
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
   w.detect = detect({ branch: 'feat/gamed-studio' })
   await w.clock.advance(60_000)
-  await mainStep($)
-  expect(w.said()).toEqual([remind('560k', '500k', 'Studio roadmap')])
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k'), remind('560k', '500k', '"Studio roadmap"')])
 })
 
 test('D12: a stopped run whose checkout is on another branch now is not gone on with', async ($, on) => {
@@ -6320,8 +6372,8 @@ test('work: an auto run goes over three sessions to its report, its own files ne
   for (const [n, text] of built.entries()) {
     await turn($, w, `Built.\n\n\`Continue from /repo/${PIECE_NOTE}: go on.\``, 'answer', () => {
       put(w, PIECE_PLAN, text, NOW + n + 1)
-      put(w, PIECE_NOTE, NOTE_TEXT, NOW + 30 * DAY + n)
-      w.detect = detect({ revision: `piece-${n}` })
+      commits(w)
+      put(w, PIECE_NOTE, wholeNote(w, PIECE_PLAN), NOW + 30 * DAY + n)
     })
     expect([record(w).owner, record(w).state]).toEqual([`n${n + 2}`, 'running'])
     expect(prompts(w).at(-1)).toContain(`Continue from ${PIECE_NOTE} as an auto run`)
@@ -6814,6 +6866,7 @@ test('one checkout, two spellings: a session that moves to the other one has not
   await turn($, w, READY, 'answer', () => {
     builds(w)
     w.detect = SPELLED
+    put(w, NOTE, wholeNote(w, D1, 'D:/repo'), NOW + 30 * DAY)
   })
   expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['D:/repo', 'running', 'n2']]])
 })
@@ -7778,8 +7831,8 @@ test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from
   expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [START_PROMPT.replace(D1, SUB_PLAN)]])
   await turn($, w, READY.replace(NOTE, `${SUB_PIECE}/handoff.md`), 'answer', () => {
     put(w, SUB_PLAN, STUDIO(PLAN_TEXT))
-    put(w, `${SUB_PIECE}/handoff.md`, NOTE_TEXT, w.clock.now() + 1)
-    w.detect = detect({ revision: 'sub-1' })
+    commits(w)
+    put(w, `${SUB_PIECE}/handoff.md`, wholeNote(w, SUB_PLAN), w.clock.now() + 1)
   })
   expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT.replace(NOTE, `${SUB_PIECE}/handoff.md`)])
   await turn($, w, 'Verified.', 'answer', () => put(w, `${SUB_PIECE}/verify.md`, REPORT_TEXT))
@@ -8512,7 +8565,7 @@ test('leftover: a kept command is not listed at the next hand-off of the run, wh
   await mainStep($)
   await starts($, w, DEV)
   w.files[`/repo/${D1}`] = { text: BUILT(PLAN_TEXT), mtimeMs: NOW + 9999 }
-  w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 40 * 86_400_000 }
+  w.files[`/repo/${NOTE}`] = { text: wholeNote(w), mtimeMs: NOW + 40 * 86_400_000 }
   const [list] = await heldTurn($, w, [GATE, DEV], READY, 'Nothing has to run on.')
   expect([list?.startsWith(listOf('b2 · Serve the app')), w.killed, w.clears]).toEqual([true, ['b2'], 3])
 })
@@ -8737,3 +8790,876 @@ test('leftover: a Monitor of the session is listed too, and a turn another hook 
   const [list] = await heldTurn($, w, [CI], READY, 'Nothing has to run on.')
   expect([list?.startsWith(listOf('m1 · the CI run')), w.killed, w.clears]).toEqual([true, ['m1'], 2])
 })
+
+// ---- The handoff that comes in time: what a session is told (plan 2026-12-20-2304-handoff-in-time) ----
+
+/** The session writes a file with a tool, or with a shell that names it. */
+async function edits($: any, w: World, path: string, text: string, call: Record<string, unknown> = { tool: 'Edit', file_path: `/repo/${path}` }) {
+  w.onRun = () => put(w, path, text, (writtenAt = Math.max(w.clock.now(), writtenAt + 1)))
+  return $.tool.call({ tool_use_id: `c${(stepNo += 1)}`, ...call })
+}
+const BUILDING = (n: number, text = PIECE_TEXT) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (building from 1a2b3c4)')
+const DONE_TOO = (n: number, text: string) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (done)')
+const PIECE_TEXT = STUDIO(PLAN_TEXT)
+const sizesOf = (w: World): any => (w.stored.sizes as any)?.['/repo'] ?? []
+/** A session past its start on a piece with a plan, its shells answering at once. */
+const onPiece = ($: any, on: any, given: Given = {}) => closedSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: PIECE_TEXT }, tokens: 40_000, window: 200_000, ...given })
+
+test('budget: a session on no plan is told once, in its own words, in the terminal, on the desktop and with nobody at the prompt', async ($, on) => {
+  const w = world(on, { files: {}, tokens: 560_000 })
+  w.stored.openAtStart = 'never'
+  for (const [over, due] of [[{}, DUE], [{ surface: 'desktop' }, OFFER], [{ surface: null, isInteractive: false }, OFFER]] as const) {
+    const before = w.said().length
+    await sessionStart($, { ...START, ...over })
+    await crossesAgain($, w)
+    await mainStep($)
+    expect(w.said().slice(before)).toEqual([remindPlain('560k', '500k', due)])
+  }
+})
+
+for (const isOpen of [false, true]) {
+  test(`budget: a session on a plan is told of that one alone, beside another in flight, with the pane ${isOpen ? 'open' : 'closed'}`, async ($, on) => {
+    const files = { [PIECE_PLAN]: PIECE_TEXT, [D1]: PLAN_TEXT }
+    const w = isOpen ? world(on, { files, shellAnswer: DONE }) : await closedSession($, on, { files, shellAnswer: DONE })
+    if (isOpen) await opened($)
+    await mainStep($)
+    await edits($, w, PIECE_PLAN, BUILDING(3))
+    w.tokens = 560_000
+    await mainStep($)
+    await mainStep($)
+    expect(w.said()).toEqual([remindOwn('560k', '500k')])
+  })
+}
+
+test('budget: the plan is the one the first prompt named, from its note or by its path, and none of another checkout', async ($, on) => {
+  const w = await closedSession($, on, { files: { [PIECE_PLAN]: PIECE_TEXT, [PIECE_NOTE]: NOTE_TEXT, [D1]: PLAN_TEXT } })
+  const both = remind('560k', '500k', `"Studio roadmap" or "${CSV}"`)
+  for (const [text, words] of [
+    [`Continue from /other/${PIECE_NOTE}: phase 3.`, both],
+    [`Read ${PIECE_PLAN}`, both],
+    [`Continue from /repo/${PIECE_NOTE}: phase 3, write it.`, remindOwn('560k', '500k')],
+    [`Build ${D1} (dforge:using-dforge).`, remindOwn('560k', '500k')],
+  ]) {
+    await ownerTypes($, text)
+    await crossesAgain($, w)
+    expect(w.said().at(-1)).toBe(words!)
+  }
+  expect((w.sets.at(-1)!.value as any).plan).toBe(PIECE_PLAN)
+})
+
+test('budget: a plan that is closed or has its report is no plan of the session any more', async ($, on) => {
+  const w = await onPiece($, on, { window: 1_000_000 })
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  put(w, PIECE_PLAN, CLOSED(PIECE_TEXT.replace('2026-12-17', '2026-12-10'), '2026-12-18 — done'))
+  await crossesAgain($, w)
+  expect(w.said()).toEqual([remindPlain('560k', '500k')])
+})
+
+test('budget: no scan at each request', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: UNMARKED }, tokens: 510_000 })
+  const lists = () => w.calls.filter(call => call === `list /repo/${FOLDER}`).length
+  for (let n = 0; n < 20; n += 1) await mainStep($)
+  expect([lists(), w.said().length]).toEqual([1, 1])
+  w.denyAppend = true
+  await crossesAgain($, w, 510_000)
+  await mainStep($)
+  await mainStep($)
+  expect(lists()).toBe(2)
+  w.denyAppend = false
+  await mainStep($)
+  expect([lists(), w.said().length]).toEqual([2, 2])
+})
+
+test('lines: past the second one a build is told to stop inside its phase, once, and a session on no plan is reminded again', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const at = async (tokens: number) => {
+    w.tokens = tokens
+    await mainStep($)
+    return w.said().length
+  }
+  expect([await at(70_000), await at(71_000), await at(90_000), await at(91_000), await at(120_000)]).toEqual([1, 2, 2, 3, 3])
+  expect(w.said()[2]).toBe(`dforge: the context is far past the handoff budget (91k of 70k). If you are building or verifying "Studio roadmap": s${stopInside('', '').split('). S')[1]} If not, f${DUE}`)
+  await at(60_000)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  expect([await at(71_000), await at(91_000), await at(95_000)]).toEqual([4, 5, 5])
+  expect(w.said().slice(3)).toEqual([remindOwn('71k', '70k'), stopInside('91k', '70k')])
+  // One step that passes both says the second alone.
+  await at(60_000)
+  expect(await at(92_000)).toBe(6)
+  expect(w.said().at(-1)).toBe(stopInside('92k', '70k'))
+})
+
+test('lines: no second one where auto-compaction comes first, with the pane closed too, none at 95% or over, and none on an unknown size', async ($, on) => {
+  const w = await onPiece($, on, { compactAt: 88_000, tokens: undefined })
+  w.stored.budget = 35
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  await mainStep($)
+  const [note] = w.said()
+  expect(w.said()).toEqual([note!])
+  w.tokens = 71_000
+  await mainStep($)
+  w.tokens = 95_000
+  await mainStep($)
+  expect(w.said().slice(1)).toEqual([remindOwn('71k', '70k')])
+  // Turned off between two turns: the next turn's first request hears of it.
+  await turnEnd($, TURN)
+  w.compactAt = undefined
+  await mainStep($)
+  expect(w.said().at(-1)).toBe(stopInside('95k', '70k'))
+  await crossesAgainTo($, w, 191_000)
+  expect(w.said().at(-1)).toBe(remindOwn('191k', '70k'))
+})
+
+test('lines: Verify is told its own words', async ($, on) => {
+  const w = await onPiece($, on, { files: { [PIECE_PLAN]: BUILT(PIECE_TEXT) } })
+  w.stored.budget = 35
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  for (const tokens of [71_000, 91_000]) {
+    w.tokens = tokens
+    await mainStep($)
+  }
+  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. ${NOTE_DUE}`)
+  expect(w.said()[2]).toContain('Stop inside Verify now: commit its fixes, name in the note the gates and the findings')
+})
+
+/** Back under the budget, then to `tokens` in one step. */
+async function crossesAgainTo($: any, w: World, tokens: number) {
+  w.tokens = 10_000
+  await mainStep($)
+  w.tokens = tokens
+  await mainStep($)
+}
+
+/** A phase marked as being built at `from` and done at `to` tokens: what the call that marks its end says with its result. */
+async function buildsPhase($: any, w: World, n: number, from: number, to: number, text = PIECE_TEXT, call?: Record<string, unknown>) {
+  w.tokens = from
+  await edits($, w, PIECE_PLAN, BUILDING(n, text), call)
+  w.tokens = to
+  const called = await edits($, w, PIECE_PLAN, DONE_TOO(n, text), call)
+  return { text: DONE_TOO(n, text), context: (called.context ?? []).filter((one: string) => one.startsWith('dforge: the context is at')) }
+}
+const tooBig = (tokens: string, largest: string, line: string) =>
+  `dforge: the context is at ${tokens} and the largest phase of this plan so far took ${largest}: one more like it would pass the handoff budget (${line}). Commit this phase, start no other, run dforge:handoff and stop. ${NOTE_DUE}`
+
+test('phase end: the session is told to hand off when one more like the largest of this plan would pass the budget', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { context } = await buildsPhase($, w, 3, 40_000, 60_000)
+  expect(context).toEqual([tooBig('60k', '20k', '70k')])
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true } } }])
+  expect(w.said()).toEqual([])
+})
+
+test('phase end: nothing is said after a small phase, for another plan\'s large one, or once the budget was told', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], '/else': [{ plan: PIECE_PLAN, phases: { 1: { tokens: 50_000, done: true } } }] }
+  const { text, context } = await buildsPhase($, w, 3, 55_000, 60_000)
+  expect(context).toEqual([])
+  w.tokens = 72_000
+  await mainStep($)
+  expect((await buildsPhase($, w, 4, 61_000, 75_000, text)).context).toEqual([])
+  expect(w.said().at(-1)).toBe(remindOwn('72k', '70k'))
+})
+
+test('phase end: a mark made by a shell counts as well, by the whole path or from the plan\'s own folder, and a subagent\'s does not', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const bash = (command: string, over = {}) => ({ tool: 'Bash', command, timeout: 1000, ...over })
+  const { text, context } = await buildsPhase($, w, 3, 40_000, 60_000, PIECE_TEXT, bash(`sed -i 's/x/y/' ${PIECE_PLAN} && git commit -qam x`))
+  expect(context.length).toBe(1)
+  expect((await buildsPhase($, w, 4, 61_000, 66_000, text, bash('sed -i s/x/y/ plan.md'))).context).toEqual([tooBig('66k', '20k', '70k')])
+  await buildsPhase($, w, 4, 10_000, 60_000, text, bash(`sed ${PIECE_PLAN}`, { agentId: 'a' }))
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true }, 4: { tokens: 6000, done: true } } }])
+})
+
+test('size: a phase built over two sessions is kept with the sum of both, each from where it took it up', async ($, on) => {
+  const w = await onPiece($, on)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  w.tokens = 70_000
+  await turnEnd($, TURN)
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 30_000 } } }])
+  // The next session starts with what a fresh one has.
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as any)
+  clearedTo(w, 's2')
+  await ownerTypes($, `Continue from /repo/${PIECE_NOTE}: phase 3, go on.`)
+  w.tokens = undefined
+  await mainStep($)
+  w.tokens = 25_000
+  await mainStep($)
+  w.tokens = 35_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(3, PIECE_TEXT))
+  expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 40_000, done: true } } }])
+})
+
+test('size: what is read between two phases is the next one\'s, marked before the reading or after it', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { text, context } = await buildsPhase($, w, 3, 40_000, 45_000)
+  expect(context).toEqual([])
+  // Its files read first, then the mark.
+  const after = await buildsPhase($, w, 4, 57_000, 59_000, text)
+  expect(after.context).toEqual([tooBig('59k', '14k', '70k')])
+  expect(sizesOf(w)[0].phases).toEqual({ 3: { tokens: 5000, done: true }, 4: { tokens: 14_000, done: true } })
+})
+
+test('size: a phase marked done alone, never as being built, is counted from the end of the one before it', async ($, on) => {
+  const w = await onPiece($, on)
+  w.stored.budget = 35
+  const { text } = await buildsPhase($, w, 3, 40_000, 45_000)
+  w.tokens = 57_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(4, text))
+  expect(sizesOf(w)[0].phases[4]).toEqual({ tokens: 12_000, done: true })
+})
+
+test('size: after a compaction between two phases the next one is counted from its mark', async ($, on) => {
+  const w = await onPiece($, on)
+  const { text } = await buildsPhase($, w, 3, 40_000, 45_000)
+  await compacts($)
+  w.tokens = 50_000
+  await mainStep($)
+  await buildsPhase($, w, 4, 50_000, 52_000, text)
+  expect(sizesOf(w)[0].phases[4]).toEqual({ tokens: 2000, done: true })
+})
+
+test('size: a compaction inside a phase loses none of what came before it', async ($, on) => {
+  const w = await onPiece($, on)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  w.tokens = 90_000
+  await mainStep($)
+  await compacts($)
+  w.tokens = 30_000
+  await mainStep($)
+  w.tokens = 45_000
+  await edits($, w, PIECE_PLAN, DONE_TOO(3, PIECE_TEXT))
+  expect(sizesOf(w)[0].phases).toEqual({ 3: { tokens: 65_000, done: true } })
+})
+
+test('size: the planner hears the middle and the largest phase built in this checkout', async ($, on) => {
+  const w = await onPiece($, on, { window: 1_000_000 })
+  const plans = async () => (await $.skill.prompt({ skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
+  expect(await plans()).not.toContain('phases built in this checkout')
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true }, 2: { tokens: 90_000, done: true }, 3: { tokens: 160_000, done: true } } }] }
+  await mainStep($)
+  expect(await plans()).toContain('dforge: the last 3 phases built in this checkout took 90k tokens in the middle and 160k at most (15% of this window is 150k).')
+})
+
+test('the handoff skill is told where this conversation\'s transcript is, with nobody at the prompt too', async ($, on) => {
+  const w = world(on, { transcript: 'C:\\Users\\dev\\.claude\\projects\\x\\s1.jsonl' })
+  const asks = async (skill: string) => (await $.skill.prompt({ skill, text: 'x', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
+  const line = "This conversation's transcript, for the note: C:/Users/dev/.claude/projects/x/s1.jsonl"
+  await sessionStart($, { ...START, surface: null, isInteractive: false } as any)
+  expect([await asks('dforge:handoff'), await asks('dforge:ui')]).toEqual([`x\n\n${line}`, 'x'])
+  await sessionStart($, START)
+  expect(await asks('handoff')).toBe(`x\n\n${line}\n\n${AWAY_LINE}`)
+  w.transcript = ''
+  expect(await asks('handoff')).toBe(`x\n\n${AWAY_LINE}`)
+})
+
+const compacts = ($: any, trigger = 'manual') => $.session.compact({ trigger, messages: [{ role: 'user', text: 'a', toolUses: [] }] } as any)
+/** A conversation as /clear leaves it: nothing kept of the one before. */
+const clearedTo = (w: World, id: string) => {
+  w.sessionId = id
+  w.isForgotten = true
+}
+
+test('compaction: the session is told once to read again the plan, the note and the design it was on', async ($, on) => {
+  const design = `${WORK}/2026-12-16-0900-owner-list/design.md`
+  const w = await onPiece($, on, { files: { [PIECE_PLAN]: PIECE_TEXT.replace('**Panel:**', `**Design:** ${design} · part A\n**Panel:**`), [PIECE_NOTE]: NOTE_TEXT, [design]: '# Owner list' } })
+  await ownerTypes($, `Continue from /repo/${PIECE_NOTE}: phase 3.`)
+  await mainStep($)
+  await compacts($)
+  const words = `dforge: this conversation was compacted. Before you go on, read again what it was on: the plan ${PIECE_PLAN}, the handoff note ${PIECE_NOTE}, the design ${design}.`
+  expect(w.said()).toEqual([words])
+  await mainStep($)
+  await mainStep($)
+  expect(w.said()).toEqual([words])
+  await compacts($, 'auto')
+  expect(w.said()).toEqual([words, words])
+})
+
+test('compaction: a talk whose folder a command made, its name built from the clock, is told of that design', async ($, on) => {
+  const design = `${WORK}/2026-12-20-2353-bag-discount/design.md`
+  const w = await onPiece($, on, { files: {} })
+  await edits($, w, design, '# Discount', { tool: 'Bash', command: `d=${WORK}/$(date +%Y-%m-%d-%H%M)-bag-discount; mkdir -p ${WORK} && mkdir "$d" && cat > "$d/design.md" < x` })
+  await compacts($)
+  expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
+})
+
+test('compaction: a talk is told of its design, a session on nothing of nothing, and one that is skipped says nothing', async ($, on) => {
+  const design = `${WORK}/2026-12-20-0900-talk/design.md`
+  const w = await onPiece($, on, { files: {} })
+  await compacts($)
+  await edits($, w, design, '# Talk', { tool: 'Write', file_path: `/repo/${design}`, content: '# Talk' })
+  await compacts($, 'precompute')
+  w.skipCompact = true
+  await compacts($).catch(() => undefined)
+  w.skipCompact = false
+  expect(w.said()).toEqual([])
+  await compacts($)
+  expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
+})
+
+// ---- The auto run's own check of a note, and a hand-off inside a phase (plan 2026-12-20-2304-handoff-in-time, D7, D8) ----
+
+const uncommitted = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
+/** The note as the run's session leaves it, `change` taking something out of a whole one. */
+const writesWhole = (w: World, change: (text: string) => string = text => text) => put(w, NOTE, change(wholeNote(w)), NOW + 30 * DAY + (builtNo += 1))
+const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`
+const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${path}`
+
+test('run: a lacking note is told of once, and the mended one starts the next session', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    w.status = uncommitted('src/b.ts')
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file').replace(/## Next[^]*/, ''))
+  })
+  expect([w.clears, record(w).state, record(w).mended]).toEqual([1, 'running', true])
+  expect(prompts(w).at(-1)).toBe(MEND(`${NAMES_FILE('src/b.ts')}\n- the next step: the first item under \`## Next\``))
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, prompts(w).at(-1), record(w).owner, record(w).phasesDone, record(w).mended]).toEqual([2, NEXT_PROMPT, 'n2', 2, undefined])
+})
+
+test('run: a lacking note that stays so stops the run with what it lacks, and a later session is told again first', async ($, on) => {
+  const w = await started($, on)
+  const lacking = () => {
+    builds(w)
+    w.status = uncommitted('src/b.ts')
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  }
+  await turn($, w, READY, 'answer', lacking)
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, record(w).owner]).toEqual([2, 'n2'])
+  await turn($, w, READY, 'answer', () => {
+    builds(w, BUILT(PLAN_TEXT))
+    writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  })
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', MEND(NAMES_FILE('src/b.ts'))])
+  await turn($, w, READY, 'answer')
+  expect([w.clears, record(w).state, record(w).kind, record(w).reason, record(w).phasesDone, record(w).head]).toEqual([2, 'stopped', 'note', 'src/b.ts', 4, (w.detect as any).revision])
+  expect(w.line).toBe('dforge auto run stopped: its handoff note lacks src/b.ts · go on with /dforge:cockpit run')
+  // The owner's Go on starts a session with a clean count.
+  await turn($, w, 'Fine.')
+  const pane = await asked($, w)
+  expect(await pane.find({ key: 'run-here' })).toBe(undefined)
+})
+
+test('run: a lacking note with no commit in its Where line is told of, and stops nothing', async ($, on) => {
+  const w = await started($, on)
+  const lacking = () => writesWhole(w, text => text.replace(/ · [0-9a-f]{7}\n/, '\n'))
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    lacking()
+  })
+  expect([w.clears, prompts(w).at(-1)]).toEqual([1, MEND(`- its \`**Where:**\` line, which has to be: \`**Where:** /repo · feat/export-csv · ${(w.detect as any).revision}\``)])
+  await turn($, w, READY, 'answer', lacking)
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', NEXT_PROMPT])
+})
+
+test('run: a lacking note: the files the run lists as the owner\'s, and those the plan\'s Log does, need no name', async ($, on) => {
+  const w = await started($, on, { status: uncommitted('src/a.ts') })
+  await turn($, w, READY, 'answer', () => {
+    builds(w, `${PLAN_TEXT}- Owner's files: src/c.ts\n`)
+    w.status = uncommitted('src/a.ts', 'src/c.ts')
+    writesWhole(w, text => text.replace('`src/a.ts`, `src/c.ts`', 'none of mine'))
+  })
+  expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', `${NEXT_PROMPT}\n${OWNERS}`])
+})
+
+for (const [what, unread] of [['Git fails', (w: World) => (w.failVcs = true)], ['the changes are not said', (w: World) => (w.status = { unknown: 'not a trusted workspace' })], ['the changes never come', (w: World) => (w.status = new Promise(() => undefined) as any)]] as const) {
+  test(`run: a lacking note is let be where ${what}: the run goes on`, async ($, on) => {
+    const w = await started($, on)
+    await turn($, w, READY, 'answer', () => {
+      builds(w)
+      writesWhole(w, text => text.replace('**Resume:**', ''))
+      unread(w)
+    })
+    await w.clock.advance(MINUTE)
+    expect([w.clears, record(w).state, prompts(w).at(-1)]).toEqual([2, 'running', NEXT_PROMPT])
+  })
+}
+
+const IN_THREE = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from a1b2c3d)')
+/** One session of the run that is stopped at the second line inside phase 3, or where `text` stands; `act` is what it does in its turn. */
+async function cutTurn($: any, w: World, act: () => Promise<unknown> | void = () => undefined, text = IN_THREE) {
+  await says($, w, 'busy')
+  w.tokens = 91_000
+  await mainStep($)
+  await act()
+  put(w, D1, text, NOW + (builtNo += 1))
+  writesWhole(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  w.tokens = 20_000
+  await w.clock.advance(SETTLE)
+}
+async function cutRun($: any, on: any, given: Given = {}) {
+  const w = await started($, on, { window: 200_000, tokens: 20_000, ...given })
+  w.stored.budget = 35
+  return w
+}
+const STARTS_INSIDE = (what: string) => `You start inside ${what}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`
+const NOT_KNOWN = (files: string) => `Uncommitted too, and not known whose: ${files}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`
+const commits = (w: World) => (w.detect = detect({ revision: (0xc000000 + (builtNo += 1)).toString(16) }))
+
+test('cut: a run stopped inside a phase goes on, and the next session hears where it starts and whose the files are', async ($, on) => {
+  const w = await cutRun($, on, { status: uncommitted('src/a.ts') })
+  await cutTurn($, w, async () => {
+    await edits($, w, 'src/b.ts', 'mine')
+    await edits($, w, 'src/d.ts', 'a subagent\'s', { tool: 'Write', file_path: '/repo/src/d.ts', content: 'x', agentId: 'a' })
+    await edits($, w, 'src/n.ipynb', '{}', { tool: 'NotebookEdit', notebook_path: '/repo/src/n.ipynb', new_source: 'x' })
+    w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts', 'src/n.ipynb')
+  })
+  expect(w.said().at(-1)).toBe(`${stopInside('91k', '70k')} ${GOES_ON}`)
+  expect([w.clears, record(w).state, record(w).still, record(w).idle, record(w).cuts]).toEqual([2, 'running', undefined, undefined, { phase: 3, n: 1 }])
+  expect(prompts(w).at(-1)).toBe([NEXT_PROMPT, OWNERS, `${STARTS_INSIDE('phase 3')} Its uncommitted files, beside the plan's own: src/b.ts, src/d.ts, src/n.ipynb.`, NOT_KNOWN('src/c.ts')].join('\n'))
+  // What that session left is the run's in the next one too, though only this one wrote it.
+  await cutTurn($, w, async () => void (await edits($, w, 'src/e.ts', 'mine')))
+  w.status = uncommitted('src/a.ts', 'src/b.ts', 'src/c.ts')
+  expect([w.clears, record(w).cuts, record(w).cutFiles]).toEqual([3, { phase: 3, n: 2 }, { phase: 3, ours: ['src/b.ts', 'src/d.ts', 'src/n.ipynb'], unknown: ['src/c.ts'] }])
+  // The phase done, the counts and the files are gone.
+  await turn($, w, READY, 'answer', () => builds(w, DONE_TOO(3, PLAN_TEXT)))
+  expect([w.clears, record(w).cuts, record(w).cutFiles, prompts(w).at(-1)]).toEqual([4, undefined, undefined, `${NEXT_PROMPT}\n${OWNERS}`])
+})
+
+test('cut: at a phase\'s end and past the budget too, a run\'s session hears that a hand-off is no stop', async ($, on) => {
+  const w = await cutRun($, on)
+  w.tokens = 71_000
+  await mainStep($)
+  expect(w.said().at(-1)).toBe(`${remindOwn('71k', '70k')} ${GOES_ON}`)
+  w.tokens = 30_000
+  await mainStep($)
+  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 30_000, done: true } } }] }
+  w.tokens = 60_000
+  const called = await edits($, w, D1, DONE_TOO(3, PLAN_TEXT))
+  expect((called.context ?? []).filter((one: string) => one.startsWith('dforge: the context is at'))).toEqual([`${tooBig('60k', '30k', '70k')} ${GOES_ON}`])
+})
+
+test('cut: the third one inside the same phase stops the run, and Go on tells whose the files are', async ($, on) => {
+  const w = await cutRun($, on)
+  for (const n of [1, 2]) {
+    await cutTurn($, w, () => void commits(w))
+    expect([w.clears, record(w).cuts]).toEqual([n + 1, { phase: 3, n }])
+  }
+  await cutTurn($, w, async () => {
+    commits(w)
+    await edits($, w, 'src/b.ts', 'mine')
+    w.status = uncommitted('src/b.ts', 'src/c.ts')
+  })
+  expect([w.clears, record(w).state, record(w).kind, record(w).why, record(w).phase, record(w).head]).toEqual([3, 'stopped', 'progress', 'cuts', 3, (w.detect as any).revision])
+  expect(w.line).toBe('dforge auto run stopped: phase 3 filled three sessions · go on with /dforge:cockpit run')
+  expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['src/c.ts'] })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, record(w).cuts]).toEqual([4, 'running', undefined])
+  expect(prompts(w).at(-1)).toContain(NOT_KNOWN('src/c.ts'))
+})
+
+test('cut: two in a row that brought neither a commit nor a file stop the run; a file a command wrote is one', async ($, on) => {
+  const w = await cutRun($, on, { files: { [D1]: PLAN_TEXT } })
+  await cutTurn($, w)
+  expect([w.clears, record(w).idle]).toEqual([2, 1])
+  // Nothing wrote it with a tool: the disk says so.
+  await cutTurn($, w, () => {
+    w.status = uncommitted('src/made.ts')
+    put(w, 'src/made.ts', 'x', w.clock.now() + 1)
+  })
+  expect([w.clears, record(w).idle, record(w).cutFiles.unknown]).toEqual([3, undefined, ['src/made.ts']])
+  const other = PLAN_TEXT.replace('Download button', 'Download button (building from a1b2c3d)')
+  await cutTurn($, w, undefined, other)
+  expect([w.clears, record(w).idle]).toEqual([4, 1])
+  await cutTurn($, w, undefined, other)
+  expect([w.clears, record(w).state, record(w).why]).toEqual([4, 'stopped', 'idle'])
+  expect(w.line).toBe('dforge auto run stopped: two sessions in a row stopped inside a phase and wrote nothing · go on with /dforge:cockpit run')
+})
+
+test('cut: in Verify it says so and counts as one of its three; at a phase\'s end after all it is a plain hand-off', async ($, on) => {
+  const w = await cutRun($, on)
+  await cutTurn($, w, () => void commits(w), PLAN_TEXT)
+  expect([w.clears, record(w).phasesDone, record(w).cuts, record(w).cutFiles, prompts(w).at(-1)]).toEqual([2, 2, undefined, undefined, NEXT_PROMPT])
+  await turn($, w, READY, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
+  expect(record(w).after).toBe(undefined)
+  for (const after of [1, 2]) {
+    await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
+    expect([record(w).state, record(w).after]).toEqual(['running', after])
+  }
+  expect(prompts(w).at(-1)).toBe(`${NEXT_PROMPT}\n${STARTS_INSIDE('Verify')} Beside the plan's own files it left no uncommitted file that is surely its own.`)
+  await cutTurn($, w, () => void commits(w), BUILT(PLAN_TEXT))
+  expect([record(w).state, record(w).why]).toEqual(['stopped', 'verify'])
+})
+
+test('cut: a lacking note is told of there too, and the mended one goes on inside the phase', async ($, on) => {
+  const w = await cutRun($, on)
+  await cutTurn($, w, async () => {
+    await edits($, w, 'src/b.ts', 'mine')
+    w.status = { unknown: 'later' }
+  })
+  expect([w.clears, record(w).cutFiles]).toEqual([2, { phase: 3, ours: [], unknown: [] }])
+  await says($, w, 'busy')
+  w.tokens = 91_000
+  await mainStep($)
+  await edits($, w, 'src/b.ts', 'mine')
+  w.status = uncommitted('src/b.ts')
+  writesWhole(w, text => text.replace('`src/b.ts`', 'one file'))
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w).at(-1), record(w).cuts]).toEqual([2, MEND(NAMES_FILE('src/b.ts')), { phase: 3, n: 1 }])
+  await turn($, w, READY, 'answer', () => writesWhole(w))
+  expect([w.clears, record(w).cuts]).toEqual([3, { phase: 3, n: 2 }])
+  expect(prompts(w).at(-1)).toContain("Its uncommitted files, beside the plan's own: src/b.ts.")
+})
+
+test('cut: what a stopped session of the run left is the run\'s too, once the one after Go on is cut', async ($, on) => {
+  const w = await cutRun($, on)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the key.', 'answer', () => {
+    w.status = uncommitted('src/b.ts')
+  })
+  expect([record(w).state, record(w).leftFiles]).toEqual(['stopped', ['src/b.ts']])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).state).toBe('running')
+  await cutTurn($, w, () => {
+    w.status = uncommitted('src/b.ts', 'src/c.ts')
+  })
+  expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['src/c.ts'] })
+})
+
+// ---- The press (D6, D7): Hand off has the session write its note, and goes on from it in a cleared conversation ----
+
+const HAND_SAID = 'The session writes its note, then goes on from it in a cleared conversation.'
+const TALK = `${WORK}/2026-12-15-0900-talk`
+const TALK_NOTE = `${TALK}/handoff.md`
+const PRESS = (plan: string | null, gaps = '') =>
+  [
+    "Hand off now, with dforge:handoff: write this conversation's note, whole and anew, and start nothing else. The owner pressed for it: that stands, whatever a reminder of the budget beside this says.",
+    plan === null
+      ? "It is on no plan: commit nothing, name every uncommitted file with whose it is, and give the work's design.md by its path or, with none, the asks and the decisions."
+      : `It is on the plan ${plan}: commit what stands on its own, leave a phase that is not done marked \`(building from …)\`, and name every other uncommitted file with whose it is.`,
+    ...(gaps === '' ? [] : [`The note before this one lacked\n${gaps}`]),
+    "Ask nothing: a question that stands open goes into the note's `## Open questions`. End with the note's `Continue from …` line: the cockpit then checks the note, clears this conversation and sends that line into a fresh one.",
+    'This conversation\'s transcript, for the note: /home/dev/.claude/projects/x/s1.jsonl',
+  ].join('\n')
+/** An attended session at the prompt, on a plan unless told otherwise, its pane open. */
+async function attended($: any, on: any, { plan = D1 as string | null, ...given }: Given & { plan?: string | null } = {}) {
+  const w = world(on, { files: { [D1]: PLAN_TEXT }, status: CLEAN, shellAnswer: DONE, tokens: 560_000, transcript: '/home/dev/.claude/projects/x/s1.jsonl', ...given })
+  w.engine = $
+  await sessionStart($, START)
+  if (plan !== null) await onPlan($, plan)
+  await w.clock.advance(1000)
+  return { w, pane: await paneOf($) }
+}
+const handRow = async (pane: any) => (await rowText(pane, 'context')).filter(row => /^[▲◷]/.test(row) || row.startsWith('  ')).map(row => row.trimEnd()).slice(0, 4)
+const handButtons = (pane: any) => buttonsOf(pane, 'context-row-')
+/** The command, and the moment after it. */
+async function presses($: any, w: World) {
+  const said = await answered($, 'handoff')
+  await w.clock.advance(SETTLE)
+  return said
+}
+/** The session writes a whole note at `path`, `change` taking something out of it. */
+async function notes($: any, w: World, change: (text: string) => string = text => text, path = NOTE, plan: string | null = D1) {
+  w.onRun = () => put(w, path, change(plan === null ? wholeNote(w, 'none, see docs/dforge/work/2026-12-15-0900-talk/design.md') : wholeNote(w, plan)), NOW + 30 * DAY + (builtNo += 1))
+  await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: `/repo/${path}`, content: 'x' })
+}
+/** The turn that a press starts: the note, then the answer. */
+async function noteTurn($: any, w: World, { change, answer = READY, reason = 'answer', act }: { change?: (text: string) => string; answer?: string; reason?: string; act?: () => unknown } = {}) {
+  await says($, w, 'busy')
+  await mainStep($)
+  await notes($, w, change)
+  await act?.()
+  await turnEnd($, { ...TURN, answer, reason, isAborted: reason === 'aborted' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+const LACKS = (words: string) => `not handed off: the note lacks: ${words}.`
+// The kit raises no ui.key: what `h` does is handKey's test in tests/dforge, and the key itself is driven in a real session.
+
+for (const [how, press, given] of [
+  ['its button', async (_: any, pane: any) => pane.press({ key: 'hand-off' }), {}],
+  ['the command, with Context folded', async ($: any) => answered($, 'handoff'), { stored: { collapsed: ['context'] } }],
+] as [string, ($: any, pane: any) => Promise<any>, Given][]) {
+  test(`hand off: one press, by ${how}`, async ($, on) => {
+    const { w, pane } = await attended($, on, given)
+    if (how === 'its button') expect([await handRow(pane), await handButtons(pane), (await pane.find({ key: 'hand-off' })).props.hotkey]).toEqual([['▲ hand off after phase 3'], ['Hand off'], 'h'])
+    await press($, pane)
+    await w.clock.advance(SETTLE)
+    expect(w.prompts).toEqual([{ text: PRESS(D1), asUser: true }])
+    if (how === 'its button') expect([await handRow(pane), await handButtons(pane)]).toEqual([['◷ the session writes its note'], []])
+    await noteTurn($, w)
+    expect([w.clears, w.prompts.at(-1), w.prompts.length, w.logs, w.said().filter(text => /Go on|Continue/.test(text)), claims(w)]).toEqual([1, { text: ROW, asUser: true }, 2, [], [], ['n1']])
+    w.tokens = 20_000
+    await w.clock.advance(2000)
+    expect(await handRow(pane)).toEqual([])
+  })
+}
+
+test('hand off: under the budget by the command alone, with no button', async ($, on) => {
+  const { w, pane } = await attended($, on, { tokens: 100_000 })
+  expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
+  expect(await presses($, w)).toBe(HAND_SAID)
+  await noteTurn($, w)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([1, ROW])
+})
+
+test('hand off: with Context hidden the command works; on the desktop there is no button and no command, and beside an auto run it says why', async ($, on) => {
+  const { w, pane } = await attended($, on, { stored: { hidden: ['context'] } })
+  w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
+  expect(await answered($, 'handoff')).toBe(`Not handed off: the auto run of "${CSV}" is on. Stop it first.`)
+  w.stored.runs = {}
+  expect(await presses($, w)).toBe(HAND_SAID)
+  await sessionStart($, { ...START, surface: 'desktop' })
+  await w.clock.advance(1000)
+  expect(await answered($, 'handoff')).toBe('Only in the terminal.')
+  const desktop = await $.ui.mount({ ...PANE(), surface: 'desktop' })
+  expect(await handButtons(desktop)).toEqual([])
+  await pane.unmount()
+})
+
+test('hand off: a talk on no plan names its design.md, and goes on from the note in its own folder', async ($, on) => {
+  const { w, pane } = await attended($, on, { plan: null, files: { [D1]: PLAN_TEXT, [`${TALK}/design.md`]: '# A talk\n' } })
+  expect([await handRow(pane), await handButtons(pane)]).toEqual([['▲ handoff due'], ['Hand off']])
+  expect(await presses($, w)).toBe(HAND_SAID)
+  expect(prompts(w)).toEqual([PRESS(null)])
+  await says($, w, 'busy')
+  await mainStep($)
+  await notes($, w, text => text, TALK_NOTE, null)
+  await turnEnd($, { ...TURN, answer: READY.replace(NOTE, TALK_NOTE) })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.logs, w.clears, prompts(w).at(-1)]).toEqual([[], 1, ROW.replace(NOTE, TALK_NOTE)])
+})
+
+const WHERE_LINE = 'its `**Where:**` line, which has to be: `**Where:** /repo · feat/export-csv · a1b2c3d`'
+const without = (from: RegExp | string, to = '') => (text: string) => text.replace(from, to)
+for (const [name, words, change, row] of [
+  ['the folder', 'the folder', without('/repo · feat/export-csv', 'feat/export-csv'), WHERE_LINE],
+  ['the right folder', 'the right folder', without('** /repo ·', '** /other ·'), WHERE_LINE],
+  ['the branch', 'the branch', without(' · feat/export-csv'), WHERE_LINE],
+  ['the right branch', 'the right branch', without('feat/export-csv', 'feat/other'), WHERE_LINE],
+  ['the commit', 'the commit', without(' · a1b2c3d'), WHERE_LINE],
+  ['the right commit', 'the right commit', without('a1b2c3d', 'fff0000'), WHERE_LINE],
+  ['the Resume line', 'the Resume line', without(/\n\*\*Resume:\*\*.*/), "its `**Resume:**` line, as dforge:handoff's note.md has it"],
+  ['an uncommitted file', 'src/b.ts', without('`src/b.ts`', 'one file'), NAMES_FILE('src/b.ts').slice(2)],
+  ['the plan', 'the plan', without(/\n- The plan: .*/), `the plan's path: ${D1}`],
+  ['the next step', 'the next step', without(/\n## Next[\s\S]*$/, '\n'), 'the next step: the first item under `## Next`'],
+] as [string, string, (text: string) => string, string][]) {
+  test(`hand off: lacks ${name}: nothing is cleared, Context names it, and the next press tells the session`, async ($, on) => {
+    const { w, pane } = await attended($, on, { status: uncommitted('src/b.ts') })
+    await presses($, w)
+    await noteTurn($, w, { change: text => { const less = change(text); expect(less).not.toBe(text); return less } })
+    expect([w.clears, w.logs, (await handRow(pane)).map(one => one.trim()).join(' '), await handButtons(pane)]).toEqual([0, [LACKS(words)], `▲ the note lacks: ${words}`, ['Hand off']])
+    await pane.press({ key: 'hand-off' })
+    await w.clock.advance(SETTLE)
+    expect([prompts(w).at(-1), await handRow(pane)]).toEqual([PRESS(D1, `- ${row}`), ['◷ the session writes its note']])
+    await noteTurn($, w)
+    expect([w.clears, w.logs.length, prompts(w).at(-1)]).toEqual([1, 1, ROW])
+  })
+}
+
+test('hand off: lacks the asks, on no plan and with no design', async ($, on) => {
+  const { w } = await attended($, on, { plan: null })
+  await presses($, w)
+  await says($, w, 'busy')
+  await mainStep($)
+  await notes($, w, without(/see \S*design\.md/), TALK_NOTE, null)
+  await turnEnd($, { ...TURN, answer: READY.replace(NOTE, TALK_NOTE) })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, w.logs]).toEqual([0, [LACKS('the asks')]])
+})
+
+test('hand off: lacks more than three: three are named and the session is told all; the row goes with your next prompt, or with a whole note', async ($, on) => {
+  const { w, pane } = await attended($, on, { status: uncommitted('a.ts', 'b.ts', 'c.ts', 'd.ts') })
+  await presses($, w)
+  await noteTurn($, w, { change: without(/\n- Uncommitted: .*/) })
+  expect(await handRow(pane)).toEqual(['▲ the note lacks: a.ts, b.ts, c.ts,', '  +1 more'])
+  await presses($, w)
+  expect(prompts(w).at(-1)).toBe(PRESS(D1, NAMES_FILE('a.ts, b.ts, c.ts, d.ts')))
+  await noteTurn($, w, { change: without(/\n- Uncommitted: .*/) })
+  // A turn of its own that mends it clears nothing, and takes the row away.
+  await noteTurn($, w)
+  expect([w.clears, await handRow(pane)]).toEqual([0, ['▲ hand off after phase 3']])
+  await presses($, w)
+  await noteTurn($, w, { change: without(/\n- Uncommitted: .*/) })
+  expect((await handRow(pane))[0]).toContain('the note lacks')
+  await ownerTypes($)
+  await w.clock.advance(0)
+  expect(await handRow(pane)).toEqual(['▲ hand off after phase 3'])
+})
+
+const asks = "The note is written. Comma or semicolon?\n\n`Continue from x/handoff.md: y.`"
+for (const [name, why, run] of [
+  ['a failed turn', 'the turn failed.', ($: any, w: World) => noteTurn($, w, { reason: 'error', answer: '' })],
+  ['an Escape', 'the turn was interrupted.', ($: any, w: World) => noteTurn($, w, { reason: 'aborted', answer: '' })],
+  ['your own prompt', 'you typed a prompt.', ($: any, w: World) => noteTurn($, w, { act: () => ownerTypes($, 'and the tests?') })],
+  ['your prompt once the note is written', 'you typed a prompt.', async ($: any, w: World) => {
+    await says($, w, 'busy')
+    await mainStep($)
+    await notes($, w)
+    await turnEnd($, { ...TURN, answer: READY })
+    await ownerTypes($)
+    await says($, w, 'idle')
+    await w.clock.advance(SETTLE)
+  }],
+  ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks })],
+  ['no note', 'no note was written.', ($: any, w: World) => turn($, w, 'There is nothing to hand off.')],
+  ['Git that cannot be read', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.status = { unknown: 'later' }) })],
+] as [string, string, ($: any, w: World) => Promise<unknown>][]) {
+  test(`hand off: ${name} clears nothing and says why`, async ($, on) => {
+    const { w, pane } = await attended($, on)
+    await presses($, w)
+    await run($, w)
+    await w.clock.advance(10_000)
+    expect([w.clears, w.logs, prompts(w).length, await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['Hand off']])
+    // Nothing of that press is left: the next one goes through.
+    w.status = CLEAN
+    expect(await presses($, w)).toBe(HAND_SAID)
+    expect(prompts(w).at(-1)).toBe(PRESS(D1))
+    await noteTurn($, w)
+    expect([w.clears, prompts(w).at(-1)]).toEqual([1, ROW])
+  })
+}
+
+test('hand off: while the note is written e and a and the commands start nothing, and say so', async ($, on) => {
+  const { w, pane } = await attended($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  await presses($, w)
+  const WRITING = 'a handoff is being written.'
+  expect(await answered($, 'handoff')).toBe('A handoff is being written.')
+  expect(await answered($, 'resume')).toBe(`Not resumed: ${WRITING}`)
+  for (const args of ['run', `run ${D1}`]) expect(await answered($, args)).toBe(`Auto run not started: ${WRITING}`)
+  await pane.press({ key: 'resume' })
+  await pane.press({ key: 'run-ask' })
+  await w.clock.advance(SETTLE)
+  expect([w.logs, w.clears, prompts(w).length]).toEqual([[`not resumed: ${WRITING}`, `Auto run not started: ${WRITING}`], 0, 1])
+  await noteTurn($, w)
+  expect([w.clears, prompts(w).at(-1)]).toEqual([1, ROW])
+})
+
+for (const [name, why, act] of [
+  ['text typed meanwhile', 'the input holds text you have not sent.', (_: any, w: World) => void (w.draft = 'and then')],
+  ['an agent still running', 'Map the code still runs.', async ($: any, w: World) => {
+    w.agents = [{ id: 'a1', status: 'running' }]
+    await spawns($, w, 'a1', 'Map the code')
+  }],
+  ['a dialog', 'a dialog is open: answer it first.', (_: any, w: World) => void (w.doing = { status: 'waiting', waitingFor: 'dialog' })],
+  ['an auto run', `the auto run of "${CSV}" is on. Stop it first.`, (_: any, w: World) => void (w.stored.runs = { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() + DAY } })],
+] as [string, string, ($: any, w: World) => unknown][]) {
+  test(`hand off: refused, ${name} once the note is written`, async ($, on) => {
+    const { w, pane } = await attended($, on)
+    await presses($, w)
+    await says($, w, 'busy')
+    await mainStep($)
+    await notes($, w)
+    await turnEnd($, { ...TURN, answer: READY })
+    await says($, w, 'idle')
+    await act($, w)
+    await w.clock.advance(SETTLE)
+    expect([w.clears, w.logs, claims(w), (await handRow(pane))[0]]).toEqual([0, [`not handed off: ${why}`], [], '▲ hand off after phase 3'])
+  })
+}
+
+test('hand off: refused, a claim of the note by another session', async ($, on) => {
+  const { w } = await attended($, on)
+  await presses($, w)
+  await noteTurn($, w, { act: () => {
+    const file = `${CLAIMS}/${claimName(`/repo/${NOTE}`, w.files[`/repo/${NOTE}`]!.text)}`
+    w.files[file] = { text: JSON.stringify({ session: '4f2a9c', at: NOW }), mtimeMs: w.clock.now() }
+  } })
+  expect([w.clears, w.logs.map(text => text.replace(/\d\d:\d\d/, 'then')), claims(w)]).toEqual([0, ['not handed off: session 4f2a… took this note at then. Press again to take it all the same.'], ['4f2a9c']])
+})
+
+test('hand off: refused, a conversation that will not clear', async ($, on) => {
+  const { w } = await attended($, on)
+  await presses($, w)
+  await noteTurn($, w, { act: () => void (w.failClears = 2) })
+  await w.clock.advance(5000)
+  expect([w.clears, w.logs]).toEqual([0, ['not handed off: the conversation could not be cleared.']])
+})
+
+for (const [name, why, act] of REFUSALS.filter(([name]) => ['a dialog', 'a turn', 'an agent', 'unsent text', 'a run that is on elsewhere'].includes(name)).map(([name, why, , act]) => [name, why, act] as const)) {
+  test(`hand off: refused at the press, ${name}`, async ($, on) => {
+    const { w } = await attended($, on)
+    await act?.($, w)
+    expect(await presses($, w)).toBe(`Not handed off: ${why}`)
+    expect([w.clears, w.prompts]).toEqual([0, []])
+  })
+}
+
+test('hand off: refused, what comes between the press and the prompt: your words in the box, and a turn that begins', async ($, on) => {
+  const { w } = await attended($, on)
+  await answered($, 'handoff')
+  w.draft = 'and then'
+  await w.clock.advance(SETTLE)
+  w.draft = ''
+  await answered($, 'handoff')
+  await mainStep($)
+  await w.clock.advance(SETTLE)
+  expect([w.prompts, w.logs]).toEqual([[], ['not handed off: the input holds text you have not sent.', 'not handed off: this session is still working.']])
+})
+
+test('hand off: waits for what is stopped: a command is stopped or kept, and the conversation cleared after that', async ($, on) => {
+  const { w } = await attended($, on)
+  await starts($, w, GATE)
+  await starts($, w, DEV)
+  await leaves($, w, [GATE, DEV])
+  await turnEnd($, { ...TURN, answer: 'Both run.' })
+  // A command that runs stands in no press's way.
+  expect(await presses($, w)).toBe(HAND_SAID)
+  await says($, w, 'busy')
+  await mainStep($)
+  await starts($, w, GATE)
+  await starts($, w, DEV)
+  await notes($, w)
+  const [list] = await heldTurn($, w, [GATE, DEV], 'The note is written.', 'Stays: b1 — it waits for CI')
+  expect([list?.startsWith(listOf('b1 · Run the gate', 'b2 · Serve the app')), w.killed, w.clears, prompts(w).at(-1)]).toEqual([true, ['b2'], 1, ROW])
+})
+
+test("hand off: waits for what is stopped: an agent's command wakes its turn in the old conversation, never the new one", async ($, on) => {
+  const { w, pane } = await attended($, on)
+  await presses($, w)
+  await says($, w, 'busy')
+  await mainStep($)
+  await starts($, w, GATE, 'a9')
+  await notes($, w)
+  await heldTurn($, w, [GATE], READY, 'It is not needed.')
+  expect([w.killed, w.clears, await handRow(pane)]).toEqual([['b1'], 0, ['◷ the session writes its note']])
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(20_000)
+  expect(w.clears).toBe(0)
+  await turnEnd($, { ...TURN, answer: 'The agent has ended. Anything else?' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([w.clears, prompts(w).at(-1), w.logs.filter(text => text.startsWith('not'))]).toEqual([1, ROW, []])
+})
+
+test('hand off: no budget word in the turn of the press, and the questions before it are the note\'s', async ($, on) => {
+  const { w } = await attended($, on, { tokens: 100_000 })
+  await turn($, w, 'Comma or semicolon?')
+  await presses($, w)
+  w.tokens = 560_000
+  await noteTurn($, w)
+  expect([w.said(), w.clears, prompts(w).at(-1)]).toEqual([[], 1, ROW])
+})
+
+for (const [name, key, at, given, act] of [
+  ['on a plan', 'O1', 0, {}],
+  ['past the second line', 'O1', 1, { tokens: 610_000 }],
+  ['before Verify', 'O2', 0, { files: { [D1]: BUILT(PLAN_TEXT) } }],
+  ['in Verify', 'O2', 1, { files: { [D1]: BUILT(PLAN_TEXT) } }, ($: any) => usesSkill($, 'dforge:verifying')],
+  ['on no plan', 'O3', 0, { plan: null }],
+  ['its note being written', 'O4', 0, {}, ($: any, w: World) => presses($, w)],
+] as [string, string, number, Given & { plan?: string | null }, (($: any, w: World) => Promise<unknown>)?][]) {
+  test(`hand off: ${key} in an attended terminal: ${name}`, async ($, on) => {
+    const { w, pane } = await attended($, on, given)
+    await pane.unmount()
+    await act?.($, w)
+    await w.clock.advance(1000)
+    await expectState($, 'terminal', key, cards => [cards[at]])
+  })
+}

@@ -28,9 +28,10 @@ the same asks? Are the honest constraints named?
 
 Do the files, functions, APIs, tools and accounts the plan names exist and do
 what it assumes? Can each phase be built from what the earlier ones leave?
-Is any phase too large to finish and check in one go? Is `## Sessions` the
-template's line or a `| Session | Phases |` table, the two forms the cockpit
-reads?
+Is any phase too large to finish and check in one go? Add up the files it names,
+or the parts of them it reads and changes: over 75 KB on a 1M window, 15 KB on
+200k, it has to be split. Is `## Sessions` the template's line or a
+`| Session | Phases |` table, the two forms the cockpit reads?
 
 ## verification
 

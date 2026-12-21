@@ -5,8 +5,8 @@ description: Use when the owner has an idea, a concern or a question about what 
 
 # Brainstorming
 
-A talk that turns an idea into asks, or into a good reason to leave it. Write
-one file at its end and call no reviewer: the plan comes after, and has one.
+A talk that turns an idea into asks, or into a good reason to leave it. Keep one
+file and call no reviewer: the plan comes after, and has one.
 
 1. **Look first.** See whether the idea has a design already ("The status"
    below). Read the code the idea touches, and look up every fact you
@@ -17,25 +17,28 @@ one file at its end and call no reviewer: the plan comes after, and has one.
 3. **Ask in rounds.** Put every question whose answer does not depend on
    another open one, together, numbered, each with your recommended answer.
    Only questions that change what gets built. There is no fixed number of
-   rounds; stop when the owner does.
+   rounds; stop when the owner does. Write `design.md`, as below, from the first
+   decision on, and bring it up to date after every round, before the next
+   questions: a talk can end at any moment, and what is only said is then lost.
 4. **Show the real ways.** Two or three, always with the smallest one that
    gives the value, then the one you recommend and why; or say that there is
    one sensible way. When talking cannot settle it, offer a throwaway try and
    say what it would show. A try is not kept as the build.
-5. **Write it down, and end in chat.** Write `design.md`, as below, before the
-   closing message. The message gives the asks, numbered, in the owner's words;
-   what was decided and why; what will not be done; and the file's path. What the
-   owner then changes is changed in the file. Or say "not worth building", with
-   the reason. A yes to this is not permission to build: the next step is
-   dforge:planning, or the build rules in dforge:using-dforge for a small,
-   obvious change.
+5. **End in chat.** Bring `design.md` up to date first. The closing message gives
+   the asks, numbered, in the owner's words; what was decided and why; what will
+   not be done; and the file's path. What the owner then changes is changed in
+   the file. Or say "not worth building", with the reason, and write it into the
+   file when there is one: `**Status:** dropped — <why>`. A yes to this is not
+   permission to build: the next step is dforge:planning, or the build rules in
+   dforge:using-dforge for a small, obvious change.
 
 ## The design file
 
 `design.md` goes into the folder the work has already, else into a new one, as
-[work-folder.md](../using-dforge/work-folder.md) says. "Not worth building"
-writes no file. A talk that is not settled writes none: when the owner is away,
-dforge:handoff's note carries it.
+[work-folder.md](../using-dforge/work-folder.md) says. An idea found not worth
+building before anything was decided gets no file. A talk that is not settled
+keeps its file as it is: when the owner is away, dforge:handoff's note points
+there.
 
 ```markdown
 # <the idea, in a few words>
@@ -63,7 +66,7 @@ dforge:handoff's note carries it.
 
 ## Open
 
-- <what planning still has to settle, or None>
+- <what the talk or planning still has to settle, or None>
 
 ## Roadmap
 
@@ -88,7 +91,8 @@ The second line of a design says how far it is:
   that has a plan. dforge:planning writes it.
 - `built without a plan — <commit>`: by the session that built a small, obvious
   change from it.
-- `dropped — <why>`: on the owner's word, by whichever session gets it.
+- `dropped — <why>`: on the owner's word, or when the talk found the idea not
+  worth building.
 
 A status can be an old copy's. Before you plan a design, look in the same folder
 of the other worktrees (`git worktree list`) for a `plan.md`; when there is one,

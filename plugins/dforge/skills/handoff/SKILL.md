@@ -5,20 +5,28 @@ description: Use when a prompt says to continue a piece of work ("Continue from 
 
 # Handoff and resume
 
-Read [work-folder.md](../using-dforge/work-folder.md) first, to write a note and
-to resume from one: it has the folder, the branch and the `.gitignore`.
+Read [note.md](note.md) only to write a note, never to resume from one.
 
 ## When to hand off
 
-At the end of a phase, never in the middle of one, when:
+At the end of a phase, when:
 
 - the plan's `## Sessions` line ends this session here;
 - the context is past the handoff budget: half the window unless the
   cockpit's note names another, even if the plan put the break later — none
   in a Codex auto run ([codex-run.md](codex-run.md));
+- the cockpit says that one more phase like the largest would pass the budget;
 - the owner stops, or the work waits on something outside the session.
 
 Commit the phase first, so the note points at a clean head.
+
+A session on no plan does not hand off by itself: it says that one is due.
+
+### Inside a phase
+
+Only when the cockpit says that the context is far past the budget. Commit what
+stands on its own, leave the phase's `(building from …)` mark, and name in the
+note every other uncommitted file, whose it is and what it lacks.
 
 ### When the owner is away
 
@@ -27,63 +35,19 @@ the middle of a phase and with nothing committed, as [away.md](away.md) says.
 
 ## Write the note
 
-At most one note per plan:
-`handoff.md` in the work's folder, or `<plan>.handoff.md` beside a plan in
-`docs/dforge/plans/`. Work with no plan gets a folder for it, also when it
-started from a note at the repository's root. In a Git repository a `.gitignore`
-goes beside it: `*handoff.md` and `.gitignore`, a line each, unless Git ignores
-the note already; one that is there stays (work-folder.md). Rewrite the whole
-note each time: it holds the current state, and the plan's `## Log` the decisions.
-
-```markdown
-# <plan title> handoff <n> — <date>
-**Where:** <this checkout's folder> · <its branch, or detached> · <sha7>
-**Resume:** with dforge:handoff. In any other folder, or on a branch that neither this nor the plan names, change nothing anywhere: say where this is, and stop.
-
-<the owner's standing rules for this work, one line each>
-
-## Where things are
-
-- What is pushed, what is uncommitted.
-- The plan: <path>; phases done; the next phase and its first step.
-- Other checkouts, sample data, keys and caps the work uses (where, not the secrets).
-
-## Commands
-
-<build, run, test and drive-the-UI commands, exactly as typed>
-
-## Done and checked
-
-<each item with how it was checked>
-
-## Not verified
-
-<each item, why, and how to check it>
-
-## Gaps against the ask
-
-<each asked item the result does not fully meet, and what closing it takes>
-
-## Gotchas
-
-<what will cost the next session time: tool quirks, known failures>
-
-## Next
-
-1. <what the next session does first: one sentence, nothing of what was done>
-```
-
-"Done and checked" holds only what has its check. Outside Git the Where line is the
-folder alone.
+Take [note.md](note.md)'s template: without its `**Where:**` and `**Resume:**`
+lines the next session may build in the wrong place. Rewrite the whole note each
+time: it holds the current state, and the plan's `## Log` the decisions. When the
+cockpit says what the note lacks, add that and end with the prompt again.
 
 ## End with the prompt
 
 First stop what you left running in the background. What has to run on gets a
 line above the prompt, `Stays: <its id> — <why>`.
 
-A session that wrote a note ends its last message with the prompt that starts
-the next one: the last line, alone, in backticks, with the note's full path in
-forward slashes and the whole first next step, never cut with "…":
+End your last message with the prompt that starts the next session: the last
+line, alone, in backticks, with the note's full path in forward slashes and the
+whole first next step, never cut with "…":
 
 `Continue from D:/work/shop/docs/dforge/work/2026-05-02-0930-export/handoff.md: phase 3, write the CSV writer's test.`
 
@@ -97,7 +61,7 @@ into the note's `## Open questions`, and the message ends with the prompt.
 
 ## Resume
 
-A session that starts from a note:
+To start from a note:
 
 1. Hold its `**Where:**` line against this folder and branch before anything else.
    - Another folder: read no further, change nothing, say where the work is and
@@ -105,13 +69,15 @@ A session that starts from a note:
    - This folder on another branch: the plan's `**Branch:**` line wins over the
      note's. When it is not this one either, offer to switch when nothing is
      uncommitted.
-   - A folder that is gone or a branch Git does not know: ask, as work-folder.md's
-     "Before you build" says.
+   - A folder that is gone or a branch Git does not know: ask, as "Before you
+     build" in [work-folder.md](../using-dforge/work-folder.md) says.
    - A note without that line: go by where its text or its plan says the work is.
      When neither does and there is more than one worktree, ask.
-2. Read the note, then the plan; read only the files the next phase touches.
-   Before a phase, take work-folder.md's "Before you build", and "Start a build"
-   when no phase is begun: either way the plan has its `**Branch:**` line then.
+2. Read the note, then the plan; read only the files the next phase touches, and
+   only search a transcript the note names.
+   When the plan's `**Branch:**` line names this branch, leave work-folder.md
+   unread. Else take its "Before you build", and "Start a build" when no phase is
+   begun: either way the plan has its `**Branch:**` line then.
 3. Check the note against the repository: `git status`, and `git log` from the
    note's head. A commit the note does not know of, or uncommitted work (the note
    itself aside), is told to the owner before you build on it: take it up as

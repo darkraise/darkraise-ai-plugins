@@ -12,3 +12,4 @@ export const DEFAULT_OPTIONS: Readonly<Options>
 export function optionsFrom(stored: Record<string, unknown>): Options
 export function stepBudget(budget: number, by: number): { budget: number } | { refused: string }
 export function effectiveBudget(budget: number, compactPct: number | null | undefined): number
+export function handoffLines(budget: number, compactPct: number | null | undefined): { first: number; second: number | null }

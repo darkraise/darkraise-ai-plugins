@@ -318,33 +318,75 @@ export function tokenParts(tokens) {
   return [...parts, [run('↑ ', tone('magenta')), run(`${tokenCount(tokens.output)} out`)]];
 }
 
-/** What the session should do past the budget with this plan in hand; null when nothing is due. */
-export function dueLines(plan, report) {
-  if (plan.approved === null || plan.closed !== null || report !== null) return null;
+/**
+ * What the first row of Context says past the budget (plan
+ * 2026-12-20-2304-handoff-in-time, D6): of the plan the session is on, `plan`
+ * null for none. `isFar`: past the second line, where a build stops inside its
+ * phase; `isVerifying`: the session is in Verify, not before it.
+ */
+export function dueWords({ plan, isFar = false, isVerifying = false }) {
+  if (plan === null) return 'handoff due';
   const current = currentPhase(plan.phases);
-  if (current === 'built') return ['Hand off before Verify.', 'Run dforge:handoff; verify fresh.'];
+  if (current === 'built') return isVerifying ? 'hand off after this step' : 'hand off before Verify';
   // Each phase is handed off at its end, a group `in parallel` too (D8).
-  return [current === null ? 'Hand off at the end of this phase.' : `Hand off after ${phaseWords([current])}.`, 'Commit, then run dforge:handoff.'];
+  const phase = current === null ? 'this phase' : phaseWords([current]);
+  return isFar ? `hand off now, inside ${phase}` : `hand off after ${phase}`;
+}
+
+/** What `h` does where no button has it (UX-1, UX-4): `busy`, a note is being written; `press`, Context is folded; null for nothing, Context hidden among it. */
+export function handKey({ view, hidden, collapsed, isWriting, hasButton }) {
+  if (view !== 'cards' || hidden.includes('context')) return null;
+  if (isWriting) return 'busy';
+  return hasButton && collapsed.includes('context') ? 'press' : null;
+}
+
+// A list broken after its commas: a thing stays whole on its row, but for one longer than a row.
+function listRows(text, width) {
+  const rows = [''];
+  const parts = String(withoutControls(text)).split(', ');
+  parts.forEach((one, index) => {
+    const part = index < parts.length - 1 ? `${one},` : one;
+    const joined = `${rows[rows.length - 1]} ${part}`.trim();
+    if (cellWidth(joined) <= width) rows[rows.length - 1] = joined;
+    else rows.push(...(cellWidth(part) <= width ? [part] : wrapWhole(part, width)));
+  });
+  return rows.filter(row => row !== '');
+}
+
+// What the session has to do, with Hand off at the end of its first row; in a narrow pane on the next.
+function handRows({ words = null, isWriting = false, lacks = null, hasButton }, width) {
+  const isWide = width >= NARROW - 4;
+  const press = button('Hand off');
+  const room = hasButton && isWide ? cellWidth(press.text) + 1 : 0;
+  const look = isWriting ? {} : loud('yellow');
+  const texts = listRows(isWriting ? 'the session writes its note' : lacks === null ? words : `the note lacks: ${lacks}`, width - 2 - room);
+  const rows = texts.map((text, index) => [index > 0 ? run('  ') : isWriting ? run('◷ ', tone('cyan')) : run('▲ ', loud('yellow')), run(text, look)]);
+  if (!hasButton) return rows;
+  if (!isWide) return [...rows, [press]];
+  rows[0].push(run(' '.repeat(width - 2 - cellWidth(texts[0]) - cellWidth(press.text))), press);
+  return rows;
 }
 
 /**
- * The Context card (C1, C2, C3*): past the budget the due lines, then the bar
+ * The Context card (C1, C2, C3*): what the session has to do, then the bar
  * with the handoff and auto-compaction marks, the words, and the tokens in and
  * out; the headline warns as the bar does from 75% of the budget, with ▲ from
- * 90%. `budget` is the setting, `effective` the budget in force; `due` comes
- * from dueLines for a plan in flight; `spent` is the session's token counts.
+ * 90%. `budget` is the setting, `effective` the budget in force. `hand`: the
+ * words of dueWords, drawn past the budget alone; or, at any size, that the
+ * session writes its note after a press, or what that note lacks. `spent` is
+ * the session's token counts.
  */
-export function contextCard({ context, budget, effective, due, spent = null }, width) {
+export function contextCard({ context, budget, effective, hand = null, spent = null }, width) {
   const counted = tokenParts(spent);
   const inOut = counted.length === 0 ? [] : wrapParts(counted, width);
-  if (typeof context?.tokens !== 'number') return card('context', 'no reading yet', [[dim('Shown after the first reply.')], ...inOut], width, 'cyan', '○');
+  const isPressed = hand !== null && (hand.isWriting === true || typeof hand.lacks === 'string');
+  if (typeof context?.tokens !== 'number') return card('context', 'no reading yet', [...(isPressed ? handRows(hand, width) : []), [dim('Shown after the first reply.')], ...inOut], width, 'cyan', '○');
   const { tokens, window, compactAt } = context;
   const share = tokens / window;
   const line = (effective * window) / 100;
   const isPast = tokens > line;
   const heat = heatOf(tokens / line);
-  const rows = [];
-  if (isPast && due) rows.push([run('▲ ', loud('yellow')), run(due[0], loud('yellow'))], [run('  '), run(due[1])]);
+  const rows = isPressed || (isPast && hand !== null) ? handRows(hand, width) : [];
   rows.push(contextMeter(context, effective, width));
   const words = [
     [run(kTokens(tokens), { bold: true }), dim(` / ${windowLabel(window)}`)],
@@ -852,10 +894,12 @@ const CLEARED_WORDS = 'This conversation is cleared first; /resume brings it bac
 const HERE_WORDS = 'The stopped session is still open. Go on here keeps its conversation; Fresh session clears it and works from the note, the commits and the changes.';
 
 // Why a stopped run goes on in a fresh session only.
-function freshWords({ kind }) {
+function freshWords({ kind, why }) {
   // A run an older dforge stopped at its session cap (plan 2026-12-18-2202-cockpit-run-stops, D4).
   if (kind === 'cap') return 'This dforge has no session cap: the run goes on to its report.';
   if (kind === 'context') return "The stopped session's context is full: only a fresh one can go on.";
+  if (kind === 'note') return "The last session's handoff note lacks something. A fresh one works from what it says, the commits and the changes.";
+  if (kind === 'progress' && why === 'cuts') return 'That phase filled three sessions. A fresh one goes on inside it from the note.';
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
