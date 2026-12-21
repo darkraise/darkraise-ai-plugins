@@ -752,13 +752,16 @@ async function isFetchDue($: any, at: string, fetch: { goodAt: number | null; fa
   return !isLive((await readRuns($, at).catch(() => null))?.run ?? null)
 }
 
+// Git's words in English, whatever language the host speaks: `trackFrom` reads `ahead`, `behind` and `gone`, `fetchWords` drops `fatal: ` (review F1).
+const GIT_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' }
+
 /** `git fetch --quiet` of the branch's remote, one at a time, 60 s at most, never asking a password (D5); then the repository is read again. */
 async function fetchNow($: any, at: string): Promise<void> {
   const startedAt = (fetchTriedAt = await $.clock.now())
   const shown = await read($, repoAtom)
   if (shown?.repo?.fetch) await update($, repoAtom, () => ({ ...shown, repo: { ...shown.repo!, fetch: { ...shown.repo!.fetch!, isRunning: true } } }))
   const askpass = askpassOf($)
-  const env = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: askpass, SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force' }
+  const env = { ...GIT_LOCALE, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: askpass, SSH_ASKPASS: askpass, SSH_ASKPASS_REQUIRE: 'force' }
   let failure: { at: number; words: string } | null = null
   try {
     const ran = await $.process.run(['git', 'fetch', '--quiet'], { cwd: at, timeoutMs: FETCH_TIMEOUT_MS, env })
@@ -787,7 +790,7 @@ function forgetRepo(): void {
 /** How far the branch stands from its upstream, by `git branch --list` (D2); null when git fails. */
 async function readTrack($: any, at: string, branch: string): Promise<Track | null> {
   try {
-    const ran = await $.process.run(['git', 'branch', '--list', branch, '--format=%(upstream:short)%09%(upstream:track,nobracket)'], { cwd: at, timeoutMs: 5_000 })
+    const ran = await $.process.run(['git', 'branch', '--list', branch, '--format=%(upstream:short)%09%(upstream:track,nobracket)'], { cwd: at, timeoutMs: 5_000, env: GIT_LOCALE })
     return ran?.exitCode === 0 ? trackFrom(ran.stdout) : null
   } catch {
     return null
