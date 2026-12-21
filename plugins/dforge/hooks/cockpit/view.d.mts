@@ -51,7 +51,7 @@ export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string 
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
@@ -60,7 +60,29 @@ export function noPlansCard(input: { oldPlans: number; others?: number; next?: N
 export function handoffPages(n: number): number
 export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
 export function watchingRow(text: string, width: number): Run[]
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number }, width: number): Card
+/** What the main checkout's Plans shows under a worktree's folder (plan 2026-12-21-2012-worktrees, D3): its run, its session, none, or its report. */
+export type WorktreeView =
+  | { kind: 'run'; record: RunRecord; id: string; now: number }
+  | { kind: 'session'; id: string }
+  | { kind: 'none'; said?: string | null }
+  | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
+/** Land it (D4), or a pull request open (D3); a refusal under it. */
+export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null }
+/** What a Remove reads in a worktree (D7). */
+export type Seen = { status: readonly { path: string; state: string }[]; ignored: readonly { name: string; bytes: number; isOver: boolean }[]; sessions: readonly string[]; branch: string; isUnseen?: boolean }
+/** Where a landed worktree's removal stands (WT4-WT4i). */
+export type RemovalStep =
+  | { kind: 'listed' }
+  | { kind: 'reading' }
+  | { kind: 'removing'; size?: number | null }
+  | { kind: 'seen'; seen: Seen; changed: string | null }
+  | { kind: 'held'; session: string | null }
+  | { kind: 'failed'; words: string }
+  | { kind: 'kept' }
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; step: RemovalStep }[] }, width: number): Card
+export function sizeText(bytes: number): string
+export function goesWith(seen: Seen, width: number): { rows: Run[][]; button: 'Remove' | 'Force remove' }
+export function changedSince(before: Seen, now: Seen): string | null
 export const RESUME_LINE: string
 export function resumeRows(): Run[]
 export function promptRows(prompt: string, canResume?: boolean): Run[]

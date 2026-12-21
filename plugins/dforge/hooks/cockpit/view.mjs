@@ -1000,9 +1000,9 @@ export function changedSince(before, now) {
 function removalRows(removals, width) {
   const listed = removals.filter(one => one.step.kind === 'listed');
   const rows = listed.length === 0 ? [] : [[run('⌂ ', tone('blue')), run('landed, to remove:')]];
-  listed.forEach(({ piece }, index) => {
-    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', index)]);
-    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', index)]);
+  listed.forEach(({ piece }) => {
+    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', piece)]);
+    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', piece)]);
   });
   for (const { piece, step } of removals.filter(one => one.step.kind !== 'listed')) {
     const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
