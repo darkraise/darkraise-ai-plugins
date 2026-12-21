@@ -58,6 +58,12 @@ const holder = claim => `session ${claim.session.slice(0, 8)} is landing a plan 
 export const mergeClaimWords = claim => `${holder(claim)}, since ${clock(claim.at)}. Press again to land all the same.`;
 /** The words a typed Close gets in its turn while another session lands (D6). */
 export const mergeTurnWords = claim => `dforge: ${holder(claim)} since ${clock(claim.at)}: land nothing now; say so and stop.`;
+/**
+ * What a closing session is told once (phase 5's pr drive): it stands in the
+ * main checkout, where its Close lands, whatever folder a cd of its own left
+ * its shell in; a session that took the shell's folder for its own refused.
+ */
+export const closeWhereWords = mainRoot => `dforge: this session stands in the main checkout, ${mainRoot}, where this Close lands the plan. A cd of your shell into the worktree moved no session: take Close's steps from here.`;
 const AGAIN = 'Press again to take it all the same.';
 
 /** Why a note that another session took is not gone on from; `claim` null for one that cannot be read. */

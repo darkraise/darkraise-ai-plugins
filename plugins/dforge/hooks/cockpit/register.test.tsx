@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
-import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords } from './claims.mjs'
+import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -6528,9 +6528,11 @@ test('worktree: Where first: Where alone passes and starts nothing; Build alone 
   const w = await runSession($, on)
   for (const where of ['This checkout', 'New worktree']) {
     const called = await picks($, w, where, {}, 'Where', WHERE, PLACES)
-    expect([called.deny, called.context]).toEqual([undefined, undefined])
+    // New worktree: the words of D2 (plan 2026-12-21-2012-worktrees); no worktree is made, so its Stop moves nothing.
+    expect([called.deny, called.context]).toEqual([undefined, where === 'New worktree' ? [ELSEWHERE_SAID] : undefined])
   }
   await turn($, w, 'Asked.')
+  expect(w.enters).toEqual([])
   expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
   // An answer of the owner's own for where, in the third dialog, starts nothing and says so.
   await picksWhere($, w, 'Auto run', 'in ../orders-2, please')
@@ -10389,6 +10391,15 @@ test('worktrees: after a New worktree pick the Stop moves this session in once a
   expect(w.bgCalls).toEqual([])
 })
 
+test('worktrees: a New worktree pick in Where asked alone, as planning §5 asks it, moves this session in at the Stop (phase 5, nw drive)', async ($, on) => {
+  const w = await runSession($, on)
+  expect((await picks($, w, 'New worktree', {}, 'Where', WHERE, PLACES)).context).toEqual([ELSEWHERE_SAID])
+  makesWorktree(w)
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: this session now stands in ${WORKTREE}: ask Build for ${WORKTREE}/${D1}, as dforge:planning §5 says.`)
+  expect([w.enters, await stopsWith($, [], 'Asked.')]).toEqual([[WORKTREE], undefined])
+  expect([w.bgCalls, w.clears]).toEqual([[], 0])
+})
+
 // The main checkout's copy of a plan a worktree of dforge's builds: its Branch line too.
 const WT_MAIN = (text = UNMARKED) => IN_WORKTREE(text).replace(`**Worktree:** ${BUILT_IN}`, `**Branch:** dforge/export-csv\n**Worktree:** ${BUILT_IN}`)
 function inWorktree(w: World, text = UNMARKED) {
@@ -10621,6 +10632,18 @@ test('worktrees: a typed Close gets the words while another session lands; a cla
   expect(claimOf(w)?.session).toBe('s1')
 })
 
+test('worktrees: a Close is told once that it stands in the main checkout, whatever folder its shell was left in (phase 5, pr drive)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  placedAt(w, '/repo')
+  await ownerTypes($, LAND('merge'))
+  await turn($, w, 'Merged.')
+  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+  await ownerTypes($, 'go on')
+  await turn($, w, 'Still here.')
+  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+})
+
 test('worktrees: a clear ends the closing: no claim is taken after it (D6)', async ($, on) => {
   const { w, pane } = await landing($, on)
   await pressKey(pane, w, 'land-merge')
@@ -10731,6 +10754,43 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
   expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
   expect(gits(w).length).toBe(REMOVED)
+})
+
+test('worktrees: after claude stop the hold check waits for the stopped session to let go of the folder, ten seconds at most (phase 5, bg drive)', async ($, on) => {
+  const move = `worktree move ${RM_FOLDER} ${RM_ASIDE}`
+  const runWith = async (refusals: number) => {
+    const { w, pane } = await removable($, on)
+    w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', id: '5f3a9c1e', sessionId: 'ee4c40a0-0000', status: 'idle' }]
+    const said = w.onProc!
+    let left = refusals
+    w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move && left-- > 0 ? { exitCode: 128, stdout: '', stderr: 'fatal: Permission denied' } : said(argv))
+    await pressKey(pane, w, `remove-${RM_PIECE}`)
+    // The press waits on the clock between its tries: the clock goes on while it is pressed.
+    const pressed = pane.press({ key: 'remove' })
+    for (let n = 0; n < 12; n += 1) await w.clock.advance(1_000)
+    await pressed
+    await w.clock.advance(SETTLE)
+    return { w, pane }
+  }
+  const freed = await runWith(2)
+  expect(freed.w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => one.argv[2])).toEqual(['5f3a9c1e'])
+  expect(gits(freed.w)).toEqual([move, move, move, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
+  expect(freed.w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
+})
+
+test('worktrees: a stopped session that never lets go of the folder gives WT4f after ten tries, and nothing is removed (phase 5, bg drive)', async ($, on) => {
+  const move = `worktree move ${RM_FOLDER} ${RM_ASIDE}`
+  const { w, pane } = await removable($, on)
+  w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', id: '5f3a9c1e', sessionId: 'ee4c40a0-0000', status: 'idle' }]
+  const said = w.onProc!
+  w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move ? { exitCode: 128, stdout: '', stderr: 'fatal: Permission denied' } : said(argv))
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  const pressed = pane.press({ key: 'remove' })
+  for (let n = 0; n < 12; n += 1) await w.clock.advance(1_000)
+  await pressed
+  await w.clock.advance(SETTLE)
+  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder. Close it, then Retry.')
+  expect(gits(w)).toEqual(Array(10).fill(move))
 })
 
 test('worktrees: with untracked or changed files the second button is Force remove, and git is told --force (WT4c)', async ($, on) => {

@@ -4,8 +4,7 @@
 plan's file name without `.md` ([work-folder.md](../using-dforge/work-folder.md)). The plan's files are its
 folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot.
-The main checkout is the first line of `git worktree list`. A worktree stands
-under it.
+The main checkout is the first line of `git worktree list`.
 
 ## Make it
 
@@ -15,7 +14,7 @@ under it.
    branch, or that branch for a design's part stacked on that piece, with the
    `**Stacked on:**` line ([parts.md](parts.md)). When `<commit>` is on a branch
    another open plan names, say that it carries that plan's commits. When `git check-ignore` knows no rule for
-   the folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
+   the folder, write `*` to `.claude/worktrees/.gitignore`.
 2. In the plan where it stands, before any copy, write three lines under
    `**Approved:**`: `**Branch:** dforge/<piece>`,
    `**Worktree:** .claude/worktrees/<piece>`, always relative to the main checkout,
@@ -46,16 +45,17 @@ branch -d dforge/<piece>`, or `-D`). Say what failed and stop.
 When the owner has accepted the report, they pick: a merge, a pull request, or
 leaving the branch. A session in the main checkout closes it, told `Close <the
 plan's absolute path in the worktree>: <landing>.`: `merge`; `pull request,
-before the push` (step 1, then the `Close …: pull request, merged.` line);
+before the push` (step 1, then `git push -u origin dforge/<piece>` and the
+`Close …: pull request, merged.` line);
 `pull request, merged` (the others, `git pull` in place of the merge); or `leave
 the branch` (step 1). Until it is merged the copy left behind keeps its lines.
 A session in the worktree never moves itself or merges: with the cockpit the
 owner presses Merge, Pull request or Leave, else it gives the line. The
 prompt is their word: `**Closed:** <date> — landed on the owner's word`.
 
-1. Ask before a note in the worktree goes: it says what is left. Take the Worktree, Branch and Landing lines out of the live
-   plan. When Git ignores its folder they stay until the copy of step 3.
-   Else commit all the plan's files there with `git -C <worktree>`.
+1. Ask before a note in the worktree goes. Take the Worktree, Branch and Landing lines out of the live
+   plan. When Git ignores its folder the Landing line stays until the copy of
+   step 3; else commit all the plan's files there with `git -C <worktree>`.
 2. It lands in the default branch in the main checkout, a stacked part's
    too. When that checkout is not on the default branch, has a build in
    hand, or has uncommitted changes in the way, stop and tell the owner which:
