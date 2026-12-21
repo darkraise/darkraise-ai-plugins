@@ -353,6 +353,8 @@ export type CockpitWorktree = {
     | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
     | null
   said: string | null
+  /** Land it (Merge, Pull request) or a pull request open (It is merged), and why the last press landed nothing (plan 2026-12-21-2012-worktrees, D3, D4). */
+  land?: { kind: 'land' | 'pull request'; refusal: string | null } | null
 }
 
 declare module 'claude-code' {
@@ -389,6 +391,8 @@ declare module 'claude-code' {
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
       worktree: CockpitWorktree | null
+      /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
+      leave: { piece: string; refusal: string | null } | null
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */
