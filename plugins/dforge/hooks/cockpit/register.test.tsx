@@ -1395,6 +1395,153 @@ test("Fetch remote: a failure keeps the last good age; no start, and an exit wit
   expect(await repoRows(pane)).toContain('  git ended with code 1')
 })
 
+// ---- Follow-up of part D1: no failure where nothing failed (F2), a detached head's count (F3) ----
+
+/** FETCH_HEAD as git leaves it at a fetch's start, or after a fetch of a remote with no refs: empty. */
+const emptied = (w: World, at = w.clock.now()) => (w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: at })
+/** A fetch that ends well and fetched no refs: FETCH_HEAD left empty, exit 0. */
+const fetchesNoRefs = (w: World) => () => {
+  emptied(w)
+  return { value: { exitCode: 0, stdout: '', stderr: '' } }
+}
+/** Fetch remote turned off or on from the cards, as the owner does it. */
+async function toggleFetch(pane: any) {
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'option-fetch' })
+  await pane.press({ key: 'settings-back' })
+}
+
+test('Fetch remote: a young empty FETCH_HEAD from elsewhere holds a due fetch back; once filled, none is due for 15 minutes (F2, D1)', HALF_HOUR, async ($, on) => {
+  const w = world(on, { ...BEHIND_MAIN, fetchedAt: NOW - 14 * MINUTE })
+  w.stored.fetch = true
+  const pane = await opened($)
+  await w.clock.advance(50_000)
+  emptied(w)
+  await w.clock.advance(30_000)
+  expect(w.fetches.length).toBe(0)
+  expect(await repoRows(pane)).toContain('◷ fetched 15m ago')
+  expect(await repoRows(pane)).not.toContain('×')
+  w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
+  await w.clock.advance(14 * MINUTE)
+  expect(w.fetches.length).toBe(0)
+  await w.clock.advance(90_000)
+  expect(w.fetches.length).toBe(1)
+})
+
+test("Fetch remote: this session's fetch of a remote with no refs ends well, and a failure on the card gives way at once (F2, D2)", HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  w.stored.fetch = true
+  w.onFetch = fetchFailsWith(w, SSH)
+  const pane = await opened($)
+  expect(await repoRows(pane)).toContain('× fetch failed just now')
+  w.onFetch = fetchesNoRefs(w)
+  await untilFetched(w, 2)
+  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  expect(await repoRows(pane)).not.toContain('×')
+})
+
+test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or 60 s old (F2, D1)', HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  const pane = await inSettings($)
+  emptied(w)
+  await pane.press({ key: 'option-fetch' })
+  await w.clock.advance(30_000)
+  expect(w.fetches.length).toBe(0)
+  w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
+  await w.clock.advance(5000)
+  expect(w.fetches.length).toBe(1)
+  await pane.press({ key: 'option-fetch' })
+  await w.clock.advance(1000)
+  emptied(w)
+  await pane.press({ key: 'option-fetch' })
+  await w.clock.advance(50_000)
+  expect(w.fetches.length).toBe(1)
+  await w.clock.advance(15_000)
+  expect(w.fetches.length).toBe(2)
+})
+
+test('Repo: a failure from elsewhere on the card stays while a new attempt elsewhere empties the file again (F2, D1)', async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  emptied(w, NOW - 4 * MINUTE)
+  const pane = await opened($)
+  expect(await repoRows(pane)).toContain('× last fetch failed 4m ago\n  in another session or a terminal')
+  emptied(w)
+  for (const wait of [5000, 20_000, 30_000]) {
+    await w.clock.advance(wait)
+    expect(await repoRows(pane)).toContain('× last fetch failed 4m ago\n  in another session or a terminal')
+  }
+  await w.clock.advance(10_000)
+  expect(await repoRows(pane)).toContain('× last fetch failed 1m ago\n  in another session or a terminal')
+})
+
+test("Repo: a good fetch of one repository counts in no other; nothing is kept under the other's folder (F2, D2)", HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  w.stored.fetch = true
+  let finish = (_: unknown) => {}
+  w.onFetch = () => new Promise(done => (finish = done))
+  const pane = await opened($)
+  expect(w.fetches.length).toBe(1)
+  await toggleFetch(pane)
+  moved(w, '/other')
+  w.detect = detect({ root: '/other', branch: 'main' })
+  await w.clock.advance(1000)
+  emptied(w)
+  finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
+  await w.clock.advance(5000)
+  expect(await repoRows(pane)).toContain('◷ never fetched')
+  expect(Object.keys(w.stored.fetched as object)).toEqual(['/repo/.git'])
+  expect((w.stored.fetched as any)['/repo/.git']).toBe(NOW + 1000)
+})
+
+test("Repo: a fetch of one repository that fails after the session moved shows nowhere else, and holds the other's fetch back only while it runs (F2, D2)", HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  w.stored.fetch = true
+  let finish = (_: unknown) => {}
+  w.onFetch = () => new Promise(done => (finish = done))
+  const pane = await opened($)
+  moved(w, '/other')
+  w.detect = detect({ root: '/other', branch: 'main' })
+  await w.clock.advance(5000)
+  expect(w.fetches.length).toBe(1)
+  const first = finish
+  w.onFetch = () => new Promise(() => {})
+  emptied(w)
+  first({ value: { exitCode: 128, stdout: '', stderr: SSH } })
+  await w.clock.advance(0)
+  expect(await repoRows(pane)).not.toContain('×')
+  expect(w.fetches.map(one => one.cwd)).toEqual(['/repo', '/other'])
+})
+
+test("Repo: this session's own failure stays its own, with git's words, in a linked worktree of the same repository (F2, D2)", HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  w.stored.fetch = true
+  w.onFetch = fetchFailsWith(w, SSH)
+  const pane = await opened($)
+  expect(await repoRows(pane)).toContain('× fetch failed just now\n  ssh: connect to host git.example-company.com port\n  22: Connection refused')
+  for (const dir of ['/wt', '/repo/.git/worktrees', '/repo/.git/worktrees/wt']) w.dirs.add(dir)
+  w.files['/wt/.git'] = { text: 'gitdir: /repo/.git/worktrees/wt\n', mtimeMs: NOW }
+  w.files['/repo/.git/worktrees/wt/commondir'] = { text: '../..\n', mtimeMs: NOW }
+  w.sessionRoot = '/wt'
+  w.detect = detect({ root: '/wt', branch: 'main' })
+  await w.clock.advance(5000)
+  expect(w.vcsPaths.at(-1)).toBe('/wt')
+  expect(await repoRows(pane)).toContain('× fetch failed just now\n  ssh: connect to host git.example-company.com port\n  22: Connection refused')
+})
+
+test("Repo: another session's good fetch of a remote with no refs, kept after this one read the store, reads as good here (F2, D2)", async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  const pane = await opened($)
+  const [common] = Object.keys(w.stored.fetched as object)
+  expect(common).toBe('/repo/.git')
+  emptied(w)
+  w.stored.fetched = { ...(w.stored.fetched as object), [common!]: w.clock.now() }
+  for (const wait of [5000, 70_000]) {
+    await w.clock.advance(wait)
+    expect(await repoRows(pane)).not.toContain('×')
+  }
+  expect(await repoRows(pane)).toContain('◷ fetched 1m ago')
+})
+
 for (const surface of SURFACES) {
   test(`D1E on ${surface}: this session's fetch failed over HTTPS, over ssh, and with no answer in 60 s`, HALF_HOUR, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
@@ -1427,6 +1574,38 @@ for (const surface of SURFACES) {
     finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
     await w.clock.advance(20_000)
     await expectState($, surface, 'D1H', cards => [cards[1]])
+  })
+
+  test(`D1I on ${surface}: a fetch still running elsewhere keeps the card; at 4 minutes it is a failure from elsewhere`, async ($, on) => {
+    const w = world(on, BEHIND_MAIN)
+    await start($, surface)
+    emptied(w)
+    await w.clock.advance(20_000)
+    await expectState($, surface, 'D1I', cards => [cards[0]])
+    await w.clock.advance(4 * MINUTE - 20_000)
+    await expectState($, surface, 'D1E', cards => [cards[3]])
+  })
+
+  test(`D1I on ${surface}: this session's fetch of a remote with no refs, then after a reload`, async ($, on) => {
+    const w = world(on, { detect: detect({ branch: 'main' }), status: status({}, 1), git: 'origin/main\tgone\n', fetchedAt: null })
+    w.stored.fetch = true
+    w.onFetch = fetchesNoRefs(w)
+    await start($, surface)
+    await w.clock.advance(0)
+    expect(w.fetches.length).toBe(1)
+    await expectState($, surface, 'D1I', cards => [cards[1]])
+    w.sessionId = 's2'
+    await w.clock.advance(1000)
+    await expectState($, surface, 'D1I', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
+    expect(w.fetches.length).toBe(1)
+  })
+
+  test(`D1J on ${surface}: a detached head with 2 commits no remote holds, then 128`, async ($, on) => {
+    const w = world(on, { detect: detect({ branch: null }), status: status({}, 2), git: 'origin/main\t\n' })
+    await start($, surface)
+    await expectState($, surface, 'D1J', cards => [cards[0]])
+    w.status = status({}, 128)
+    await expectState($, surface, 'D1J', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
   })
 
   test(`D1F, D1F2 on ${surface}: Fetch remote on; paused while Repo is hidden, or folded`, async ($, on) => {

@@ -16,7 +16,7 @@ import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, standsIn, whereOf, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
-import type { FileStat, Track } from './repo.mjs'
+import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundPick, backgroundWords, cannotBuild, cannotRun, checkQuestion, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
@@ -716,18 +716,26 @@ async function fetchHeads($: any, at: string, isForced: boolean): Promise<FileSt
 
 /** How old the last fetch may grow before the cockpit fetches by itself (D5). */
 const FETCH_EVERY_MS = 15 * 60_000
-// This session's fetch (D5): whether one runs, and how the last one failed.
-let fetchOwn: { isRunning: boolean; failure: { at: number; words: string } | null } = { isRunning: false, failure: null }
+// This session's fetch (D5): whether one runs, how the last one failed, and the common folder of the checkout it fetched (follow-up F2, D2).
+let fetchOwn: { isRunning: boolean; failure: { at: number; words: string } | null; common: string | null } = { isRunning: false, failure: null, common: null }
 // When this session last started a fetch, and whether one was asked for (turned on) and waits for its moment.
 let fetchTriedAt = 0
 let isFetchAsked = false
 // The newest good fetch seen, per common folder, as the store keeps it: a failed fetch empties FETCH_HEAD (D4).
 let fetchedKept: Record<string, unknown> | null = null
+// The fetch the card showed last, and of which common folder: a failure on it stays while a fetch runs elsewhere (follow-up F2, D1).
+let fetchShown: { common: string; fetch: Fetch } | null = null
 
-async function keptFetch($: any, common: string): Promise<number | null> {
-  fetchedKept ??= recordsFrom(await $.store.get('fetched').catch(() => null))
-  const at = fetchedKept[common]
+const keptOf = (common: string): number | null => {
+  const at = fetchedKept?.[common]
   return typeof at === 'number' && Number.isFinite(at) ? at : null
+}
+
+/** The kept good time of a common folder; read from the store again when an empty FETCH_HEAD is newer than it, as another cockpit's good fetch of a remote with no refs leaves it (follow-up F2, D2). */
+async function keptFetch($: any, common: string, emptyAt: number | null): Promise<number | null> {
+  const held = fetchedKept === null ? null : keptOf(common)
+  if (fetchedKept === null || (emptyAt !== null && (held === null || emptyAt > held))) fetchedKept = recordsFrom(await $.store.get('fetched').catch(() => null))
+  return keptOf(common)
 }
 
 async function keepFetch($: any, common: string, at: number): Promise<void> {
@@ -745,9 +753,10 @@ const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
  * the pane placed, due or asked for, and no turn and no auto run live: the
  * run's record is read from the store, since the drawn one may lag a tick.
  */
-async function isFetchDue($: any, at: string, fetch: { goodAt: number | null; failedAt: number | null }): Promise<boolean> {
-  if (fetchOwn.isRunning || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
-  const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchTriedAt)
+async function isFetchDue($: any, at: string, fetch: Fetch, common: string | null): Promise<boolean> {
+  // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1).
+  if (fetchOwn.isRunning || fetch.busyAt !== null || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchOwn.common === common ? fetchTriedAt : 0)
   if (!isFetchAsked && (await $.clock.now()) - last < FETCH_EVERY_MS) return false
   return !isLive((await readRuns($, at).catch(() => null))?.run ?? null)
 }
@@ -758,6 +767,8 @@ const GIT_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' }
 /** `git fetch --quiet` of the branch's remote, one at a time, 60 s at most, never asking a password (D5); then the repository is read again. */
 async function fetchNow($: any, at: string): Promise<void> {
   const startedAt = (fetchTriedAt = await $.clock.now())
+  const common = await commonOf($, at)
+  fetchOwn = { isRunning: true, failure: fetchOwn.common === common ? fetchOwn.failure : null, common }
   const shown = await read($, repoAtom)
   if (shown?.repo?.fetch) await update($, repoAtom, () => ({ ...shown, repo: { ...shown.repo!, fetch: { ...shown.repo!.fetch!, isRunning: true } } }))
   const askpass = askpassOf($)
@@ -766,11 +777,13 @@ async function fetchNow($: any, at: string): Promise<void> {
   try {
     const ran = await $.process.run(['git', 'fetch', '--quiet'], { cwd: at, timeoutMs: FETCH_TIMEOUT_MS, env })
     if (ran?.exitCode !== 0) failure = { at: await $.clock.now(), words: fetchWords({ stderr: String(ran?.stderr ?? ''), exitCode: ran?.exitCode ?? null }, askpass) }
+    // A good fetch is kept whatever FETCH_HEAD holds: one of a remote with no refs leaves it empty (follow-up F2, D2).
+    else if (common !== null) await keepFetch($, common, await $.clock.now())
   } catch {
     const now = await $.clock.now()
     failure = { at: now, words: fetchWords({ rejectedAfterMs: now - startedAt }, askpass) }
   }
-  fetchOwn = { isRunning: false, failure }
+  fetchOwn = { isRunning: false, failure, common }
   trackKept = null
   await repoRead?.catch(() => undefined)
   await readRepo($, true)
@@ -781,10 +794,11 @@ function forgetRepo(): void {
   trackKept = null
   commons.clear()
   worktreesKept = null
-  fetchOwn = { isRunning: false, failure: null }
+  fetchOwn = { isRunning: false, failure: null, common: null }
   fetchTriedAt = 0
   isFetchAsked = false
   fetchedKept = null
+  fetchShown = null
 }
 
 /** How far the branch stands from its upstream, by `git branch --list` (D2); null when git fails. */
@@ -834,11 +848,16 @@ function readRepo($: any, isForced = false): Promise<void> {
       if (isForced || trackKept === null || trackKept.sign !== sign || now - trackKept.at >= TRACK_MS) trackKept = { sign, at: now, track: await readTrack($, at, branch) }
       const track = trackKept.track
       const common = await commonOf($, at)
-      const kept = common === null ? null : await keptFetch($, common)
-      const fetch = fetchFrom(stats, kept, fetchOwn)
+      const empties = stats.flatMap(one => (one !== null && Number.isFinite(one.mtimeMs) && !(one.size > 0) ? [one.mtimeMs] : []))
+      const kept = common === null ? null : await keptFetch($, common, empties.length === 0 ? null : Math.max(...empties))
+      // This session's fetch counts only in the repository it fetched (follow-up F2, D2).
+      const own = common !== null && fetchOwn.common === common ? fetchOwn : null
+      const shown = common !== null && fetchShown?.common === common ? fetchShown.fetch : null
+      const fetch = fetchFrom(stats, kept, own, await $.clock.now(), shown)
       if (common !== null && fetch.goodAt !== null && fetch.goodAt !== kept) await keepFetch($, common, fetch.goodAt)
+      if (common !== null && root === at) fetchShown = { common, fetch }
       await keep({ ...repoFrom(session, detect, status, track, fetch), failed: false })
-      if (track?.upstream && root === at && (await isFetchDue($, at, fetch))) {
+      if (track?.upstream && root === at && (await isFetchDue($, at, fetch, common))) {
         isFetchAsked = false
         fetchOwn = { ...fetchOwn, isRunning: true }
         later($, () => fetchNow($, at).catch(() => (fetchOwn = { ...fetchOwn, isRunning: false })))

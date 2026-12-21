@@ -862,10 +862,11 @@ const CHANGE_PARTS = {
 
 // How far the branch stands from its upstream (D2): ahead and behind, the
 // numbers above 0, or up to date; without git's answer, what no remote holds.
+// A detached head shows only what no remote holds, when there is any (follow-up F3).
 function trackParts(repo) {
   const unpublished = repo.unpublished > 0 ? [run(`↑${repo.unpublished} `, loud('green')), run('unpublished')] : [dim('nothing unpublished')];
   const track = repo.track ?? null;
-  if (repo.branch === null) return [];
+  if (repo.branch === null) return repo.unpublished > 0 ? [unpublished] : [];
   if (track === null) return [unpublished];
   if (track.upstream === null) return [unpublished, [dim('no upstream')]];
   if (track.isGone) return [[run('▲ ', loud('yellow')), run('upstream gone', tone('yellow'))], unpublished];

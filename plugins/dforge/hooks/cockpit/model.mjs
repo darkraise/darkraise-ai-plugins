@@ -28,11 +28,14 @@ const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
 // The lines with those of fenced blocks emptied, each in its place: an example is no heading, field or
 // phase. A fence that nothing closes is none: the rest of the file would be lost to it.
 function unfenced(rows) {
-  const out = [...rows];
+  // Copied only when a block closes: most files have none, and a long one is copied once.
+  let out = rows;
   // The shortest fence of each kind known to stay open: no longer one after it closes either.
   const open = { '`': Infinity, '~': Infinity };
+  // A fence of a kind opens only where three of its marks stand together, and only while a fence of three may still open.
+  const mayOpen = row => (open['`'] > 3 && row.includes('```')) || (open['~'] > 3 && row.includes('~~~'));
   for (let at = 0; at < rows.length; at += 1) {
-    const mark = FENCE.exec(rows[at])?.[1];
+    const mark = mayOpen(rows[at]) ? FENCE.exec(rows[at])?.[1] : undefined;
     if (mark === undefined || mark.length >= open[mark[0]]) continue;
     const isEnd = line => {
       const text = line.trim();
@@ -42,6 +45,7 @@ function unfenced(rows) {
     while (end < rows.length && !isEnd(rows[end])) end += 1;
     if (end === rows.length) open[mark[0]] = mark.length;
     else {
+      if (out === rows) out = [...rows];
       out.fill('', at, end + 1);
       at = end;
     }
@@ -54,30 +58,52 @@ const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `.
 const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
-const isField = line => [...FIELDS.values()].some(pattern => pattern.test(line));
+const FIELD_PATTERNS = [...FIELDS.values()];
+// Every label begins its line with - or *: any other line is read no further.
+const mayBeField = line => line[0] === '-' || line[0] === '*';
+const isField = line => mayBeField(line) && FIELD_PATTERNS.some(pattern => pattern.test(line));
 
 /** Where a field stands in these lines and what its line says after the label; null when it is missing. */
 export function fieldAt(rows, name) {
-  const at = rows.findIndex(line => FIELDS.get(name).test(line));
-  return at < 0 ? null : { at, value: rows[at].replace(FIELDS.get(name), '').trim() };
+  const pattern = FIELDS.get(name);
+  for (let at = 0; at < rows.length; at += 1) {
+    if (mayBeField(rows[at]) && pattern.test(rows[at])) return { at, value: rows[at].replace(pattern, '').trim() };
+  }
+  return null;
 }
 
 const field = (rows, name) => fieldAt(rows, name)?.value ?? null;
+
+/** Every field of these lines by its name, as fieldAt finds each, in one pass over them. */
+export function fieldsAt(rows) {
+  const found = new Map();
+  for (let at = 0; at < rows.length && found.size < FIELDS.size; at += 1) {
+    if (!mayBeField(rows[at])) continue;
+    for (const [name, pattern] of FIELDS) {
+      if (!found.has(name) && pattern.test(rows[at])) found.set(name, { at, value: rows[at].replace(pattern, '').trim() });
+    }
+  }
+  return found;
+}
 
 /** The lines under a `## heading`, up to the next `## `; null when it is missing. */
 export function section(rows, heading) {
   const at = headingAt(rows, heading);
   if (at < 0) return null;
-  const end = rows.findIndex((line, index) => index > at && /^## /.test(line));
+  const end = rows.findIndex((line, index) => index > at && line.startsWith('## '));
   return rows.slice(at + 1, end < 0 ? rows.length : end);
 }
 
 /** The line of a `## heading`; -1 when it is missing. */
-export const headingAt = (rows, heading) => rows.findIndex(line => line.trim() === `## ${heading}`);
+export function headingAt(rows, heading) {
+  const wanted = `## ${heading}`;
+  // A line without the heading's words is not trimmed: a long file has many.
+  return rows.findIndex(line => line.includes(wanted) && line.trim() === wanted);
+}
 
 // A plan's fields stand above its first section; the same words further down are its text.
 function topOf(rows) {
-  const body = rows.findIndex(line => /^## /.test(line));
+  const body = rows.findIndex(line => line.startsWith('## '));
   return body < 0 ? rows : rows.slice(0, body);
 }
 
@@ -108,7 +134,7 @@ function underLabel(rows, { at, value }) {
     isGoing[i] = goesOn;
   }
   for (const [i, line] of under.entries()) {
-    if (line.startsWith('**') || /^#/.test(line) || isField(line) || (isStarted && line.trim() === '' && !isGoing[i])) break;
+    if (line.startsWith('**') || line[0] === '#' || isField(line) || (isStarted && line.trim() === '' && !isGoing[i])) break;
     isStarted ||= ASK.test(line);
     out.push(line);
   }
@@ -124,6 +150,8 @@ function numbersIn(rows, isLoose) {
   const found = [];
   let last = 0;
   for (const row of rows) {
+    // A line with no full stop holds no number of an ask.
+    if (!row.includes('.')) continue;
     const first = isLoose ? Number(ASK.exec(row)?.[1] ?? 0) : 0;
     // A number that begins an indented line is a step of the ask above it.
     const isStep = isLoose && first === 0 && /^\s+\d+\.\s/.test(row);
@@ -142,16 +170,16 @@ function numbersIn(rows, isLoose) {
 }
 
 /** The numbers of a file's asks: from its Asked line and the list under it, or from its `## Asked`. */
-export function askNumbersOf(rows) {
+export function askNumbersOf(rows, top = topOf(rows)) {
   const read = text => {
     const [strict, loose] = [numbersIn(text, false), numbersIn(text, true)];
     return loose.length > strict.length ? loose : strict;
   };
-  const top = fieldAt(topOf(rows), 'Asked');
-  const own = top === null ? [] : read(underLabel(rows, top));
+  const atTop = fieldAt(top, 'Asked');
+  const own = atTop === null ? [] : read(underLabel(rows, atTop));
   if (own.length > 0) return own;
   const listed = read(section(rows, 'Asked') ?? []);
-  const label = top === null && listed.length === 0 ? fieldAt(rows, 'Asked') : null;
+  const label = atTop === null && listed.length === 0 ? fieldAt(rows, 'Asked') : null;
   return label === null ? listed : read(underLabel(rows, label));
 }
 
@@ -309,13 +337,12 @@ export const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
  * What a plan's lines leave unread, each with the line it stands in, counted
  * from 0: the words the Plans card shows.
  */
-function planProblems(rows, { askNumbers, phases, sessions }) {
-  const top = topOf(rows);
+function planProblems(rows, fields, { askNumbers, phases, sessions }) {
   const problems = [];
   const labelled = fieldAt(rows, 'Asked')?.at ?? headingAt(rows, 'Asked');
   if (askNumbers.length === 0) problems.push({ at: Math.max(0, labelled), words: 'No asks read: write "**Asked:** 1. …"' });
   for (const [name, left] of [['Approved', 'not approved'], ['Closed', 'not closed']]) {
-    const found = fieldAt(top, name);
+    const found = fields.get(name) ?? null;
     if (found !== null && !isPlaceholder(found.value) && dated(found.value) === null) problems.push({ at: found.at, words: `"**${name}:**" has no date: ${left}` });
   }
   if (phases === null) problems.push({ at: 0, words: 'No "## Phases" heading: phases not shown.' });
@@ -328,26 +355,28 @@ function planProblems(rows, { askNumbers, phases, sessions }) {
 export function readPlan(text) {
   const rows = linesOf(text);
   const top = topOf(rows);
-  const askNumbers = askNumbersOf(rows);
+  const askNumbers = askNumbersOf(rows, top);
   const phases = parsePhases(rows);
   const sessions = parseSessions(section(rows, 'Sessions'), phases);
-  const problems = planProblems(rows, { askNumbers, phases, sessions });
+  const fields = fieldsAt(top);
+  const fieldOf = name => fields.get(name)?.value ?? null;
+  const problems = planProblems(rows, fields, { askNumbers, phases, sessions });
   const plan = {
     title: rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '',
     asks: askNumbers.length,
     askNumbers,
-    isPart: fieldAt(top, 'Design') !== null,
-    panel: parsePanel(field(top, 'Panel')),
-    approved: dated(field(top, 'Approved'))?.date ?? null,
-    closed: dated(field(top, 'Closed')),
-    worktree: parseWorktree(field(top, 'Worktree')),
-    branch: parseBranch(field(top, 'Branch')),
+    isPart: fields.has('Design'),
+    panel: parsePanel(fieldOf('Panel')),
+    approved: dated(fieldOf('Approved'))?.date ?? null,
+    closed: dated(fieldOf('Closed')),
+    worktree: parseWorktree(fieldOf('Worktree')),
+    branch: parseBranch(fieldOf('Branch')),
     phases,
     marked: isMarked(phases),
     sessions,
     problems: problems.map(one => one.words),
   };
-  return { rows, plan, problems };
+  return { rows, top, fields, plan, problems };
 }
 
 /** Everything the Plans card reads from a plan. */
