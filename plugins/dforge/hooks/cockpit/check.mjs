@@ -1,7 +1,7 @@
 // What the model is told after it writes a plan, a design or a report that the
 // cockpit does not read whole (plan 2026-12-20-1946-cockpit-bugs, D3): each
 // problem with its line and the right form. Pure: the mod hands it the text.
-import { PLANS_FOLDER, WORK_FOLDER, askNumbersOf, fieldAt, headingAt, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, headingAt, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
 
@@ -27,13 +27,17 @@ const withForm = words => {
 const FIELDS = ['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree'];
 const LABEL = new RegExp(`^(?:#+\\s|[-*_]|\\s)*(${FIELDS.join('|')})\\**_*\\s?:`, 'i');
 
-// The fields above the first section whose label is not in its one right form, read or not.
-function labelProblems(rows) {
-  const end = rows.findIndex(line => /^## /.test(line));
-  const top = end < 0 ? rows : rows.slice(0, end);
+// The fields above the first section (`top`) whose label is not in its one right form, read or not; `fields`: those read there.
+function labelProblems(top, fields) {
+  // The first line of each label in any form, in one pass: a label has its colon, a line without one is none.
+  const labelled = new Map();
+  top.forEach((line, at) => {
+    const name = line.includes(':') ? LABEL.exec(line)?.[1].toLowerCase() : undefined;
+    if (name !== undefined && !labelled.has(name)) labelled.set(name, at);
+  });
   return FIELDS.flatMap(name => {
-    const read = fieldAt(top, name)?.at;
-    const at = read ?? top.findIndex(line => LABEL.exec(line)?.[1].toLowerCase() === name.toLowerCase());
+    const read = fields.get(name)?.at;
+    const at = read ?? labelled.get(name.toLowerCase()) ?? -1;
     if (at < 0 || top[at].startsWith(`**${name}:**`)) return [];
     return [{ at, words: `${read === undefined ? 'a label that is not read' : 'a label in another form'}: write "**${name}:**" at the start of the line` }];
   });
@@ -43,7 +47,7 @@ const PHASE = /^#{1,6}\s+Phase\s+(\d+)/i;
 
 function phaseProblems(rows, phases) {
   const wrong = rows.flatMap((line, at) => {
-    const n = PHASE.exec(line)?.[1];
+    const n = line[0] === '#' ? PHASE.exec(line)?.[1] : undefined;
     return n === undefined || /^### Phase \d+:/.test(line) ? [] : [{ at, words: `a phase that is not read: write "### Phase ${n}: <name>", its number a whole one` }];
   });
   const isEmpty = phases !== null && phases.length === 0 && section(rows, 'Phases').some(line => line.trim() !== '');
@@ -52,20 +56,20 @@ function phaseProblems(rows, phases) {
 }
 
 function planProblems(text) {
-  const { rows, plan, problems } = readPlan(text);
-  const labels = labelProblems(rows);
+  const { rows, top, fields, plan, problems } = readPlan(text);
+  const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
   return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases)];
 }
 
 function designProblems(text) {
-  const { rows } = readPlan(text);
+  const { rows, plan } = readPlan(text);
   const problems = [];
   const status = fieldAt(rows, 'Status');
   if (status === null) problems.push({ at: 0, words: 'No "**Status:**" line: write "**Status:** not planned" under the title' });
   else if (!rows[status.at].startsWith('**Status:**')) problems.push({ at: status.at, words: 'a label in another form: write "**Status:**" at the start of the line' });
-  if (askNumbersOf(rows).length === 0) problems.push({ at: Math.max(0, headingAt(rows, 'Asked')), words: 'No asks read: write "## Asked", and under it "1. …", one a line' });
+  if (plan.askNumbers.length === 0) problems.push({ at: Math.max(0, headingAt(rows, 'Asked')), words: 'No asks read: write "## Asked", and under it "1. …", one a line' });
   return problems;
 }
 
