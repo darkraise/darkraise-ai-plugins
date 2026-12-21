@@ -40,6 +40,10 @@ type World = {
   holdRead: ((path: string) => Promise<void> | undefined) | null
   storeGets: number
   failVcs: boolean
+  /** What `git branch --list` prints for the branch; null: git fails (part D1, D2). */
+  git: string | null
+  /** When /repo/.git/FETCH_HEAD was last written with content; null: never fetched (D4). */
+  fetchedAt: number | null
   stored: Record<string, unknown>
   sessionId: string
   /** When the session began. */
@@ -295,6 +299,8 @@ function world(on: any, given: Given = {}): World {
     detect: detect(),
     status: DIRTY,
     failVcs: false,
+    git: 'origin/feat/export-csv\tahead 3, behind 5\n',
+    fetchedAt: NOW - 2 * 3_600_000,
     untracked: null,
     holdRead: null,
     storeGets: 0,
@@ -369,6 +375,7 @@ function world(on: any, given: Given = {}): World {
     clock: mock.clock(on, { now: NOW }),
   } as World
   if (!('tokens' in given)) w.tokens = 380_000
+  if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
   clock = w.clock
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
@@ -550,6 +557,7 @@ function world(on: any, given: Given = {}): World {
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
+    if (e.argv[0] === 'git' && e.argv[1] === 'branch') return { value: w.git === null ? { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } : { exitCode: 0, stdout: w.git, stderr: '' } }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
   const locks = (value: unknown, isRead: boolean) => {
@@ -774,8 +782,7 @@ function words(items: Item[]): unknown[] {
   )
 }
 
-const KEYS: Record<string, string> = { Account: 'account', Context: 'context', Agents: 'agents', Plans: 'plans', Repo: 'repo' }
-const CARD_KEYS = Object.values(KEYS)
+const CARD_KEYS = ['account', 'context', 'agents', 'plans', 'repo']
 
 async function rowsOf(pane: any, key: string): Promise<Cell[][]> {
   const out: Cell[][] = []
@@ -809,7 +816,7 @@ const place = async (pane: any) => ((await pane.find({ key: 'header-switcher' })
 
 /** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
 async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
-  const key = KEYS[mock.title]!
+  const key = mock.key as string
   const box = await pane.find({ key })
   expect({ where, card: mock.title, drawn: box !== undefined }).toEqual({ where, card: mock.title, drawn: true })
   const color = box.props.borderColor as string
@@ -825,7 +832,11 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string,
     where,
     card: mock.title,
     title: `${mock.collapsed ? '▸' : '▾'} ${mock.title}`,
-    drawnTitle: [[mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)], [`${mock.icon} ${mock.title}`, `${paint(PALETTES.dark, mock.color)} bold`]],
+    drawnTitle: [
+      [mock.collapsed ? '▸ ' : '▾ ', paint(PALETTES.dark, mock.color)],
+      // A title of its own (the email) is drawn in the ink (D7).
+      ...(mock.titleColor === '' ? [[`${mock.icon} `, `${paint(PALETTES.dark, mock.color)} bold`], [mock.title, 'bold']] : [[`${mock.icon} ${mock.title}`, `${paint(PALETTES.dark, mock.titleColor)} bold`]]),
+    ],
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
@@ -881,7 +892,7 @@ const onPlan = ($: any, path = D1) => $.prompt.submit({ text: `Continue ${path} 
 
 for (const surface of SURFACES) {
   test(`C1 on ${surface}: no plan, before the first reply`, async ($, on) => {
-    world(on, { files: {}, tokens: undefined, limits: [], detect: detect({ branch: 'main' }), status: CLEAN })
+    world(on, { files: {}, tokens: undefined, limits: [], detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\t\n', fetchedAt: NOW - 4 * 60_000 })
     await start($, surface)
     await expectState($, surface, 'C1')
   })
@@ -991,7 +1002,7 @@ for (const surface of SURFACES) {
   })
 
   test(`C8 on ${surface}: clean on main, then a detached head with a conflict`, async ($, on) => {
-    const w = world(on, { detect: detect({ branch: 'main' }), status: CLEAN })
+    const w = world(on, { detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\t\n', fetchedAt: NOW - 4 * 60_000 })
     await start($, surface)
     await expectState($, surface, 'C8', cards => [cards[0]])
     w.detect = detect({ branch: null })
@@ -1044,6 +1055,8 @@ for (const surface of SURFACES) {
       },
       detect: detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }),
       status: status({ modified: 128, untracked: 4 }, 12),
+      git: 'origin/feature/a-very-long-branch-name-for-the-importer-rework\tahead 12, behind 1043\n',
+      fetchedAt: NOW - 12 * 60_000,
     })
     w.stored.plans = { '/repo': `${FOLDER}/2026-12-01-importer-rework.md` }
     await start($, surface)
@@ -1077,7 +1090,7 @@ const HOUR = 3_600_000
 /** The limits as the engine reports them, from [kind, percent, time left]. */
 const limitsOf = (...limits: [string, number, number][]): Limit[] => limits.map(([kind, percentUsed, left]) => ({ kind, percentUsed, resetsAt: new Date(NOW + left).toISOString() }))
 // The B mockups draw Account's model and limits alone.
-const NOT_DRAWN = /dev@example|remote|~\/\.claude/
+const NOT_DRAWN = /remote|~\/\.claude/
 
 for (const surface of SURFACES) {
   test(`B1, B2 on ${surface}: the usage limits at each step, then running out`, async ($, on) => {
@@ -1119,6 +1132,103 @@ for (const surface of SURFACES) {
     }
   })
 }
+
+// ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
+
+/** The effort the owner's profiles keep: in modelSettings alone, with no top-level effortLevel. */
+const KEPT_EFFORT = (level: unknown = 'high') => ({ modelSettings: { 'claude-opus-5-5': { effortLevel: level } } })
+const LONG_EMAIL = 'a.very.long.address.for.the.worst.case@example-company.com'
+
+for (const surface of SURFACES) {
+  test(`D1A on ${surface}: before the first request, the effort the settings keep, the email as the title, remote off`, async ($, on) => {
+    const w = world(on, { settings: KEPT_EFFORT(), remoteControl: 'false' })
+    w.stored.limits = false
+    await start($, surface)
+    await expectState($, surface, 'D1A', cards => [cards[0]])
+    w.remoteControl = 'true'
+    await turnEnd($, TURN)
+    const pane = await $.ui.mount({ ...PANE(), surface })
+    await pane.press({ key: 'pane-settings' })
+    await pane.press({ key: 'option-limits' })
+    await pane.press({ key: 'settings-back' })
+    await pane.press({ key: 'pane-refresh' })
+    await pane.unmount()
+    await expectState($, surface, 'D1A', cards => [cards[1]])
+  })
+
+  test(`D1B on ${surface}: no effort kept for the model, then the request's`, async ($, on) => {
+    // Limits come with the first reply: none yet.
+    world(on, { settings: KEPT_EFFORT(), model: 'claude-haiku-5-5', limits: [] })
+    await start($, surface)
+    await expectState($, surface, 'D1B', cards => [cards[0]])
+    await stepTurn($, { ...STEP, model: 'claude-haiku-5-5', effort: 'medium' })
+    await expectState($, surface, 'D1B', cards => [cards[1]])
+  })
+
+  test(`D1B on ${surface}: an effort kept as a number`, async ($, on) => {
+    world(on, { settings: KEPT_EFFORT(42), limits: [] })
+    await start($, surface)
+    await expectState($, surface, 'D1B', cards => [cards[2]])
+  })
+
+  test(`D1C on ${surface}: ahead and behind, then the worst case`, async ($, on) => {
+    const w = world(on)
+    await start($, surface)
+    await expectState($, surface, 'D1C', cards => [cards[0]])
+    Object.assign(w, {
+      detect: detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }),
+      status: status({ modified: 128, untracked: 4 }, 12),
+      git: 'origin/feature/a-very-long-branch-name-for-the-importer-rework\tahead 12, behind 1043\n',
+    })
+    w.files['/repo/.git/FETCH_HEAD'] = { text: 'b\n', mtimeMs: NOW - 12 * 60_000 }
+    await expectState($, surface, 'D1C', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
+  })
+
+  test(`D1D on ${surface}: no upstream, a gone one, never fetched`, async ($, on) => {
+    const w = world(on, { detect: detect({ branch: 'spike/csv-dates' }), status: status({}, 3), git: '\t\n', fetchedAt: NOW - DAY })
+    await start($, surface)
+    await expectState($, surface, 'D1D', cards => [cards[0]])
+    Object.assign(w, { detect: detect({ branch: 'feat/old-export' }), status: CLEAN, git: 'origin/feat/old-export\tgone\n' })
+    await expectState($, surface, 'D1D', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
+    Object.assign(w, { detect: detect({ branch: 'main' }), git: 'origin/main\tbehind 2\n' })
+    delete w.files['/repo/.git/FETCH_HEAD']
+    await expectState($, surface, 'D1D', cards => [cards[2]], pane => pane.press({ key: 'pane-refresh' }))
+  })
+
+  test(`D1E on ${surface}: a fetch that failed in another session or a terminal; git cannot run`, async ($, on) => {
+    const w = world(on, { detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\tbehind 2\n', fetchedAt: null })
+    w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 4 * 60_000 }
+    await start($, surface)
+    await expectState($, surface, 'D1E', cards => [cards[3]])
+    w.git = null
+    await expectState($, surface, 'D1E', cards => [cards[4]], pane => pane.press({ key: 'pane-refresh' }))
+  })
+
+  test(`D1G on ${surface}: the email beside the widest headlines`, async ($, on) => {
+    const w = world(on, { settings: {}, files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: JSON.stringify({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Max' } }) } })
+    await start($, surface)
+    w.limits = limitsOf(['seven_day', 96, 421_200_000])
+    await turnEnd($, TURN)
+    await expectState($, surface, 'D1G', cards => [cards[0]], undefined, NOT_DRAWN)
+    w.limits = LIMITS
+    w.stored.collapsed = ['account']
+    w.sessionId = 's2'
+    await w.clock.advance(1000)
+    w.failRead.add(ACCOUNT_FILE)
+    await expectState($, surface, 'D1G', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
+  })
+}
+
+test('Account: effort at the start, from modelSettings with no top-level effortLevel, as the owner\'s profiles hold it (D1)', async ($, on) => {
+  const w = world(on, { settings: KEPT_EFFORT() })
+  const pane = await opened($)
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
+  w.settings = { ...KEPT_EFFORT(), effortLevel: 'low' }
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort') // the model's own is the more precise
+  await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'medium' })
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ medium effort') // then the request's
+})
 
 // ---- P1, P2, P4, P5, V1: plans open, closed and building. P3 is drawn once the mod reads worktrees. ----
 
@@ -1474,21 +1584,26 @@ test('a folder that can no longer be read keeps the last reading, stale', async 
 test('Account: the model and effort follow each main-loop step, not a subagent', async ($, on) => {
   world(on)
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
-  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
   await stepTurn($, STEP)
-  expect((await rowText(pane, 'account'))[1]).toBe('λ Fable 5.2  ▲ max effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Fable 5.2  ▲ max effort')
+  await stepTurn($, { ...STEP, effort: 42 })
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Fable 5.2  ▲ effort 42') // a number as the effort
 })
 
-test('Account: Remote Control follows attach and detach', async ($, on) => {
-  world(on, { remoteControl: 'false' })
+test('Account: remote on with a device attached or the setting on, remote off otherwise, no device named (D8)', async ($, on) => {
+  const w = world(on, { remoteControl: 'false' })
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[2]).toBe('◎ remote not connected  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[1]).toBe('◎ remote off  ⌂ ~/.claude')
   await $.session.attach({ surface: 'mobile', clientId: 'mobile:1' })
-  expect((await rowText(pane, 'account'))[2]).toBe('◉ remote connected phone  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
   await $.session.detach({ surface: 'mobile', clientId: 'mobile:1', reason: 'detach' })
-  expect((await rowText(pane, 'account'))[2]).toBe('◎ remote not connected  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[1]).toBe('◎ remote off  ⌂ ~/.claude')
+  w.remoteControl = 'true'
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
 })
 
 test('Account: the limits read "after the first reply" until a turn ends, then "no usage limits"', async ($, on) => {
@@ -1515,12 +1630,12 @@ test('Account: Refresh takes a model chosen since, and keeps the last step\'s ef
   const pane = await opened($)
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'max' })
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[1]).toBe('λ Opus 5.5  ▲ max effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ max effort')
   // The session spells the same model with its window: nothing changed.
   expect(w.toasts.at(-1)).toBe('Reread: no change')
   w.model = 'claude-sonnet-5-5'
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[1]).toBe('λ Sonnet 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('λ Sonnet 5.5  ▲ high effort')
 })
 
 test('D6: an account, a context or a note that cannot be reread keeps its reading, stale', async ($, on) => {
@@ -1836,7 +1951,8 @@ test('UX-9: while placed, the folder each second, the repository every 5 s and a
   expect(count(/^vcs\.status$/)).toBe(3)
   await w.clock.advance(10_000)
   expect(count(/\.claude\.json$/)).toBe(1)
-  expect(count(/^process |^write /)).toBe(0)
+  expect(count(/^write /)).toBe(0)
+  expect(count(/^process (?!git branch --list )/)).toBe(0)
 })
 
 test('UX-9: the time to a reset and the elapsed marks are redrawn each minute', async ($, on) => {
@@ -1894,7 +2010,7 @@ test('UX-9: a session switch rereads everything, the account included', async ($
   expect(await headline(pane, 'account')).toBe('Claude Pro')
 })
 
-test('the repository is read one call at a time and never by a process', async ($, on) => {
+test('the repository is read one call at a time; git only `branch --list`', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   await pane.press({ key: 'pane-refresh' })
@@ -1902,7 +2018,66 @@ test('the repository is read one call at a time and never by a process', async (
   await turnEnd($, TURN)
   const vcs = w.calls.filter(call => /^vcs\./.test(call))
   for (let i = 0; i < vcs.length; i += 2) expect([vcs[i], vcs[i + 1]]).toEqual(['vcs.detect', 'vcs.status'])
-  expect(w.calls.filter(call => call.startsWith('process '))).toEqual([])
+  const ran = w.calls.filter(call => call.startsWith('process '))
+  expect(ran.length).toBeGreaterThan(0)
+  for (const call of ran) expect(call).toBe('process git branch --list feat/export-csv --format=%(upstream:short)%09%(upstream:track,nobracket)')
+})
+
+test('Repo: git runs again only when the branch, the revision, the unpublished count or a FETCH_HEAD changed, on Refresh, or after a minute (D3)', async ($, on) => {
+  const w = world(on)
+  await opened($)
+  const runs = () => w.calls.filter(call => call.startsWith('process git branch')).length
+  const first = runs()
+  expect(first).toBe(1)
+  await w.clock.advance(30_000)
+  expect(runs()).toBe(first) // nothing changed in 30 s
+  w.status = status({ modified: 2, added: 1, untracked: 1 }, 0)
+  await w.clock.advance(5000)
+  expect(runs()).toBe(first + 1) // a push changed the unpublished count
+  w.files['/repo/.git/FETCH_HEAD'] = { text: 'b\n', mtimeMs: w.clock.now() }
+  await w.clock.advance(5000)
+  expect(runs()).toBe(first + 2) // a fetch in another session or a terminal
+  w.detect = detect({ revision: 'ffff0000ffff0000' })
+  await w.clock.advance(5000)
+  expect(runs()).toBe(first + 3) // a new commit
+  // Idle, the repository is read every 30 s: the first read a minute on runs git.
+  await w.clock.advance(90_000)
+  expect(runs()).toBe(first + 4) // a minute on
+})
+
+test('Repo: no git where the engine reads no whole folder, on a detached head, or while Repo is folded; git failing shows the engine\'s reading (D2, D3)', async ($, on) => {
+  const w = world(on, { status: { unknown: 'untrusted workspace' } })
+  const pane = await opened($)
+  const runs = () => w.calls.filter(call => call.startsWith('process git')).length
+  expect(runs()).toBe(0)
+  w.status = DIRTY
+  w.detect = detect({ branch: null })
+  await pane.press({ key: 'pane-refresh' })
+  expect(runs()).toBe(0)
+  w.detect = detect()
+  w.stored.collapsed = ['repo']
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  await pane.press({ key: 'pane-refresh' })
+  expect(runs()).toBe(0)
+  expect(await headline(pane, 'repo')).toBe('● dirty')
+  await pane.press({ key: 'repo-title' })
+  w.git = null
+  await pane.press({ key: 'pane-refresh' })
+  expect(runs()).toBe(1)
+  expect((await rowText(pane, 'repo')).slice(1, 3)).toEqual(['▸ feat/export-csv  ↑3 unpublished', '● 2 modified  +1 added  ? 1 untracked'])
+})
+
+test('Repo: ahead and behind, and the age of the last fetch from any FETCH_HEAD of the repository, a linked worktree\'s too (D2, D4)', async ($, on) => {
+  const w = world(on, { fetchedAt: null })
+  w.files['/repo/.git/worktrees/wt/FETCH_HEAD'] = { text: 'c\n', mtimeMs: NOW - 30 * 60_000 }
+  for (const dir of ['/repo/.git/worktrees', '/repo/.git/worktrees/wt']) w.dirs.add(dir)
+  const pane = await opened($)
+  expect((await rowText(pane, 'repo')).slice(1)).toEqual(['▸ feat/export-csv  ↑3 ahead  ↓5 behind', '● 2 modified  +1 added  ? 1 untracked', '◷ fetched 30m ago'])
+  // A failed fetch empties the file: newer than the good one, it is a failure, here from elsewhere.
+  w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 10 * 60_000 }
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'repo')).slice(2)).toEqual(['● 2 modified  +1 added  ? 1 untracked', '× last fetch failed 10m ago', '  in another session or a terminal'])
 })
 
 // ---- UX-1 to UX-4: the command, collapsing, the switcher, Refresh ----
@@ -2085,7 +2260,7 @@ test('UX-5: Usage limits takes the limit rows out of Account', async ($, on) => 
   expect(w.stored.limits).toBe(false)
   expect(await label(pane, 'option-limits')).toBe('· shown in Account')
   await pane.press({ key: 'settings-back' })
-  expect(await rowText(pane, 'account')).toEqual(['◉ dev@example.com', 'λ Opus 5.5  ▲ high effort', '◎ remote on no device yet  ⌂ ~/.claude'])
+  expect(await rowText(pane, 'account')).toEqual(['λ Opus 5.5  ▲ high effort', '◉ remote on  ⌂ ~/.claude'])
 })
 
 test('UX-6: Open at start is stored, and the next session follows it', async ($, on) => {
@@ -2176,15 +2351,20 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   const pane = await inSettings($)
   await pane.press({ key: 'card-repo' })
   await pane.press({ key: 'budget-lower' })
+  await pane.press({ key: 'option-fetch' })
+  expect(w.stored.fetch).toBe(true)
   w.sessionId = 's2'
   await sessionStart($, START)
   await pane.unmount()
   const again = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect(await again.find({ key: 'repo' })).toBeUndefined()
+  await again.press({ key: 'pane-settings' })
+  expect(await label(again, 'option-fetch')).toBe('✓ every 15 min')
+  await again.press({ key: 'settings-back' })
   expect((await rowText(again, 'context'))[1]).toBe('380k / 1M  ┃ handoff 450k  70k left')
 })
 
-test('the cockpit writes no file and runs no process', async ($, on) => {
+test('the cockpit writes no file and runs no process but git branch --list', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   await pane.press({ key: 'pane-refresh' })
@@ -2196,7 +2376,7 @@ test('the cockpit writes no file and runs no process', async ($, on) => {
   await stepTurn($, STEP)
   await turnEnd($, TURN)
   await $.command.run(run())
-  expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+  expect(w.calls.filter(call => call.startsWith('write ') || (call.startsWith('process ') && !call.startsWith('process git branch --list ')))).toEqual([])
 })
 
 // ---- UX-10: the budget reaches the model ----
