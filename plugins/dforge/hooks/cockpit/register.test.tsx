@@ -10645,7 +10645,11 @@ test('worktrees: a press past the claim\'s ten minutes after a refusal is refuse
   w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
   await pressKey(pane, w, 'land-merge')
   delete w.files[MERGE_CLAIM]
+  // The pane stands aside meanwhile: eleven minutes of the worktree's readings would cost the test its time.
+  w.isPlaced = false
   await w.clock.advance(11 * 60_000)
+  w.isPlaced = true
+  await w.clock.advance(SETTLE)
   const later = THEIRS(w, 0)
   w.files[MERGE_CLAIM] = { text: claimText(later.session, later.at), mtimeMs: later.at }
   await pressKey(pane, w, 'land-merge')
