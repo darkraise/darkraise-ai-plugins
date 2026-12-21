@@ -8,7 +8,13 @@ export type RepoReading = {
   revision?: string | null
   unpublished?: number
   counts?: Record<ChangeState, number>
+  track?: Track | null
+  fetch?: Fetch | null
 }
+export type Track = { upstream: string | null; ahead: number; behind: number; isGone: boolean }
+export type FetchFailure = { at: number; words: string }
+export type Fetch = { goodAt: number | null; failedAt: number | null; isRunning: boolean; own?: FetchFailure }
+export type FileStat = { mtimeMs: number; size: number } | null
 export type RepoState = 'reading' | 'none' | 'untrusted' | null
 
 export const CHANGE_STATES: ChangeState[]
@@ -17,4 +23,12 @@ export function repoFrom(
   repo: SessionRepo | null,
   detect: VcsDetectResult | { unknown: string } | undefined,
   status: VcsStatusResult | undefined,
+  track?: Track | null,
+  fetch?: Fetch | null,
 ): { repo: RepoReading | null; state: RepoState }
+export function trackFrom(stdout: string | null | undefined): Track
+export function gitDirOf(dotGitText: string | null | undefined, root: string): string | null
+export function fetchHeadPaths(dotGit: { gitdir: string; commondir: string | null; worktrees: string[] }): { common: string; paths: string[] }
+export function fetchFrom(stats: FileStat[], kept: number | null | undefined, own: { isRunning: boolean; failure: FetchFailure | null } | null): Fetch
+export const FETCH_TIMEOUT_MS: number
+export function fetchWords(result: { stderr: string; exitCode: number | null } | { rejectedAfterMs: number }, askpass: string | null): string

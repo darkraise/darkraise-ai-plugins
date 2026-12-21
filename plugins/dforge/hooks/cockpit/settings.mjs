@@ -16,7 +16,7 @@ export function escapeStep(view) {
 export const CARDS = Object.freeze(['account', 'context', 'agents', 'plans', 'repo']);
 /** The handoff budget, in percent of the context window. */
 export const BUDGET = Object.freeze({ least: 20, most: 90, step: 5, half: 50 });
-export const DEFAULT_OPTIONS = Object.freeze({ hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: BUDGET.half });
+export const DEFAULT_OPTIONS = Object.freeze({ hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: BUDGET.half, fetch: false });
 
 const isBudget = value => Number.isInteger(value) && value >= BUDGET.least && value <= BUDGET.most && value % BUDGET.step === 0;
 
@@ -33,6 +33,7 @@ export function optionsFrom(stored) {
     openAtStart: OPEN_AT_START.includes(stored.openAtStart) ? stored.openAtStart : DEFAULT_OPTIONS.openAtStart,
     collapsed: known(stored.collapsed),
     budget: isBudget(stored.budget) ? stored.budget : DEFAULT_OPTIONS.budget,
+    fetch: typeof stored.fetch === 'boolean' ? stored.fetch : DEFAULT_OPTIONS.fetch,
   };
 }
 

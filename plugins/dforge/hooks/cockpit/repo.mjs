@@ -1,6 +1,8 @@
 // The Repo card's reading, from what the engine answers: `$.session.repo()`,
-// `$.vcs.detect` and `$.vcs.status`. The mod runs no process. `repoName` is
-// ported from dflow's hooks/hud/repo.mjs: plugins never import each other.
+// `$.vcs.detect` and `$.vcs.status`, with what `git branch --list` says of
+// the upstream and the times of the repository's FETCH_HEAD files (part D1).
+// Pure. `repoName` is ported from dflow's hooks/hud/repo.mjs: plugins never
+// import each other.
 
 function slashes(path) {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -32,9 +34,10 @@ const isUnknown = answer => answer !== null && typeof answer === 'object' && typ
  * The reading the Repo card draws, and its state: 'none' outside a repository,
  * 'untrusted' when the engine keeps the status to a trusted workspace,
  * 'reading' before both answers came, else null with the whole reading.
- * `detect` and `status` are undefined until they answer.
+ * `detect` and `status` are undefined until they answer; `track` is trackFrom's
+ * and `fetch` fetchFrom's, null when git was not run or failed.
  */
-export function repoFrom(repo, detect, status) {
+export function repoFrom(repo, detect, status, track = null, fetch = null) {
   const working = detect && typeof detect === 'object' && !isUnknown(detect) ? detect : null;
   if (repo === null && (detect === null || working === null)) return { repo: null, state: detect === undefined ? 'reading' : 'none' };
   if (detect === null) return { repo: null, state: 'none' };
@@ -43,7 +46,88 @@ export function repoFrom(repo, detect, status) {
   if (working === null || !status || !Array.isArray(status.changes)) return { repo: { name }, state: 'reading' };
   const counts = Object.fromEntries(CHANGE_STATES.map(state => [state, status.changes.filter(change => change.state === state).length]));
   return {
-    repo: { name, branch: working.branch, revision: working.revision, unpublished: Number(status.unpublished) || 0, counts },
+    repo: { name, branch: working.branch, revision: working.revision, unpublished: Number(status.unpublished) || 0, counts, track: track ?? null, fetch: fetch ?? null },
     state: null,
   };
+}
+
+/**
+ * What `git branch --list <branch> --format=%(upstream:short)%09%(upstream:track,nobracket)`
+ * prints: the upstream's name, or null without one, how far ahead and behind,
+ * and whether the upstream is gone (D2).
+ */
+export function trackFrom(stdout) {
+  const [upstream = '', track = ''] = String(stdout ?? '').split(/\r?\n/)[0].split('\t');
+  const count = word => Number(new RegExp(`\\b${word} (\\d+)`).exec(track)?.[1] ?? 0);
+  return { upstream: upstream.trim() || null, ahead: count('ahead'), behind: count('behind'), isGone: track.trim() === 'gone' };
+}
+
+// A path with forward slashes, its `.` and `..` parts resolved.
+function normal(path) {
+  const parts = [];
+  const all = slashes(path).split('/');
+  for (const [index, part] of all.entries()) {
+    if (part === '.' || (part === '' && index > 0)) continue;
+    if (part === '..' && parts.length > 1) parts.pop();
+    else parts.push(part);
+  }
+  return parts.join('/') || '/';
+}
+const isAbsolute = path => /^([a-z]:)?[\\/]/i.test(path);
+const joined = (base, path) => normal(isAbsolute(path) ? path : `${slashes(base)}/${path}`);
+
+/**
+ * The git folder of the checkout at `root`: its `.git` folder, or where the
+ * text of a `.git` file (`gitdir: <dir>`, a linked worktree) points; null when
+ * that text is no such line.
+ */
+export function gitDirOf(dotGitText, root) {
+  if (dotGitText === null || dotGitText === undefined) return joined(root, '.git');
+  const dir = /^gitdir:\s*(.+?)\s*$/m.exec(dotGitText)?.[1];
+  return dir ? joined(root, dir) : null;
+}
+
+/**
+ * Every FETCH_HEAD of the repository, which git keeps per worktree: the common
+ * folder's (named by `<gitdir>/commondir`, relative to the git folder, when that
+ * file is there) and each of `<common>/worktrees/*` (D4).
+ */
+export function fetchHeadPaths({ gitdir, commondir, worktrees }) {
+  const common = typeof commondir === 'string' && commondir.trim() !== '' ? joined(gitdir, commondir.trim()) : normal(gitdir);
+  return { common, paths: [`${common}/FETCH_HEAD`, ...worktrees.map(name => `${common}/worktrees/${name}/FETCH_HEAD`)] };
+}
+
+/**
+ * The fetch the Repo card shows, from the FETCH_HEAD files' stats (null for
+ * one not there), the newest good time the cockpit kept (a failed fetch empties
+ * the file) and this session's own fetch: the last good one, a failure since
+ * then, and git's words when the failure is this session's (D4, D5).
+ */
+export function fetchFrom(stats, kept, own) {
+  const times = isFull => stats.filter(one => one && Number.isFinite(one.mtimeMs) && (one.size > 0) === isFull).map(one => one.mtimeMs);
+  const newest = list => (list.length === 0 ? null : Math.max(...list));
+  const goodAt = newest([...times(true), ...(Number.isFinite(kept) ? [kept] : [])]);
+  const after = at => at !== null && (goodAt === null || at > goodAt);
+  const empty = newest(times(false));
+  const failure = own?.failure ?? null;
+  const isOwn = failure !== null && after(failure.at) && (empty === null || failure.at >= empty);
+  const failedAt = isOwn ? failure.at : after(empty) ? empty : null;
+  return { goodAt, failedAt, isRunning: own?.isRunning === true, ...(isOwn ? { own: failure } : {}) };
+}
+
+/** The longest a fetch runs before the cockpit gives it up (D5). */
+export const FETCH_TIMEOUT_MS = 60_000;
+
+/**
+ * Why a fetch failed, in git's words: the first line of its error output that
+ * is not blank and does not name the askpass path, `fatal: ` or `error: `
+ * dropped; or, when `$.process.run` rejected, the clock's answer (D5).
+ */
+export function fetchWords(result, askpass) {
+  if ('rejectedAfterMs' in result) return result.rejectedAfterMs >= FETCH_TIMEOUT_MS ? 'no answer in 60 s' : 'git could not start';
+  const line = String(result.stderr ?? '')
+    .split(/\r?\n/)
+    .map(one => one.trim())
+    .find(one => one !== '' && !(askpass && one.includes(askpass)));
+  return line === undefined ? `git ended with code ${result.exitCode}` : line.replace(/^(fatal|error): /, '');
 }
