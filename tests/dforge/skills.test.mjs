@@ -1544,3 +1544,11 @@ test('worktrees: a session in the worktree never moves itself or merges; Merge, 
   assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /One in the worktree never moves or merges: the owner presses Merge, Pull request or Leave\./);
   for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /EnterWorktree|ExitWorktree/, rel);
 });
+
+// Plan 2026-12-21-2012-worktrees, D7, D9 (asked 2): the Remove press is the owner's word, and the README names the presses and what they run.
+test('worktrees: Remove is the owner\'s word in Close it, and the README names every press and the commands the cockpit runs', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
+  assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
+  const readme = flatText('README.md');
+  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -d dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
+});

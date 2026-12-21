@@ -76,8 +76,8 @@ prompt is their word: `**Closed:** <date> — landed on the owner's word`.
    run the plans' Gates once on the default branch here.
 4. Name to the owner the other files that only the worktree holds, one by one:
    `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each
-   folder the install made. On their word, `git worktree remove
-   <folder>` and `git branch -d dforge/<piece>`. Never force a removal Git refuses
+   folder the install made. On their word, which with the
+   cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge/<piece>`. Never force a removal Git refuses
    unless they know what it takes.
 
 After a squash `-d` refuses:

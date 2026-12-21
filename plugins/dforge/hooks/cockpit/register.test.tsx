@@ -60,6 +60,10 @@ type World = {
   exitAnswer: { isError?: boolean; result?: unknown }
   cds: string[]
   cdRefusal: string | null
+  /** Every other process the mod ran, and what one answers: undefined leaves it to end at once with nothing; folders `fs.list` shows that hold no file. */
+  procs: { argv: string[]; cwd: string; timeoutMs: number | undefined; env: Record<string, string> }[]
+  onProc: ((argv: string[]) => unknown) | null
+  emptyDirs: Set<string>
   stored: Record<string, unknown>
   sessionId: string
   /** When the session began. */
@@ -329,6 +333,9 @@ function world(on: any, given: Given = {}): World {
     exitAnswer: { isError: true, result: '<tool_use_error>No-op: there is no active EnterWorktree session to exit</tool_use_error>' },
     cds: [],
     cdRefusal: null,
+    procs: [],
+    onProc: null,
+    emptyDirs: new Set(),
     untracked: null,
     holdRead: null,
     storeGets: 0,
@@ -552,6 +559,7 @@ function world(on: any, given: Given = {}): World {
       const name = rest.split('/')[0]!
       names.set(name, rest.includes('/') ? { name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false } : { name, kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false })
     }
+    for (const empty of w.emptyDirs) if (empty.startsWith(`${dir}/`) && !empty.slice(dir.length + 1).includes('/')) names.set(empty.slice(dir.length + 1), { name: empty.slice(dir.length + 1), kind: 'dir', size: 0, mtimeMs: 0, isLink: false })
     return { value: [...names.values()] }
   })
   on('fs.read', async (_: unknown, e: any) => {
@@ -591,7 +599,7 @@ function world(on: any, given: Given = {}): World {
       w.files['/repo/.git/FETCH_HEAD'] = { text: 'd\n', mtimeMs: w.clock.now() }
       return { value: { exitCode: 0, stdout: '', stderr: '' } }
     }
-    if (e.argv[0] === 'git' && e.argv[1] === 'branch') {
+    if (e.argv[0] === 'git' && e.argv[1] === 'branch' && e.argv[2] === '--list') {
       if (w.git === null) return { value: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } }
       const isC = e.init?.env?.LC_ALL === 'C'
       const stdout = w.isGerman && !isC ? w.git.replace(/ahead (\d+)/, '$1 voraus').replace(/behind (\d+)/, '$1 hinterher').replace(/\tgone/, '\tentfernt') : w.git
@@ -602,7 +610,9 @@ function world(on: any, given: Given = {}): World {
       w.bgCalls.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
       return { value: w.bgAnswer }
     }
-    return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    w.procs.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), timeoutMs: e.init?.timeoutMs, env: e.init?.env ?? {} })
+    const given = w.onProc?.(e.argv)
+    return { value: given ?? { exitCode: 0, stdout: '', stderr: '' } }
   })
   on('tool.run', { tool: 'EnterWorktree' }, (_: unknown, e: any) => {
     w.enters.push(norm(e.path))
@@ -10647,4 +10657,140 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
     await w.clock.advance(5000)
     expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
   }
+})
+
+// ---- Plan 2026-12-21-2012-worktrees, phase 4: Remove (D7, D8) ----
+
+const RM_PIECE = '2026-12-10-export-csv'
+const RM_FOLDER = `/repo/.claude/worktrees/${RM_PIECE}`
+const RM_BRANCH = `dforge/${RM_PIECE}`
+const RM_ASIDE = `${RM_FOLDER}.dforge-check`
+const LANDED = (text: string) => text.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678')
+const PORCELAIN = (listed = true) => `worktree /repo\nHEAD a1\nbranch refs/heads/main\n\n${listed ? `worktree ${RM_FOLDER}\nHEAD b2\nbranch refs/heads/${RM_BRANCH}\n\n` : ''}`
+const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git' && ['worktree', 'branch'].includes(one.argv[1]!) && one.argv[2] !== 'list').map(one => one.argv.slice(1).join(' '))
+/** What git answers each command with, by its words after `git`; the rest end at once with nothing. */
+function gitSays(w: World, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}) {
+  w.onProc = argv => {
+    const words = argv.slice(1).join(' ')
+    if (argv[0] === 'claude' && argv[1] === 'stop') w.agentsList = []
+    if (argv[0] !== 'git') return undefined
+    if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
+    if (words.startsWith('status --porcelain --ignored')) return { exitCode: 0, stdout: '!! node_modules/\n', stderr: '' }
+    const found = Object.entries(answers).find(([start]) => words.startsWith(start))?.[1]
+    return found === undefined ? undefined : { stdout: '', stderr: '', ...found }
+  }
+}
+
+/** A landed plan whose worktree is still there; the session in the main checkout, its pane up. */
+async function removable($: any, on: any, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}, os: Record<string, string> = { OS: 'Windows_NT' }) {
+  const w = await runSession($, on, { files: { [D1]: LANDED(UNMARKED) }, env: { HOME, CLAUDE_CONFIG_DIR: '', ...os } })
+  placedAt(w, '/repo')
+  for (const dir of ['/repo/.claude', '/repo/.claude/worktrees', RM_FOLDER, `${RM_FOLDER}/node_modules`]) w.dirs.add(dir)
+  w.files[`${RM_FOLDER}/README.md`] = { text: 'x', mtimeMs: NOW }
+  w.files[`${RM_FOLDER}/node_modules/a.js`] = { text: 'x'.repeat(2048), mtimeMs: NOW }
+  gitSays(w, answers)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  return { w, pane }
+}
+const REMOVED = ['worktree move', 'worktree move', 'worktree remove', 'branch -d'].length
+
+test('worktrees: Repo lists a landed worktree; the first press reads and shows what goes, and removes nothing; Keep it brings the row back (WT4, WT4b, UX-5)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  expect(await rowText(pane, 'repo')).toContain('⌂ landed, to remove:')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove'])
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  const text = await cardText(pane, 'repo')
+  for (const part of ['Goes with it:', 'ignored: node_modules/ 2 KB', `▸ its branch ${RM_BRANCH}`]) expect(text).toContain(part)
+  expect(text).not.toContain('not seen here')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'Keep it'])
+  expect(gits(w)).toEqual([])
+  await pressKey(pane, w, 'remove-keep')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove'])
+})
+
+test('worktrees: a file added between the presses shows what changed and removes nothing (WT4d, A5)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  w.status = status({ untracked: 1 }, 0)
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain('Changed since you looked: 1 more untracked file, untracked-0.')
+  expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Force remove', 'Keep it']])
+})
+
+test('worktrees: Remove stops the background session there, checks the hold, removes the folder in ten minutes at most and the branch (UX-5)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'idle' }]
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect(await cardText(pane, 'repo')).toContain('background session 5f3a9c1e will be stopped')
+  await pressKey(pane, w, 'remove')
+  expect(w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => [one.argv.join(' '), one.timeoutMs])).toEqual([['claude stop 5f3a9c1e', 30_000]])
+  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
+  expect(w.procs.find(one => one.argv[2] === 'remove')?.timeoutMs).toBe(600_000)
+  expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
+  expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
+  expect(gits(w).length).toBe(REMOVED)
+})
+
+test('worktrees: with untracked or changed files the second button is Force remove, and git is told --force (WT4c)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  w.status = status({ untracked: 1, modified: 1 }, 0)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect(await cardText(pane, 'repo')).toContain('1 untracked: untracked-0')
+  await pressKey(pane, w, 'remove-force')
+  expect(gits(w)[2]).toBe(`worktree remove --force ${RM_FOLDER}`)
+})
+
+test('worktrees: a held folder runs no git removal: a session listed there, a move refused; Retry reads again and removes (WT4e, WT4f, A5)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'worktree move': { exitCode: 1, stderr: `fatal: failed to move '${RM_FOLDER}': Permission denied` } })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  w.agentsList = [{ cwd: RM_FOLDER, kind: 'interactive', sessionId: '1a2b3c4d-0000', status: 'idle' }]
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain('In use: session 1a2b3c4d stands in it. Leave it there, or close it, then Retry.')
+  expect(gits(w)).toEqual([])
+  w.agentsList = []
+  await pressKey(pane, w, 'remove-retry')
+  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder. Close it, then Retry.')
+  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`])
+  gitSays(w)
+  await pressKey(pane, w, 'remove-retry')
+  expect(gits(w).slice(1)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
+})
+
+test('worktrees: a failed removal shows git\'s first line, one past ten minutes says the folder may be half removed (WT4h)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'worktree remove': { exitCode: 128, stderr: "error: failed to delete '.git': Permission denied\nmore" } })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain("× Not removed: error: failed to delete '.git': Permission denied")
+  expect(gits(w).at(-1)).toBe(`worktree remove ${RM_FOLDER}`)
+  gitSays(w, { 'worktree remove': { exitCode: null } })
+  await pressKey(pane, w, 'remove-retry')
+  expect(await cardText(pane, 'repo')).toContain(`it ran past ten minutes: ${RM_FOLDER} may be half removed.`)
+})
+
+test('worktrees: a branch git branch -d refuses is kept, and OK takes the row away (WT4i)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'branch -d': { exitCode: 1, stderr: "error: the branch is not fully merged" } })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  const text = await cardText(pane, 'repo')
+  expect(text).toContain(`✓ ${RM_PIECE} removed`)
+  expect(text).toContain('Its branch is kept: git branch -d says it is not merged.')
+  expect(gits(w).filter(one => one.startsWith('branch -D'))).toEqual([])
+  await pressKey(pane, w, 'remove-ok')
+  expect(await cardText(pane, 'repo')).not.toContain(RM_PIECE)
+})
+
+test('worktrees: the empty folder a failed removal left goes at the next reading (D8)', async ($, on) => {
+  const { w } = await removable($, on)
+  for (const path of Object.keys(w.files)) if (path.startsWith(`${RM_FOLDER}/`)) delete w.files[path]
+  w.emptyDirs.add(RM_FOLDER)
+  await w.clock.advance(31_000)
+  expect(w.calls).toContain(`remove ${RM_FOLDER}`)
+})
+
+test('worktrees: on Linux and macOS the list says a terminal standing in the folder is not seen (WT4u)', async ($, on) => {
+  const { w, pane } = await removable($, on, {}, {})
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect(await cardText(pane, 'repo')).toContain('A terminal standing in it is not seen here.')
 })
