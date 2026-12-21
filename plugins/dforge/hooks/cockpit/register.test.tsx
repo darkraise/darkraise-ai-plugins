@@ -42,6 +42,8 @@ type World = {
   failVcs: boolean
   /** What `git branch --list` prints for the branch; null: git fails (part D1, D2). */
   git: string | null
+  /** Git prints its track words in German unless the run pins the C locale, as a git with message catalogs does (review F1). */
+  isGerman: boolean
   /** When /repo/.git/FETCH_HEAD was last written with content; null: never fetched (D4). */
   fetchedAt: number | null
   /** How a `git fetch` ends; null: it writes FETCH_HEAD and succeeds (D5). */
@@ -303,6 +305,7 @@ function world(on: any, given: Given = {}): World {
     status: DIRTY,
     failVcs: false,
     git: 'origin/feat/export-csv\tahead 3, behind 5\n',
+    isGerman: false,
     fetchedAt: NOW - 2 * 3_600_000,
     onFetch: null,
     fetches: [],
@@ -568,7 +571,12 @@ function world(on: any, given: Given = {}): World {
       w.files['/repo/.git/FETCH_HEAD'] = { text: 'd\n', mtimeMs: w.clock.now() }
       return { value: { exitCode: 0, stdout: '', stderr: '' } }
     }
-    if (e.argv[0] === 'git' && e.argv[1] === 'branch') return { value: w.git === null ? { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } : { exitCode: 0, stdout: w.git, stderr: '' } }
+    if (e.argv[0] === 'git' && e.argv[1] === 'branch') {
+      if (w.git === null) return { value: { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } }
+      const isC = e.init?.env?.LC_ALL === 'C'
+      const stdout = w.isGerman && !isC ? w.git.replace(/ahead (\d+)/, '$1 voraus').replace(/behind (\d+)/, '$1 hinterher').replace(/\tgone/, '\tentfernt') : w.git
+      return { value: { exitCode: 0, stdout, stderr: '' } }
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
   const locks = (value: unknown, isRead: boolean) => {
@@ -2294,6 +2302,15 @@ test('Repo: ahead and behind, and the age of the last fetch from any FETCH_HEAD 
   w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 10 * 60_000 }
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'repo')).slice(2)).toEqual(['● 2 modified  +1 added  ? 1 untracked', '× last fetch failed 10m ago', '  in another session or a terminal'])
+})
+
+test('Repo: git reads ahead and behind in the C locale, whatever language it speaks (review F1)', async ($, on) => {
+  const w = world(on, { isGerman: true })
+  const pane = await opened($)
+  expect((await rowText(pane, 'repo'))[1]).toBe('▸ feat/export-csv  ↑3 ahead  ↓5 behind')
+  w.git = 'origin/feat/export-csv\tgone\n'
+  await pane.press({ key: 'pane-refresh' })
+  expect((await rowText(pane, 'repo'))[1]).toContain('upstream gone')
 })
 
 // ---- UX-1 to UX-4: the command, collapsing, the switcher, Refresh ----
