@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
-import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -997,7 +997,7 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
 
 test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
   // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◦◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•']);
+  const inFont = new Set([...'●○◦◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•▶⇡◌']);
   const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
   const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
   assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
@@ -1060,4 +1060,75 @@ test('stopRows: why the run stopped, dim, then the way on in the suggestion colo
   ]);
   assert.deepEqual(stopRows('', way), [{ text: way, color: 'suggestion' }]);
   assert.deepEqual(stopRows('', 'Auto run stopped by you. Go on: /dforge:cockpit run'), [{ text: 'Auto run stopped by you. Go on: /dforge:cockpit run', color: 'suggestion' }]);
+});
+
+// ---- Part B: a plan in a worktree, its landing and its removal (plan 2026-12-21-2012-worktrees) ----
+
+const WP = '2026-12-21-0930-export-csv';
+const WT_PATH = `docs/dforge/work/${WP}/plan.md`;
+const WT_TEXT = D3a.replace('**Approved:** 2026-12-10\n', `**Approved:** 2026-12-21\n**Branch:** dforge/${WP}\n**Worktree:** .claude/worktrees/${WP}\n`);
+const CLEAN_REPORT = parseReport(
+  REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| Lint | `npm run lint` | pass | 12 s |', '| Lint | `npm run lint` | pass | 12 s |\n| Types | `tsc` | pass | 5 s |'),
+);
+const BG = '5f3a9c1e';
+const local = (h, m) => new Date(2026, 11, 21, h, m).getTime();
+const wtPlans = (width, over = {}) => plansCard({ plan: parsePlan(WT_TEXT), path: WT_PATH, note: null, error: null, last: null, stands: 'elsewhere', now: local(13, 0), ...over }, width);
+const bgRun = (record, width) => wtPlans(width, { worktree: { kind: 'run', record: { sessions: [{}, {}], planned: 3, ...record }, id: BG, now: local(13, 0) } });
+const CHECKED = { kind: 'report', summary: { done: 6, total: 6, gatesPass: 4, gatesTotal: 4, finished: true } };
+
+test('WT1-WT1f: a plan a background session builds, seen from the main checkout', () => {
+  assertState('WT1', width => ({ cards: [bgRun({ state: 'running' }, width)] }));
+  assertState('WT1b', width => ({ cards: [bgRun({ state: 'waiting', waitingFor: 'permission prompt' }, width)] }));
+  assertState('WT1f', width => ({ cards: [bgRun({ state: 'stopped', kind: 'session', reason: 'a request failed twice' }, width)] }));
+  assertState('WT1c', width => ({ cards: [bgRun({ state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: local(14, 0) }, width)] }));
+  assertState('WT1d', width => ({ cards: [wtPlans(width, { worktree: { kind: 'session', id: BG } })] }));
+  assertState('WT1e', width => ({ cards: [wtPlans(width, { worktree: { kind: 'none' } })] }));
+});
+
+test('WT2, WT2e: a worktree plan with its report stays open in its own checkout, with Land it', () => {
+  const here = (report, width) => plansCard({ plan: parsePlan(WT_TEXT), path: WT_PATH, note: null, error: null, last: null, report, reportPath: placeOf(WT_PATH).report, land: { kind: 'land' } }, width);
+  assertState('WT2', width => ({ cards: [here(CLEAN_REPORT, width)] }));
+  assertState('WT2e', width => ({ cards: [here(FAILED_GATE, width)] }));
+});
+
+test('WT2b-WT2f: the same seen from the main checkout: its report, refusals, a pull request open', () => {
+  assertState('WT2b', width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'land' } })] }));
+  const refused = refusal => width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'land', refusal } })] });
+  assertState('WT2c', refused('session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.'));
+  assertState('WT2d', refused('the main checkout has 2 uncommitted changes: src/a.mjs, README.md.'));
+  assertState('WT2f', width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'pull request' } })] }));
+});
+
+const IN_WT = repoFrom(SESSION_REPO, detect({ branch: `dforge/${WP}` }), { changes: [], unpublished: 0 }, trackFrom(`origin/dforge/${WP}\tahead 4\n`), null);
+const LONG_WP = '2026-12-20-1946-a-much-longer-name-for-the-importer-rework';
+
+test('WT3-WT3c: Repo in a linked worktree, with Leave and its refusals', () => {
+  const inWt = (refusal, width) => repoCard({ ...IN_WT, failed: false, now: NOW, worktree: { piece: WP, refusal } }, width);
+  assertState('WT3', width => ({ cards: [inWt(null, width)] }));
+  assertState('WT3b', width => ({ cards: [inWt('a turn is running.', width)] }));
+  assertState('WT3c', width => ({ cards: [inWt('/cd was refused: the folder is not trusted.', width)] }));
+});
+
+const SEEN = {
+  status: ['notes.txt', 'tmp/run.log', 'a.txt', 'b.txt'].map(path => ({ path, state: 'untracked' })),
+  ignored: [{ name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }, { name: 'node_modules/', bytes: 0, isOver: true }, { name: '.env', bytes: 1024, isOver: false }],
+  sessions: [BG],
+  branch: `dforge/${WP}`,
+};
+
+test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', () => {
+  const main = (removals, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals }, width);
+  const one = step => width => ({ cards: [main([{ piece: WP, step }], width)] });
+  assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, step: { kind: 'listed' } })), width)] }));
+  assertState('WT4b', one({ kind: 'seen', seen: SEEN, changed: null }));
+  assertState('WT4u', one({ kind: 'seen', seen: { ...SEEN, isUnseen: true }, changed: null }));
+  assertState('WT4c', one({ kind: 'seen', seen: { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` }, changed: null }));
+  const five = { status: [...SEEN.status, { path: 'out.csv', state: 'untracked' }], ignored: [], sessions: [], branch: `dforge/${WP}` };
+  assertState('WT4d', one({ kind: 'seen', seen: five, changed: '1 more untracked file, out.csv.' }));
+  assertState('WT4e', one({ kind: 'held', session: '1a2b3c4d' }));
+  assertState('WT4f', one({ kind: 'held', session: null }));
+  assertState('WT4g', one({ kind: 'reading' }));
+  assertState('WT4gr', one({ kind: 'removing', size: 1.2 * 1024 ** 3 }));
+  assertState('WT4h', one({ kind: 'failed', words: "git worktree remove: fatal: '…/2026-12-21-0930-export-csv' is a main working tree" }));
+  assertState('WT4i', one({ kind: 'kept' }));
 });

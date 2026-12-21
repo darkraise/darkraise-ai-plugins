@@ -130,3 +130,8 @@ export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string,
 export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
 export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run, head?: string | null): Record<string, unknown>
 export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string, head?: string | null): Record<string, unknown> | null
+export function clockWords(at: number, now: number): string
+export function backgroundArgv(seen: { piece: string; mode: string | null | undefined; plan: string }): string[]
+export type Landing = 'merge' | 'pr' | 'pr-merged'
+export function landingPrompt(planPath: string, landing: Landing): string
+export function closeOf(text: string | null | undefined): { plan: string; landing: Landing } | null
