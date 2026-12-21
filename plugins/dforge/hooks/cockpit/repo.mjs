@@ -100,19 +100,31 @@ export function fetchHeadPaths({ gitdir, commondir, worktrees }) {
 /**
  * The fetch the Repo card shows, from the FETCH_HEAD files' stats (null for
  * one not there), the newest good time the cockpit kept (a failed fetch empties
- * the file) and this session's own fetch: the last good one, a failure since
- * then, and git's words when the failure is this session's (D4, D5).
+ * the file), this session's own fetch, the clock and the fetch shown last: the
+ * last good one, a failure since then, and git's words when the failure is this
+ * session's (D4, D5). An empty file under 60 s old that is not this session's
+ * is a fetch still running elsewhere (`busyAt`): no failure, and a failure
+ * already shown stays, its words too (follow-up F2, D1).
  */
-export function fetchFrom(stats, kept, own) {
+export function fetchFrom(stats, kept, own, now, shown = null) {
   const times = isFull => stats.filter(one => one && Number.isFinite(one.mtimeMs) && (one.size > 0) === isFull).map(one => one.mtimeMs);
   const newest = list => (list.length === 0 ? null : Math.max(...list));
   const goodAt = newest([...times(true), ...(Number.isFinite(kept) ? [kept] : [])]);
-  const after = at => at !== null && (goodAt === null || at > goodAt);
+  const after = at => Number.isFinite(at) && (goodAt === null || at > goodAt);
   const empty = newest(times(false));
   const failure = own?.failure ?? null;
+  const isRunning = own?.isRunning === true;
   const isOwn = failure !== null && after(failure.at) && (empty === null || failure.at >= empty);
-  const failedAt = isOwn ? failure.at : after(empty) ? empty : null;
-  return { goodAt, failedAt, isRunning: own?.isRunning === true, ...(isOwn ? { own: failure } : {}) };
+  const busyAt = !isOwn && after(empty) && Number.isFinite(now) && now - empty < FETCH_TIMEOUT_MS ? empty : null;
+  if (busyAt === null) {
+    const failedAt = isOwn ? failure.at : after(empty) ? empty : null;
+    return { goodAt, failedAt, busyAt, isRunning, ...(isOwn ? { own: failure } : {}) };
+  }
+  // While it runs, the newest failure since the last good fetch stays: the one shown, or this session's.
+  const stays = [shown && after(shown.failedAt) ? { at: shown.failedAt, own: shown.own ?? null } : null, failure && after(failure.at) ? { at: failure.at, own: failure } : null]
+    .filter(one => one !== null)
+    .sort((a, b) => b.at - a.at)[0];
+  return { goodAt, failedAt: stays?.at ?? null, busyAt, isRunning, ...(stays?.own ? { own: stays.own } : {}) };
 }
 
 /** The longest a fetch runs before the cockpit gives it up (D5). */

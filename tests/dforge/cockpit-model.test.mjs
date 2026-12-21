@@ -728,18 +728,53 @@ test('gitDirOf and fetchHeadPaths: every FETCH_HEAD of the repository, the main 
 test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () => {
   const at = (mtimeMs, size) => ({ mtimeMs, size });
   const T = 1_000_000_000;
-  assert.deepEqual(fetchFrom([null, null], null, null), { goodAt: null, failedAt: null, isRunning: false }, 'never fetched');
-  assert.deepEqual(fetchFrom([at(T, 90), at(T + 5000, 80)], null, null), { goodAt: T + 5000, failedAt: null, isRunning: false }, 'the newest file with content');
-  assert.deepEqual(fetchFrom([at(T, 90)], T + 9000, null), { goodAt: T + 9000, failedAt: null, isRunning: false }, 'the kept time survives a file emptied since');
-  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null), { goodAt: T, failedAt: T + 60_000, isRunning: false }, 'an empty file newer: a failed fetch elsewhere');
-  assert.deepEqual(fetchFrom([at(T - 60_000, 0), at(T, 90)], null, null), { goodAt: T, failedAt: null, isRunning: false }, 'an empty file older than the good one is no failure now');
+  const N = T + 200_000;
+  const done = (goodAt, failedAt, over = {}) => ({ goodAt, failedAt, busyAt: null, isRunning: false, ...over });
+  assert.deepEqual(fetchFrom([null, null], null, null, N), done(null, null), 'never fetched');
+  assert.deepEqual(fetchFrom([at(T, 90), at(T + 5000, 80)], null, null, N), done(T + 5000, null), 'the newest file with content');
+  assert.deepEqual(fetchFrom([at(T, 90)], T + 9000, null, N), done(T + 9000, null), 'the kept time survives a file emptied since');
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null, N), done(T, T + 60_000), 'an empty file newer and over 60 s old: a failed fetch elsewhere');
+  assert.deepEqual(fetchFrom([at(T - 60_000, 0), at(T, 90)], null, null, N), done(T, null), 'an empty file older than the good one is no failure now');
   const own = { at: T + 61_000, words: 'terminal prompts disabled' };
-  assert.deepEqual(fetchFrom([at(T + 60_000, 0)], T, { isRunning: false, failure: own }), { goodAt: T, failedAt: T + 61_000, isRunning: false, own }, "this session's own failure, with git's words");
-  assert.deepEqual(fetchFrom([at(T + 90_000, 0)], T, { isRunning: false, failure: own }), { goodAt: T, failedAt: T + 90_000, isRunning: false }, 'a failure elsewhere after ours');
-  assert.deepEqual(fetchFrom([at(T + 90_000, 50)], T, { isRunning: false, failure: own }), { goodAt: T + 90_000, failedAt: null, isRunning: false }, 'a good fetch after ours');
-  assert.deepEqual(fetchFrom([], null, { isRunning: true, failure: null }), { goodAt: null, failedAt: null, isRunning: true });
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0)], T, { isRunning: false, failure: own }, N), done(T, T + 61_000, { own }), "this session's own failure, with git's words");
+  assert.deepEqual(fetchFrom([at(T + 90_000, 0)], T, { isRunning: false, failure: own }, N), done(T, T + 90_000), 'a failure elsewhere after ours');
+  assert.deepEqual(fetchFrom([at(T + 90_000, 50)], T, { isRunning: false, failure: own }, N), done(T + 90_000, null), 'a good fetch after ours');
+  assert.deepEqual(fetchFrom([], null, { isRunning: true, failure: null }, N), done(null, null, { isRunning: true }));
   const noStart = { at: T + 5000, words: 'git could not start' };
-  assert.deepEqual(fetchFrom([at(T, 90)], null, { isRunning: false, failure: noStart }), { goodAt: T, failedAt: T + 5000, isRunning: false, own: noStart }, 'a failure that left FETCH_HEAD alone');
+  assert.deepEqual(fetchFrom([at(T, 90)], null, { isRunning: false, failure: noStart }, N), done(T, T + 5000, { own: noStart }), 'a failure that left FETCH_HEAD alone');
+});
+
+test('fetchFrom: an empty FETCH_HEAD under 60 s old is a fetch still running, unless it is this session\'s own (F2, D1)', () => {
+  const at = (mtimeMs, size) => ({ mtimeMs, size });
+  const T = 1_000_000_000;
+  const done = (goodAt, failedAt, busyAt, over = {}) => ({ goodAt, failedAt, busyAt, isRunning: false, ...over });
+  const good = at(T, 90);
+  for (const age of [20_000, 59_000]) {
+    const empty = at(T + 100_000, 0);
+    assert.deepEqual(fetchFrom([empty, good], null, null, T + 100_000 + age), done(T, null, T + 100_000), `${age / 1000} s old: no failure, busy`);
+  }
+  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, null, T + 160_000), done(T, T + 100_000, null), '60 s old: a failure elsewhere');
+  const own = { at: T + 100_500, words: 'terminal prompts disabled' };
+  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, { isRunning: false, failure: own }, T + 101_000), done(T, T + 100_500, null, { own }), "this session's failure, its file 1 s old");
+  assert.deepEqual(
+    fetchFrom([at(T + 130_000, 0), good], null, { isRunning: false, failure: own }, T + 140_000),
+    done(T, T + 100_500, T + 130_000, { own }),
+    "this session's failure stays its own while a younger empty file from elsewhere comes after it",
+  );
+  const shownElse = { goodAt: T, failedAt: T + 100_000, busyAt: null, isRunning: false };
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownElse), done(T, T + 100_000, T + 300_000), 'a failure from elsewhere shown stays while a new attempt runs');
+  const shownOwn = { ...shownElse, failedAt: own.at, own };
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownOwn), done(T, own.at, T + 300_000, { own }), 'its words too');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 360_000, shownElse), done(T, T + 300_000, null), 'once 60 s old it is the newest failure');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), at(T + 305_000, 90)], null, null, T + 310_000, shownElse), done(T + 305_000, null, null), 'once filled it is a good fetch');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_000, null, T + 301_000, shownElse), done(T + 300_000, null, null), 'a kept time as new as the empty file: a good fetch with no refs, no failure and not busy');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_500, null, T + 301_000), done(T + 300_500, null, null), 'a kept time newer than the empty file');
+  assert.deepEqual(
+    fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, { goodAt: T + 400_000, failedAt: T + 100_000, busyAt: null, isRunning: false }),
+    done(T, T + 100_000, T + 300_000),
+    'a shown failure is kept by its own time',
+  );
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), at(T + 200_000, 90)], null, null, T + 310_000, shownElse), done(T + 200_000, null, T + 300_000), 'a shown failure older than the good fetch is gone');
 });
 
 test("fetchWords: git's own words for a failed fetch, or why there are none (D5)", () => {

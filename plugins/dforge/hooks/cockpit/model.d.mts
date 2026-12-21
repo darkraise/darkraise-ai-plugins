@@ -34,10 +34,11 @@ export function isPlan(name: string, head: string, isOwn?: boolean): boolean
 export function fieldAt(rows: readonly string[], name: string): { at: number; value: string } | null
 export function headingAt(rows: readonly string[], heading: string): number
 export function section(rows: readonly string[], heading: string): string[] | null
-export function askNumbersOf(rows: readonly string[]): number[]
+export function askNumbersOf(rows: readonly string[], top?: readonly string[]): number[]
 /** A problem of a file, by line from 0. */
 export type Unread = { at: number; words: string }
-export function readPlan(text: string): { rows: string[]; plan: Plan; problems: Unread[] }
+export function fieldsAt(rows: readonly string[]): Map<string, { at: number; value: string }>
+export function readPlan(text: string): { rows: string[]; top: string[]; fields: Map<string, { at: number; value: string }>; plan: Plan; problems: Unread[] }
 export function parsePlan(text: string): Plan
 /** The plan problem of a `## Sessions` with text and no session read. */
 export const SESSIONS_NOT_READ: string

@@ -209,7 +209,7 @@ export type CockpitRepo = {
     /** How far the branch stands from its upstream, by git (part D1, D2); null when git was not run or failed. */
     track?: { upstream: string | null; ahead: number; behind: number; isGone: boolean } | null
     /** The last fetch, from the FETCH_HEAD files (D4, D5); null when not read. */
-    fetch?: { goodAt: number | null; failedAt: number | null; isRunning: boolean; own?: { at: number; words: string } } | null
+    fetch?: { goodAt: number | null; failedAt: number | null; busyAt: number | null; isRunning: boolean; own?: { at: number; words: string } } | null
   } | null
   state: 'reading' | 'none' | 'untrusted' | null
   /** The last read failed: the reading is the one before, drawn stale. */
