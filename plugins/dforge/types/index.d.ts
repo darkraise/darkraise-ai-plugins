@@ -344,6 +344,25 @@ export type CockpitAway = {
 }
 
 /** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. */
+/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
+export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
+
+/** A landed worktree in the main checkout's Repo, and where its removal stands (D7, D8); `shown`: the list the last press showed. */
+export type CockpitRemoval = {
+  piece: string
+  folder: string
+  branch: string
+  step:
+    | { kind: 'listed' }
+    | { kind: 'reading' }
+    | { kind: 'removing'; size?: number | null }
+    | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
+    | { kind: 'held'; session: string | null }
+    | { kind: 'failed'; words: string }
+    | { kind: 'kept' }
+  shown: CockpitSeen | null
+}
+
 export type CockpitWorktree = {
   path: string
   view:
@@ -393,6 +412,8 @@ declare module 'claude-code' {
       worktree: CockpitWorktree | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
+      /** The landed worktrees Repo lists, and the removal each is in (D7). */
+      removals: CockpitRemoval[]
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */
