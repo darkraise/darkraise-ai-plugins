@@ -4,7 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
-import { claimName } from './claims.mjs'
+import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords } from './claims.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -55,6 +55,11 @@ type World = {
   bgAnswer: { exitCode: number | null; stdout: string; stderr: string }
   enters: string[]
   enterAnswer: unknown
+  /** Each ExitWorktree and each /cd the mod ran, what ExitWorktree answers, and what /cd answers when it leaves the session where it is (null: it moves). Either that moves takes the session to /repo. */
+  exits: unknown[]
+  exitAnswer: { isError?: boolean; result?: unknown }
+  cds: string[]
+  cdRefusal: string | null
   stored: Record<string, unknown>
   sessionId: string
   /** When the session began. */
@@ -320,6 +325,10 @@ function world(on: any, given: Given = {}): World {
     bgAnswer: { exitCode: 0, stdout: 'backgrounded · 5f3a9c1e · 2026-12-10-export-csv\n  claude attach 5f3a9c1e', stderr: 'Starting background service…' },
     enters: [],
     enterAnswer: { result: 'Entered the worktree' },
+    exits: [],
+    exitAnswer: { isError: true, result: '<tool_use_error>No-op: there is no active EnterWorktree session to exit</tool_use_error>' },
+    cds: [],
+    cdRefusal: null,
     untracked: null,
     holdRead: null,
     storeGets: 0,
@@ -598,6 +607,17 @@ function world(on: any, given: Given = {}): World {
   on('tool.run', { tool: 'EnterWorktree' }, (_: unknown, e: any) => {
     w.enters.push(norm(e.path))
     return w.enterAnswer
+  })
+  on('tool.run', { tool: 'ExitWorktree' }, (_: unknown, e: any) => {
+    w.exits.push(e.action)
+    if (!w.exitAnswer.isError) w.sessionRoot = '/repo'
+    return w.exitAnswer
+  })
+  on('command.run', { command: 'cd' }, (_: unknown, e: any) => {
+    w.cds.push(norm(e.args ?? ''))
+    if (w.cdRefusal !== null) return { text: w.cdRefusal }
+    w.sessionRoot = norm(e.args ?? '')
+    return { text: `Moved to ${e.args}` }
   })
   const locks = (value: unknown, isRead: boolean) => {
     if (w.failStore === null) w.isStoreDown = false
@@ -10396,7 +10416,7 @@ test('worktrees: the main checkout shows the run a background session builds, it
   expect((await wtRows(pane))[1]).toBe('▲ no session builds it')
   w.files[`${WORKTREE}/docs/dforge/plans/2026-12-10-export-csv.verify.md`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
   await w.clock.advance(5000)
-  expect((await wtRows(pane)).slice(1)).toEqual(['  …/export-csv', '✓ verification report · 6 of 6 · gates 3 of 3'])
+  expect((await rowText(pane, 'plans')).slice(-4, -2)).toEqual(['  …/export-csv', '✓ verification report · 6 of 6 · gates 3 of 3'])
   expect(await headline(pane, 'plans')).toBe('in a worktree · 6 of 6 checked')
 })
 
@@ -10421,4 +10441,210 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
   expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
+})
+
+// ---- Plan 2026-12-21-2012-worktrees, phase 3: Leave, Merge, Pull request, one merge at a time (D3-D6) ----
+
+const MAIN_COPY = detect({ mainRoot: '/repo', branch: 'main' })
+const WT_COPY = detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/export-csv' })
+/** The session stands at `at`; the engine describes each checkout by its own folder. */
+function placedAt(w: World, at: string, main = MAIN_COPY) {
+  w.sessionRoot = at
+  w.detect = (path: string) => (norm(path).startsWith(WORKTREE) ? WT_COPY : main)
+}
+const LAND = (landing: string) => `Close ${WORKTREE}/${D1}: ${landing}.`
+const MERGE_CLAIM = `${CLAIMS}/${mergeClaimName('/repo')}`
+const THEIRS = (w: World, ago: number) => ({ session: '7c1d0e2a-1111', at: w.clock.now() - ago })
+const cardText = async (pane: any, key: string) => (await rowText(pane, key)).join(' ').replace(/\s+/g, ' ')
+const claimOf = (w: World) => (w.files[MERGE_CLAIM] === undefined ? null : JSON.parse(w.files[MERGE_CLAIM]!.text))
+
+/** A plan a worktree built to its clean report; the session stands at `at`, its pane up. */
+async function landing($: any, on: any, at = '/repo', given: Given = {}) {
+  const w = await runSession($, on, { tokens: 100_000, ...given })
+  inWorktree(w)
+  w.files[`${WORKTREE}/${REPORT}`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
+  placedAt(w, at)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  return { w, pane }
+}
+async function pressKey(pane: any, w: World, key: string) {
+  await pane.press({ key })
+  await w.clock.advance(SETTLE)
+}
+
+test('worktrees: Merge in the main checkout sends its Close into the conversation under 75% of the budget (WT2b, UX-1)', async ($, on) => {
+  const { w, pane } = await landing($, on, '/repo', { tokens: 370_000 })
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
+  await pressKey(pane, w, 'land-merge')
+  expect([w.clears, prompts(w)]).toEqual([0, [LAND('merge')]])
+})
+
+test('worktrees: with no reading of the context nothing is cleared (UX-1)', async ($, on) => {
+  const { w, pane } = await landing($, on, '/repo', { tokens: undefined })
+  await pressKey(pane, w, 'land-pr')
+  expect([w.clears, prompts(w)]).toEqual([0, [LAND('pull request, before the push')]])
+})
+
+test('worktrees: over 75% of the budget the conversation is cleared first (UX-1)', async ($, on) => {
+  const { w, pane } = await landing($, on, '/repo', { tokens: 380_000 })
+  await pressKey(pane, w, 'land-pr')
+  expect([w.clears, prompts(w)]).toEqual([1, [LAND('pull request, before the push')]])
+})
+
+test('worktrees: Merge in the worktree leaves it first, by ExitWorktree or after its no-op by /cd, then sends its Close (WT2, UX-2)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  expect(await buttonsOf(pane)).toContain('Merge')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Leave'])
+  await pressKey(pane, w, 'land-merge')
+  expect([w.exits, w.cds, w.sessionRoot, prompts(w)]).toEqual([['keep'], ['/repo'], '/repo', [LAND('merge')]])
+  expect([...w.logs, ...w.toasts].filter(text => /EnterWorktree/.test(text))).toEqual([])
+})
+
+test('worktrees: Merge in a worktree this session entered leaves it by ExitWorktree alone (UX-2)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  w.exitAnswer = { result: { restoredCwd: '/repo' } }
+  await pressKey(pane, w, 'land-merge')
+  expect([w.exits, w.cds, prompts(w)]).toEqual([['keep'], [], [LAND('merge')]])
+})
+
+test('worktrees: a failed Leave refuses the Merge and clears nothing (WT3c, UX-1)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE, { tokens: 400_000 })
+  w.cdRefusal = 'the folder is not trusted'
+  await pressKey(pane, w, 'land-merge')
+  expect([w.clears, prompts(w), w.sessionRoot]).toEqual([0, [], WORKTREE])
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: /cd was refused: the folder is not trusted.')
+})
+
+test('worktrees: Leave goes by ExitWorktree, after its no-op by /cd, and the cockpit draws the main checkout (WT3, UX-2)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  expect(await rowText(pane, 'repo')).toContain('⌂ worktree export-csv  ')
+  await pressKey(pane, w, 'leave')
+  expect([w.exits, w.cds, w.sessionRoot]).toEqual([['keep'], ['/repo'], '/repo'])
+  expect([...w.logs, ...w.toasts].filter(text => /EnterWorktree/.test(text))).toEqual([])
+  await w.clock.advance(5000)
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual([])
+})
+
+test('worktrees: Leave in a worktree this session entered goes by ExitWorktree alone (UX-2)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  w.exitAnswer = { result: { restoredCwd: '/repo' } }
+  await pressKey(pane, w, 'leave')
+  expect([w.exits, w.cds, w.sessionRoot]).toEqual([['keep'], [], '/repo'])
+})
+
+test('worktrees: Leave is refused as Resume is, and a refused /cd shows its words (WT3b, WT3c)', async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  w.draft = 'half a thought'
+  await pressKey(pane, w, 'leave')
+  expect([w.exits, w.cds]).toEqual([[], []])
+  expect(await cardText(pane, 'repo')).toContain('× Not left: the input holds text you have not sent.')
+  w.draft = ''
+  w.cdRefusal = 'the folder is not trusted'
+  await pressKey(pane, w, 'leave')
+  expect([w.cds, w.sessionRoot]).toEqual([['/repo'], WORKTREE])
+  expect(await cardText(pane, 'repo')).toContain('× Not left: /cd was refused: the folder is not trusted.')
+  expect(await cardText(pane, 'repo')).not.toContain('the input holds')
+})
+
+const BUILT_OTHER = PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace('### Phase 3: Streaming writer', '### Phase 3: Streaming writer (building from abc1234)')
+for (const [name, words, act] of [
+  ['off the default branch', 'the main checkout is on feat/export-csv, not main.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo' }))],
+  ['tracked changes', 'the main checkout has 4 uncommitted changes: modified-0, modified-1, added-0, and 1 more.', (w: World) => void (w.status = status({ modified: 2, added: 1, deleted: 1, untracked: 3 }, 0))],
+  ['a build in hand', 'the main checkout has a build in hand: "Other plan".', (w: World) => void (w.files[`/repo/${SECOND}`] = { text: BUILT_OTHER, mtimeMs: NOW + 5 })],
+] as [string, string, (w: World) => void][]) {
+  test(`worktrees: Close's refusals in the main checkout refuse Merge before anything moves: ${name} (WT2d)`, async ($, on) => {
+    const { w, pane } = await landing($, on, WORKTREE, { tokens: 400_000 })
+    act(w)
+    await pressKey(pane, w, 'land-merge')
+    expect([w.exits, w.clears, prompts(w)]).toEqual([[], 0, []])
+    expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${words}`)
+  })
+}
+
+test('worktrees: another session\'s merge claim refuses the press with its id; a second press takes it, held only during the turns (WT2c, D6)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(theirs)}`)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)).toEqual({ session: 's1', at: w.clock.now() })
+  // Stamped at each step.
+  await w.clock.advance(60_000)
+  await mainStep($)
+  expect(claimOf(w)).toEqual({ session: 's1', at: w.clock.now() })
+  await turnEnd($, { ...TURN, answer: 'Merged; the note asks a question.' })
+  await says($, w, 'idle')
+  expect(claimOf(w)).toBe(null)
+  // The Close goes on in the next turn, until the main copy has its Landed line.
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)?.session).toBe('s1')
+  w.files[`/repo/${D1}`] = { text: WT_MAIN().replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678'), mtimeMs: NOW + 50 }
+  await turnEnd($, { ...TURN, answer: 'Landed.' })
+  await says($, w, 'idle')
+  await turn($, w, 'Something else.')
+  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(4)
+})
+
+test('worktrees: a typed Close gets the words while another session lands; a claim stamped 11 minutes ago is taken (D6)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  placedAt(w, '/repo')
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await ownerTypes($, LAND('merge'))
+  await turn($, w, 'Not now.')
+  expect(w.said()).toContain(mergeTurnWords(theirs))
+  expect(claimOf(w)?.session).toBe(theirs.session)
+  const old = THEIRS(w, 11 * 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(old.session, old.at), mtimeMs: old.at }
+  await ownerTypes($, 'go on')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)?.session).toBe('s1')
+})
+
+test('worktrees: a clear ends the closing: no claim is taken after it (D6)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await turn($, w, 'Asked a question.')
+  await $.command.run({ command: 'clear' } as any)
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'Fresh.')
+  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(1)
+})
+
+test('worktrees: the session\'s end ends the closing (D6)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } })
+  await turn($, w, 'Again.')
+  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(0)
+})
+
+test('worktrees: a pull request opened and pushed shows It is merged; a failed push, and a merge Close stopped after step 1, show Merge again (WT2f, UX-4)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const stepOne = WT_MAIN().replace(`**Branch:** dforge/export-csv\n**Worktree:** ${BUILT_IN}\n`, '')
+  w.files[`${WORKTREE}/${D1}`] = { text: stepOne, mtimeMs: NOW + 60 }
+  w.git = 'origin/dforge/export-csv\t\n'
+  await w.clock.advance(5000)
+  expect(await buttonsOf(pane)).toEqual(['It is merged'])
+  expect(await headline(pane, 'plans')).toBe('in a worktree · pull request')
+  await pressKey(pane, w, 'land-merged')
+  expect(prompts(w)).toEqual([LAND('pull request, merged')])
+  w.git = 'origin/dforge/export-csv\tgone\n'
+  await w.clock.advance(5000)
+  expect(await buttonsOf(pane)).toEqual(['It is merged'])
+  for (const git of ['\t\n', 'origin/dforge/export-csv\tahead 1\n']) {
+    w.git = git
+    await w.clock.advance(5000)
+    expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
+  }
 })

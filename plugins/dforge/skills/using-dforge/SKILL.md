@@ -23,7 +23,7 @@ to start from a handoff note, or to take up a phase that another left half built
 Before you plan or talk an idea through, look for its design: a
 `docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned.
 
-A small, obvious change (a couple of files, no open decision, no risk) needs no
+A small, obvious change (no open decision, no risk) needs no
 plan: build it under the rules, then run the project's tests and check the
 result. If it had a design, set its status (dforge:brainstorming).
 
@@ -42,13 +42,13 @@ result. If it had a design, set its status (dforge:brainstorming).
 - **Phases in parallel.** On Claude Code a group `in parallel` is built in
   order, phase by phase, and the plan's Log says so; elsewhere as
   [parallel.md](parallel.md) says: an agent a phase, each in its own worktree,
-  merged here. Read it before the first one.
+  merged here.
 - **Test first where a test is cheap.** Write it, see it fail for the reason you
   expect, then make it pass.
 - **The general behaviour.** Never hard-code a value or branch on a test's input
   to pass it.
 - **The simplest code that passes.** No speculative abstraction.
-- **Only what the phase needs.** Report adjacent problems; do not fix them.
+- **Only what the phase needs.** Report, not fix, adjacent problems.
 - **The project's rules.** Follow its `CLAUDE.md`, `AGENTS.md` and the docs the
   plan names.
 - **Short checks, each once.** Each phase ends with the check the plan gives
@@ -76,14 +76,14 @@ result. If it had a design, set its status (dforge:brainstorming).
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
 - **`Try it` phases** stop as [try-it.md](try-it.md) says.
-- **Commit each phase** with a normal commit message, and in the same commit
-  put `(done)` in place of the mark on the phase's heading.
+- **Commit each phase**, and in the same commit put `(done)` in place of the
+  mark on the phase's heading.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
   stop — none in a Codex auto run (dforge:handoff's codex-run.md). Inside a phase
-  only when the cockpit says that the context is far past it. Do not lean on the
-  host's compaction.
+  only when the cockpit says that the context is far past it. Never lean on
+  compaction.
 
 ## Closing a plan
 
@@ -94,7 +94,8 @@ clean is closed without the line. To land its branch, read dforge:planning's
 worktree.md and take the steps of "Close it" yourself: a bare `git merge` and
 `git worktree remove` lose the plan's ignored files. A worktree's plan is closed
 by a session in the main checkout, told `Close <the plan's absolute path in the
-worktree>: <landing>.`
+worktree>: <landing>.` One in the worktree never moves or merges: the
+owner presses Merge, Pull request or Leave.
 
 ## Questions
 

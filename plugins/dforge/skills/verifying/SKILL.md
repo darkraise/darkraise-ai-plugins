@@ -5,13 +5,13 @@ description: Use when every phase of a plan is built, before calling the work do
 
 # Verifying
 
-Check the result against the asks, in all four parts. Start the long gates
+Check the result against the asks. Start the long gates
 first, in the background; the review and the UI go on beside them.
 
 ## 1. Review
 
-Write the diff to a file (`git diff <base>..HEAD > <file>`; the base is where
-the work started: the Log says what its branch was made from). A plan with a
+Write the diff to a file (`git diff <base>..HEAD > <file>`; the Log says
+what its branch was made from). A plan with a
 `**Design:** … · part` line takes
 [parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a landed
 parent's commits, merges the default branch in and names the base. One reviewer reads up to about 3,000
@@ -67,8 +67,7 @@ Every asked item gets exactly one row:
 - **Gap:** what the result does not do that the item asks, and what closing it
   would take.
 
-Hold every row against the item's words, not the plan's phases: a phase can
-be done, its item half met. Then report to
+Hold every row against the item's words, not the plan's phases. Then report to
 the owner: the outcome first, the rows that are not "done and checked", the
 demo list, the gates, and the findings fixed, listed and refuted. Do not call
 the work done while a "not verified" or "gap" row stands that the owner has not
@@ -97,6 +96,7 @@ plan was built on a `dforge/…` branch, ask in the message's text, above
 in a dialog, which takes the message's place. An auto run asks nothing, leaves the branch and says where it is. On their
 answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself:
 a bare `git merge` and `git worktree remove` lose the plan's ignored files. In a
-worktree, end instead with `cd '<the main checkout>'; claude 'Close <the plan's
+worktree never move or merge: with the cockpit have the owner press Merge, Pull
+request or Leave; else end with `cd '<the main checkout>'; claude 'Close <the plan's
 absolute path in the worktree>: <landing>.'`, on another host
 the folder and the `Close …` prompt; an auto run writes those words as they are.

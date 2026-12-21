@@ -1534,3 +1534,13 @@ test('skills: what a resume reads (D11)', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /When it names this branch, build\. Else, before the first change, take \[work-folder\.md\]/);
   assert.match(flatText('skills/handoff/reconcile.md'), /When the plan's `\*\*Branch:\*\*` line does not name this branch, take dforge:using-dforge's work-folder\.md/);
 });
+
+// Plan 2026-12-21-2012-worktrees, D4, D5 (asked 2, 3): a session in a worktree never moves itself or merges; the cockpit's press is the owner's word.
+test('worktrees: a session in the worktree never moves itself or merges; Merge, Pull request or Leave are pressed, and the press closes the plan', () => {
+  const closing = flatText('skills/planning/worktree.md').split('## Close it')[1].split('1. ')[0];
+  assert.match(closing, /A session in the worktree never moves itself or merges: with the cockpit the owner presses Merge, Pull request or Leave, else it gives the line\./);
+  assert.ok(closing.includes("The prompt is their word: `**Closed:** <date> — landed on the owner's word`."));
+  assert.match(flatText('skills/verifying/SKILL.md'), /In a worktree never move or merge: with the cockpit have the owner press Merge, Pull request or Leave; else end with `cd '<the main checkout>'; claude 'Close/);
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /One in the worktree never moves or merges: the owner presses Merge, Pull request or Leave\./);
+  for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /EnterWorktree|ExitWorktree/, rel);
+});
