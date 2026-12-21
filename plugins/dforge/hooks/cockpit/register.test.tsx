@@ -44,6 +44,9 @@ type World = {
   git: string | null
   /** When /repo/.git/FETCH_HEAD was last written with content; null: never fetched (D4). */
   fetchedAt: number | null
+  /** How a `git fetch` ends; null: it writes FETCH_HEAD and succeeds (D5). */
+  onFetch: ((e: any) => unknown) | null
+  fetches: { argv: string[]; cwd: string; env: Record<string, string>; timeoutMs: number }[]
   stored: Record<string, unknown>
   sessionId: string
   /** When the session began. */
@@ -301,6 +304,8 @@ function world(on: any, given: Given = {}): World {
     failVcs: false,
     git: 'origin/feat/export-csv\tahead 3, behind 5\n',
     fetchedAt: NOW - 2 * 3_600_000,
+    onFetch: null,
+    fetches: [],
     untracked: null,
     holdRead: null,
     storeGets: 0,
@@ -557,6 +562,12 @@ function world(on: any, given: Given = {}): World {
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
+    if (e.argv[0] === 'git' && e.argv[1] === 'fetch') {
+      w.fetches.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
+      if (w.onFetch !== null) return w.onFetch(e)
+      w.files['/repo/.git/FETCH_HEAD'] = { text: 'd\n', mtimeMs: w.clock.now() }
+      return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    }
     if (e.argv[0] === 'git' && e.argv[1] === 'branch') return { value: w.git === null ? { exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } : { exitCode: 0, stdout: w.git, stderr: '' } }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
@@ -1190,9 +1201,12 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'D1D', cards => [cards[0]])
     Object.assign(w, { detect: detect({ branch: 'feat/old-export' }), status: CLEAN, git: 'origin/feat/old-export\tgone\n' })
     await expectState($, surface, 'D1D', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
-    Object.assign(w, { detect: detect({ branch: 'main' }), git: 'origin/main\tbehind 2\n' })
-    delete w.files['/repo/.git/FETCH_HEAD']
-    await expectState($, surface, 'D1D', cards => [cards[2]], pane => pane.press({ key: 'pane-refresh' }))
+  })
+
+  test(`D1D on ${surface}: a clone never fetched`, async ($, on) => {
+    world(on, { detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\tbehind 2\n', fetchedAt: null })
+    await start($, surface)
+    await expectState($, surface, 'D1D', cards => [cards[2]])
   })
 
   test(`D1E on ${surface}: a fetch that failed in another session or a terminal; git cannot run`, async ($, on) => {
@@ -1229,6 +1243,206 @@ test('Account: effort at the start, from modelSettings with no top-level effortL
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'medium' })
   expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ medium effort') // then the request's
 })
+
+// ---- Part D1: fetching by itself (D5), and Repo hidden (D6) ----
+
+/** A fetch that fails as git does: FETCH_HEAD emptied, its words on stderr. */
+const fetchFailsWith = (w: World, stderr: string | ((e: any) => string), exitCode = 128) => (e: any) => {
+  w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: w.clock.now() }
+  return { value: { exitCode, stdout: '', stderr: typeof stderr === 'string' ? stderr : stderr(e) } }
+}
+// As git over HTTPS says it with D5's env: the askpass it could not start, then why it stopped.
+const HTTPS = (e: any) => `error: unable to read askpass response from '${e.init.env.GIT_ASKPASS}'\nfatal: could not read Username for 'https://git.example-company.com': terminal prompts disabled\n`
+const SSH = 'ssh: connect to host git.example-company.com port 22: Connection refused\nfatal: Could not read from remote repository.\n'
+const BEHIND_MAIN = { detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\tbehind 2\n', fetchedAt: NOW - 3 * HOUR }
+const repoRows = async (pane: any) => (await rowText(pane, 'repo')).join('\n')
+/** The clock moved on until the cockpit has fetched `n` times. */
+async function untilFetched(w: World, n: number) {
+  for (let i = 0; i < 60 && w.fetches.length < n; i += 1) await w.clock.advance(30_000)
+  expect(w.fetches.length).toBe(n)
+}
+// Tests that let half an hour of ticks pass.
+const HALF_HOUR = { timeoutMs: 60_000 }
+
+test('Repo hidden: neither vcs.status nor git from any caller; folded, vcs.status alone; shown or unfolded again, it reads at once (D6)', async ($, on) => {
+  const w = world(on)
+  w.stored.hidden = ['repo']
+  const pane = await opened($)
+  const count = (pattern: RegExp) => w.calls.filter(call => pattern.test(call)).length
+  await w.clock.advance(60_000)
+  await turnEnd($, TURN)
+  await turnEnd($, TURN)
+  await pane.press({ key: 'pane-refresh' })
+  expect([count(/^vcs\./), count(/^process git/)]).toEqual([0, 0])
+  let release = () => {}
+  w.hold = new Promise<void>(done => (release = done))
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'card-repo' })
+  await pane.press({ key: 'settings-back' })
+  expect(await headline(pane, 'repo')).toBe('reading')
+  release()
+  w.hold = null
+  await w.clock.advance(0)
+  expect(await headline(pane, 'repo')).toBe('● dirty')
+  expect([count(/^vcs\.status$/), count(/^process git branch/)]).toEqual([1, 1])
+  await pane.press({ key: 'repo-title' })
+  const [vcs, git] = [count(/^vcs\.status$/), count(/^process git/)]
+  await w.clock.advance(60_000)
+  await turnEnd($, TURN)
+  await pane.press({ key: 'pane-refresh' })
+  expect(count(/^vcs\.status$/)).toBeGreaterThan(vcs + 2)
+  expect(count(/^process git/)).toBe(git)
+  await pane.press({ key: 'repo-title' })
+  await w.clock.advance(0)
+  expect(count(/^process git/)).toBe(git + 1)
+})
+
+test('Fetch remote: off by default, nothing fetched; Reset clears it', HALF_HOUR, async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await w.clock.advance(20 * 60_000)
+  expect(await label(pane, 'option-fetch')).toBe('· every 15 min')
+  expect(w.fetches).toEqual([])
+  await pane.press({ key: 'option-fetch' })
+  expect([w.stored.fetch, await label(pane, 'option-fetch')]).toEqual([true, '✓ every 15 min'])
+  await pane.press({ key: 'options-reset' })
+  await pane.press({ key: 'reset-confirm' })
+  expect([w.stored.fetch, await label(pane, 'option-fetch')]).toEqual([undefined, '· every 15 min'])
+})
+
+test('Fetch remote: turned on it fetches at once, never asking a password, then when the last fetch is 15 minutes old (D5)', HALF_HOUR, async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await pane.press({ key: 'option-fetch' })
+  await w.clock.advance(0)
+  expect(w.fetches.length).toBe(1)
+  const [one] = w.fetches
+  expect([one!.argv, one!.cwd, one!.timeoutMs]).toEqual([['git', 'fetch', '--quiet'], '/repo', 60_000])
+  expect(one!.env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'force' })
+  expect(one!.env.GIT_ASKPASS).toBe(one!.env.SSH_ASKPASS)
+  expect(norm(one!.env.GIT_ASKPASS!) in w.files).toBe(false)
+  expect(Object.keys(one!.env).filter(key => /SSH_COMMAND|CONFIG/.test(key))).toEqual([])
+  await pane.press({ key: 'settings-back' })
+  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  await w.clock.advance(14 * 60_000)
+  expect(w.fetches.length).toBe(1)
+  await w.clock.advance(90_000)
+  expect(w.fetches.length).toBe(2)
+})
+
+test('Fetch remote: one at a time; none on a reading that is not whole, with no upstream, or while a turn or an auto run is live; a due fetch waits for the turn\'s end (D5)', HALF_HOUR, async ($, on) => {
+  const w = world(on, { fetchedAt: NOW - HOUR })
+  w.stored.fetch = true
+  let finish = (_: unknown) => {}
+  w.onFetch = () => new Promise(done => (finish = done))
+  const pane = await opened($)
+  expect(w.fetches.length).toBe(1)
+  expect(await repoRows(pane)).toContain('◷ fetching…')
+  await w.clock.advance(70_000)
+  await pane.press({ key: 'pane-refresh' })
+  expect(w.fetches.length).toBe(1)
+  w.files['/repo/.git/FETCH_HEAD'] = { text: 'e\n', mtimeMs: w.clock.now() }
+  finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
+  await w.clock.advance(0)
+  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  w.onFetch = null
+  const due = () => (w.files['/repo/.git/FETCH_HEAD'] = { text: 'f\n', mtimeMs: w.clock.now() - HOUR })
+  // Each case once the last try is over 15 minutes old: only the case keeps the fetch away.
+  for (const [why, set, unset, wait] of [
+    ['not whole', () => (w.status = { unknown: 'untrusted workspace' }), () => (w.status = DIRTY), 16 * 60_000],
+    ['no upstream', () => (w.git = '\t\n'), () => (w.git = 'origin/feat/export-csv\tahead 3, behind 5\n'), 60_000],
+  ] as const) {
+    set()
+    due()
+    await w.clock.advance(wait)
+    expect({ why, fetches: w.fetches.length }).toEqual({ why, fetches: 1 })
+    unset()
+  }
+  await stepTurn($, STEP)
+  due()
+  await w.clock.advance(60_000)
+  expect({ step: 'turn live', fetches: w.fetches.length }).toEqual({ step: 'turn live', fetches: 1 })
+  await turnEnd($, TURN)
+  expect({ step: 'turn end', fetches: w.fetches.length }).toEqual({ step: 'turn end', fetches: 2 })
+  // The run starts before the next fetch is due, and stays live past it.
+  await w.clock.advance(14 * 60_000)
+  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  due()
+  await w.clock.advance(2 * 60_000)
+  expect({ step: 'auto run', fetches: w.fetches.length }).toEqual({ step: 'auto run', fetches: 2 })
+})
+
+test("Fetch remote: a failure keeps the last good age; no start, and an exit with no words, say so (D5)", HALF_HOUR, async ($, on) => {
+  const w = world(on, BEHIND_MAIN)
+  w.stored.fetch = true
+  w.onFetch = () => {
+    throw new Error('spawn git ENOENT')
+  }
+  const pane = await opened($)
+  expect(await repoRows(pane)).toContain('◷ fetched 3h ago\n× fetch failed just now\n  git could not start')
+  w.onFetch = fetchFailsWith(w, '  \n', 1)
+  await w.clock.advance(16 * 60_000)
+  expect(w.fetches.length).toBe(2)
+  expect(await repoRows(pane)).toContain('◷ fetched 3h ago\n× fetch failed')
+  expect(await repoRows(pane)).toContain('  git ended with code 1')
+})
+
+for (const surface of SURFACES) {
+  test(`D1E on ${surface}: this session's fetch failed over HTTPS, over ssh, and with no answer in 60 s`, HALF_HOUR, async ($, on) => {
+    const w = world(on, BEHIND_MAIN)
+    w.stored.fetch = true
+    w.onFetch = fetchFailsWith(w, HTTPS)
+    await start($, surface)
+    await w.clock.advance(4 * 60_000)
+    await expectState($, surface, 'D1E', cards => [cards[0]])
+    w.onFetch = fetchFailsWith(w, SSH)
+    await untilFetched(w, 2)
+    await w.clock.advance(4 * 60_000)
+    await expectState($, surface, 'D1E', cards => [cards[1]])
+    let fail = (_: unknown) => {}
+    w.onFetch = () => new Promise((_, reject) => (fail = reject))
+    await untilFetched(w, 3)
+    await w.clock.advance(60_000)
+    fail(new Error('Command timed out after 60000 ms'))
+    await w.clock.advance(60_000)
+    await expectState($, surface, 'D1E', cards => [cards[2]])
+  })
+
+  test(`D1H on ${surface}: a fetch in flight, then done`, async ($, on) => {
+    const w = world(on, BEHIND_MAIN)
+    w.stored.fetch = true
+    let finish = (_: unknown) => {}
+    w.onFetch = () => new Promise(done => (finish = done))
+    await start($, surface)
+    await expectState($, surface, 'D1H', cards => [cards[0]])
+    w.files['/repo/.git/FETCH_HEAD'] = { text: 'e\n', mtimeMs: w.clock.now() }
+    finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
+    await w.clock.advance(20_000)
+    await expectState($, surface, 'D1H', cards => [cards[1]])
+  })
+
+  test(`D1F, D1F2 on ${surface}: Fetch remote on; paused while Repo is hidden, or folded`, async ($, on) => {
+    const w = world(on)
+    await start($, surface)
+    for (const columns of WIDTHS) {
+      const pane = await $.ui.mount({ ...PANE(columns), surface })
+      await pane.press({ key: 'pane-settings' })
+      if (columns === WIDTHS[0]) await pane.press({ key: 'option-fetch' })
+      await expectSettings(pane, surface, 'D1F', columns)
+      await pane.press({ key: 'card-repo' })
+      await expectSettings(pane, surface, 'D1F2', columns)
+      await pane.press({ key: 'card-repo' })
+      await pane.press({ key: 'settings-back' })
+      await pane.press({ key: 'repo-title' })
+      await pane.press({ key: 'pane-settings' })
+      expect((await rowText(pane, 'settings')).join('\n')).toContain('paused: Repo folded')
+      await pane.press({ key: 'settings-back' })
+      await pane.press({ key: 'repo-title' })
+      await pane.unmount()
+    }
+    expect(w.stored.fetch).toBe(true)
+  })
+}
 
 // ---- P1, P2, P4, P5, V1: plans open, closed and building. P3 is drawn once the mod reads worktrees. ----
 
@@ -2062,9 +2276,11 @@ test('Repo: no git where the engine reads no whole folder, on a detached head, o
   expect(runs()).toBe(0)
   expect(await headline(pane, 'repo')).toBe('● dirty')
   await pane.press({ key: 'repo-title' })
+  await w.clock.advance(0)
+  expect(runs()).toBe(1) // unfolded, it reads at once
   w.git = null
   await pane.press({ key: 'pane-refresh' })
-  expect(runs()).toBe(1)
+  expect(runs()).toBe(2)
   expect((await rowText(pane, 'repo')).slice(1, 3)).toEqual(['▸ feat/export-csv  ↑3 unpublished', '● 2 modified  +1 added  ? 1 untracked'])
 })
 
