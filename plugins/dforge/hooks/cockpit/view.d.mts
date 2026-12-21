@@ -8,9 +8,10 @@ import type { Run as RunRecord } from './run.mjs'
 
 /** Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label. */
 export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
-export type Card = { key: string; title: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
+/** `titleColor` is the card's colour, or '' for a title of its own (Account's email), drawn in the ink. */
+export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
-export type Engine = { model: string | null; effort: string | null }
+export type Engine = { model: string | null; effort: string | number | null }
 export type Remote = { clients: readonly RemoteClient[]; setting: string | null }
 /** The session's tokens so far: `cached` is the part of `input` the prompt cache served. */
 export type TokenCounts = { input: number; cached: number; output: number }
@@ -59,7 +60,7 @@ export function noPlansCard(input: { oldPlans: number; others?: number; next?: N
 export function handoffPages(n: number): number
 export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
 export function watchingRow(text: string, width: number): Run[]
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState }, width: number): Card
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number }, width: number): Card
 export const RESUME_LINE: string
 export function resumeRows(): Run[]
 export function promptRows(prompt: string, canResume?: boolean): Run[]

@@ -1,7 +1,7 @@
 import type { CockpitView, OpenAtStart } from '../../types'
 
 export type CardKey = 'account' | 'context' | 'agents' | 'plans' | 'repo'
-export type Options = { hidden: CardKey[]; limits: boolean; openAtStart: OpenAtStart; collapsed: CardKey[]; budget: number }
+export type Options = { hidden: CardKey[]; limits: boolean; openAtStart: OpenAtStart; collapsed: CardKey[]; budget: number; fetch: boolean }
 
 export const OPEN_AT_START: OpenAtStart[]
 export const ESCAPE_FOCUS: Readonly<Record<'reset' | 'settings' | 'run', string>>

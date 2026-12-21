@@ -1,7 +1,7 @@
 // The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
-import { billingLabel, deviceName, modelName } from './account.mjs';
+import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf } from './model.mjs';
@@ -137,15 +137,25 @@ const besidePlan = path => `…/${path.split('/').pop()}`;
 
 const clean = one => ({ ...one, text: withoutControls(one.text) });
 
-// A card: every run cleaned, every row cut to the width.
-const card = (key, headline, rows, width, color = COLORS[key], icon = ICONS[key]) => ({
-  key,
-  title: TITLES[key],
-  icon,
-  color,
-  headline: (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== ''),
-  rows: rows.map(row => runsCut(row.map(clean).filter(one => one.text !== ''), width)),
-});
+// The fewest cells a title of its own keeps beside its headline (D7).
+const TITLE_LEAST = 10;
+
+// A card: every run cleaned, every row cut to the width. A title of its own
+// (Account's email) is drawn in the ink and cut at its end so that the
+// headline stays whole; `titleColor` is '' then, else the card's colour.
+function card(key, headline, rows, width, color = COLORS[key], icon = ICONS[key], own = null) {
+  const head = (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== '');
+  const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, width - cellWidth(`▾ ${icon} `) - runsWidth(head) - 1));
+  return {
+    key,
+    title,
+    titleColor: own === null ? color : '',
+    icon,
+    color,
+    headline: head,
+    rows: rows.map(row => runsCut(row.map(clean).filter(one => one.text !== ''), width)),
+  };
+}
 
 /** Parts laid on rows, as many on a row as fit `width`, two spaces between. */
 export function wrapParts(parts, width) {
@@ -241,31 +251,31 @@ function limitRows(limit, now, width) {
   return [meter, reset];
 }
 
-// Remote Control as the cockpit can see it: the devices attached, or the startup setting.
+// Remote Control as the cockpit can see it, on or off: a device attached, or
+// the all-sessions setting on. No device is named (D8).
 function remotePart(clients, setting) {
-  if (clients.length > 0) {
-    const names = [...new Set(clients.map(one => deviceName(one.surface)))];
-    const what = clients.length === 1 ? names[0] : names.length === 1 ? `${clients.length} ${names[0]}s` : `${clients.length} devices`;
-    return [run('◉ ', loud('green')), run('remote connected', tone('green')), run(` ${what}`)];
-  }
-  if (setting === 'true') return [run('◎ ', tone('green')), run('remote on', tone('green')), dim(' no device yet')];
-  return [dim('◎ remote not connected')];
+  if (clients.length > 0 || setting === 'true') return [run('◉ ', loud('green')), run('remote on', tone('green'))];
+  return [dim('◎ remote off')];
 }
 
+// An effort as a level's name ("high effort") or a number ("effort 42").
+const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
+
 /**
- * The Account card (C1, C2, C7): the email, the model and effort, Remote
- * Control, the config folder and the usage limits. Framed in the account's
- * colour, gray without a claude.ai login. From 90% the headline names the
- * limit nearest its end. `account.isStale` says the last reread failed.
+ * The Account card (C1, C2, C7, D1A): titled with the email when there is one,
+ * the model and effort, Remote Control, the config folder and the usage
+ * limits. Framed in the account's colour, gray without a claude.ai login. From
+ * 90% the headline names the limit nearest its end. `account.isStale` says the
+ * last reread failed.
  */
 export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width) {
   const color = account.email ? account.color : 'gray';
   const ordered = [...WINDOWED.flatMap(kind => limits.filter(one => one.kind === kind)), ...limits.filter(one => !WINDOWED.includes(one.kind))];
   const rows = [];
-  if (account.email) rows.push([run('◉ ', tone(color)), run(account.email, { bold: true })]);
   if (engine?.model) {
     const model = [run('λ ', tone('cyan')), run(modelName(engine.model), loud('cyan'))];
-    rows.push(...wrapParts(engine.effort ? [model, [run('▲ ', tone('yellow')), run(`${engine.effort} effort`, tone('yellow'))]] : [model], width));
+    const hasEffort = engine.effort !== null && engine.effort !== undefined && engine.effort !== '';
+    rows.push(...wrapParts(hasEffort ? [model, [run('▲ ', tone('yellow')), run(effortText(engine.effort), tone('yellow'))]] : [model], width));
   } else rows.push([dim('λ model after the first request')]);
   rows.push(...wrapParts([remotePart(remote?.clients ?? [], remote?.setting ?? null), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
   const isShowingLimits = showLimits && account.isRead;
@@ -274,17 +284,18 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     else if (limits.length === 0) rows.push([dim('◷ no usage limits on this account')]);
     else for (const limit of ordered) rows.push(...limitRows(limit, now, width));
   }
+  const title = account.email || null;
   const plan = account.plan ?? billingLabel(account.billing);
   const text = plan ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
   const look = plan === null ? { dim: true } : loud(color);
   const nearest = isShowingLimits && hasReply ? ordered.reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
   if (nearest !== null && heatOf(nearest.percent / 100) === 'red') {
     const warning = `▲ ${limitLabel(nearest.kind)} ${Math.round(nearest.percent)}%`;
-    if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color);
+    if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color, undefined, title);
     const isAlone = text === '' || width < NARROW - 4;
-    return card('account', [run(warning, loud('red')), ...(isAlone ? [] : [dim(SEPARATOR), run(text, look)])], rows, width, color);
+    return card('account', [run(warning, loud('red')), ...(isAlone ? [] : [dim(SEPARATOR), run(text, look)])], rows, width, color, undefined, title);
   }
-  return card('account', account.isStale ? staleHead('account', text, width, look) : [run(text, look)], rows, width, color);
+  return card('account', account.isStale ? staleHead('account', text, width, look) : [run(text, look)], rows, width, color, undefined, title);
 }
 
 // ---- Context ----
@@ -849,11 +860,47 @@ const CHANGE_PARTS = {
   untracked: n => [run('? ', loud('gray')), run(`${n} untracked`, tone('gray'))],
 };
 
+// How far the branch stands from its upstream (D2): ahead and behind, the
+// numbers above 0, or up to date; without git's answer, what no remote holds.
+function trackParts(repo) {
+  const unpublished = repo.unpublished > 0 ? [run(`↑${repo.unpublished} `, loud('green')), run('unpublished')] : [dim('nothing unpublished')];
+  const track = repo.track ?? null;
+  if (repo.branch === null) return [];
+  if (track === null) return [unpublished];
+  if (track.upstream === null) return [unpublished, [dim('no upstream')]];
+  if (track.isGone) return [[run('▲ ', loud('yellow')), run('upstream gone', tone('yellow'))], unpublished];
+  const parts = [];
+  if (track.ahead > 0) parts.push([run(`↑${track.ahead} `, loud('green')), run('ahead')]);
+  if (track.behind > 0) parts.push([run(`↓${track.behind} `, loud('yellow')), run('behind')]);
+  return parts.length > 0 ? parts : [[run('✓ ', tone('green')), run('up to date')]];
+}
+
+// "2h", "just now" under a minute.
+const agoText = ms => (ms < 60_000 ? 'just now' : `${ageOf(ms)} ago`);
+
+// The last fetch (D4, D5): its age, or fetching…, and under the rows a failure
+// since the last good one: this session's with git's words on two rows at most,
+// another's with where it came from. Only for a branch with an upstream.
+function fetchParts(repo, now, width) {
+  const fetch = repo.fetch ?? null;
+  if (fetch === null || repo.branch === null || !repo.track?.upstream) return { age: [], failure: [] };
+  const age = text => [[dim('◷ '), dim(text)]];
+  if (fetch.isRunning) return { age: age('fetching…'), failure: [] };
+  const good = age(fetch.goodAt === null ? 'never fetched' : `fetched ${agoText(now - fetch.goodAt)}`);
+  if (fetch.failedAt === null) return { age: good, failure: [] };
+  const when = agoText(now - fetch.failedAt);
+  if (!fetch.own) return { age: [], failure: [[run('× ', loud('red')), run(`last fetch failed ${when}`, tone('red'))], [dim('  in another session or a terminal')]] };
+  const words = wrap(withoutControls(fetch.own.words), width - 2);
+  const said = [words[0], ...(words.length > 1 ? [cutText(words.slice(1).join(' '), width - 2)] : [])].filter(Boolean);
+  return { age: good, failure: [[run('× ', loud('red')), run(`fetch failed ${when}`, tone('red'))], ...said.map(text => [run('  '), dim(text)])] };
+}
+
 /**
- * The Repo card (C8): the name, the branch and what is unpublished, the
- * changes by state. `state` is repoFrom's; `failed` keeps the reading, stale.
+ * The Repo card (C8, D1C-D1H): the name, the branch and how far it stands from
+ * its upstream, the changes by state and the last fetch. `state` is repoFrom's;
+ * `failed` keeps the reading, stale.
  */
-export function repoCard({ repo, failed, state }, width) {
+export function repoCard({ repo, failed, state, now = 0 }, width) {
   if (state === 'none' || repo === null) return card('repo', 'none', [[dim('Not a git repository.')]], width);
   const name = [run('⬢ ', tone('blue')), run(repo.name, { bold: true })];
   if (state === 'untrusted') return card('repo', 'not read', [name, ...wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)])], width);
@@ -862,15 +909,14 @@ export function repoCard({ repo, failed, state }, width) {
     repo.branch !== null
       ? [run('▸ ', tone('green')), run(repo.branch, tone('cyan'))]
       : [dim('◇ detached '), ...(repo.revision ? [run(`@${repo.revision.slice(0, 7)}`, tone('cyan'))] : [])];
-  const unpublished = repo.unpublished > 0 ? [[run(`↑${repo.unpublished} `, loud('green')), run('unpublished')]] : repo.branch !== null ? [[dim('nothing unpublished')]] : [];
+  const track = trackParts(repo);
   const changes = CHANGE_STATES.filter(key => repo.counts[key] > 0).map(key => CHANGE_PARTS[key](repo.counts[key]));
+  const { age, failure } = fetchParts(repo, now, width);
+  const below = [...(changes.length > 0 ? changes : [[run('✓ no changes', tone('green'))]]), ...age];
   const rows = [name];
-  if (runsWidth(where) > width) rows.push(where, ...(unpublished.length + changes.length > 0 ? wrapParts([...unpublished, ...changes], width) : []));
-  else {
-    rows.push(...wrapParts([where, ...unpublished], width));
-    if (changes.length > 0) rows.push(...wrapParts(changes, width));
-  }
-  if (changes.length === 0) rows.push([run('✓ no changes', tone('green'))]);
+  if (runsWidth(where) > width) rows.push(where, ...wrapParts([...track, ...below], width));
+  else rows.push(...wrapParts([where, ...track], width), ...wrapParts(below, width));
+  rows.push(...failure);
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);

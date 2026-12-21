@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-20-2304-handoff-in-time/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-21-0827-small-cockpit-fixes/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
-import { repoFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
@@ -93,7 +93,9 @@ function merged(pairs) {
 const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run)));
 
 function assertCard(card, mock, label) {
+  assert.equal(card.key, mock.key, `${label}: key`);
   assert.equal(card.title, mock.title, `${label}: title`);
+  assert.equal(card.titleColor, mock.titleColor, `${label} ${mock.title}: title colour`);
   assert.equal(card.color, mock.color, `${label} ${mock.title}: frame colour`);
   assert.equal(card.icon, mock.icon, `${label} ${mock.title}: icon`);
   assert.deepEqual(drawn(card.headline), merged(mock.head), `${label} ${mock.title}: headline`);
@@ -139,9 +141,11 @@ const plans = (text, width, over = {}) => plansCard({ plan: parsePlan(text), pat
 const SESSION_REPO = { root: 'C:/src/orders', remote: 'https://github.com/acme/orders.git', internal: false, name: null };
 const detect = over => ({ vcs: 'git', root: 'C:/src/orders', mainRoot: null, revision: 'a1b2c3d4e5f60718', branch: 'feat/export-csv', defaultBranch: 'main', remote: SESSION_REPO.remote, ...over });
 const changes = counts => Object.entries(counts).flatMap(([state, n]) => Array.from({ length: n }, (_, i) => ({ path: `${state}-${i}`, state })));
-const DIRTY = repoFrom(SESSION_REPO, detect(), { changes: changes({ modified: 2, added: 1, untracked: 1 }), unpublished: 3 });
-const repo = (width, reading = DIRTY, failed = false) => repoCard({ ...reading, failed }, width);
-const CLEAN = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: [], unpublished: 0 });
+const MINUTE = 60_000;
+const fetched = (goodAt, over = {}) => ({ goodAt, failedAt: null, isRunning: false, ...over });
+const DIRTY = repoFrom(SESSION_REPO, detect(), { changes: changes({ modified: 2, added: 1, untracked: 1 }), unpublished: 3 }, trackFrom('origin/feat/export-csv\tahead 3, behind 5\n'), fetched(NOW - 120 * MINUTE));
+const repo = (width, reading = DIRTY, failed = false) => repoCard({ ...reading, failed, now: NOW }, width);
+const CLEAN = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: [], unpublished: 0 }, trackFrom('origin/main\t\n'), fetched(NOW - 4 * MINUTE));
 
 const due = (text, over = {}) => dueWords({ plan: text === null ? null : parsePlan(text), ...over });
 const hand = (words, hasButton = false) => ({ hand: { words, hasButton } });
@@ -253,7 +257,7 @@ test('C9: collapsed cards keep their title and headline', () => {
 const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
   changes: changes({ modified: 128, untracked: 4 }),
   unpublished: 12,
-});
+}, trackFrom('origin/feature/a-very-long-branch-name-for-the-importer-rework\tahead 12, behind 1043\n'), fetched(NOW - 12 * MINUTE));
 
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
@@ -278,11 +282,12 @@ test('C11: plans left in docs/plans are named', () => {
 
 const H = 3_600_000;
 const DAY = 24 * H;
-/** The Account card of the B states: the model alone, no email, with limits as [kind, percent, time left]. */
-const limitsAt = (width, ...limits) => {
-  const card = accountCard({ account: ACCOUNT, engine: { model: 'claude-opus-5-5', effort: null }, remote: null, limits: limits.map(([kind, percent, left]) => ({ kind, percent, resetsAt: NOW + left })), hasReply: true, now: NOW, showLimits: true }, width);
-  // The mockups leave out the email, Remote Control and the folder.
-  return { ...card, rows: card.rows.filter(row => !/dev@example|remote|⌂/.test(text(row))) };
+/** The Account card of the B states: the model alone, with limits as [kind, percent, time left]. */
+const limitsAt = (width, ...limits) => limitsOf(ACCOUNT, width, ...limits);
+const limitsOf = (who, width, ...limits) => {
+  const card = accountCard({ account: who, engine: { model: 'claude-opus-5-5', effort: null }, remote: null, limits: limits.map(([kind, percent, left]) => ({ kind, percent, resetsAt: NOW + left })), hasReply: true, now: NOW, showLimits: true }, width);
+  // The mockups leave out Remote Control and the folder.
+  return { ...card, rows: card.rows.filter(row => !/remote|⌂/.test(text(row))) };
 };
 
 test('B1: usage limits at each step, the whole filled part in one colour', () => {
@@ -333,6 +338,93 @@ test('the headline of Account warns only for limits it shows, in its own words w
   assert.equal(head({ account: { ...ACCOUNT, plan: null, billing: null } }), '▲ spend 90%');
   assert.equal(head({ account: { ...ACCOUNT, isStale: true } }), 'stale · ▲ spend 90%');
   assert.equal(head({}, 36), '▲ spend 90%');
+});
+
+// ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
+
+const LONG_EMAIL = 'a.very.long.address.for.the.worst.case@example-company.com';
+const REMOTE_OFF = { clients: [], setting: 'false' };
+
+test('D1A: Account at the start: the effort the settings keep, the email as the title, remote off', () => {
+  assertState('D1A', width => ({ cards: [account(width, { remote: REMOTE_OFF, showLimits: false }), account(width)] }));
+});
+
+test('D1B: no effort kept for the model, then the request\'s; an effort as a number', () => {
+  const haiku = effort => ({ engine: { model: 'claude-haiku-5-5', effort }, hasReply: false });
+  assertState('D1B', width => ({ cards: [account(width, haiku(null)), account(width, haiku('medium')), account(width, { engine: { ...ENGINE, effort: 42 }, hasReply: false })] }));
+});
+
+test('Account: remote on with a device attached or the setting on, off otherwise; no device is named', () => {
+  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /remote/.test(text(row))));
+  for (const remote of [REMOTE_ON, { clients: [{ surface: 'mobile' }], setting: 'false' }, { clients: [{ surface: 'desktop' }, { surface: 'vscode' }], setting: null }]) {
+    assert.match(remoteRow(remote), /^◉ remote on {2}⌂/, JSON.stringify(remote));
+  }
+  for (const remote of [REMOTE_OFF, { clients: [], setting: null }, null]) assert.match(remoteRow(remote), /^◎ remote off {2}⌂/, JSON.stringify(remote));
+  const on = account(52).rows.find(row => /remote/.test(text(row)));
+  assert.deepEqual(on.slice(0, 2).map(classOf), ['green bold', 'green']);
+});
+
+test('Account: the title is the email, cut at its end beside a whole headline, never under 10 cells; Account without a login', () => {
+  const titled = (who, width, over = {}) => account(width, { account: accountFrom({ oauthAccount: { emailAddress: who, planDisplayName: 'Claude Max' } }, '', HOME), ...over });
+  assert.equal(titled('dev@example.com', 52).title, 'dev@example.com');
+  assert.equal(titled('dev@example.com', 52).titleColor, '', 'in the ink');
+  assert.equal(account(52, { account: accountFrom({ numStartups: 1 }, '', HOME) }).title, 'Account');
+  for (const width of [52, 36]) {
+    const card = titled(LONG_EMAIL, width);
+    assert.ok(card.title.endsWith('…'));
+    assert.ok(LONG_EMAIL.startsWith(card.title.slice(0, -1)));
+    assert.equal(cellWidth(`▾ ◉ ${card.title} ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
+  }
+  const red = titled(LONG_EMAIL, 36, { limits: [{ kind: 'seven_day', percent: 99, resetsAt: NOW + DAY }, { kind: 'spend_limit', percent: 99, resetsAt: null }] });
+  assert.ok(cellWidth(red.title) >= 10);
+  assert.equal(titled('x\u001b[31m@y.z', 52).title, 'x@y.z', 'cleaned like every other run');
+});
+
+test('D1G: the email beside the widest headlines', () => {
+  const who = accountFrom({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
+  assertState('D1G', width => ({ cards: [limitsOf(who, width, ['seven_day', 96, 421_200_000]), account(width, { account: { ...who, isStale: true } })] }));
+});
+
+const onMain = (track, fetch, over = {}) => repoFrom(SESSION_REPO, detect({ branch: 'main', ...over }), { changes: [], unpublished: 0 }, track === null ? null : trackFrom(track), fetch);
+const BEHIND_2 = 'origin/main\tbehind 2\n';
+
+test('D1C: ahead and behind, and the worst case', () => {
+  assertState('D1C', width => ({ cards: [repo(width), repo(width, LONG_BRANCH)] }));
+});
+
+test('D1D: no upstream, a gone one, never fetched', () => {
+  const local = repoFrom(SESSION_REPO, detect({ branch: 'spike/csv-dates' }), { changes: [], unpublished: 3 }, trackFrom('\t\n'), fetched(NOW - DAY));
+  const gone = repoFrom(SESSION_REPO, detect({ branch: 'feat/old-export' }), { changes: [], unpublished: 0 }, trackFrom('origin/feat/old-export\tgone\n'), fetched(NOW - DAY));
+  assertState('D1D', width => ({ cards: [repo(width, local), repo(width, gone), repo(width, onMain(BEHIND_2, fetched(null)))] }));
+});
+
+test("D1E: a fetch failed here with git's words, elsewhere without; git cannot run", () => {
+  const own = (ago, words) => fetched(NOW - 180 * MINUTE, { failedAt: NOW - ago, own: { at: NOW - ago, words } });
+  assertState('D1E', width => ({
+    cards: [
+      repo(width, onMain(BEHIND_2, own(4 * MINUTE, "could not read Username for 'https://git.example-company.com': terminal prompts disabled"))),
+      repo(width, onMain(BEHIND_2, own(4 * MINUTE, 'ssh: connect to host git.example-company.com port 22: Connection refused'))),
+      repo(width, onMain(BEHIND_2, own(MINUTE, 'no answer in 60 s'))),
+      repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { failedAt: NOW - 4 * MINUTE }))),
+      repo(width, onMain(null, fetched(NOW - 180 * MINUTE))),
+    ],
+  }));
+});
+
+test('D1H: a fetch in flight, then done', () => {
+  assertState('D1H', width => ({ cards: [repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { isRunning: true }))), repo(width, onMain(BEHIND_2, fetched(NOW - 20_000)))] }));
+});
+
+test('Repo: the fetch age reads in whole units, and a failure under a minute old is just now', () => {
+  const age = goodAt => text(repo(52, onMain(BEHIND_2, fetched(goodAt))).rows.at(-1));
+  assert.deepEqual([NOW - 59_999, NOW - MINUTE, NOW - 119 * MINUTE, NOW - 2 * DAY - 5 * H].map(age), ['✓ no changes  ◷ fetched just now', '✓ no changes  ◷ fetched 1m ago', '✓ no changes  ◷ fetched 1h ago', '✓ no changes  ◷ fetched 2d ago']);
+  const failed = repo(52, onMain(BEHIND_2, fetched(NOW - H, { failedAt: NOW - 5000, own: { at: NOW - 5000, words: 'x' } })));
+  assert.ok(failed.rows.some(row => text(row) === '× fetch failed just now'));
+  const gone = repoFrom(SESSION_REPO, detect({ branch: 'feat/old-export' }), { changes: [], unpublished: 2 }, trackFrom('origin/feat/old-export\tgone\n'), fetched(NOW - H));
+  assert.equal(text(repo(52, gone).rows[1]), '▸ feat/old-export  ▲ upstream gone  ↑2 unpublished');
+  assert.equal(text(repo(52, onMain('\t\n', null)).rows[1]), '▸ main  nothing unpublished  no upstream');
+  assert.equal(text(repo(52, onMain('origin/main\tahead 4\n', null)).rows[1]), '▸ main  ↑4 ahead', 'only the numbers above 0');
+  assert.equal(text(repo(52, onMain('origin/main\tahead 4\n', null)).rows.at(-1)), '✓ no changes', 'no fetch reading: no age');
 });
 
 // ---- Plans open, closed and building (P1-P5, V1) ----
