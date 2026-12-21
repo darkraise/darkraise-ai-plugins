@@ -24,10 +24,10 @@
 
 ## Phases
 
-<the build ends a phase's heading with `(building from …)`, the head commit, when its work starts, and with `(done)` instead in the commit that finishes it>
+<the build ends a phase's heading with `(building from …)`, the head commit, when its work starts, and with `(done)` instead in the commit that finishes it. The KB are the size of the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens>
 
 ### Phase 1: <name>
-Delivers: asked <n>, … · Changes: <files or areas>
+Delivers: asked <n>, … · Changes: <files or areas> · about <n> KB to read
 - <step>
 - Check: `<the short command or screenshot that ends the phase>`
 - Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written

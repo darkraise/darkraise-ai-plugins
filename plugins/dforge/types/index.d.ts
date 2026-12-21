@@ -79,6 +79,8 @@ export type CockpitAsk = {
   ways: { here: boolean; fresh: true } | null
   /** Why that run stopped, how many sessions it had, and the choices it took. */
   kind: CockpitRunStop | null
+  /** Which progress stop it was; absent for any other. */
+  why?: CockpitRun['why']
   /** The session that held it: the answer is for that run alone; null for a first start. */
   owner: string | null
   sessions: number
@@ -213,10 +215,35 @@ export type CockpitRepo = {
  * transcript: whether the reminder was told since the context was last at or
  * under the budget, and the budget last noted (null: none, read as half).
  */
-export type CockpitHandoff = { told: boolean; noted: number | null }
+export type CockpitHandoff = {
+  told: boolean
+  noted: number | null
+  /** The second line was told: a build was to stop inside its phase (plan 2026-12-20-2304-handoff-in-time, D4). */
+  cut?: true
+  /** The plan this session is on, by its path from the checkout's root (D2). */
+  plan?: string
+  /** The piece of work this conversation wrote in last, or was started on: its folder in work/, or its plan in plans/ (D10). */
+  piece?: string
+  /** The phase of that plan in hand, and the context it was last counted at: what it takes is counted from there; null until a reading (D1). */
+  phase?: { n: number; from: number | null }
+  /** With no phase of that plan in hand since one ended here: the context at that end. What is read from there on is the next phase's (D1). */
+  idle?: number
+  /** This conversation runs Verify of that plan: it has read dforge:verifying. */
+  verify?: true
+}
+
+/** What the first rows of Context say of a hand-off (D6). */
+export type CockpitHand = {
+  /** What the session has to do past the budget; null under it. */
+  words: string | null
+  /** Hand off was pressed: the session writes its note, or the note is checked. */
+  isWriting: boolean
+  /** What that note lacked; null for nothing. */
+  lacks: string | null
+}
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
 
 /** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
@@ -255,8 +282,18 @@ export type CockpitRun = {
   still?: number
   /** Hand-offs since every phase was built, without the report (D5). */
   after?: number
-  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5). */
-  why?: 'still' | 'verify'
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). */
+  why?: 'still' | 'verify' | 'idle' | 'cuts'
+  /** The phase that a stop of `cuts` names. */
+  phase?: number
+  /** The session was told what its note lacks (D8). */
+  mended?: boolean
+  /** Hand-offs inside a phase in a row that brought neither a commit nor a file. */
+  idle?: number
+  /** How many sessions were stopped inside one phase. */
+  cuts?: { phase: number; n: number }
+  /** The last session stopped inside this phase, null for Verify, and left these uncommitted: the run's, and those whose nobody knows. */
+  cutFiles?: { phase: number | null; ours: string[]; unknown: string[] }
   /** A stop the cockpit carries on by itself: a usage limit's reset waited for, a full context renewed (D6, D7, D8). */
   auto?: true
   /** When an auto stop was made: only the owner's acts and a new stop change it, never a wait's stamp (D6). */
@@ -326,6 +363,7 @@ declare module 'claude-code' {
       theme: string | null
       version: string | null
       handoff: CockpitHandoff
+      hand: CockpitHand
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>

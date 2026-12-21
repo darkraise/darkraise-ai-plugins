@@ -17,28 +17,28 @@ description: Use when starting, building, accepting, closing or merging any piec
 
 Also: dforge:debugging for a bug, a failing test or a surprise;
 dforge:game-development-studio for work on a game that touches its assets,
-pictures or frame time; dforge:handoff when a session ends before the work is done, when one starts
-from a handoff note, and when one takes up a phase that another left half
-built.
+pictures or frame time; dforge:handoff to end a session before the work is done,
+to start from a handoff note, or to take up a phase that another left half built.
 
-Before you plan or talk an idea through, look for its design: the `**Status:**`
-lines of `docs/dforge/work/*/design.md`, not or partly planned.
+Before you plan or talk an idea through, look for its design: a
+`docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned.
 
 A small, obvious change (a couple of files, no open decision, no risk) needs no
 plan: build it under the rules, then run the project's tests and check the
-result yourself. If it had a design, set its status (dforge:brainstorming).
+result. If it had a design, set its status (dforge:brainstorming).
 
 ## Rules for the build
 
-Nothing checks these while you build; the Verify step does.
-
-- **Build a plan where it lives.** Before the first change take
-  [work-folder.md](work-folder.md), "Before you build": the plan's `**Branch:**`
-  line says where it is built, and a checkout takes one build at a time.
-- **Mark the phase you start.** End its heading in the plan with
+- **Build a plan where it lives.** Its `**Branch:**` line says where. When it
+  names this branch, build. Else, before the first change, take
+  [work-folder.md](work-folder.md), "Before you build": a checkout takes one build
+  at a time.
+- **Read a big file in the parts you need**, and not again what is already in the
+  conversation: reading fills most of a session.
+- **Mark the phase you start**, before you read for it: end its heading with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
-  committed by itself. Uncommitted changes in the checkout at that moment are
-  the owner's: name them in the plan's Log as `Owner's files: <paths>`.
+  committed by itself. Uncommitted changes at that moment are the owner's:
+  name them in the plan's Log as `Owner's files: <paths>`.
 - **Phases in parallel.** On Claude Code a group `in parallel` is built in
   order, phase by phase, and the plan's Log says so; elsewhere as
   [parallel.md](parallel.md) says: an agent a phase, each in its own worktree,
@@ -52,29 +52,27 @@ Nothing checks these while you build; the Verify step does.
 - **The project's rules.** Follow its `CLAUDE.md`, `AGENTS.md` and the docs the
   plan names.
 - **Short checks, each once.** Each phase ends with the check the plan gives
-  it: a build, a targeted test, a screenshot of the screen it changed. It takes
-  at most about a minute and runs only what the change can reach. A longer one
-  belongs to the plan's Gates, which Verify runs once. The next phase starts
-  once the check has passed and the phase is committed. A check that passed is
-  not run again until something it covers changes. After a fix, run the failing
-  test first, then the check once.
+  it: a build, a targeted test, a screenshot. It takes at most about a minute and
+  runs only what the change can reach. A longer one belongs to the plan's Gates,
+  which Verify runs once. The next phase starts once the check has passed and the
+  phase is committed. A passed check is not run again until something it covers
+  changes. After a fix, run the failing test first, then the check once.
 - **Nobody waits for a long command.** One that can pass a minute (a gate, an
   install, a CI run) starts in the background, and you go on with work that
   does not touch the files it reads. Give it a description of a few words: the
-  cockpit shows that. Never poll or sleep: the host wakes you
-  when it ends. Where the host does not, and in a subagent, which nothing
-  wakes, run it in the foreground with a time limit. And in every session, not
-  only in a build, a command in the background has an end. One that can hang (a
-  CI watch, a deploy, anything that waits for something else) carries a limit of
-  45 minutes in the command itself, since the tool's own does not hold there:
-  `timeout 45m gh run watch …`, in PowerShell a job and
+  cockpit shows that. Never poll or sleep: the host wakes you when it ends. Where
+  the host does not, and in a subagent, which nothing wakes, run it in the
+  foreground with a time limit. And in every session, not only in a build, a
+  command in the background has an end. One that can hang (a CI watch, a deploy)
+  carries a limit of 45 minutes in the command itself, since the tool's own does
+  not hold there: `timeout 45m gh run watch …`, in PowerShell a job and
   `Wait-Job -Timeout 2700`, and on macOS, which has perl and no `timeout`,
   [work-folder.md](work-folder.md)'s `perl` line. When it runs out, look, and
-  start it again twice at most, then tell the owner what hangs. A long job that a limit would throw away
-  gets none, and neither does a server. The reason: on Claude Code an hour's
-  silence costs the session its prompt cache.
+  start it again twice at most, then tell the owner what hangs. A long job that a
+  limit would throw away gets none, and neither does a server. The reason: on
+  Claude Code an hour's silence costs the session its prompt cache.
 - **Decide what the plan left open.** Note each decision in the plan's `## Log`
-  in one line with its reason. A change to an asked item, an acceptance line or
+  in a line with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
   dforge:handoff's auto-run.md says).
 - **`Try it` phases** stop as [try-it.md](try-it.md) says.
@@ -83,9 +81,9 @@ Nothing checks these while you build; the Verify step does.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
-  stop — none in a Codex auto run (dforge:handoff's codex-run.md). The next
-  fresh session resumes from the note; do not lean on the host's compaction to
-  carry a long build.
+  stop — none in a Codex auto run (dforge:handoff's codex-run.md). Inside a phase
+  only when the cockpit says that the context is far past it. Do not lean on the
+  host's compaction.
 
 ## Closing a plan
 

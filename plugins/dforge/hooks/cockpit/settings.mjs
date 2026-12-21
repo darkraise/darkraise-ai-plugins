@@ -53,3 +53,20 @@ export function effectiveBudget(budget, compactPct) {
   const under = Math.ceil(compactPct / BUDGET.step) * BUDGET.step - BUDGET.step;
   return Math.max(BUDGET.least, Math.min(budget, under));
 }
+
+/** How far past the budget a build stops inside its phase, in percent of the window (plan 2026-12-20-2304-handoff-in-time, D4). */
+const SECOND = 10;
+/** From here on a full context has its own rule. */
+const NEARLY_FULL = 95;
+
+/**
+ * The two lines, in percent of the window: the budget in force, where a
+ * session is told to hand off, and the one where a build stops inside its
+ * phase; null where auto-compaction comes first, or the window is all but full.
+ */
+export function handoffLines(budget, compactPct) {
+  const first = effectiveBudget(budget, compactPct);
+  const second = first + SECOND;
+  const isCompacted = typeof compactPct === 'number' && Number.isFinite(compactPct) && compactPct <= second;
+  return { first, second: second >= NEARLY_FULL || isCompacted ? null : second };
+}
