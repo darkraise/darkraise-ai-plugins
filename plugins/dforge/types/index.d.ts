@@ -113,6 +113,8 @@ export type CockpitOptions = {
   collapsed: CockpitCard[]
   /** The handoff budget, percent of the context window: 20–90 in steps of 5. */
   budget: number
+  /** Whether the cockpit fetches the branch's remote by itself, every 15 minutes (part D1, D5). */
+  fetch: boolean
 }
 
 export type CockpitShown = {
@@ -193,7 +195,7 @@ export type CockpitAccount = {
   isStale?: boolean
 }
 
-export type CockpitEngine = { model: string | null; effort: string | null }
+export type CockpitEngine = { model: string | null; effort: string | number | null }
 
 export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
 
@@ -204,6 +206,10 @@ export type CockpitRepo = {
     revision?: string | null
     unpublished?: number
     counts?: Record<'conflict' | 'modified' | 'added' | 'deleted' | 'untracked', number>
+    /** How far the branch stands from its upstream, by git (part D1, D2); null when git was not run or failed. */
+    track?: { upstream: string | null; ahead: number; behind: number; isGone: boolean } | null
+    /** The last fetch, from the FETCH_HEAD files (D4, D5); null when not read. */
+    fetch?: { goodAt: number | null; failedAt: number | null; isRunning: boolean; own?: { at: number; words: string } } | null
   } | null
   state: 'reading' | 'none' | 'untrusted' | null
   /** The last read failed: the reading is the one before, drawn stale. */
