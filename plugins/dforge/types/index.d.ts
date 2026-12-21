@@ -343,6 +343,18 @@ export type CockpitAway = {
   isTold: boolean
 }
 
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. */
+export type CockpitWorktree = {
+  path: string
+  view:
+    | { kind: 'run'; record: CockpitRun; id: string; now: number }
+    | { kind: 'session'; id: string }
+    | { kind: 'none'; said?: string | null }
+    | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
+    | null
+  said: string | null
+}
+
 declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
@@ -376,6 +388,7 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      worktree: CockpitWorktree | null
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */

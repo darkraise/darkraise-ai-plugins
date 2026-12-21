@@ -1,8 +1,8 @@
 # Built in the background
 
 On `Background` (§5) a background session builds the plan in its own worktree,
-as an auto run to the report. The owner starts it with the cockpit's line; this
-session starts nothing.
+as an auto run to the report. The cockpit starts it when the turn that made the
+worktree ends, and tells you what to say; this session starts nothing.
 
 In the dialog `Background` has the description that the cockpit's line under
 dforge:planning gives, word for word: any other is sent back.
@@ -14,8 +14,9 @@ dforge:planning gives, word for word: any other is sent back.
    waits for and where its report will be, and end there.
 2. **The worktree.** Take [worktree.md](worktree.md)'s "Make it", steps 1-4, as
    for `New worktree`.
-3. **The message.** Say that the plan is built in the background once the line
-   runs, then:
+3. **The message.** End that turn with one line that the worktree is made. The
+   message comes after the cockpit's words: say that the plan is built in the
+   background, then:
    - the profile, when the cockpit names one: the lines start that profile's
      `claude`; a plain `claude` may start another, and the run with it:
      `claude agents`, `claude attach` and `claude stop` too need that profile,
@@ -31,8 +32,8 @@ dforge:planning gives, word for word: any other is sent back.
    - for a design's part, each roadmap part with no plan whose `Depends on`
      parts all have reports, read as step 1 says, as `Plan <the design's path>
      part <n> with dforge:planning.`
-4. **The cockpit's line, last.** Alone in backticks, the last line of the
-   message; with a profile its two lines, bash, then PowerShell, each alone, the
+4. **The cockpit's line, last.** Only when its words give it: alone in
+   backticks, the last line of the message; with a profile its two lines, bash, then PowerShell, each alone, the
    last two.
 
 Nothing more is asked: the background session asks nothing, and its run stops

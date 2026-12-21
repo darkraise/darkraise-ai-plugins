@@ -86,7 +86,7 @@ export const BACKGROUND_WHY: string
 /** The cockpit's line under dforge:planning (plan 2026-12-20-1946-cockpit-bugs, D9). */
 export const PLANNING_LINE: string
 export function backgroundPick(input: unknown, result: unknown): string | null
-export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }): string
+export function backgroundWords(given: { mainRoot: string; plan: string; mode: string | undefined; profile: string | null }, said?: string): string
 export function runPlanOf(args: string | undefined): string | null | undefined
 /** A plan's path from its checkout's root, and the folder of another checkout than `root`'s; null when it is no plan's (D10). */
 export function planAt(path: string, root: string): { plan: string; folder: string | null } | null

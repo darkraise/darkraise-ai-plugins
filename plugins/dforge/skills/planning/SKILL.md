@@ -85,7 +85,7 @@ checkout's `Where` also offers `Background`, first for a design's part, with
 uncommitted changes or another plan in the way; on it take
 [background.md](background.md). On `Not now` nothing starts.
 On `New worktree` take the steps of [worktree.md](worktree.md), "Make it", and
-ask nothing more: the session opened there asks.
+ask nothing more: the session there asks.
 
 On `This checkout`, in a linked worktree and outside Git, ask header `Build`,
 the question `How should <the plan's path> be built?` and no other word, and

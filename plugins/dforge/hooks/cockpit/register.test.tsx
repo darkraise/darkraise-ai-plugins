@@ -49,6 +49,12 @@ type World = {
   /** How a `git fetch` ends; null: it writes FETCH_HEAD and succeeds (D5). */
   onFetch: ((e: any) => unknown) | null
   fetches: { argv: string[]; cwd: string; env: Record<string, string>; timeoutMs: number }[]
+  /** What claude agents --json lists; each claude --bg call and its answer; each EnterWorktree's path and its answer (plan 2026-12-21-2012-worktrees). */
+  agentsList: unknown[]
+  bgCalls: { argv: string[]; cwd: string; env: Record<string, string>; timeoutMs: number | undefined }[]
+  bgAnswer: { exitCode: number | null; stdout: string; stderr: string }
+  enters: string[]
+  enterAnswer: unknown
   stored: Record<string, unknown>
   sessionId: string
   /** When the session began. */
@@ -309,6 +315,11 @@ function world(on: any, given: Given = {}): World {
     fetchedAt: NOW - 2 * 3_600_000,
     onFetch: null,
     fetches: [],
+    agentsList: [],
+    bgCalls: [],
+    bgAnswer: { exitCode: 0, stdout: 'backgrounded · 5f3a9c1e · 2026-12-10-export-csv\n  claude attach 5f3a9c1e', stderr: 'Starting background service…' },
+    enters: [],
+    enterAnswer: { result: 'Entered the worktree' },
     untracked: null,
     holdRead: null,
     storeGets: 0,
@@ -577,7 +588,16 @@ function world(on: any, given: Given = {}): World {
       const stdout = w.isGerman && !isC ? w.git.replace(/ahead (\d+)/, '$1 voraus').replace(/behind (\d+)/, '$1 hinterher').replace(/\tgone/, '\tentfernt') : w.git
       return { value: { exitCode: 0, stdout, stderr: '' } }
     }
+    if (e.argv[0] === 'claude' && e.argv[1] === 'agents') return { value: { exitCode: 0, stdout: JSON.stringify(w.agentsList), stderr: '' } }
+    if (e.argv[0] === 'claude' && e.argv[1] === '--bg') {
+      w.bgCalls.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
+      return { value: w.bgAnswer }
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
+  })
+  on('tool.run', { tool: 'EnterWorktree' }, (_: unknown, e: any) => {
+    w.enters.push(norm(e.path))
+    return w.enterAnswer
   })
   const locks = (value: unknown, isRead: boolean) => {
     if (w.failStore === null) w.isStoreDown = false
@@ -6378,7 +6398,7 @@ const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
 const WHERE = `Where should ${D1} be built?`
 const PLACES = ['This checkout', 'New worktree', 'Background']
 const WHERE_ASKED = { question: WHERE, header: 'Where', multiSelect: false, options: PLACES.map(optionOf) }
-const ELSEWHERE_SAID = "dforge: nothing starts in this session for a new worktree: make it as dforge:planning's worktree.md says, and give the owner the line to start there. End the turn once the line is given."
+const ELSEWHERE_SAID = "dforge: nothing starts in this session for a new worktree yet: make it as dforge:planning's worktree.md says, steps 1-4, then end the turn with one line that it is made. When the turn ends the cockpit moves this session into it and tells you what comes next; give no line to paste."
 /** The model asks Build and Where together, and asks again as it is until the third dialog passes (F23): what the mod answers each call with. */
 async function picksWhere($: any, w: World, label: string, where: string): Promise<any[]> {
   const questions = [{ question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(one => ({ label: one, description: 'x' })) }, WHERE_ASKED]
@@ -6503,20 +6523,24 @@ test('worktree: Where first: New session picked in a session opened in the workt
 // Plan 2026-12-19-1336-parallel-bg-sessions: Background, a third answer to Where (D1-D4), and /dforge:cockpit run <plan> (D5, D7).
 const BG_PIECE = '2026-12-10-export-csv'
 const BG_REST = (mode: string) => `--bg --name '${BG_PIECE}' --permission-mode ${mode} '/dforge:cockpit run /repo/.claude/worktrees/${BG_PIECE}/${D1}'`
-const BG_HEAD = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end your message with"
+const BG_HEAD = "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end the turn with one line that it is made."
+// What the model reads after a Background pick: the cockpit starts the session at the turn's end (plan 2026-12-21-2012-worktrees, D1).
+const BG_CONTEXT = `${BG_HEAD} When the turn ends the cockpit starts the plan's background session there and tells you what to say; give no line to paste.`
+// The words a start that failed leads the line with.
+const BG_FAILED = (why: string) => `dforge: the background session did not start: ${why}. Give the owner the line that starts it: end your message with`
 // The kit may hand a Windows folder: the line is compared without its drive letter.
 const undriven = (said: unknown) => String(said).replace(/(cd '|run )[A-Za-z]:\//g, '$1/')
 const BG_PLACES = ['Background (Recommended)', 'This checkout', 'New worktree']
 
-test('background: Where and run <plan> — a Background pick sets no wish and gives the model the line, in this session\'s mode', async ($, on) => {
+test('background: Where and run <plan> — a Background pick sets no wish and has the model make the worktree; with none made the Stop starts nothing', async ($, on) => {
   const w = await runSession($, on)
-  const modes: [string, string][] = [['bypassPermissions', 'bypassPermissions'], ['acceptEdits', 'acceptEdits'], ['auto', 'auto'], ['default', 'manual'], ['plan', 'manual'], ['dontAsk', 'manual']]
-  for (const [mode, as] of modes) {
+  for (const mode of ['bypassPermissions', 'acceptEdits', 'auto', 'default', 'plan', 'dontAsk']) {
     w.mode = mode
     const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
-    expect([mode, called.deny, (called.context ?? []).map(undriven)]).toEqual([mode, undefined, [`${BG_HEAD} this line, last and alone in backticks, and say the rest as background.md says.\ncd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST(as)}`]])
-    await turn($, w, `cd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST(as)}`)
-    expect([w.clears, w.prompts, w.logs, w.toasts, w.stored.runs ?? {}]).toEqual([0, [], [], [], {}])
+    expect([mode, called.deny, called.context ?? []]).toEqual([mode, undefined, [BG_CONTEXT]])
+    expect(await stopsWith($, [], 'Not made.')).toBe(undefined)
+    await turn($, w, 'Not made.')
+    expect([w.clears, w.prompts, w.logs, w.toasts, w.stored.runs ?? {}, w.bgCalls]).toEqual([0, [], [], [], {}, []])
   }
   // Asked with Build at the third dialog, which passes as it is: Background still starts nothing.
   w.mode = 'bypassPermissions'
@@ -6548,15 +6572,17 @@ test('background: Where and run <plan> — a design\'s part has Background first
   expect(isSentBack(sent, 'For a design\'s part "Background" comes first, the recommended one.')).toBe(true)
   await turn($, w, 'Asked again.')
   const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
-  expect([called.deny, (called.context ?? []).map(undriven)[0]?.startsWith(BG_HEAD)]).toEqual([undefined, true])
+  expect([called.deny, called.context ?? []]).toEqual([undefined, [BG_CONTEXT]])
 })
 
-test('background: Where and run <plan> — with CLAUDE_CONFIG_DIR set the words name the profile and give a line for each shell', async ($, on) => {
+test('background: Where and run <plan> — with CLAUDE_CONFIG_DIR set a start that failed names the profile and gives a line for each shell', async ($, on) => {
   const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
   w.mode = 'bypassPermissions'
-  const called = await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
-  const [said, bash, ps] = undriven(called.context?.[0]).split('\n')
-  expect(said).toBe(`${BG_HEAD} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it.`)
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  w.bgAnswer = { exitCode: 1, stdout: '', stderr: 'Starting background service…\nnot logged in' }
+  const [said, bash, ps] = undriven(await stopsWith($, [], 'Made.')).split('\n')
+  expect(said).toBe(`${BG_FAILED('not logged in')} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says, the profile too: this session's is C:/Users/me/.claude-work, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it.`)
   expect([bash, ps]).toEqual([
     `cd '/repo/.claude/worktrees/${BG_PIECE}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude ${BG_REST('bypassPermissions')}`,
     `cd '/repo/.claude/worktrees/${BG_PIECE}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe ${BG_REST('bypassPermissions')}`,
@@ -6586,7 +6612,12 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   expect(await answered($, `run ${D1}`)).toBe('Auto run not started: It is closed.')
   put(w, D1, UNMARKED)
   makesWorktree(w)
-  expect(await answered($, `run ${D1}`)).toBe(`Auto run not started: ${START_THERE}`)
+  // A plan a worktree of this main checkout builds starts its background session there (plan 2026-12-21-2012-worktrees, D1).
+  expect(undriven(await answered($, `run ${D1}`))).toBe(`Background session 5f3a9c1e started in ${WORKTREE}, in auto mode: its run shows in the Plans card; claude attach 5f3a9c1e shows it, claude stop 5f3a9c1e stops it.`)
+  w.agentsList = [{ cwd: WORKTREE, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'busy' }]
+  expect(undriven(await answered($, `run ${D1}`))).toBe(`Auto run not started: session 5f3a9c1e already stands in ${WORKTREE}.`)
+  expect(w.bgCalls.length).toBe(1)
+  w.agentsList = []
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
   expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
   await w.clock.advance(SETTLE)
@@ -10255,3 +10286,139 @@ for (const [name, key, at, given, act] of [
     await expectState($, 'terminal', key, cards => [cards[at]])
   })
 }
+
+// ---- Plan 2026-12-21-2012-worktrees, phase 2: Background and New worktree start by themselves (D1, D2, D3) ----
+
+const WT_ARGV = (mode: string) => ['claude', '--bg', '--name', '2026-12-10-export-csv', '--permission-mode', mode, `/dforge:cockpit run ${WORKTREE}/${D1}`]
+const WT_STARTED = (mode: string) => `Background session 5f3a9c1e started in ${WORKTREE}, in ${mode} mode: its run shows in the Plans card; claude attach 5f3a9c1e shows it, claude stop 5f3a9c1e stops it.`
+const bgCall = (w: World) => w.bgCalls.map(one => [one.argv.map(undriven), one.cwd, one.env, one.timeoutMs])
+
+test('worktrees: after a Background pick the Stop starts its session once, with its argv, folder, profile and 8 s, and holds with its id', async ($, on) => {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
+  w.mode = 'bypassPermissions'
+  expect((await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)).context).toEqual([BG_CONTEXT])
+  makesWorktree(w)
+  const block = await stopsWith($, [], 'The worktree is made.')
+  expect(bgCall(w)).toEqual([[WT_ARGV('bypassPermissions'), WORKTREE, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' }, 8000]])
+  expect(undriven(block)).toBe(`dforge: ${WT_STARTED('bypassPermissions')} claude attach and claude stop need this session's profile, C:/Users/me/.claude-work, set as CLAUDE_CONFIG_DIR. Tell the owner so in a few lines, and give no line to paste.`)
+  // Held once: the model's next answer ends the turn, and nothing starts again.
+  expect(await stopsWith($, [], 'Started: 5f3a9c1e.')).toBe(undefined)
+  expect(w.bgCalls.length).toBe(1)
+})
+
+test('worktrees: nothing starts with no live plan, with a session already there, or from a background session; a failed start gives the line', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'auto'
+  // Each pick is of the plan before its worktree is made; the model makes it, or not, in the same turn.
+  const pickBg = async (made: () => void) => {
+    w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + (builtNo += 1) }
+    delete w.files[`${WORKTREE}/${D1}`]
+    expect((await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)).context).toEqual([BG_CONTEXT])
+    made()
+  }
+  await pickBg(() => undefined)
+  expect(await stopsWith($, [], 'Not made.')).toBe(undefined)
+  await turn($, w, 'Not made.')
+  // The main copy names it, but its live plan is not there.
+  await pickBg(() => (w.files[`/repo/${D1}`] = { text: IN_WORKTREE(UNMARKED), mtimeMs: NOW + (builtNo += 1) }))
+  expect(await stopsWith($, [], 'Half made.')).toBe(undefined)
+  await turn($, w, 'Half made.')
+  w.agentsList = [{ cwd: `${WORKTREE}/src`, kind: 'interactive', sessionId: '1a2b3c4d-0000', status: 'idle' }]
+  await pickBg(() => makesWorktree(w))
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: nothing was started: session 1a2b3c4d already stands in ${WORKTREE}. Tell the owner so: claude attach 1a2b3c4d shows it.`)
+  await turn($, w, 'Made.')
+  w.agentsList = []
+  w.bgAnswer = { exitCode: 1, stdout: '', stderr: 'Starting background service…\nerror: not logged in\nat x' }
+  await pickBg(() => makesWorktree(w))
+  const [said, line] = undriven(await stopsWith($, [], 'Made.')).split('\n')
+  expect([said, line]).toEqual([`${BG_FAILED('error: not logged in')} this line, last and alone in backticks, and say the rest as background.md says.`, `cd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST('auto')}`])
+  expect(w.bgCalls.length).toBe(1)
+})
+
+test('worktrees: a background session starts no other: with CLAUDE_JOB_DIR set the Stop gives the line', async ($, on) => {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' } })
+  w.mode = 'auto'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  const said = undriven(await stopsWith($, [], 'Made.')).split('\n')[0]
+  expect(said).toBe(`${BG_FAILED('this session is itself a background session, and claude --bg from it reaches a hidden second service')} this line, last and alone in backticks, and say the rest as background.md says.`)
+  expect(w.bgCalls).toEqual([])
+})
+
+test('worktrees: after a New worktree pick the Stop moves this session in once and has it ask Build there; a failed move gives the line', async ($, on) => {
+  const w = await runSession($, on)
+  const calls = await picksWhere($, w, 'Auto run', 'New worktree')
+  expect(calls[2].context).toEqual([ELSEWHERE_SAID])
+  makesWorktree(w)
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: this session now stands in ${WORKTREE}: ask Build for ${WORKTREE}/${D1}, as dforge:planning §5 says.`)
+  expect([w.enters, await stopsWith($, [], 'Asked.')]).toEqual([[WORKTREE], undefined])
+  await turn($, w, 'Asked.')
+  w.enterAnswer = { isError: true, result: '<tool_use_error>Not in a git repository</tool_use_error>' }
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: this session could not move into ${WORKTREE} (<tool_use_error>Not in a git repository</tool_use_error>). End your message with this line, last and alone in backticks: cd '${WORKTREE}'; claude 'Ask how ${WORKTREE}/${D1} is built (dforge:planning §5).'`)
+  expect(w.bgCalls).toEqual([])
+})
+
+// The main checkout's copy of a plan a worktree of dforge's builds: its Branch line too.
+const WT_MAIN = (text = UNMARKED) => IN_WORKTREE(text).replace(`**Worktree:** ${BUILT_IN}`, `**Branch:** dforge/export-csv\n**Worktree:** ${BUILT_IN}`)
+function inWorktree(w: World, text = UNMARKED) {
+  makesWorktree(w, text)
+  w.files[`/repo/${D1}`] = { text: WT_MAIN(text), mtimeMs: NOW + (builtNo += 1) }
+  w.files[`${WORKTREE}/${D1}`] = { text: WT_MAIN(text), mtimeMs: NOW + builtNo }
+}
+const BG_SESSION = { cwd: WORKTREE, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'busy' }
+const wtRows = async (pane: any) => (await rowText(pane, 'plans')).slice(-3)
+
+test('worktrees: the main checkout shows the run a background session builds, its session with no run, none, and its report (WT1-WT1e, WT2b)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = [BG_SESSION]
+  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000' } }
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▶ auto run · session 2 of 3 · in the background', '  session 5f3a9c1e · claude attach 5f3a9c1e'])
+  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'waiting', waitingFor: 'permission prompt' } }
+  await w.clock.advance(5000)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '■ auto run waits for you: a permission prompt', '  answer it in claude attach 5f3a9c1e'])
+  w.stored.runs = {}
+  await w.clock.advance(5000)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
+  // The session went away: listed again only after 30 s.
+  w.agentsList = []
+  await w.clock.advance(5000)
+  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+  await w.clock.advance(30_000)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ no session builds it', '  '])
+  // A record whose session is gone reads as none.
+  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'stopped', kind: 'closed' } }
+  await w.clock.advance(5000)
+  expect((await wtRows(pane))[1]).toBe('▲ no session builds it')
+  w.files[`${WORKTREE}/docs/dforge/plans/2026-12-10-export-csv.verify.md`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
+  await w.clock.advance(5000)
+  expect((await wtRows(pane)).slice(1)).toEqual(['  …/export-csv', '✓ verification report · 6 of 6 · gates 3 of 3'])
+  expect(await headline(pane, 'plans')).toBe('in a worktree · 6 of 6 checked')
+})
+
+test('worktrees: Run in background starts the session as the pick does, and its answer stands in place of the button (WT1e, UX-3)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  inWorktree(w)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect((await wtRows(pane)).slice(1)).toEqual(['▲ no session builds it', '  '])
+  await pane.press({ key: 'run-background' })
+  await w.clock.advance(0)
+  expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 8000]])
+  expect(undriven((await rowText(pane, 'plans')).join(' ').replace(/\s+/g, ' '))).toContain(`▲ no session builds it ${WT_STARTED('acceptEdits')}`)
+  w.agentsList = [BG_SESSION]
+  await w.clock.advance(30_000)
+  expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
+  w.agentsList = []
+  w.bgAnswer = { exitCode: 1, stdout: '', stderr: 'error: not logged in' }
+  await w.clock.advance(30_000)
+  await pane.press({ key: 'run-background' })
+  await w.clock.advance(0)
+  expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
+})

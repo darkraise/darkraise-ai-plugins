@@ -5,7 +5,7 @@ plan's file name without `.md` ([work-folder.md](../using-dforge/work-folder.md)
 folder; for a plan in `docs/dforge/plans/`, the plan and everything
 beside it named `<piece>.*`, with the dot: another plan's name may start the same.
 The main checkout is the first line of `git worktree list`. A worktree stands
-under it, also one made from another.
+under it.
 
 ## Make it
 
@@ -17,7 +17,7 @@ under it, also one made from another.
    another open plan names, say that the new one carries that plan's commits. When `git check-ignore` knows no rule for
    the folder, write `*` to `.claude/worktrees/.gitignore`: it hides itself too.
 2. In the plan where it stands, before any copy, write three lines under
-   `**Approved:**`, nothing more on each: `**Branch:** dforge/<piece>`,
+   `**Approved:**`: `**Branch:** dforge/<piece>`,
    `**Worktree:** .claude/worktrees/<piece>`, always relative to the main checkout,
    and `**Landing:** dforge:planning's worktree.md, "Close it"; a bare merge and
    removal lose this folder`. Note in its Log the commit the branch was made
@@ -27,18 +27,18 @@ under it, also one made from another.
    in that copy to the worktree's. Write the copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names (`.env`). Where the project has them, give the
-   worktree its own ports, database and data folder. Name what
+   worktree its own ports, database and data folder; name what
    cannot be doubled: only one checkout runs it at a time.
 4. Delete the handoff note in the checkout you came from, its
    `.gitignore` as work-folder.md says.
-5. The last line of your message, alone, in backticks: on `Background`
-   background.md's; on Claude Code `cd '<the worktree's absolute path>'; claude
-   'Ask how <the plan's path in the worktree> is built (dforge:planning §5).'`,
-   the same in PowerShell and bash; elsewhere the folder, then `Ask how <the
-   plan's path> is built (dforge:planning §5).`
+5. With the cockpit none: it moves this session in or starts the
+   background one. Else the last line of your message, alone, in backticks:
+   on `Background` background.md's; on Claude Code `cd '<the worktree's absolute
+   path>'; claude 'Ask how <the plan's path in the worktree> is built
+   (dforge:planning §5).'`, in either shell; elsewhere the folder, then `Ask how
+   <the plan's path> is built (dforge:planning §5).`
 
-Commit nothing on the owner's branch. Tell them their uncommitted changes stay
-behind. When step 1 itself fails, remove nothing: a folder or branch of
+Commit nothing on the owner's branch; their uncommitted changes stay. When step 1 itself fails, remove nothing: a folder or branch of
 that name may hold work. When a later step fails, take back the lines, the Log's
 too, the folder (`git worktree remove --force <folder>`) and the branch (`git
 branch -d dforge/<piece>`, or `-D`: it has no commit yet). Say what failed and
