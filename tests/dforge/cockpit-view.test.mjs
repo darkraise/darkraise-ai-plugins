@@ -415,6 +415,16 @@ test('D1H: a fetch in flight, then done', () => {
   assertState('D1H', width => ({ cards: [repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { isRunning: true }))), repo(width, onMain(BEHIND_2, fetched(NOW - 20_000)))] }));
 });
 
+test('D1I: a fetch still running elsewhere keeps the card; a fetch of a remote with no refs reads as good', () => {
+  const gone = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: [], unpublished: 1 }, trackFrom('origin/main\tgone\n'), fetched(NOW - 5000));
+  assertState('D1I', width => ({ cards: [repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { busyAt: NOW - 20_000 }))), repo(width, gone)] }));
+});
+
+test('D1J: a detached head with commits no remote holds, then the worst case', () => {
+  const detached = unpublished => repoFrom(SESSION_REPO, detect({ branch: null }), { changes: [], unpublished });
+  assertState('D1J', width => ({ cards: [repo(width, detached(2)), repo(width, detached(128))] }));
+});
+
 test('Repo: the fetch age reads in whole units, and a failure under a minute old is just now', () => {
   const age = goodAt => text(repo(52, onMain(BEHIND_2, fetched(goodAt))).rows.at(-1));
   assert.deepEqual([NOW - 59_999, NOW - MINUTE, NOW - 119 * MINUTE, NOW - 2 * DAY - 5 * H].map(age), ['✓ no changes  ◷ fetched just now', '✓ no changes  ◷ fetched 1m ago', '✓ no changes  ◷ fetched 1h ago', '✓ no changes  ◷ fetched 2d ago']);
