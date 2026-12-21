@@ -38,9 +38,24 @@ export function modelName(id, isShort = false) {
   return isShort || version === '' ? name : `${name} ${version}`;
 }
 
-/** A remote client's surface as a person names the device. */
-export function deviceName(surface) {
-  return surface === 'mobile' ? 'phone' : surface === 'desktop' ? 'desktop app' : surface === 'vscode' ? 'VS Code' : surface;
+/** An effort as the cockpit shows it: a level's name or a finite number, else null. */
+export function effortValue(value) {
+  if (typeof value === 'string') return value === '' ? null : value;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The effort a session starts with, from what `$.settings.read()` returns: the
+ * one `modelSettings` keeps for the session's model (its id without `[1m]`),
+ * the more precise, else the top-level `effortLevel`; null with neither (D1).
+ */
+export function startEffort(settings, model) {
+  if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return null;
+  const kept = settings.modelSettings;
+  const id = typeof model === 'string' ? model.replace(/\[1m\]$/i, '') : null;
+  const own = id !== null && kept !== null && typeof kept === 'object' ? kept[id] : null;
+  const level = own !== null && typeof own === 'object' ? effortValue(own.effortLevel) : null;
+  return level ?? effortValue(settings.effortLevel);
 }
 
 /**
