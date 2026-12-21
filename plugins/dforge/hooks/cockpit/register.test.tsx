@@ -10614,6 +10614,62 @@ test('worktrees: another session\'s merge claim refuses the press with its id; a
   expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(4)
 })
 
+test('worktrees: a refusal told of is forgotten once that claim has gone: the same session\'s next claim refuses again (D6, Verify F2)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([])
+  // Their turn ended: the claim is given back, and this press lands with the claim free.
+  delete w.files[MERGE_CLAIM]
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)?.session).toBe('s1')
+  await turnEnd($, { ...TURN, answer: 'Merged; the note asks a question.' })
+  await says($, w, 'idle')
+  // The same other session claims again between this Close's turns: the next turn takes nothing and is told.
+  const again = THEIRS(w, 0)
+  w.files[MERGE_CLAIM] = { text: claimText(again.session, again.at), mtimeMs: again.at }
+  await ownerTypes($, 'go on')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)).toEqual(again)
+  expect(w.said()).toContain(mergeTurnWords(again))
+})
+
+test('worktrees: a press past the claim\'s ten minutes after a refusal is refused again by that session\'s new claim (D6, Verify F2)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await pressKey(pane, w, 'land-merge')
+  delete w.files[MERGE_CLAIM]
+  await w.clock.advance(11 * 60_000)
+  const later = THEIRS(w, 0)
+  w.files[MERGE_CLAIM] = { text: claimText(later.session, later.at), mtimeMs: later.at }
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(later)}`)
+})
+
+const CHILD = '/repo/.claude/worktrees/child'
+test('worktrees: Merge pressed in another worktree that carries the plan names the plan\'s own worktree (D4, Verify F3)', async ($, on) => {
+  const w = await runSession($, on, { tokens: 100_000 })
+  inWorktree(w)
+  w.files[`${WORKTREE}/${REPORT}`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
+  for (const dir of ['', '/.git', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${CHILD}${dir}`)
+  w.files[`${CHILD}/${D1}`] = { text: WT_MAIN(), mtimeMs: NOW + 2 }
+  w.sessionRoot = CHILD
+  w.detect = (path: string) => (norm(path).startsWith(WORKTREE) ? WT_COPY : norm(path).startsWith(CHILD) ? detect({ root: CHILD, mainRoot: '/repo', branch: 'dforge/child' }) : MAIN_COPY)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect(await buttonsOf(pane)).toContain('Merge')
+  await pressKey(pane, w, 'land-merge')
+  expect([w.sessionRoot, prompts(w)]).toEqual(['/repo', [LAND('merge')]])
+})
+
 test('worktrees: a typed Close gets the words while another session lands; a claim stamped 11 minutes ago is taken (D6)', async ($, on) => {
   const w = await runSession($, on)
   inWorktree(w)
@@ -10698,7 +10754,9 @@ function gitSays(w: World, answers: Record<string, { exitCode: number | null; st
     if (argv[0] === 'claude' && argv[1] === 'stop') w.agentsList = []
     if (argv[0] !== 'git') return undefined
     if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
-    if (words.startsWith('status --porcelain --ignored')) return { exitCode: 0, stdout: '!! node_modules/\n', stderr: '' }
+    // As git 2.56 answers: an untracked-files mode beside --ignored is refused.
+    if (words === 'status --porcelain --ignored=matching') return { exitCode: 0, stdout: '?? README.md\n!! node_modules/\n', stderr: '' }
+    if (words.startsWith('status --porcelain --ignored')) return { exitCode: 128, stdout: '', stderr: 'fatal: Unsupported combination of ignored and untracked-files arguments\n' }
     const found = Object.entries(answers).find(([start]) => words.startsWith(start))?.[1]
     return found === undefined ? undefined : { stdout: '', stderr: '', ...found }
   }
