@@ -199,9 +199,19 @@ test('D8: a phase check is short, covers what changed, and is not run twice for 
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /at most about a minute and runs only what the change can reach/);
   assert.match(rules, /A longer one belongs to the plan's Gates/);
-  assert.match(rules, /next phase starts once the check has passed and the phase is committed/);
+  assert.match(rules, /next phase starts once the check has passed, but for what was red before, and the phase is committed/);
   assert.match(rules, /not run again until something it covers changes/);
   assert.match(rules, /After a fix, run the failing test first, then the check once/);
+});
+
+// Plan 2026-12-22-2345-the-words: what a build loses when its session does not read it here.
+test('a check passes by its own exit code, a commit holds its own files alone, and what is not the build\'s stays (D3.45, D3.02, F3.57, D3.15)', () => {
+  const rules = flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1];
+  assert.match(rules, /pass by their own exit code, read before the phase is marked: `\| tail` hides it without `set -o pipefail`, and one that was cut off has not passed/);
+  assert.match(rules, /by name: `git add -- <files> && git commit -- <files>`\. The subject has 72 characters at most/);
+  assert.match(rules, /never stash, reset or clean them away/);
+  // The report's "Not in scope, noticed" takes these lines of the Log.
+  assert.match(rules, /`Noticed: …`/);
 });
 
 test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
@@ -391,12 +401,9 @@ test('asked 1: Where first, a line to start there', () => {
   inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
   assert.match(closing, /the branch its `\*\*From:\*\*` line names, in an older plan its Log, or for a stacked part the default branch/);
-  const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
-  for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) {
-    assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
-    assert.ok(flatText(rel).includes(close) || flatText(rel).includes("claude 'Close <the plan's absolute path in the worktree>: <landing>.'"), rel);
-  }
-  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /A worktree's plan is closed by a session in the main checkout/);
+  for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
+  // Who closes a worktree's plan, and the prompt, stand in "Close it", where using-dforge sends every session that lands one.
+  assert.ok(closing.includes("told `Close <the plan's absolute path in the worktree>: <landing>.`"));
   const verify = flatText('skills/verifying/SKILL.md');
   assert.ok(verify.includes("`cd '<the main checkout>'; claude 'Close <the plan's absolute path in the worktree>: <landing>.'`"));
   assert.doesNotMatch(verify, /the landing the owner picks/);
@@ -532,7 +539,8 @@ test("D16, D17: the worktrees' folder hides itself from git, with no write into 
 test('D16: a plan is built only where it lives, and a lost worktree is the owner\'s to settle', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /\*\*Build a plan where it lives\.\*\*/);
-  assert.match(rules, /\[work-folder\.md\]\(work-folder\.md\), "Before you build"/);
+  // Sent to the first section alone, a session read the half that has no branch in it, and built on main (D3.66).
+  assert.match(rules, /\[work-folder\.md\]\(work-folder\.md\), "Before you build" and "Start a build"/);
   const folder = flatText('skills/using-dforge/work-folder.md');
   assert.match(folder, /the first line of `git worktree list`/);
   assert.match(folder, /build nothing[^#]*`git worktree list`/);
@@ -557,14 +565,14 @@ test('D17: planning proposes a parallel group, off Claude Code, in the words the
 
 test('D17: the rules for the build send a parallel group to parallel.md, off Claude Code', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
-  assert.match(rules, /`in parallel`[^*]*elsewhere as \[parallel\.md\]\(parallel\.md\)/);
+  assert.match(rules, /\*\*Phases in parallel\*\*[^*]*elsewhere as \[parallel\.md\]\(parallel\.md\)/);
 });
 
 // Plan 2026-12-19-1336-parallel-bg-sessions, asked 1 (D8, D10): on Claude Code phases are built in order; parallel.md is for the other hosts.
 test('asked 1: phases in order', () => {
   assert.match(flatText('skills/planning/SKILL.md'), /On Claude Code phases are built in order: propose no `in parallel` group/);
   const rules = flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1];
-  assert.match(rules, /\*\*Phases in parallel\.\*\* On Claude Code a group `in parallel` is built in order, phase by phase, and the plan's Log says so; elsewhere as \[parallel\.md\]\(parallel\.md\) says/);
+  assert.match(rules, /\*\*Phases in parallel\*\* are built in order on Claude Code, and the plan's Log says so/);
   assert.match(read('skills/using-dforge/parallel.md'), /^# Phases built in parallel\n\nNot on Claude Code: there phases are built in order\./);
   // What an older session left of parallel phases is still taken up (F25).
   assert.match(flatText('skills/handoff/reconcile.md'), /\*\*Parallel phases\.\*\*/);
@@ -1159,7 +1167,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   for (const rel of ['skills/planning/worktree.md', 'skills/handoff/reconcile.md']) assert.match(flatText(rel), /an old plan's file name without `\.md`/, rel);
   // A session told to merge may read the plan and load no skill: the plan says it too.
   assert.ok(making.includes('`**Landing:** dforge:planning\'s worktree.md, "Close it"; a bare merge and removal lose this folder`'));
-  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - /);
+  assert.match(frontmatter(read('skills/using-dforge/SKILL.md')).description, /^Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, when asked what is left, and before asking how an approved plan is built - /);
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the handoff note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
   // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.
   inOrder(making, ['In the plan where it stands, before any copy, write', '`**Landing:**', 'It points at the worktree from now on', "Then copy the plan's files"]);
@@ -1205,7 +1213,10 @@ test('D20, D21: the design file, and its five statuses where they are explained'
 });
 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
-  assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
+  const router = flatText('skills/using-dforge/SKILL.md');
+  assert.match(router, /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
+  // Asked what is left, a session that goes by Git, or searches from the root, sees none of it (C3.77).
+  assert.match(router, /What is left is those, each plan there without a `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
   assert.match(flatText('skills/brainstorming/SKILL.md'), /the same folder of the other worktrees[^.]*`plan\.md`/);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /set its `\*\*Status:\*\*`/);
@@ -1554,7 +1565,7 @@ test('worktrees: a session in the worktree never moves itself or merges; Merge, 
   assert.match(closing, /A session in the worktree never moves itself or merges: with the cockpit the owner presses Merge, Pull request or Leave, else it gives the line\./);
   assert.ok(closing.includes("The prompt is their word: `**Closed:** <date> — landed on the owner's word`."));
   assert.match(flatText('skills/verifying/SKILL.md'), /In a worktree never move or merge: with the cockpit have the owner press Merge, Pull request or Leave; else end with `cd '<the main checkout>'; claude 'Close/);
-  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /One in the worktree never moves or merges: the owner presses Merge, Pull request or Leave\./);
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1], /In a worktree never move or merge: the owner presses Merge, Pull request or Leave\./);
   for (const rel of ['skills/planning/worktree.md', 'skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /EnterWorktree|ExitWorktree/, rel);
 });
 
