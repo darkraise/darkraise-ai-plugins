@@ -72,7 +72,9 @@ nothing more can be run here: the branch lands with it. Any other kind, and ever
 gap, keeps the branch. Give the judge of the review these rows and their items:
 the judge confirms the kind, or it is `not done`.
 
-Confirmed Low findings stay in the report. They are no items.
+Confirmed Low findings stay in the report. They are no items. Where Git tracks the
+folder, commit the report and the items on the branch, the last thing before your
+message.
 
 ## Planning the items
 

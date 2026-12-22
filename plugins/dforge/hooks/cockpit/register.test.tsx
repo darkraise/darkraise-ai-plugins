@@ -5848,11 +5848,14 @@ test('stop: a run of another session is stopped from here, and dismissing it for
   expect([record(w), w.line]).toEqual([null, undefined])
 })
 
-test('the cockpit writes no file and runs no process in a run either', async ($, on) => {
+/** What the cockpit wrote and ran, but for the file of the plan's answers under the owner's home (plan 2026-12-22-0422-runs-to-the-end, D7). */
+const doneIn = (w: World) => w.calls.filter(call => (call.startsWith('write ') && !call.startsWith(`write ${LANDINGS}/`)) || call.startsWith('process '))
+
+test('the cockpit writes nothing in the project and runs no process in a run either', async ($, on) => {
   const w = await started($, on)
   await turn($, w, READY, 'answer', () => builds(w))
   await turn($, w, 'Auto run stopped: x')
-  expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+  expect(doneIn(w)).toEqual([])
 })
 
 // ---- The auto run when the store is busy, and its backstop ----
@@ -7044,7 +7047,7 @@ test('work: an auto run goes over three sessions to its report, its own files ne
     put(w, PIECE_REPORT, REPORT_TEXT, NOW + 9)
   })
   expect([record(w).state, w.clears]).toEqual(['finished', 3])
-  expect(w.calls.filter(call => call.startsWith('write ') || call.startsWith('process '))).toEqual([])
+  expect(doneIn(w)).toEqual([])
 })
 
 const PIECE_ROW = `Continue from /repo/${PIECE_NOTE}: Phase 3: write the streaming writer test.`
@@ -11122,13 +11125,36 @@ test("approvals: the owner's answers are taken from a plan written in their own 
   await ownerTypes($, 'the purge is fine too')
   await says($, w, 'busy')
   await mainStep($)
-  await writesPlan($, w, TO_BUILD.replace('rejected', 'approved'))
+  // The run left that answer in the plan: a write of theirs that only leaves it there gives none (A4).
+  const altered = TO_BUILD.replace('rejected', 'approved')
+  await writesPlan($, w, altered.replace('## Phases', '## The phases\n\nA note.\n\n## Phases'))
+  await edits($, w, D1, altered, { tool: 'Bash', command: `sed -i /note/d ${D1}` })
+  expect(landingRecord(w)).toEqual(before)
+  await writesPlan($, w, TO_BUILD)
+  await writesPlan($, w, altered)
   expect(landingRecord(w).approvals[2].answer).toBe('approved')
 })
 
 test('approvals: a run takes the answers at its start only when none were taken before (D7)', async ($, on) => {
   const w = await started($, on, { files: { [D1]: TO_BUILD } })
   expect([landingRecord(w).landsBy, usesOf(w)]).toEqual(['merge', [0, 0, 0]])
+})
+
+test('approvals: a plan that answers nothing has its file from the start of a run on, so what the run adds is no answer (D7)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: LANDS(null, UNMARKED) } })
+  expect([landingRecord(w).landsBy, landingRecord(w).approvals]).toEqual([null, []])
+  await says($, w, 'busy')
+  await mainStep($)
+  await writesPlan($, w, TO_BUILD)
+  await answered($, 'stop')
+  await turnEnd($, { ...TURN, answer: 'Stopped.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await ownerTypes($, 'note this in the Log')
+  await says($, w, 'busy')
+  await mainStep($)
+  await writesPlan($, w, `${TO_BUILD}\n## Log\n\n- noted\n`)
+  expect([landingRecord(w).landsBy, landingRecord(w).approvals]).toEqual([null, []])
 })
 
 test('approvals: a run\'s first prompt names the approved steps not used up, and that a used one is never repeated (D7)', async ($, on) => {
@@ -11175,6 +11201,15 @@ test('approvals: a line that a run changed approves nothing, and a use that cann
   w.failWrite = true
   expect((await rm($)).deny).toContain('could not be counted')
   w.failWrite = false
+  // Nor does one whose count cannot be read; what no line speaks of runs all the same.
+  w.failRead.add(landingAt())
+  expect((await rm($)).deny).toContain('could not be counted')
+  expect((await rm($, { command: 'npm run purge' })).deny).toContain('could not be counted')
+  expect((await charge($)).deny).toContain('could not be counted')
+  expect((await shell($, { command: 'npm test', timeout: undefined })).deny).toBe(undefined)
+  w.failRead.clear()
+  expect(w.ran.length).toBe(1)
+  w.ran.length = 0
   put(w, D1, TO_BUILD.replace('— rejected', '— approved').replace('at most 2,310 files', 'at most 9,999 files'), NOW + 50)
   expect((await rm($, { command: 'npm run purge' })).deny).toContain('was rejected')
   expect((await rm($)).deny).toContain('is not approved as it stands')
@@ -11358,6 +11393,37 @@ test("landing by itself: a stop of the owner's holds it, though the last turn st
   await w.clock.advance(3 * SETTLE)
   expect([closes(w), told(w)]).toEqual([[], {}])
 })
+
+for (const [name, then] of [
+  ['the turn that brought the report was interrupted', null],
+  ['the owner interrupted an earlier turn, and their own prompt brought the report', 'types'],
+  ['after an interruption the owner went on with the run', 'goes on'],
+] as [string, string | null][]) {
+  test(`landing by itself: ${name}: ${then === 'goes on' ? 'it lands' : 'nothing is sent, and the buttons are there'} (D8)`, async ($, on) => {
+    const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+    branchIs(w)
+    const reports = () => {
+      put(w, D1, LANDS('merge'), NOW + 1000)
+      put(w, REPORT, GREEN, NOW + 1000)
+    }
+    await turn($, w, '', 'aborted', then === null ? reports : undefined)
+    if (then !== null) expect([record(w).state, record(w).kind]).toEqual(['stopped', 'interrupted'])
+    if (then === 'types') await ownerTypes($, 'finish it by hand')
+    if (then === 'goes on') {
+      const pane = await asked($, w)
+      await pane.press({ key: 'run-here' })
+      await w.clock.advance(SETTLE)
+    }
+    if (then !== null) await turn($, w, 'Verified.', 'answer', reports)
+    await w.clock.advance(3 * SETTLE)
+    expect(closes(w)).toEqual(then === 'goes on' ? [OWN_CLOSE()] : [])
+    if (then === 'goes on') return
+    await answered($, '')
+    const pane = await paneOf($)
+    await w.clock.advance(SETTLE)
+    expect(await buttonsOf(pane)).toContain('Merge')
+  })
+}
 
 /** A run in the plan's worktree, whose session writes a clean report; the main checkout's copy has the same lines. */
 async function reportsThere($: any, on: any, act: (w: World) => void = () => {}) {

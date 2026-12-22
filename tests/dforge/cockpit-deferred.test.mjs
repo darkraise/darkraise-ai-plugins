@@ -213,6 +213,38 @@ test('an approved tool is counted by the words its input holds', () => {
   assert.match(verdictOf(answersTaken(null, planText(bare), FACTS), planText(bare), { tool: 'mcp__pay__charge' }).refuse, /words/, 'a line that names no words approves no call');
 });
 
+test('an approved tool is known by its short name too, as a session writes it', () => {
+  const plan = planOf({ approvals: '1. the tool `generate_image` with `cat`: a picture; at most 2 USD — approved\n2. the tool `mcp__pay__charge` with `x`: a bill; at most 2 USD — rejected\n' });
+  const record = answersTaken(null, plan, FACTS);
+  const call = (tool, prompt) => ({ tool, prompt });
+  assert.deepEqual(verdictOf(record, plan, call('mcp__img__generate_image', 'a cat')), { use: 0 });
+  assert.match(verdictOf(withUse(record, 0), plan, call('mcp__img__generate_image', 'a cat')).refuse, /is used up/);
+  assert.match(verdictOf(record, plan, call('mcp__img__generate_image', 'a dog')).refuse, /differs from this call/);
+  assert.match(verdictOf(record, plan, call('mcp__pay__charge', 'x')).refuse, /was rejected/);
+  for (const tool of ['mcp__img__regenerate_image', 'mcp__img__generate_image_2', 'charge']) assert.equal(verdictOf(record, plan, call(tool, 'a cat, x')), null, tool);
+});
+
+test('D7: a write takes only the answers it changed itself: one that a run changed stays as the owner gave it', () => {
+  const plan = (approvals = LINES, by = 'keep', more = '') => planOf({ approvals, top: `**Lands by:** ${by}\n${more}` });
+  const record = withUse(answersTaken(null, plan(), FACTS), 0);
+  const REJECTED = record.approvals.findIndex(one => one.answer === 'rejected');
+  assert.ok(REJECTED >= 0);
+  // A run changed how it lands and an answer, and added a line.
+  const altered = plan(`${LINES.replace('— rejected', '— approved')}\n9. \`rm -rf dist\`: the build — approved\n`, 'merge');
+  const later = altered.replace('# ', '# The ');
+  assert.deepEqual(answersTaken(record, later, FACTS, altered), record, 'a write that leaves those lines alone takes nothing');
+  assert.equal(answersChanged(answersTaken(record, later, FACTS, altered), later), 'its landing line is not as you answered it');
+  // What the owner's own session writes counts, each line for itself, its uses kept.
+  const put = answersTaken(record, altered.replace('**Lands by:** merge', '**Lands by:** pull request'), FACTS, altered);
+  assert.deepEqual([put.landsBy, put.approvals], ['pull request', record.approvals]);
+  const back = answersTaken(record, altered.replace(/\n9\. .*/, ''), FACTS, altered);
+  assert.deepEqual([back.landsBy, back.approvals], ['keep', record.approvals], 'the added line taken out again');
+  const yes = answersTaken(record, altered, FACTS, plan(LINES, 'merge'));
+  assert.deepEqual([yes.landsBy, yes.approvals[REJECTED].answer, yes.approvals.length, yes.approvals[0].used], ['keep', 'approved', record.approvals.length + 1, 1]);
+  assert.deepEqual(answersTaken(record, plan(''), FACTS, plan()).approvals, [], 'lines the owner takes out');
+  assert.deepEqual(answersTaken(null, altered, FACTS, plan()).landsBy, 'merge', 'a first reading takes them all');
+});
+
 test('what counts is the command or tool, the limit and the answer: a line changed in one of them since is not approved', () => {
   const kept = answersTaken(null, planText(), FACTS);
   const after = (from, to, call = shell('rm -rf build/old')) => verdictOf(kept, planText(LINES.replace(from, to)), call);
@@ -257,7 +289,9 @@ test("the landing's file: one name a plan and checkout, read back as written, nu
 test('Lands by, From, Pull request and Takes are read from the top of a plan', () => {
   const of = top => parsePlan(planOf({ top }));
   assert.equal(of('**Lands by:** merge\n').landsBy, 'merge');
-  assert.equal(of('**Lands by:** Pull request — its suites run on CI\n').landsBy, 'pull request');
+  assert.equal(of('**Lands by:** Pull request\n').landsBy, 'pull request');
+  assert.equal(of('**Lands by:** merge — but ask first\n').landsBy, null, 'a condition would be read by nobody');
+  assert.equal(of('**Lands by:** **merge**.\n').landsBy, 'merge');
   assert.equal(of('**Lands by:** `keep`\n').landsBy, 'keep');
   assert.equal(of('**Lands by:** merge or pull request\n').landsBy, null);
   assert.equal(of('**Lands by:** <merge, pull request or keep>\n').landsBy, null);
@@ -310,6 +344,39 @@ test('the gates a plan names are held against the rows of its report, by name', 
   assert.deepEqual(missing('- On CI: the Linux suites\n', ['| The Linux suites | x | on CI | |']), []);
   assert.deepEqual(missing('- none\n', ['| None | | | |']), []);
   assert.deepEqual(parsePlan(D_NO_GATES).gates, []);
+  // A name in bold with its colon, a dash before "on CI", and a project without CI.
+  const read = gates => parsePlan(planOf({ gates })).gates;
+  assert.deepEqual(read('- **Types:** `tsc` — budget 60 s\n- Win — on CI\n- **Mac:** on CI\n'), [{ name: 'Types', isCi: false }, { name: 'Win', isCi: true }, { name: 'Mac', isCi: true }]);
+  for (const none of ['none', 'nothing', '**n/a**', 'None, there is no remote']) assert.deepEqual(read(`- On CI: ${none}\n`), [], none);
+  assert.deepEqual(read('- On CI — none\n'), []);
+});
+
+test('D8: a line of the Gates that names none is told as the plan is written, and keeps the branch', () => {
+  const unread = gates => parsePlan(planOf({ gates })).gatesUnread;
+  for (const line of ['- `npm test`', '- Every suite there is', '`npm test` in the root', '| Gate | Command |\n|---|---|\n| Unit tests | `npm test` |']) {
+    assert.deepEqual(unread(`${line}\n`), [line.split('\n')[0]], line);
+    const plan = { gates: `${GATES}${line}\n` };
+    assert.deepEqual([outcome(plan).kind, outcome(plan).why], ['open', `a line of the plan's Gates names no gate: "${line.split('\n')[0]}"`], line);
+    assert.equal(outcome({ by: 'keep', ...plan }).kind, 'closed', 'nothing lands, nothing is held');
+    assert.match(said('plan', planOf(plan))[0], /names no gate: write "- <name>: `<command>`"/);
+  }
+  for (const line of ['  - a note under a gate, with `a command`', '- Known: none', '- none', '- On CI: none', '<the report has a row for each, `x`>', 'They run in this order.']) assert.equal(unread(`${GATES}${line}\n`), undefined, line);
+  assert.deepEqual(said('plan', planOf({ gates: GATES })), []);
+});
+
+test('D8: only "pass" and "pass, known failures only" let a branch land; what says more is told as the report is written', () => {
+  const rows = cell => ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`];
+  for (const cell of ['pass', '**Pass**', 'pass.', '`pass`', 'pass, known failures only', 'Pass, known failures only.']) assert.equal(outcome({ gateRows: rows(cell) }).kind, 'land', cell);
+  const plan = parsePlan(planOf({ top: `${MINE}**Lands by:** merge\n`, gates: GATES }));
+  const text = cell => `# V\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n${DONE}\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n${rows(cell).join('\n')}\n`;
+  for (const cell of ['pass, 3 new failures', 'passed 40 of 42', 'passing: no', 'pass / pass, known failures only / fail (also at base: yes/no) / on CI', 'pass (2 failed)', 'pass, 482/482']) {
+    assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['open', 'the result of the gate "The types" is not "pass" alone'], cell);
+    assert.match(said('verify', text(cell), { plan })[0], /"The types".*write "pass" or "pass, known failures only" alone/, cell);
+    // A report that lands nothing reads as before.
+    assert.equal(outcome({ by: 'keep', gateRows: rows(cell) }).kind, 'closed', cell);
+  }
+  assert.deepEqual(said('verify', text('pass'), { plan }), []);
+  assert.deepEqual(said('verify', text('pass: run 7, every job green'), { plan: parsePlan(planOf({ gates: GATES })) }), [], 'a plan with nothing to land');
 });
 const D_NO_GATES = '# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n';
 
@@ -362,6 +429,12 @@ test("decision 1: only the owner's own check missing lets the branch land; the k
   assert.equal(outcome({ rows: [DONE, '| 2 | b | not verified | no phone here |'], items: item(1, { kind: 'your check' }) }).kind, 'kept', 'a row that names no item');
   assert.equal(outcome({ rows: [DONE, '| 2 | b | not verified | items 1 and 2 |'], items: item(1, { kind: 'your check' }) + item(2) }).kind, 'kept', 'each item it names');
   assert.equal(outcome({ by: 'keep', ...check, items: item(1, { kind: 'your check' }) }).kind, 'kept');
+  // A range names every item in it.
+  const named = said => parseReport(`# V\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n| 1 | a | not verified | ${said} |\n`).rows[0].items;
+  const list = [['item 1', [1]], ['items 1, 3 and 4', [1, 3, 4]], ['items 1-3', [1, 2, 3]], ['items 1 – 3', [1, 2, 3]], ['items 1 to 3', [1, 2, 3]], ['items 1 to 3, and 5', [1, 2, 3, 5]], ['item 1, item 2', [1, 2]], ['item 1 — 3 steps on the phone', [1]], ['item 1 to be looked at', [1]]];
+  for (const [text, items] of list) assert.deepEqual(named(text), items, text);
+  const two = item(1, { kind: 'your check' }) + item(2, { kind: 'not done' }) + item(3, { kind: 'your check' });
+  for (const text of ['items 1-3', 'items 1 to 3']) assert.equal(outcome({ rows: [DONE, `| 2 | b | not verified | ${text} |`], items: two }).kind, 'kept', text);
 });
 
 test("the report covers the branch's last commit, or later ones that touch only the plan's folder", () => {
@@ -410,6 +483,7 @@ test("check: the owner's lines are told only while they are there, and never to 
   assert.equal(quiet('').length, 1, 'approved, and not begun');
   assert.deepEqual(quiet('**Branch:** feat/mine\n'), [], 'on a branch of the owner\'s nothing lands');
   assert.deepEqual(quiet('**Lands by:** keep\n'), []);
+  for (const by of ['merge — only after I have looked', 'pull request (recommended)', 'merge, then tell me']) assert.match(quiet(`**Lands by:** ${by}\n`)[0], /"\*\*Lands by:\*\*" is not merge, pull request or keep alone: ask the owner, never fill it in/, by);
   assert.deepEqual(quiet('**Closed:** 2026-12-22 — over\n'), []);
   assert.deepEqual(said('plan', open.replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is not asked for answers yet');
   const words = checkWords('docs/dforge/work/x/plan.md', [...problemsOf('plan', open.replace('**Branch:**', '**Branch**'), { isOwnerHere: true })]);
