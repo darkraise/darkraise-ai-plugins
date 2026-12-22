@@ -21,7 +21,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes,
 } from './register.fixture'
 
 
@@ -512,7 +512,7 @@ test('start question: plan mode and dontAsk wait, and a typed prompt drops the p
   await sentBack(`${D1} is not approved: write its **Approved:** line first, then ask it again.`)
   w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + 2 }
   w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 2 }
-  w.stored.runs = { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  setRuns(w, { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
   await sentBack('An auto run of "Other plan" is on in another session in this checkout.')
   expect(record(w).owner).toBe('else')
   // Four minutes without a stamp: its session is gone, and the cockpit asks the owner what becomes of it (D2).
@@ -625,7 +625,7 @@ test('run: one dismissed while the conversation is cleared stays dismissed', asy
 test('run: stopped from another terminal, no fresh session is offered there while its turn still runs', async ($, on) => {
   const w = await runSession($, on)
   const elsewhere = (over = {}) => ({ plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else', startedAt: 1 }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false, ...over })
-  w.stored.runs = { '/repo': elsewhere() }
+  setRuns(w, { '/repo': elsewhere() })
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   const why = 'Its last session still finishes its turn: go on once that ends.'
   expect(await answered($, 'run')).toBe(why)
@@ -633,7 +633,7 @@ test('run: stopped from another terminal, no fresh session is offered there whil
   await w.clock.advance(4 * 60_000)
   expect(await answered($, 'run')).toBe('Cockpit opened.')
   // The turn took up again under the open question.
-  w.stored.runs = { '/repo': elsewhere({ state: 'stopped', kind: 'owner', isTurnOn: true }) }
+  setRuns(w, { '/repo': elsewhere({ state: 'stopped', kind: 'owner', isTurnOn: true }) })
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
@@ -655,7 +655,7 @@ test('run: its own session keeps the stamp of a stopped turn, and ends it with t
   await w.clock.advance(SETTLE)
   expect([record(w).state, record(w).isTurnOn]).toEqual(['stopped', undefined])
   // Stopped between two turns by another terminal, which cannot tell: the next beat says none runs.
-  w.stored.runs = { '/repo': { ...record(w), isTurnOn: true } }
+  setRuns(w, { '/repo': { ...record(w), isTurnOn: true } })
   await w.clock.advance(60_000)
   expect(record(w).isTurnOn).toBe(undefined)
 })
@@ -666,7 +666,7 @@ test('run: the retry of a run another session took up since sends nothing', asyn
   // Past the run's own beat, short of the retry.
   await w.clock.advance(59_500)
   expect(w.prompts.length).toBe(1)
-  w.stored.runs = { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } })
   await w.clock.advance(2000)
   expect([record(w).owner, record(w).state, w.prompts.length]).toEqual(['else', 'running', 1])
 })
@@ -685,7 +685,7 @@ test('run: a Stop while only a background agent works says that the session is n
 
 test('run: a Stop while a fresh session is cleared for makes the run stopped by you', async ($, on) => {
   const w = await runSession($, on)
-  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: 1, state: 'stopped', kind: 'cap', planned: 3, cap: 6, sessions: [{ id: 'else', startedAt: 1 }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  setRuns(w, { '/repo': { plan: D1, owner: 'else', stampedAt: 1, state: 'stopped', kind: 'cap', planned: 3, cap: 6, sessions: [{ id: 'else', startedAt: 1 }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
   const pane = await asked($, w)
   w.onClear = () => answered($, 'stop')
   await pane.press({ key: 'run-fresh' })
@@ -1081,7 +1081,7 @@ test('limit: a wait unstamped for 3 minutes reads as a plain stop in another ses
   const runRows = async () => (await rowText(pane, 'plans')).filter(row => row.includes('auto run') || row.startsWith('  ')).map(row => row.trimEnd()).filter(Boolean)
   expect(await runRows()).toEqual(['■ auto run stopped', '  5-hour limit reached, resets in 2h0m'])
   // Stamped again by its session: the wait it is.
-  w.stored.runs = { '/repo': { ...RUN, ...wait, stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, ...wait, stampedAt: w.clock.now() } })
   await passes(w, 1000)
   expect(await runRows()).toEqual(['▲ auto run waits for the 5-hour limit', '  goes on by itself in 2h0m'])
 })
@@ -1216,7 +1216,7 @@ test('run: its session stamps the record each minute, and one resumed after a cr
 
 test('run: a machine that slept past the stamp does not lose its own run', async ($, on) => {
   const w = await started($, on)
-  w.stored.runs = { '/repo': { ...record(w), stampedAt: NOW - 3_600_000 } }
+  setRuns(w, { '/repo': { ...record(w), stampedAt: NOW - 3_600_000 } })
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
@@ -1249,13 +1249,13 @@ test('D2: a closed plan gets no run and no new session', async ($, on) => {
 test('D2, UX-4: a closed plan stays on show while its run goes on in another session, and goes with it', async ($, on) => {
   const files = { [D1]: CLOSED(PLAN_TEXT, '2026-12-14 — given up'), [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }
   const w = await withRun($, on, { owner: 'theirs' }, { files })
-  w.stored.plans = { '/repo': D1 }
+  setPicked(w, { '/repo': D1 })
   const pane = await paneOf($)
   await pane.press({ key: 'pane-refresh' })
   const shows = async () => [await place(pane), await shownTitle(pane)]
   expect([await shows(), record(w).state]).toEqual([['1 of 2', 'Export orders to CSV'], 'running'])
   // It ended there: the run goes, and its plan with it (plan 2026-12-20-1946-cockpit-bugs, D4).
-  w.stored.runs = { '/repo': { ...record(w), state: 'stopped', kind: 'owner' } }
+  setRuns(w, { '/repo': { ...record(w), state: 'stopped', kind: 'owner' } })
   await w.clock.advance(2000)
   expect([await shows(), record(w)]).toEqual([['plan 1 of 1', 'Other plan'], null])
 })
@@ -1364,7 +1364,7 @@ test("go on: a file the owner committed since the stop is theirs no longer, here
 
 test("go on: the owner's changes after a clear and after a stop between two turns are theirs too", async ($, on) => {
   const w = await started($, on, { status: changed('src/half.ts') })
-  w.stored.runs = { '/repo': { ...record(w), ownerFiles: [] } }
+  setRuns(w, { '/repo': { ...record(w), ownerFiles: [] } })
   await $.session.end({ reason: 'clear', sessionId: 'n1', resume: { id: 'n1' } } as any)
   w.status = changed('src/half.ts', 'src/mine.ts')
   const pane = await asked($, w)
@@ -1423,7 +1423,7 @@ test("go on: a folder that has grown too big to list is named by its entries: th
   const big = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`web/node_modules/f${i}.js`, 'x']))
   const files = { [D1]: UNMARKED, 'web/a.ts': 'x', 'web/in/b.ts': 'x', 'web/in/mine.ts': 'x', 'web/mine.ts': 'x', ...big }
   const w = await runSession($, on, { files, status: { changes: [{ path: 'web/', state: 'untracked' }], unpublished: 0 } })
-  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [], leftFiles: ['web/a.ts', 'web/in/b.ts'] } }
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [], leftFiles: ['web/a.ts', 'web/in/b.ts'] } })
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
@@ -1433,13 +1433,13 @@ test("go on: a folder that has grown too big to list is named by its entries: th
 test('go on: no new question with a list, or with nothing uncommitted; what comes before the press is then the owner\'s', async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts') })
   const stopped = { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] }
-  w.stored.runs = { '/repo': { ...stopped, leftFiles: ['src/half.ts'] } }
+  setRuns(w, { '/repo': { ...stopped, leftFiles: ['src/half.ts'] } })
   let pane = await asked($, w)
   expect((await askText(pane)).at(-1)).toBe('[Fresh session]  [Cancel]')
   await pane.press({ key: 'run-cancel' })
   await pane.unmount()
 
-  w.stored.runs = { '/repo': stopped }
+  setRuns(w, { '/repo': stopped })
   w.status = CLEAN
   pane = await asked($, w)
   expect((await askText(pane)).at(-1)).toBe('[Fresh session]  [Cancel]')
@@ -1468,7 +1468,7 @@ test("go on: a stopped session whose shell still works keeps today's question, a
 
 test('go on: with no list, changes that cannot be read ask nothing and start nothing', async ($, on) => {
   const w = await runSession($, on, { status: { unknown: 'git failed' } })
-  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } }
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } })
   expect(await answered($, 'run')).toBe('Auto run not started: the uncommitted changes cannot be read, and a run has to know which are yours.')
   expect([w.clears, record(w).state]).toEqual([0, 'stopped'])
 })
@@ -1476,7 +1476,7 @@ test('go on: with no list, changes that cannot be read ask nothing and start not
 test('go on: a run whose session closed is taken up by a new one; refused, it stays as it was', async ($, on) => {
   const w = await runSession($, on)
   const closed = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, state: 'running', planned: 3, cap: 6, sessions: [{ id: 'gone' }], phasesDone: 0, head: 'aaa', ownerFiles: [], retries: 0, nudged: false }
-  w.stored.runs = { '/repo': closed, '/elsewhere': { ...closed, owner: 'x' } }
+  setRuns(w, { '/repo': closed, '/elsewhere': { ...closed, owner: 'x' } })
   w.failClears = 2
   let pane = await asked($, w)
   expect(await pane.find({ key: 'run-here' })).toBe(undefined)
@@ -1490,7 +1490,7 @@ test('go on: a run whose session closed is taken up by a new one; refused, it st
   await w.clock.advance(5000)
   expect([record(w).state, record(w).sessions.length]).toEqual(['running', 2])
   expect(prompts(w).at(-1)).toContain('Commits after aaa')
-  expect((w.stored.runs as any)['/elsewhere'].owner).toBe('x')
+  expect(runsOf(w)['/elsewhere'].owner).toBe('x')
 })
 
 test('the cockpit writes nothing in the project and runs no process in a run either', async ($, on) => {
@@ -1502,28 +1502,28 @@ test('the cockpit writes nothing in the project and runs no process in a run eit
 
 test('busy store: down for a moment, the relay still goes on, with one prompt and one clear', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, READY, 'answer', () => builds(w))
   await w.clock.advance(300)
   expect(w.clears).toBe(1)
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(5000)
   expect([prompts(w), w.clears, record(w).state, record(w).owner, w.notices]).toEqual([[FIRST_PROMPT, NEXT_PROMPT], 2, 'running', 'n2', []])
 })
 
 test('busy store: down for a moment, a nudge is sent once', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'Done.')
   await w.clock.advance(5000)
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(30_000)
   expect([w.prompts.length, record(w).nudged, record(w).state, w.notices]).toEqual([2, true, 'running', []])
 })
 
 test('busy store: at the judgement the run is stopped, the owner told at once, and the record follows', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, READY, 'answer', () => builds(w))
   await w.clock.advance(TRIES)
   expect([w.clears, w.prompts.length, w.notices, w.line, record(w).state]).toEqual([1, 1, [COULD_NOT], COULD_NOT, 'running'])
@@ -1542,7 +1542,7 @@ test("busy store: a limit keeps its reset, and a session's own stop its reason",
   const w = await started($, on)
   const resetsAt = w.clock.now() + 4 * HOUR
   w.limits = [{ kind: 'five_hour', percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() }]
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'You have hit your limit.', 'error')
   await w.clock.advance(TRIES)
   expect(w.notices.length).toBe(1)
@@ -1553,7 +1553,7 @@ test("busy store: a limit keeps its reset, and a session's own stop its reason",
 
 test('busy store: failing at the write of a stop, it is owed with its reason', async ($, on) => {
   const w = await started($, on)
-  w.failStore = writing('stopped')
+  w.failProject = writing('stopped')
   await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
   await w.clock.advance(TRIES)
   expect([w.notices, record(w).state]).toEqual([['dforge auto run stopped: Phase 3 needs the S3 key. · go on with /dforge:cockpit run'], 'running'])
@@ -1563,7 +1563,7 @@ test('busy store: failing at the write of a stop, it is owed with its reason', a
 
 test('busy store: a finished run stays finished', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'Verified.', 'answer', () => {
     w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
   })
@@ -1576,18 +1576,18 @@ test('busy store: a finished run stays finished', async ($, on) => {
 test('busy store: a prompt that does not go in stops the run all the same, at a nudge and at a retry', async ($, on) => {
   const w = await started($, on)
   w.dropPrompts = true
-  w.failStore = writing('stopped')
+  w.failProject = writing('stopped')
   await turn($, w, 'Done.')
   await w.clock.advance(TRIES)
   expect(w.notices).toEqual([COULD_NOT])
   await storeIsBack(w)
   expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
 
-  w.stored.runs = { '/repo': { ...record(w), state: 'running', kind: undefined } }
+  setRuns(w, { '/repo': { ...record(w), state: 'running', kind: undefined } })
   w.dropPrompts = false
   await turn($, w, '', 'error')
   w.dropPrompts = true
-  w.failStore = always
+  w.failProject = always
   await w.clock.advance(MINUTE + TRIES)
   expect(w.notices).toEqual([COULD_NOT, COULD_NOT])
   await storeIsBack(w)
@@ -1596,7 +1596,7 @@ test('busy store: a prompt that does not go in stops the run all the same, at a 
 
 test("busy store: right after the relay's clear the run is stopped, and the cleared conversation says how to go on", async ($, on) => {
   const w = await started($, on)
-  w.onClear = async () => void (w.failStore = always)
+  w.onClear = async () => void (w.failProject = always)
   await turn($, w, READY, 'answer', () => builds(w))
   await w.clock.advance(TRIES)
   expect([w.clears, w.prompts.length, w.line]).toEqual([2, 1, undefined])
@@ -1611,7 +1611,7 @@ test("busy store: right after the relay's clear the run is stopped, and the clea
 
 test('busy store: a first start says so, before its clear and after it, and leaves no record', async ($, on) => {
   const w = await runSession($, on)
-  w.failStore = always
+  w.failProject = always
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   await w.clock.advance(TRIES)
@@ -1619,7 +1619,7 @@ test('busy store: a first start says so, before its clear and after it, and leav
   await storeIsBack(w)
   expect([w.clears, record(w)]).toEqual([0, null])
 
-  w.onClear = async () => void (w.failStore = always)
+  w.onClear = async () => void (w.failProject = always)
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   await w.clock.advance(TRIES)
@@ -1632,12 +1632,12 @@ test('busy store: a first start says so, before its clear and after it, and leav
 })
 
 for (const [what, fails] of [
-  ['after its clear', (w: World) => (w.onClear = async () => void (w.failStore = always))],
-  ['after a refused clear', (w: World) => ((w.failClears = 2), (w.failStore = writing('stopped')))],
+  ['after its clear', (w: World) => (w.onClear = async () => void (w.failProject = always))],
+  ['after a refused clear', (w: World) => ((w.failClears = 2), (w.failProject = writing('stopped')))],
 ] as [string, (w: World) => unknown][]) {
   test(`busy store: Go on, ${what}, puts the stopped run back as it was`, async ($, on) => {
     const w = await runSession($, on, { status: changed('src/a.ts', 'src/half.ts') })
-    w.stored.runs = { '/repo': STOPPED_AT_CAP }
+    setRuns(w, { '/repo': STOPPED_AT_CAP })
     const pane = await asked($, w)
     fails(w)
     await pane.press({ key: 'run-fresh' })
@@ -1652,7 +1652,7 @@ for (const [what, fails] of [
 test('busy store: New session submits its prompt all the same, and the run it left is stopped', async ($, on) => {
   const w = await started($, on)
   await picks($, w, 'New session')
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'The cockpit starts it.')
   await w.clock.advance(TRIES)
   expect([w.clears, prompts(w).at(-1), w.line]).toEqual([2, `Build ${D1} (dforge:using-dforge).`, undefined])
@@ -1664,7 +1664,7 @@ test('busy store: Stop and Dismiss say that they did not, by key and by command'
   const w = await started($, on)
   const pane = await paneOf($)
   const refuses = async (word: string) => {
-    w.failStore = always
+    w.failProject = always
     const told = answered($, 'stop')
     await w.clock.advance(5000)
     expect(await told).toBe(`Not ${word}: ${BUSY}`)
@@ -1672,7 +1672,7 @@ test('busy store: Stop and Dismiss say that they did not, by key and by command'
     await w.clock.advance(5000)
     await pressed
     expect(w.logs.at(-1)).toBe(`Not ${word}: ${BUSY}`)
-    w.failStore = null
+    w.failProject = null
   }
   await pane.press({ key: 'pane-refresh' })
   await w.clock.advance(1000)
@@ -1688,11 +1688,11 @@ test('busy store: Stop and Dismiss say that they did not, by key and by command'
 test('busy store: a run that begins to wait for its owner tells them after a minute, and the record follows', async ($, on) => {
   const w = await started($, on)
   await says($, w, 'busy')
-  w.failStore = always
+  w.failProject = always
   await says($, w, 'waiting', 'permission prompt')
   await w.clock.advance(MINUTE)
   expect(w.notices).toEqual(['dforge auto run waits for you: a permission prompt is open'])
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(2 * MINUTE)
   expect([record(w).state, record(w).waitingFor, w.notices.length]).toEqual(['waiting', 'permission prompt', 1])
 })
@@ -1700,22 +1700,22 @@ test('busy store: a run that begins to wait for its owner tells them after a min
 test('busy store: a waiting that busy overtakes while its write waits does not land after it', async ($, on) => {
   const w = await started($, on)
   await says($, w, 'busy')
-  w.failStore = always
+  w.failProject = always
   await says($, w, 'waiting', 'permission prompt')
   await w.clock.advance(50)
   await says($, w, 'busy')
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(5000)
   expect([record(w).state, record(w).waitingFor, w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3'])
 })
 
 test('busy store: a turn begun while the judgement waits is judged in its place', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'Done.')
   await says($, w, 'busy')
   await mainStep($)
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(TRIES)
   expect([w.prompts.length, record(w).nudged, w.notices]).toEqual([1, false, []])
   builds(w)
@@ -1727,11 +1727,11 @@ test('busy store: a turn begun while the judgement waits is judged in its place'
 
 test('busy store: what the owner types into the cleared conversation while the join waits does not keep the session out', async ($, on) => {
   const w = await started($, on)
-  w.onClear = async () => void (w.failStore = always)
+  w.onClear = async () => void (w.failProject = always)
   await turn($, w, READY, 'answer', () => builds(w))
   await says($, w, 'busy')
   await mainStep($)
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(TRIES)
   expect([record(w).state, record(w).owner, prompts(w).at(-1), w.notices]).toEqual(['running', 'n2', NEXT_PROMPT, []])
 })
@@ -1759,7 +1759,7 @@ test('owed stop: a Go on after it is not stopped by it, and refused while the st
   await pane.press({ key: 'run-fresh' })
   await passes(w, SETTLE + TRIES)
   expect([w.logs.at(-1), w.clears]).toEqual([`Auto run not started: ${BUSY}`, 1])
-  w.failStore = null
+  w.failProject = null
   await answered($, 'run')
   await pane.press({ key: 'run-fresh' })
   await passes(w, SETTLE)
@@ -1772,7 +1772,7 @@ test('owed stop: a Go on after it is not stopped by it, and refused while the st
 
 test("owed stop: another session's record is left alone", async ($, on) => {
   const w = await owesStop($, on)
-  w.stored.runs = { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...record(w), owner: 'else', stampedAt: w.clock.now() } })
   await storeIsBack(w)
   expect([record(w).state, record(w).owner]).toEqual(['running', 'else'])
 })
@@ -1790,7 +1790,7 @@ test("owed stop: a file changed between the notice and the write is the owner's"
 
 test('owed stop: when its files cannot be listed the record gets no list later either', async ($, on) => {
   const w = await started($, on)
-  w.failStore = always
+  w.failProject = always
   w.status = { unknown: 'git failed' }
   await turn($, w, 'Done.')
   await passes(w, TRIES)
@@ -1864,7 +1864,7 @@ test('R3c: with Plans collapsed the headline carries the run', async ($, on) => 
   await pane.unmount()
   await expectState($, 'terminal', 'R3c')
   pane = await paneOf($)
-  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
   expect(await headline(pane, 'plans')).toBe('■ auto run stopped')
 })
@@ -1991,12 +1991,12 @@ test('start question: sent back for what cannot be carried out: unapproved, half
     ['closed', () => put(w, D1, CLOSED(UNMARKED, '2026-12-18 — given up')), D1, 'No session can build it here: It is closed.'],
     ['built elsewhere', () => put(w, PIECE_PLAN, STUDIO(ON('feat/gamed-studio', UNMARKED))), PIECE_PLAN, 'No session can build it here: Built on feat/gamed-studio: start it there.'],
     ['in the way', () => (put(w, D1, ON(HERE, PLAN_TEXT)), put(w, second, OTHER('Second piece').replace(' (done)', ''))), second, `"${CSV}" is being built in this checkout.`],
-    ['live elsewhere', () => (put(w, D1, UNMARKED), put(w, second, OTHER('Second piece').replace(' (done)', '')), (w.stored.runs = { '/repo': { ...RUN, owner: 'other', stampedAt: w.clock.now() } })), second, `An auto run of "${CSV}" is on in another session in this checkout.`],
+    ['live elsewhere', () => (put(w, D1, UNMARKED), put(w, second, OTHER('Second piece').replace(' (done)', '')), setRuns(w, { '/repo': { ...RUN, owner: 'other', stampedAt: w.clock.now() } })), second, `An auto run of "${CSV}" is on in another session in this checkout.`],
   ]
   const w = await runSession($, on)
   for (const [what, given, path, said] of cases) {
     for (const key of Object.keys(w.files)) if (key.startsWith('/repo/docs/')) delete w.files[key]
-    w.stored.runs = {}
+    setRuns(w, {})
     given()
     const sent = await sends($, w, [buildAsked(path)])
     expect([what, typeof sent.deny === 'string' && sent.deny.includes(said)]).toEqual([what, true])
@@ -2021,7 +2021,7 @@ test('old run: aside and back', async ($, on) => {
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks).toEqual([{ question: oldAsked(' and its 1 uncommitted file'), options: OLD_OPTIONS, header: 'Auto run' }])
   expect([w.clears, prompts(w), record(w)?.plan, record(w)?.owner, record(w)?.state]).toEqual([1, [`${FIRST_PROMPT}\n${owners('src/a.ts', 'src/half.ts')}`], D1, 'n1', 'running'])
-  expect((w.stored.runs as any)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session', asideAt: 'a1b2c3d4e5f60718' })
+  expect(runsOf(w)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session', asideAt: 'a1b2c3d4e5f60718' })
   expect(w.toasts).toEqual([])
   expect(w.logs).toEqual([`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts.`])
 
@@ -2035,7 +2035,7 @@ test('old run: aside and back', async ($, on) => {
   expect([back.deny, back.context]).toEqual([undefined, [PICKED_AUTO]])
   await settles($, w, 'The cockpit starts it.')
   expect(w.asks.length).toBe(1)
-  expect([w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.state, record(w)?.sessions.map((one: any) => one.id), record(w)?.cap, record(w)?.leftFiles]).toEqual([2, undefined, SECOND, 'running', ['g1', 'gone', 'n2'], 5, undefined])
+  expect([w.clears, runsOf(w)[ASIDE], record(w)?.plan, record(w)?.state, record(w)?.sessions.map((one: any) => one.id), record(w)?.cap, record(w)?.leftFiles]).toEqual([2, undefined, SECOND, 'running', ['g1', 'gone', 'n2'], 5, undefined])
   expect(prompts(w).at(-1)).toMatch(new RegExp(`^Build ${SECOND} as an auto run .*\\nThese files have uncommitted changes of the owner's, made outside the run: src/a.ts\\.`))
   // Its own commits end where it was set aside; the new run's commit is not its work, and its head is the commit it came back at.
   expect(prompts(w).at(-1)).toContain('ended early. Commits after aaa up to a1b2c3d4e5f60718 and every other uncommitted change are its work')
@@ -2049,33 +2049,33 @@ test('old run: turn elsewhere: a run whose last turn still runs in its own sessi
   const w = await oldRunSession($, on)
   const busy = () => ({ ...OLD_RUN, owner: 'else', isTurnOn: true, stampedAt: w.clock.now() })
   w.cockpitSays = 'Set it aside'
-  w.stored.runs = { '/repo': busy() }
+  setRuns(w, { '/repo': busy() })
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks.length).toBe(1)
-  expect([w.clears, Object.keys(w.stored.runs as any), record(w)?.owner, record(w)?.isTurnOn]).toEqual([0, ['/repo'], 'else', true])
+  expect([w.clears, Object.keys(runsOf(w)), record(w)?.owner, record(w)?.isTurnOn]).toEqual([0, ['/repo'], 'else', true])
   expect(w.logs.at(-1)).toBe(TURN_SAID)
   // The plan picked has a run set aside itself: the two do not change places either.
   const mine = { ...OLD_RUN, plan: D1, head: 'aaa' }
   const runs = { '/repo': busy(), [`/repo#aside:${D1}`]: mine }
-  w.stored.runs = runs
+  setRuns(w, runs)
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks.length).toBe(2)
-  expect([w.clears, w.stored.runs]).toEqual([0, runs])
+  expect([w.clears, runsOf(w)]).toEqual([0, runs])
   expect(w.logs.at(-1)).toBe(TURN_SAID)
   // Once that turn has ended, it is set aside.
-  w.stored.runs = { '/repo': { ...busy(), isTurnOn: undefined } }
+  setRuns(w, { '/repo': { ...busy(), isTurnOn: undefined } })
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
-  expect([w.clears, record(w)?.plan, (w.stored.runs as any)[ASIDE]?.owner]).toEqual([1, D1, 'else'])
+  expect([w.clears, record(w)?.plan, runsOf(w)[ASIDE]?.owner]).toEqual([1, D1, 'else'])
 })
 test('old run: then: Go on with it first goes on with the old run, and the new plan starts by itself once it finishes', async ($, on) => {
   const w = await oldRunSession($, on)
   w.cockpitSays = 'Go on with it first'
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
-  expect([w.asks.length, w.clears, record(w)?.plan, record(w)?.state, record(w)?.owner, record(w)?.then, (w.stored.runs as any)[ASIDE]]).toEqual([1, 1, SECOND, 'running', 'n1', D1, undefined])
+  expect([w.asks.length, w.clears, record(w)?.plan, record(w)?.state, record(w)?.owner, record(w)?.then, runsOf(w)[ASIDE]]).toEqual([1, 1, SECOND, 'running', 'n1', D1, undefined])
   // The new plan's own file is the owner's to the old run.
   expect(record(w).ownerFiles).toEqual(['src/a.ts', D1])
   expect(w.logs).toEqual([`the auto run of "Other plan" goes on first; the auto run of ${D1} starts by itself once it finishes.`])
@@ -2104,15 +2104,15 @@ test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop d
 test('old run: then: Dismiss drops the plan to follow with its line, and so does setting the run aside', async ($, on) => {
   const THIRD = `${WORK}/2026-12-18-0900-third/plan.md`
   const w = await oldRunSession($, on)
-  w.stored.runs = { '/repo': { ...OLD_RUN, then: D1 } }
+  setRuns(w, { '/repo': { ...OLD_RUN, then: D1 } })
   expect(await answered($, 'stop')).toBe(`Auto run dismissed. ${D1} no longer follows it.`)
-  expect(w.stored.runs).toEqual({})
+  expect(runsOf(w)).toEqual({})
   // Set aside for another plan than the one kept to follow it: that one follows it no more, and the line says so.
-  w.stored.runs = { '/repo': { ...OLD_RUN, then: THIRD } }
+  setRuns(w, { '/repo': { ...OLD_RUN, then: THIRD } })
   w.cockpitSays = 'Set it aside'
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
-  expect([record(w)?.plan, (w.stored.runs as any)[ASIDE]?.then]).toEqual([D1, undefined])
+  expect([record(w)?.plan, runsOf(w)[ASIDE]?.then]).toEqual([D1, undefined])
   expect(w.logs.at(-1)).toBe(`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts. ${THIRD} no longer follows it.`)
 })
 
@@ -2124,7 +2124,7 @@ test('old run: put back: a clear that fails puts the old record back as it was; 
   await settles($, w, 'The cockpit settles the old run first.')
   // The clear is tried a second time two seconds on.
   await w.clock.advance(2000)
-  expect([w.clears, w.stored.runs]).toEqual([0, { '/repo': OLD_RUN }])
+  expect([w.clears, runsOf(w)]).toEqual([0, { '/repo': OLD_RUN }])
   expect(w.logs.at(-1)).toBe('Auto run not started: the conversation could not be cleared.')
 
   // Another terminal goes on with it while the question is answered.
@@ -2132,15 +2132,15 @@ test('old run: put back: a clear that fails puts the old record back as it was; 
   await turn($, w, 'The cockpit settles the old run first.')
   expect(w.asks.length).toBe(2)
   const onward = { ...OLD_RUN, sessions: [...OLD_RUN.sessions, { id: 'else', startedAt: 3 }], owner: 'else', state: 'running', stampedAt: w.clock.now(), kind: undefined, reason: undefined }
-  w.stored.runs = { '/repo': onward }
+  setRuns(w, { '/repo': onward })
   await w.clock.advance(SETTLE)
-  expect([w.clears, w.stored.runs]).toEqual([0, { '/repo': onward }])
+  expect([w.clears, runsOf(w)]).toEqual([0, { '/repo': onward }])
   expect(w.logs.at(-1)).toBe(`the auto run of "${CSV}" was not started: the run this checkout held went on or changed meanwhile, so nothing was set aside.`)
 })
 
 test('old run: aside readers: a run set aside is no run of its checkout, and its plan half built is gone on with', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, status: changed('src/a.ts', 'src/half.ts') })
-  w.stored.runs = { [ASIDE]: OLD_RUN }
+  setRuns(w, { [ASIDE]: OLD_RUN })
   // The checkout holds no run: the pane offers a start for the shown plan.
   expect(await answered($, 'run')).toBe('Cockpit opened.')
   expect(record(w)).toBeNull()
@@ -2148,14 +2148,14 @@ test('old run: aside readers: a run set aside is no run of its checkout, and its
   const sent = await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
   expect([sent.deny, sent.context]).toEqual([undefined, [PICKED_AUTO]])
   await settles($, w, 'The cockpit starts it.')
-  expect([w.asks, w.clears, (w.stored.runs as any)[ASIDE], record(w)?.plan, record(w)?.sessions.length]).toEqual([[], 1, undefined, SECOND, 3])
+  expect([w.asks, w.clears, runsOf(w)[ASIDE], record(w)?.plan, record(w)?.sessions.length]).toEqual([[], 1, undefined, SECOND, 3])
 })
 
 test('old run: dismissed, left open: nothing starts, and a log line says so', LONG, async ($, on) => {
   const w = await oldRunSession($, on)
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
-  expect([w.asks.length, w.clears, w.stored.runs]).toEqual([1, 0, { '/repo': OLD_RUN }])
+  expect([w.asks.length, w.clears, runsOf(w)]).toEqual([1, 0, { '/repo': OLD_RUN }])
   expect(w.logs).toEqual([`the auto run of "${CSV}" was not started: the question about the run this checkout holds was closed.`])
   w.cockpitSays = 'Not now'
   await picks($, w, 'Auto run')
@@ -2168,7 +2168,7 @@ test('old run: dismissed, left open: nothing starts, and a log line says so', LO
   await picks($, w, 'Auto run')
   await settles($, w, 'Asked again.')
   await passes(w, 70 * 60_000)
-  expect([w.asks.length, w.clears, w.stored.runs, w.toasts]).toEqual([3, 0, { '/repo': OLD_RUN }, []])
+  expect([w.asks.length, w.clears, runsOf(w), w.toasts]).toEqual([3, 0, { '/repo': OLD_RUN }, []])
 })
 
 test('old run: held, after a typed turn: the count leaves out the new plan\'s folder, and Set it aside is first', async ($, on) => {
@@ -2203,7 +2203,7 @@ test('old run: live here, set aside: it stops as yours first, and the new plan s
   expect(picked.context).toEqual([OLD_SAID])
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks[0]!.question).toMatch(/^The auto run of "Other plan" is on in this session, session 1 of 2\. Its plan stays open\. Set it aside: it stops, and "Export orders to CSV" starts once this turn ends;/)
-  expect([(w.stored.runs as any)[ASIDE]?.state, (w.stored.runs as any)[ASIDE]?.kind, record(w)?.plan, record(w)?.state, w.clears]).toEqual(['stopped', 'owner', D1, 'running', 2])
+  expect([runsOf(w)[ASIDE]?.state, runsOf(w)[ASIDE]?.kind, record(w)?.plan, record(w)?.state, w.clears]).toEqual(['stopped', 'owner', D1, 'running', 2])
 })
 
 test('old run: closed, reported, unreadable: the first two go with no question, the last is asked about', async ($, on) => {
@@ -2213,7 +2213,7 @@ test('old run: closed, reported, unreadable: the first two go with no question, 
   ]
   const w = await oldRunSession($, on)
   for (const [what, given] of cases) {
-    w.stored.runs = { '/repo': OLD_RUN }
+    setRuns(w, { '/repo': OLD_RUN })
     put(w, SECOND, OTHER('Other plan'))
     delete w.files[`/repo/${FOLDER}/2026-12-01-other.verify.md`]
     given()
@@ -2221,12 +2221,12 @@ test('old run: closed, reported, unreadable: the first two go with no question, 
     w.sessionId = 's1'
     await picks($, w, 'Auto run')
     await settles($, w, 'The cockpit starts it.')
-    expect([what, w.asks.length, record(w)?.plan, w.clears, (w.stored.runs as any)[ASIDE]]).toEqual([what, 0, D1, 1, undefined])
+    expect([what, w.asks.length, record(w)?.plan, w.clears, runsOf(w)[ASIDE]]).toEqual([what, 0, D1, 1, undefined])
     expect([what, w.logs.at(-1)]).toEqual([what, `the auto run of "Other plan" is over: ${what === 'closed' ? 'its plan is closed' : 'it has its report'}.`])
     await answered($, 'stop')
     await answered($, 'stop')
   }
-  w.stored.runs = { '/repo': OLD_RUN }
+  setRuns(w, { '/repo': OLD_RUN })
   delete w.files[`/repo/${SECOND}`]
   w.cockpitSays = 'Not now'
   await picks($, w, 'Auto run')
@@ -2236,19 +2236,19 @@ test('old run: closed, reported, unreadable: the first two go with no question, 
 
 test('old run: aside in Plans: its row says so with Dismiss, which forgets it; its plan read as closed drops it', async ($, on) => {
   const w = await runSession($, on, { files: { [SECOND]: OTHER('Other plan') } })
-  w.stored.runs = { [ASIDE]: OLD_RUN }
+  setRuns(w, { [ASIDE]: OLD_RUN })
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(1000)
   expect([(await rowText(pane, 'plans')).some(row => row.startsWith('■ run set aside')), await buttonsOf(pane)]).toEqual([true, ['Dismiss']])
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(1000)
-  expect([w.stored.runs, w.logs.at(-1), await buttonsOf(pane)]).toEqual([{}, `the auto run of ${SECOND} set aside was dismissed.`, ['Auto run']])
-  w.stored.runs = { [ASIDE]: OLD_RUN }
+  expect([runsOf(w), w.logs.at(-1), await buttonsOf(pane)]).toEqual([{}, `the auto run of ${SECOND} set aside was dismissed.`, ['Auto run']])
+  setRuns(w, { [ASIDE]: OLD_RUN })
   await w.clock.advance(1000)
   put(w, SECOND, OTHER('Other plan').replace('**Approved:** 2026-12-01', '**Approved:** 2026-12-01\n**Closed:** 2026-12-18 — given up'), NOW + 5)
   await w.clock.advance(1000)
-  expect(w.stored.runs).toEqual({})
+  expect(runsOf(w)).toEqual({})
 })
 
 for (const [kind, make, why, way] of [
@@ -2260,7 +2260,7 @@ for (const [kind, make, why, way] of [
   ['owner', async ($: any, w: World) => { await answered($, 'stop'); await w.clock.advance(SETTLE) }, '', 'Auto run stopped by you. Go on: /dforge:cockpit run'],
   ['cleared', async ($: any, w: World) => { await $.session.end({ reason: 'clear', sessionId: w.sessionId, resume: { id: w.sessionId } } as any); await w.clock.advance(0) }, null, null],
   ['closed', async ($: any, w: World) => { await $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } } as any); await w.clock.advance(0) }, null, null],
-  ['cockpit, owed to a busy store', async ($: any, w: World) => { w.failStore = always; await turn($, w, READY, 'answer', () => builds(w)); await w.clock.advance(TRIES) }, 'Auto run stopped: the cockpit could not start its next step.', WAY],
+  ['cockpit, owed to a busy store', async ($: any, w: World) => { w.failProject = always; await turn($, w, READY, 'answer', () => builds(w)); await w.clock.advance(TRIES) }, 'Auto run stopped: the cockpit could not start its next step.', WAY],
 ] as [string, ($: any, w: World) => Promise<void>, string | null, string | null][]) {
   test(`way on: every stop's row: ${kind} (A1)`, async ($, on) => {
     const w = await started($, on, { shellAnswer: DONE })
@@ -2322,7 +2322,7 @@ for (const [what, kind, answer, want] of [
 ] as const) {
   test(`way on: after the stop, ${what}: an attended session in the checkout that hands off gets ${kind === 'owner' ? 'the plain row' : 'the stop row, whatever its last line'} (A2)`, async ($, on) => {
     const w = await handsOff($, on)
-    w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind, stampedAt: NOW, ...(kind === 'session' ? { reason: 'Needs the key.' } : {}) } }
+    setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind, stampedAt: NOW, ...(kind === 'session' ? { reason: 'Needs the key.' } : {}) } })
     await writesNote($, w)
     await turnSays($, answer)
     expect(w.said()).toEqual(want)
@@ -2368,10 +2368,10 @@ for (const [why, ends] of OVERS) {
     await answered($, '')
     const pane = await paneOf($)
     await w.clock.advance(1000)
-    expect([w.stored.runs, w.logs]).toEqual([{ '/repo': OLD_RUN }, []])
+    expect([runsOf(w), w.logs]).toEqual([{ '/repo': OLD_RUN }, []])
     ends(w)
     await w.clock.advance(3000)
-    expect([w.stored.runs, w.logs]).toEqual([{}, [OVER(why)]])
+    expect([runsOf(w), w.logs]).toEqual([{}, [OVER(why)]])
     expect((await rowText(pane, 'plans')).some(row => row.includes('Other plan'))).toBe(false)
     await pane.press({ key: 'run-ask' })
     await w.clock.advance(0)
@@ -2392,7 +2392,7 @@ for (const [why, ends] of OVERS) {
     ]
     for (const [by, begin] of starts) {
       ends(w)
-      w.stored.runs = { '/repo': OLD_RUN }
+      setRuns(w, { '/repo': OLD_RUN })
       w.logs.length = w.clears = 0
       w.sessionId = 's1'
       if (w.isPaneUp) await answered($, '')
@@ -2412,7 +2412,7 @@ test('record: one with every phase built and no report stays, and so does one wh
   await w.clock.advance(3000)
   put(w, OTHER_REPORT, `# Verification: Other plan\n\n**Plan:** ${SECOND}\n\n## Asked items\n\nAll of them.\n`)
   await w.clock.advance(3000)
-  expect([w.stored.runs, w.logs]).toEqual([{ '/repo': OLD_RUN }, []])
+  expect([runsOf(w), w.logs]).toEqual([{ '/repo': OLD_RUN }, []])
 })
 
 test('record: a stopped run whose own session writes the report finishes, and the plan kept to follow it starts', async ($, on) => {
@@ -2459,7 +2459,7 @@ test('record: other sessions leave a run whose session works again for three min
   for (const one of [working, finished]) {
     w.logs.length = 0
     put(w, SECOND, CLOSED_OTHER)
-    w.stored.runs = { '/repo': { ...one, stampedAt: w.clock.now() } }
+    setRuns(w, { '/repo': { ...one, stampedAt: w.clock.now() } })
     await passes(w, 2 * MINUTE)
     expect([one.state, record(w)?.plan, w.logs]).toEqual([one.state, SECOND, []])
     // A pane that nothing moves looks every five seconds.
@@ -2470,7 +2470,7 @@ test('record: other sessions leave a run whose session works again for three min
 
 test("record: a finished run's row stays with its choices until its plan is closed", async ($, on) => {
   const w = await oldRunSession($, on)
-  w.stored.runs = { '/repo': { ...OLD_RUN, state: 'finished', kind: undefined, reason: undefined } }
+  setRuns(w, { '/repo': { ...OLD_RUN, state: 'finished', kind: undefined, reason: undefined } })
   put(w, OTHER_REPORT, REPORT_TEXT.replace(D1, SECOND))
   await answered($, '')
   await w.clock.advance(3000)
@@ -2492,11 +2492,11 @@ test("record: a live run whose plan the owner closes ends at its turn's end in p
 
 test('record: a run set aside goes with the same line once its plan is over', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') } })
-  w.stored.runs = { [ASIDE]: OLD_RUN }
+  setRuns(w, { [ASIDE]: OLD_RUN })
   await answered($, '')
   put(w, SECOND, CLOSED_OTHER)
   await w.clock.advance(3000)
-  expect([w.stored.runs, w.logs]).toEqual([{}, [OVER('its plan is closed')]])
+  expect([runsOf(w), w.logs]).toEqual([{}, [OVER('its plan is closed')]])
 })
 
 test('name: the waiting row names a command by the description given with it, else by its program and first words', async ($, on) => {
@@ -2541,7 +2541,7 @@ test('phase end: the session is told to hand off when one more like the largest 
 test('phase end: nothing is said after a small phase, for another plan\'s large one, or once the budget was told', async ($, on) => {
   const w = await onPiece($, on)
   setOptions(w, { budget: 35 })
-  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], '/else': [{ plan: PIECE_PLAN, phases: { 1: { tokens: 50_000, done: true } } }] }
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], '/else': [{ plan: PIECE_PLAN, phases: { 1: { tokens: 50_000, done: true } } }] })
   const { text, context } = await buildsPhase($, w, 3, 55_000, 60_000)
   expect(context).toEqual([])
   w.tokens = 72_000
@@ -2660,7 +2660,7 @@ test('cut: at a phase\'s end and past the budget too, a run\'s session hears tha
   expect(w.said().at(-1)).toBe(`${remindOwn('71k', '70k')} ${GOES_ON}`)
   w.tokens = 30_000
   await mainStep($)
-  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 30_000, done: true } } }] }
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 30_000, done: true } } }] })
   w.tokens = 60_000
   const called = await edits($, w, D1, DONE_TOO(3, PLAN_TEXT))
   expect((called.context ?? []).filter((one: string) => one.startsWith('dforge: the context is at'))).toEqual([`${tooBig('60k', '30k', '70k')} ${GOES_ON}`])

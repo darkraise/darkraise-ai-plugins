@@ -16,7 +16,8 @@ import {
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
-  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet,
+  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
+  pickedOf,
 } from './register.fixture'
 
 
@@ -85,7 +86,7 @@ for (const surface of SURFACES) {
     const w = world(on, { files: { [D1]: UNMARKED, [`${FOLDER}/2026-11-02-importer.md`]: { text: OLDER, mtimeMs: NOW - 99_000 } } })
     await start($, surface)
     await expectState($, surface, 'C5', cards => [cards[0]])
-    w.stored.plans = { '/repo': `${FOLDER}/2026-11-02-importer.md` }
+    setPicked(w, { '/repo': `${FOLDER}/2026-11-02-importer.md` })
     w.sessionId = 's2'
     await w.clock.advance(1000)
     await expectState($, surface, 'C5', cards => [cards[1]])
@@ -172,7 +173,7 @@ for (const surface of SURFACES) {
   test(`C9 on ${surface}: collapsed cards keep their title and headline`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
     setOptions(w, { collapsed: ['account', 'repo'] })
-    w.stored.plans = { '/repo': SECOND }
+    setPicked(w, { '/repo': SECOND })
     await start($, surface)
     await expectState($, surface, 'C9')
   })
@@ -190,7 +191,7 @@ for (const surface of SURFACES) {
       git: 'origin/feature/a-very-long-branch-name-for-the-importer-rework\tahead 12, behind 1043\n',
       fetchedAt: NOW - 12 * 60_000,
     })
-    w.stored.plans = { '/repo': `${FOLDER}/2026-12-01-importer-rework.md` }
+    setPicked(w, { '/repo': `${FOLDER}/2026-12-01-importer-rework.md` })
     await start($, surface)
     await expectState($, surface, 'C10')
   })
@@ -283,7 +284,7 @@ for (const surface of SURFACES) {
 
   test(`P4 on ${surface}: closed with its report, then given up, while its run goes on elsewhere`, async ($, on) => {
     const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE } })
-    w.stored.runs = { '/repo': { ...RUN, owner: 'theirs' } }
+    setRuns(w, { '/repo': { ...RUN, owner: 'theirs' } })
     await start($, surface)
     const ofRun = /auto run|Stop|session/
     await expectState($, surface, 'P4', undefined, undefined, ofRun)
@@ -799,7 +800,7 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan A')
   await pane.press({ key: 'plan-next' })
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan B')
-  expect(w.stored.plans).toEqual({ '/repo': `${FOLDER}/b.md` })
+  expect(pickedOf(w)).toEqual({ '/repo': `${FOLDER}/b.md` })
   w.files[`/repo/${FOLDER}/b.md`] = { text: OTHER('Plan B'), mtimeMs: NOW + 500 }
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan B')
@@ -860,7 +861,7 @@ test("the header names the plugin's version, at both widths, and leaves it out w
 
 test('UX-4: when the shown plan is closed the next open one takes its place', async ($, on) => {
   const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
-  w.stored.plans = { '/repo': D1 }
+  setPicked(w, { '/repo': D1 })
   const pane = await opened($)
   expect(await shownTitle(pane)).toBe('Export orders to CSV')
   w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — given up'), mtimeMs: NOW + 1 }
@@ -1087,7 +1088,7 @@ test("agents: a resumed one runs again and is one agent, and a workflow's is cou
 
 test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE })
-  ;(w.stored.runs as any)['/repo'].cap = 1
+  setRuns(w, { '/repo': { ...record(w), cap: 1 } })
   await shellWrites($, w)
   await turn($, w, `Handoff ready: ${NOTE}`)
   expect([record(w).state, record(w).kind, record(w).sessions.length, w.clears, w.said()]).toEqual(['running', undefined, 2, 2, []])
@@ -1152,10 +1153,10 @@ test('UX-5: the words of a half-built plan go once its file changes, and Auto ru
   const offers = async () => (await itemRowsOf(pane, 'plans-row-')).flat().some(one => !Array.isArray(one) && one.button === 'Auto run')
   expect([await left(), await offers()]).toEqual([true, false])
   // A run on record says what it is doing, or why it stopped.
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } })
   await w.clock.advance(1000)
   expect(await left()).toBe(false)
-  w.stored.runs = {}
+  setRuns(w, {})
   await w.clock.advance(1000)
   expect(await left()).toBe(true)
   w.files[`/repo/${D1}`] = { text: `${HALF_BUILT}- 2026-12-15: taken up\n`, mtimeMs: NOW + 1 }
@@ -1204,7 +1205,7 @@ test('no cap: a run an older dforge stopped at its cap goes on in a fresh sessio
   builds(w)
   w.detect = detect({ revision: HEX })
   w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
-  w.stored.runs = { '/repo': { ...record(w), state: 'stopped', kind: 'cap', cap: 1, planned: 2, leftFiles: [] } }
+  setRuns(w, { '/repo': { ...record(w), state: 'stopped', kind: 'cap', cap: 1, planned: 2, leftFiles: [] } })
   const pane = await asked($, w)
   expect((await askText(pane)).join(' ')).toContain('This dforge has no session cap: the run goes on to its report.')
   expect(await pane.find({ key: 'run-here' })).toBe(undefined)
@@ -1215,7 +1216,7 @@ test('no cap: a run an older dforge stopped at its cap goes on in a fresh sessio
 
 test('stop: a run of another session is stopped from here, and dismissing it forgets it', async ($, on) => {
   const w = await runSession($, on)
-  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: 'aaa', ownerFiles: [], retries: 0, nudged: false } }
+  setRuns(w, { '/repo': { plan: D1, owner: 'else', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: 'aaa', ownerFiles: [], retries: 0, nudged: false } })
   expect(await answered($, 'run')).toBe('A run is on in another session.')
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect([record(w).state, record(w).kind]).toEqual(['stopped', 'owner'])
@@ -1276,10 +1277,10 @@ test('UX-8: the row is on the run\'s own plan, and no other plan offers a run un
   await pane.press({ key: 'plan-next' })
   // The other plan's note is one press away.
   expect(await buttons()).toEqual(['Handoffs'])
-  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
   expect(await buttons()).toEqual(['Handoffs'])
-  w.stored.runs = { '/repo': { ...RUN, state: 'finished' } }
+  setRuns(w, { '/repo': { ...RUN, state: 'finished' } })
   await w.clock.advance(1000)
   expect(await buttons()).toEqual(['Auto run', 'Handoffs'])
 })
@@ -1288,10 +1289,10 @@ test('UX-9: Dismiss forgets the run, and a button does only what it says when th
   const w = await withRun($, on, { state: 'stopped', kind: 'owner' })
   const pane = await paneOf($)
   // Another session went on with it since the row was drawn.
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else' } })
   await pane.press({ key: 'run-dismiss' })
   expect(record(w)).toMatchObject({ owner: 'else', state: 'running' })
-  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
   await pane.press({ key: 'run-dismiss' })
   expect(record(w)).toBe(null)
@@ -1303,7 +1304,7 @@ test('the desktop offers no run, and shows a stopped one it cannot go on with', 
   const pane = await opened($, 'desktop')
   const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
   expect(await buttons()).toEqual([])
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } })
   await w.clock.advance(1000)
   expect(await buttons()).toEqual(['Dismiss'])
 })
@@ -1314,7 +1315,7 @@ test("a run's hand-off past the budget: a session beside it is due its own, with
   const context = async () => [(await rowText(pane, 'context'))[0]!.trimEnd(), await buttonsOf(pane, 'context-row-')]
   // This session is on no plan, whatever Plans shows; beside a run of another session there is no button.
   expect(await context()).toEqual(['▲ handoff due', ['Hand off']])
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else' } })
   await w.clock.advance(1000)
   expect(await context()).toEqual(['▲ handoff due', []])
 })
@@ -1347,7 +1348,7 @@ test('UX-8: a plan built elsewhere, or with its worktree gone, is refused by the
 
 test('UX-8: a stopped run of this checkout whose plan moved to a worktree is not gone on with here', async ($, on) => {
   const w = await runSession($, on)
-  w.stored.runs = { '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } })
   const pane = await asked($, w)
   makesWorktree(w)
   expect(await answered($, 'run')).toBe(START_THERE)

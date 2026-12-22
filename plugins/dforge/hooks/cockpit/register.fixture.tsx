@@ -135,11 +135,12 @@ export type World = {
   /** The next conditional writes find that another session wrote first. */
   missedWrites: number
   /**
-   * Which store call rejects, as one that cannot get the lock: told what is
-   * written, and whether it is a versioned read. From the first one it names
-   * the store is down, until the test sets this to null again.
+   * Which call for what the cockpit keeps with the project rejects, as one that
+   * cannot get the lock: told what is written, and whether it is a versioned
+   * read. From the first one it names all of them do, until the test sets this
+   * to null again.
    */
-  failStore: ((value: any, isRead: boolean) => boolean) | null
+  failProject: ((value: any, isRead: boolean) => boolean) | null
   isStoreDown: boolean
   /** The store's file is zeros, as a power cut leaves it: every call of the store rejects, a plain read too. */
   isStoreBroken: boolean
@@ -322,6 +323,18 @@ export const setOptions = (w: World, options: Record<string, unknown>): void => 
 /** The options that were ever set, as they are kept. */
 export const optionsSet = (w: World): Record<string, any> => JSON.parse(w.files[SETTINGS]?.text ?? '{}')
 
+/** The auto runs on record as another session leaves them: each under its checkout's root, those set aside beside it, under `<root>#aside:<plan>`. */
+export const setRuns = (w: World, runs: Record<string, unknown>): void => void (w.stored.runs = runs)
+export const runsOf = (w: World): Record<string, any> => (w.stored.runs as Record<string, any> | undefined) ?? {}
+/** The plan picked in each checkout, by its root. */
+export const setPicked = (w: World, picked: Record<string, string>): void => void (w.stored.plans = picked)
+export const pickedOf = (w: World): Record<string, any> => (w.stored.plans as Record<string, any> | undefined) ?? {}
+/** The sizes of the phases built in each checkout, by its root. */
+export const setSizes = (w: World, sizes: Record<string, unknown>): void => void (w.stored.sizes = sizes)
+/** When each repository was last fetched for good, by its git folder. */
+export const setFetched = (w: World, fetched: Record<string, unknown>): void => void (w.stored.fetched = fetched)
+export const fetchedOf = (w: World): Record<string, any> => (w.stored.fetched as Record<string, any> | undefined) ?? {}
+
 export function world(on: any, given: Given = {}): World {
   // Before the kit's clock, which answers and asks no hook beneath it. `passes` has the poll of each second rest.
   on('clock.every', { ms: 1000 }, (_: unknown, e: any, next: any) => next({ ...e, ms: Math.max(e.ms, w.restsUntil - w.clock.now()) }))
@@ -402,7 +415,7 @@ export function world(on: any, given: Given = {}): World {
     hasChannel: true,
     versions: {},
     missedWrites: 0,
-    failStore: null,
+    failProject: null,
     isStoreDown: false,
     isStoreBroken: false,
     dialog: undefined,
@@ -691,8 +704,8 @@ export function world(on: any, given: Given = {}): World {
   }
   const locks = (value: unknown, isRead: boolean) => {
     answers()
-    if (w.failStore === null) w.isStoreDown = false
-    else if (w.isStoreDown || w.failStore(value, isRead)) {
+    if (w.failProject === null) w.isStoreDown = false
+    else if (w.isStoreDown || w.failProject(value, isRead)) {
       w.isStoreDown = true
       throw new Error('the store is locked')
     }
@@ -1328,7 +1341,7 @@ export const OWNERS = "These files have uncommitted changes of the owner's, made
 export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
 export const LABELS = ['Auto run', 'This session', 'New session']
 export const QUESTION = `How should ${D1} be built?`
-export const record = (w: World): any => (w.stored.runs as any)?.['/repo'] ?? null
+export const record = (w: World): any => recordAt(w, '/repo')
 // The rules of a landing stand under the plugin's own root, wherever that is here.
 export const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`'))
 // What the mod does follows the end of a turn by a moment, so the session can settle.
@@ -1474,7 +1487,7 @@ export const writing = (...states: (string | undefined)[]) => (value: any, isRea
 export const TRIES = 40_000
 /** The store answers again, and the next minute's beat has come. */
 export async function storeIsBack(w: World) {
-  w.failStore = null
+  w.failProject = null
   await w.clock.advance(MINUTE)
 }
 
@@ -1483,7 +1496,7 @@ export const STOPPED_AT_CAP = { plan: D1, owner: 'gone', stampedAt: NOW - 600_00
 /** A run whose stop is owed: the store is down, and the owner was told. */
 export async function owesStop($: any, on: any, given: Given = {}) {
   const w = await started($, on, given)
-  w.failStore = always
+  w.failProject = always
   await turn($, w, 'Done.')
   await w.clock.advance(TRIES)
   expect(w.notices).toEqual([COULD_NOT])
@@ -1506,7 +1519,7 @@ export async function withRun($: any, on: any, over: Record<string, unknown> | n
   const w = world(on, { files: MIDWAY, ...given })
   w.engine = $
   await sessionStart($, START)
-  if (over !== null) w.stored.runs = { '/repo': { ...RUN, ...over } }
+  if (over !== null) setRuns(w, { '/repo': { ...RUN, ...over } })
   await w.clock.advance(1000)
   return w
 }
@@ -1518,7 +1531,7 @@ export const WORKTREE = `/repo/${BUILT_IN}`
 export const IN_WORKTREE = (text: string): string => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${BUILT_IN}`)
 export const START_THERE = `Built in ${BUILT_IN}: start it there.`
 export const GONE = 'Its worktree is gone: say Continue 2026-12-10-export-csv.'
-export const recordAt = (w: World, at: string): any => (w.stored.runs as any)?.[at] ?? null
+export const recordAt = (w: World, at: string): any => runsOf(w)[at] ?? null
 
 /** The session makes the plan's worktree: the Worktree line in both copies of the plan, the live one there. */
 export function makesWorktree(w: World, text = UNMARKED, live = text) {
@@ -1632,7 +1645,7 @@ export const ASIDE = `/repo#aside:${SECOND}`
 /** A session whose checkout holds the stopped run of another plan, Other plan, with one file of its own and one of the owner's. */
 export async function oldRunSession($: any, on: any, given: Given = {}) {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, status: changed('src/a.ts', 'src/half.ts'), ...given })
-  w.stored.runs = { '/repo': OLD_RUN }
+  setRuns(w, { '/repo': OLD_RUN })
   return w
 }
 
@@ -1642,7 +1655,6 @@ export async function settles($: any, w: World, answer: string) {
   await w.clock.advance(SETTLE)
 }
 
-export const runsOf = (w: World) => w.stored.runs as Record<string, any>
 /** The checkout as the engine names it when it is asked by any spelling: by that one. */
 export const SPELLED = (path: string) => ({ ...detect(), root: path })
 export const LIVE_THERE = { ...OLD_RUN, owner: 'theirs', state: 'running', kind: undefined, reason: undefined, stoppedAt: undefined }
@@ -1690,13 +1702,13 @@ export const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?]
   }],
   ['a background command', 'a background command still runs (npm test).', {}, ($, w) => leaves($, w, [SHELL])],
   ['unsent text', 'the input holds text you have not sent.', {}, (_, w) => void (w.draft = 'and then')],
-  ['a run that is on elsewhere', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() } })],
+  ['a run that is on elsewhere', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => setRuns(w, { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() } })],
   ['a run that waits for you', 'the auto run of "Other plan" is on. Stop it first.', {}, (_, w) => {
     put(w, SECOND, OTHER('Other plan'))
-    w.stored.runs = { '/repo': { ...LIVE_THERE, state: 'waiting', waitingFor: 'you', stampedAt: w.clock.now() } }
+    setRuns(w, { '/repo': { ...LIVE_THERE, state: 'waiting', waitingFor: 'you', stampedAt: w.clock.now() } })
   }],
-  ['a run that waits for a limit', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, kind: 'limit', auto: true, resetsAt: NOW + HOUR, stampedAt: w.clock.now() } })],
-  ['a stopped run whose turn goes on', 'its last session still finishes its turn elsewhere.', {}, (_, w) => void (w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1, isTurnOn: true, stampedAt: w.clock.now() } })],
+  ['a run that waits for a limit', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, kind: 'limit', auto: true, resetsAt: NOW + HOUR, stampedAt: w.clock.now() } })],
+  ['a stopped run whose turn goes on', 'its last session still finishes its turn elsewhere.', {}, (_, w) => setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, isTurnOn: true, stampedAt: w.clock.now() } })],
   ['an unread plan', 'its plan cannot be read.', { failRead: new Set([`/repo/${D1}`]) }],
   ['another folder', `it belongs to another folder. Paste this: cd 'D:/work/shop'; claude '${ROW}'`, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('D:/work/shop', 'feat/export-csv') } }],
   ['another branch', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('/repo', 'feat/other') } }],

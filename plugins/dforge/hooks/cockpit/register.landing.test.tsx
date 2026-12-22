@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked,
 } from './register.fixture'
 
 
@@ -66,7 +66,7 @@ test('landing: each press for a plan of the main checkout sends its Close, and a
 
 test('landing: a press is refused by a live run, a build in hand and another landing, each under the buttons (D8, D11)', async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT })
-  w.stored.plans = { '/repo': D1 }
+  setPicked(w, { '/repo': D1 })
   put(w, SECOND, ON(HERE, BUILT_OTHER), NOW + 5)
   await pressKey(pane, w, 'land-merge')
   expect(await cardText(pane, 'plans')).toContain('× Not landed: this checkout has a build in hand: "Other plan".')
@@ -76,7 +76,7 @@ test('landing: a press is refused by a live run, a build in hand and another lan
   await pressKey(pane, w, 'land-merge')
   expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(theirs)}`)
   delete w.files[MERGE_CLAIM]
-  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } })
   await pressKey(pane, w, 'land-merge')
   expect(await cardText(pane, 'plans')).toContain('is on. Stop it first.')
   expect([prompts(w), w.clears]).toEqual([[], 0])
@@ -98,7 +98,7 @@ test("landing: a kept plan's row stands beside the next one's, on another branch
   delete w.files[`/repo/${REPORT}`]
   put(w, SECOND, ON('dforge/other', PLAN_TEXT.replace('# Export orders to CSV', '# Other plan')), NOW + 5)
   w.detect = detect({ mainRoot: '/repo', branch: 'dforge/other' })
-  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, plan: SECOND, stampedAt: w.clock.now() } })
   await w.clock.advance(READ_AGAIN + SETTLE)
   expect(await hasKeptRow(pane)).toBe(true)
   expect((await buttonsOf(pane)).slice(-3)).toEqual(['Merge', 'Pull request', 'Dismiss'])
@@ -106,7 +106,7 @@ test("landing: a kept plan's row stands beside the next one's, on another branch
   expect(await cardText(pane, 'plans')).toContain('is on. Stop it first.')
   expect(prompts(w)).toEqual([])
   // With the run over and its plan reported nothing is in the way: the prompt names the branch the plan is on.
-  w.stored.runs = {}
+  setRuns(w, {})
   put(w, SECOND.replace('.md', '.verify.md'), GAP_REPORT, NOW + 6)
   await w.clock.advance(READ_AGAIN)
   await pressKey(pane, w, `land-pr-${CSV_PIECE}`)
@@ -694,7 +694,7 @@ for (const [name, answer, act] of [
 ] as [string, string, (w: World) => void][]) {
   test(`landing by itself: the plan kept to follow the run starts only once its landing has ended, also when it ${name} (D13)`, async ($, on) => {
     const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '') }, tokens: 100_000 })
-    w.stored.runs = { '/repo': { ...record(w), then: SECOND } }
+    setRuns(w, { '/repo': { ...record(w), then: SECOND } })
     branchIs(w)
     await turn($, w, 'Verified.', 'answer', () => {
       put(w, D1, LANDS('merge'), NOW + 1000)
@@ -985,9 +985,9 @@ test('deferred: nothing is sent while a turn or a run is on, with text not sent 
   w.draft = 'half a thought'
   await refused('the input holds text you have not sent.')
   w.draft = ''
-  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } })
   await refused('the auto run of')
-  w.stored.runs = {}
+  setRuns(w, {})
   await pickItem(pane, w, CSV_PIECE, 1)
   await pressKey(pane, w, 'deferred-plan')
   expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
