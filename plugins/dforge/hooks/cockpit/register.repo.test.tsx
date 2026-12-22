@@ -11,14 +11,14 @@ import {
   norm, NOW, FOLDER, PLAN_TEXT, D1, ACCOUNT_FILE, LIMITS, detect, status, DIRTY, CLEAN, world, TURN, STEP, stepTurn, turnEnd, run, PANE, SURFACES, WIDTHS,
   words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
-  inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits,
+  inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet,
 } from './register.fixture'
 
 
 for (const surface of SURFACES) {
   test(`D1A on ${surface}: before the first request, the effort the settings keep, the email as the title, remote off`, async ($, on) => {
     const w = world(on, { settings: KEPT_EFFORT(), remoteControl: 'false' })
-    w.stored.limits = false
+    setOptions(w, { limits: false })
     await start($, surface)
     await expectState($, surface, 'D1A', cards => [cards[0]])
     w.remoteControl = 'true'
@@ -90,7 +90,7 @@ for (const surface of SURFACES) {
     await turnEnd($, TURN)
     await expectState($, surface, 'D1G', cards => [cards[0]], undefined, NOT_DRAWN)
     w.limits = LIMITS
-    w.stored.collapsed = ['account']
+    setOptions(w, { collapsed: ['account'] })
     w.sessionId = 's2'
     await w.clock.advance(1000)
     w.failRead.add(ACCOUNT_FILE)
@@ -100,7 +100,7 @@ for (const surface of SURFACES) {
 
 test('Repo hidden: neither vcs.status nor git from any caller; folded, vcs.status alone; shown or unfolded again, it reads at once (D6)', async ($, on) => {
   const w = world(on)
-  w.stored.hidden = ['repo']
+  setOptions(w, { hidden: ['repo'] })
   const pane = await opened($)
   const count = (pattern: RegExp) => w.calls.filter(call => pattern.test(call)).length
   await w.clock.advance(60_000)
@@ -138,10 +138,10 @@ test('Fetch remote: off by default, nothing fetched; Reset clears it', HALF_HOUR
   expect(await label(pane, 'option-fetch')).toBe('· every 15 min')
   expect(w.fetches).toEqual([])
   await pane.press({ key: 'option-fetch' })
-  expect([w.stored.fetch, await label(pane, 'option-fetch')]).toEqual([true, '✓ every 15 min'])
+  expect([optionsSet(w).fetch, await label(pane, 'option-fetch')]).toEqual([true, '✓ every 15 min'])
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
-  expect([w.stored.fetch, await label(pane, 'option-fetch')]).toEqual([undefined, '· every 15 min'])
+  expect([optionsSet(w).fetch, await label(pane, 'option-fetch')]).toEqual([undefined, '· every 15 min'])
 })
 
 test('Fetch remote: turned on it fetches at once, never asking a password, then when the last fetch is 15 minutes old (D5)', HALF_HOUR, async ($, on) => {
@@ -166,7 +166,7 @@ test('Fetch remote: turned on it fetches at once, never asking a password, then 
 
 test('Fetch remote: one at a time; none on a reading that is not whole, with no upstream, or while a turn or an auto run is live; a due fetch waits for the turn\'s end (D5)', HALF_HOUR, async ($, on) => {
   const w = world(on, { fetchedAt: NOW - HOUR })
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   let finish = (_: unknown) => {}
   w.onFetch = () => new Promise(done => (finish = done))
   const pane = await opened($)
@@ -208,7 +208,7 @@ test('Fetch remote: one at a time; none on a reading that is not whole, with no 
 
 test("Fetch remote: a failure keeps the last good age; no start, and an exit with no words, say so (D5)", HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   w.onFetch = () => {
     throw new Error('spawn git ENOENT')
   }
@@ -223,7 +223,7 @@ test("Fetch remote: a failure keeps the last good age; no start, and an exit wit
 
 test('Fetch remote: a young empty FETCH_HEAD from elsewhere holds a due fetch back; once filled, none is due for 15 minutes (F2, D1)', HALF_HOUR, async ($, on) => {
   const w = world(on, { ...BEHIND_MAIN, fetchedAt: NOW - 14 * MINUTE })
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   const pane = await opened($)
   await w.clock.advance(50_000)
   emptied(w)
@@ -240,7 +240,7 @@ test('Fetch remote: a young empty FETCH_HEAD from elsewhere holds a due fetch ba
 
 test("Fetch remote: this session's fetch of a remote with no refs ends well, and a failure on the card gives way at once (F2, D2)", HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   w.onFetch = fetchFailsWith(w, SSH)
   const pane = await opened($)
   expect(await repoRows(pane)).toContain('× fetch failed just now')
@@ -286,7 +286,7 @@ test('Repo: a failure from elsewhere on the card stays while a new attempt elsew
 
 test("Repo: a good fetch of one repository counts in no other; nothing is kept under the other's folder (F2, D2)", HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   let finish = (_: unknown) => {}
   w.onFetch = () => new Promise(done => (finish = done))
   const pane = await opened($)
@@ -305,7 +305,7 @@ test("Repo: a good fetch of one repository counts in no other; nothing is kept u
 
 test("Repo: a fetch of one repository that fails after the session moved shows nowhere else, and holds the other's fetch back only while it runs (F2, D2)", HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   let finish = (_: unknown) => {}
   w.onFetch = () => new Promise(done => (finish = done))
   const pane = await opened($)
@@ -324,7 +324,7 @@ test("Repo: a fetch of one repository that fails after the session moved shows n
 
 test("Repo: this session's own failure stays its own, with git's words, in a linked worktree of the same repository (F2, D2)", HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  w.stored.fetch = true
+  setOptions(w, { fetch: true })
   w.onFetch = fetchFailsWith(w, SSH)
   const pane = await opened($)
   expect(await repoRows(pane)).toContain('× fetch failed just now\n  ssh: connect to host git.example-company.com port\n  22: Connection refused')
@@ -355,7 +355,7 @@ test("Repo: another session's good fetch of a remote with no refs, kept after th
 for (const surface of SURFACES) {
   test(`D1E on ${surface}: this session's fetch failed over HTTPS, over ssh, and with no answer in 60 s`, HALF_HOUR, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
-    w.stored.fetch = true
+    setOptions(w, { fetch: true })
     w.onFetch = fetchFailsWith(w, HTTPS)
     await start($, surface)
     await w.clock.advance(4 * 60_000)
@@ -375,7 +375,7 @@ for (const surface of SURFACES) {
 
   test(`D1H on ${surface}: a fetch in flight, then done`, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
-    w.stored.fetch = true
+    setOptions(w, { fetch: true })
     let finish = (_: unknown) => {}
     w.onFetch = () => new Promise(done => (finish = done))
     await start($, surface)
@@ -398,7 +398,7 @@ for (const surface of SURFACES) {
 
   test(`D1I on ${surface}: this session's fetch of a remote with no refs, then after a reload`, async ($, on) => {
     const w = world(on, { detect: detect({ branch: 'main' }), status: status({}, 1), git: 'origin/main\tgone\n', fetchedAt: null })
-    w.stored.fetch = true
+    setOptions(w, { fetch: true })
     w.onFetch = fetchesNoRefs(w)
     await start($, surface)
     await w.clock.advance(0)
@@ -437,7 +437,7 @@ for (const surface of SURFACES) {
       await pane.press({ key: 'repo-title' })
       await pane.unmount()
     }
-    expect(w.stored.fetch).toBe(true)
+    expect(optionsSet(w).fetch).toBe(true)
   })
 }
 
@@ -546,7 +546,7 @@ test('Repo: no git where the engine reads no whole folder, on a detached head, o
   await pane.press({ key: 'pane-refresh' })
   expect(runs()).toBe(0)
   w.detect = detect()
-  w.stored.collapsed = ['repo']
+  setOptions(w, { collapsed: ['repo'] })
   w.sessionId = 's2'
   await w.clock.advance(1000)
   await pane.press({ key: 'pane-refresh' })

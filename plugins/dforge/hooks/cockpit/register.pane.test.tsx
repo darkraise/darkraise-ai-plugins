@@ -16,7 +16,7 @@ import {
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
-  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told,
+  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet,
 } from './register.fixture'
 
 
@@ -39,7 +39,7 @@ for (const surface of SURFACES) {
 
   test(`C3 on ${surface}: past a 40% budget, compaction at 65%`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 450_000, compactAt: 650_000 })
-    w.stored.budget = 40
+    setOptions(w, { budget: 40 })
     await start($, surface)
     await onPlan($)
     await turnEnd($, TURN)
@@ -70,7 +70,7 @@ for (const surface of SURFACES) {
 
   test(`C3w on ${surface}: a 200k window, the budget set above compaction is held under it`, async ($, on) => {
     const w = world(on, { tokens: 120_000, window: 200_000, compactAt: 160_000 })
-    w.stored.budget = 90
+    setOptions(w, { budget: 90 })
     await start($, surface)
     await expectState($, surface, 'C3w')
   })
@@ -171,7 +171,7 @@ for (const surface of SURFACES) {
 
   test(`C9 on ${surface}: collapsed cards keep their title and headline`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
-    w.stored.collapsed = ['account', 'repo']
+    setOptions(w, { collapsed: ['account', 'repo'] })
     w.stored.plans = { '/repo': SECOND }
     await start($, surface)
     await expectState($, surface, 'C9')
@@ -246,7 +246,7 @@ for (const surface of SURFACES) {
 
   test(`B5 on ${surface}: a folded card warns in its headline`, async ($, on) => {
     const w = world(on)
-    w.stored.collapsed = ['account', 'context']
+    setOptions(w, { collapsed: ['account', 'context'] })
     await start($, surface)
     for (const [at, tokens, percent] of [[0, 380_000, 89], [1, 490_000, 92], [2, 560_000, 92]] as const) {
       w.tokens = tokens
@@ -321,14 +321,14 @@ for (const surface of SURFACES) {
 
   test(`T3 on ${surface}: the budget at its least, Repo hidden; lower at 20% toasts why`, async ($, on) => {
     const w = world(on)
-    Object.assign(w.stored, { budget: 20, hidden: ['repo'] })
+    setOptions(w, { budget: 20, hidden: ['repo'] })
     await start($, surface)
     for (const columns of WIDTHS) {
       const pane = await $.ui.mount({ ...PANE(columns), surface })
       await pane.press({ key: 'pane-settings' })
       await pane.press({ key: 'budget-lower' })
       expect(w.toasts.at(-1)).toBe('20% is the least')
-      expect(w.stored.budget).toBe(20)
+      expect(optionsSet(w).budget).toBe(20)
       await expectSettings(pane, surface, 'T3', columns)
       await pane.press({ key: 'settings-back' })
       await pane.unmount()
@@ -362,7 +362,7 @@ test('cards order: Account, Context, Agents, Plans, Repo; a hidden one is skippe
   await pane.press({ key: 'pane-settings' })
   expect(await pane.find({ key: 'card-verify' })).toBeUndefined()
   await pane.press({ key: 'card-account' })
-  expect(w.stored.hidden).toEqual(['account'])
+  expect(optionsSet(w).hidden).toEqual(['account'])
   await pane.press({ key: 'settings-back' })
   expect(await order()).toEqual(['context', 'agents', 'plans', 'repo'])
 })
@@ -421,7 +421,7 @@ test('A8: a stored plans folder changes nothing', async ($, on) => {
 
 test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const w = world(on)
-  Object.assign(w.stored, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
+  setOptions(w, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
   await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
@@ -698,7 +698,7 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
 
 test('UX-9: while the pane is closed only a main-loop step reads, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
   const w = world(on)
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
   await w.clock.advance(6000)
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
@@ -749,7 +749,7 @@ test('the repository is read one call at a time; git only `branch --list`', asyn
 
 test('UX-1: the command opens with focus, closes, answers its usage, and says when it waits', async ($, on) => {
   const w = world(on)
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
   expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
@@ -770,7 +770,7 @@ test('UX-1: a pane opened at start and still waiting for room is not closed by t
 
 test('UX-1: /dforge:cockpit settings opens the pane on settings, or switches an open one', async ($, on) => {
   const w = world(on)
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
@@ -786,11 +786,11 @@ test('UX-2: a card title collapses and opens the card, and the set is stored', a
   const pane = await opened($)
   await pane.press({ key: 'plans-title' })
   expect(await rowsOf(pane, 'plans')).toEqual([])
-  expect(w.stored.collapsed).toEqual(['plans'])
+  expect(optionsSet(w).collapsed).toEqual(['plans'])
   expect(await label(pane, 'plans-title')).toBe('▸ Plans')
   await pane.press({ key: 'plans-title' })
   expect((await rowsOf(pane, 'plans')).length).toBeGreaterThan(5)
-  expect(w.stored.collapsed).toEqual([])
+  expect(optionsSet(w).collapsed).toEqual([])
 })
 
 test('UX-3: the plans step in order, the shown one is held by path, and a removed one falls back', async ($, on) => {
@@ -896,13 +896,13 @@ test('UX-5: a card toggle hides the card at once, and the last one stays', async
   const w = world(on)
   const pane = await inSettings($)
   await pane.press({ key: 'card-plans' })
-  expect(w.stored.hidden).toEqual(['plans'])
+  expect(optionsSet(w).hidden).toEqual(['plans'])
   expect(await label(pane, 'card-plans')).toBe('· Plans')
   for (const key of ['account', 'context', 'agents']) await pane.press({ key: `card-${key}` })
-  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
+  expect(optionsSet(w).hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'card-repo' })
   expect(w.toasts.at(-1)).toBe('Keep one card shown')
-  expect(w.stored.hidden).toEqual(['account', 'context', 'agents', 'plans'])
+  expect(optionsSet(w).hidden).toEqual(['account', 'context', 'agents', 'plans'])
   await pane.press({ key: 'settings-back' })
   expect(await pane.find({ key: 'repo' })).toBeDefined()
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
@@ -912,7 +912,7 @@ test('UX-5: Usage limits takes the limit rows out of Account', async ($, on) => 
   const w = world(on)
   const pane = await inSettings($)
   await pane.press({ key: 'option-limits' })
-  expect(w.stored.limits).toBe(false)
+  expect(optionsSet(w).limits).toBe(false)
   expect(await label(pane, 'option-limits')).toBe('· shown in Account')
   await pane.press({ key: 'settings-back' })
   expect(await rowText(pane, 'account')).toEqual(['λ Opus 5.5  ▲ high effort', '◉ remote on  ⌂ ~/.claude'])
@@ -922,7 +922,7 @@ test('UX-6: Open at start is stored, and the next session follows it', async ($,
   const w = world(on)
   const pane = await inSettings($)
   await pane.press({ key: 'open-never' })
-  expect(w.stored.openAtStart).toBe('never')
+  expect(optionsSet(w).openAtStart).toBe('never')
   expect(await label(pane, 'open-never')).toBe('(•) Never')
   expect(await label(pane, 'open-always')).toBe('( ) Always')
   w.calls.length = 0
@@ -934,7 +934,7 @@ test('UX-6: Open at start is stored, and the next session follows it', async ($,
 
 test('open at start: With a plan reads the folder once and opens only when a plan is there', async ($, on) => {
   const w = world(on, { files: {} })
-  w.stored.openAtStart = 'with-plan'
+  setOptions(w, { openAtStart: 'with-plan' })
   await sessionStart($, START)
   expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
   const listed = w.calls.filter(call => call.startsWith('list ')).length
@@ -944,7 +944,7 @@ test('open at start: With a plan reads the folder once and opens only when a pla
 
 test('open at start: With a plan opens when the folder holds one', async ($, on) => {
   const w = world(on)
-  w.stored.openAtStart = 'with-plan'
+  setOptions(w, { openAtStart: 'with-plan' })
   await sessionStart($, START)
   expect(w.calls).toContain('open dforge-cockpit')
 })
@@ -955,7 +955,7 @@ test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves C
   expect((await pane.find({ key: 'budget-lower' }))?.props.hotkey).toBe('-')
   expect((await pane.find({ key: 'budget-raise' }))?.props.hotkey).toBe('+')
   await pane.press({ key: 'budget-lower' })
-  expect(w.stored.budget).toBe(45)
+  expect(optionsSet(w).budget).toBe(45)
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('45%')
   expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('450k of 1M')
   await pane.press({ key: 'settings-back' })
@@ -963,7 +963,7 @@ test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves C
   expect((await rowText(pane, 'context'))[0]?.indexOf('┃')).toBe(Math.floor((45 * 46) / 100))
   await pane.press({ key: 'pane-settings' })
   for (let i = 0; i < 10; i += 1) await pane.press({ key: 'budget-raise' })
-  expect(w.stored.budget).toBe(90)
+  expect(optionsSet(w).budget).toBe(90)
   expect(w.toasts.at(-1)).toBe('90% is the most')
 })
 
@@ -971,29 +971,29 @@ test('UX-7: budget presses that overlap each count', async ($, on) => {
   const w = world(on)
   const pane = await inSettings($)
   await Promise.all([1, 2, 3].map(() => pane.press({ key: 'budget-lower' })))
-  expect(w.stored.budget).toBe(35)
+  expect(optionsSet(w).budget).toBe(35)
 })
 
 test('UX-7: a budget at or past compaction is held one step under it, and the settings say so', async ($, on) => {
   const w = world(on, { tokens: 120_000, window: 200_000, compactAt: 160_000 })
-  w.stored.budget = 90
+  setOptions(w, { budget: 90 })
   const pane = await inSettings($)
   expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('150k of 200k · compaction 80% · held at 75%')
 })
 
 test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores every option and drops the old keys', async ($, on) => {
   const w = world(on)
-  Object.assign(w.stored, { hidden: ['repo'], limits: false, openAtStart: 'with-plan', collapsed: ['plans'], budget: 30, cards: ['plan'], folders: { '/repo': 'x' } })
+  setOptions(w, { hidden: ['repo'], limits: false, openAtStart: 'with-plan', collapsed: ['plans'], budget: 30, cards: ['plan'], folders: { '/repo': 'x' } })
   const pane = await opened($)
   await $.command.run(run('settings'))
   await pane.press({ key: 'options-reset' })
   expect((await pane.find({ key: 'reset-keep' }))?.props.hotkey).toBe('k')
   await pane.press({ key: 'reset-keep' })
   expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
-  expect(w.stored.budget).toBe(30)
+  expect(optionsSet(w).budget).toBe(30)
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
-  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'cards', 'folders']) expect({ key, value: w.stored[key] }).toEqual({ key, value: undefined })
+  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'cards', 'folders']) expect({ key, value: optionsSet(w)[key] }).toEqual({ key, value: undefined })
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('50%')
   expect(await label(pane, 'open-always')).toBe('(•) Always')
   await pane.press({ key: 'settings-back' })
@@ -1007,7 +1007,7 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   await pane.press({ key: 'card-repo' })
   await pane.press({ key: 'budget-lower' })
   await pane.press({ key: 'option-fetch' })
-  expect(w.stored.fetch).toBe(true)
+  expect(optionsSet(w).fetch).toBe(true)
   w.sessionId = 's2'
   await sessionStart($, START)
   await pane.unmount()

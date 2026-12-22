@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions,
 } from './register.fixture'
 
 
@@ -996,7 +996,7 @@ test('deferred: nothing is sent while a turn or a run is on, with text not sent 
 
 test('deferred: the command opens the list, empty or not, and unfolds its card; the arrows and the handoffs take its place (D14, UX-1)', async ($, on) => {
   const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [SECOND]: OTHER('Other'), [SECOND.replace('.md', '.handoff.md')]: NOTE_TEXT } })
-  w.stored.collapsed = ['plans']
+  setOptions(w, { collapsed: ['plans'] })
   expect(await answered($, 'deferred')).toBe('Cockpit opened.')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
@@ -1008,14 +1008,14 @@ test('deferred: the command opens the list, empty or not, and unfolds its card; 
   expect(await headline(pane, 'plans')).toBe('deferred')
   await pressKey(pane, w, 'deferred-close')
   expect(await headline(pane, 'plans')).not.toBe('deferred')
-  w.stored.hidden = ['plans']
+  setOptions(w, { hidden: ['plans'] })
   await pressKey(pane, w, 'pane-settings')
   expect((await $.command.run(run('nonsense')) as any).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
 })
 
 test('deferred: with the Plans card hidden the command says where to show it (D14)', async ($, on) => {
   const w = await runSession($, on, { files: ROADMAP })
-  w.stored.hidden = ['plans']
+  setOptions(w, { hidden: ['plans'] })
   await sessionStart($, START)
   expect(await answered($, 'deferred')).toBe('The Deferred list stands in the Plans card: show that card in the settings.')
 })

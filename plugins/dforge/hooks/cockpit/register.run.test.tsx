@@ -21,7 +21,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt,
+  set_stepNo, set_writtenAt, setOptions,
 } from './register.fixture'
 
 
@@ -44,14 +44,14 @@ for (const surface of SURFACES) {
     await ends($, w, 'g', 'aborted')
     w.agents = []
     await expectState($, surface, 'G3', cards => cards.slice(0, 1))
-    w.stored.collapsed = ['agents']
+    setOptions(w, { collapsed: ['agents'] })
     await start($, surface)
     await expectState($, surface, 'G3', cards => cards.slice(1))
   })
 
   test(`W1 on ${surface}: waiting for a shell in the background, with every card folded`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
-    w.stored.collapsed = [...CARD_KEYS]
+    setOptions(w, { collapsed: [...CARD_KEYS] })
     await start($, surface)
     await leaves($, w, [described('b1', 'node scripts/test-all.mjs')])
     await w.clock.advance(200_000)
@@ -2531,7 +2531,7 @@ test('name: a call in the foreground is named so too', async ($, on) => {
 
 test('phase end: the session is told to hand off when one more like the largest of this plan would pass the budget', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   const { context } = await buildsPhase($, w, 3, 40_000, 60_000)
   expect(context).toEqual([tooBig('60k', '20k', '70k')])
   expect(sizesOf(w)).toEqual([{ plan: PIECE_PLAN, phases: { 3: { tokens: 20_000, done: true } } }])
@@ -2540,7 +2540,7 @@ test('phase end: the session is told to hand off when one more like the largest 
 
 test('phase end: nothing is said after a small phase, for another plan\'s large one, or once the budget was told', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], '/else': [{ plan: PIECE_PLAN, phases: { 1: { tokens: 50_000, done: true } } }] }
   const { text, context } = await buildsPhase($, w, 3, 55_000, 60_000)
   expect(context).toEqual([])
@@ -2552,7 +2552,7 @@ test('phase end: nothing is said after a small phase, for another plan\'s large 
 
 test('phase end: a mark made by a shell counts as well, by the whole path or from the plan\'s own folder, and a subagent\'s does not', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   const bash = (command: string, over = {}) => ({ tool: 'Bash', command, timeout: 1000, ...over })
   const { text, context } = await buildsPhase($, w, 3, 40_000, 60_000, PIECE_TEXT, bash(`sed -i 's/x/y/' ${PIECE_PLAN} && git commit -qam x`))
   expect(context.length).toBe(1)

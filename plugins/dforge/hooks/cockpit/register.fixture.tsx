@@ -302,7 +302,13 @@ export const status = (counts: Record<string, number>, unpublished: number) => (
 export const DIRTY = status({ modified: 2, added: 1, untracked: 1 }, 3)
 export const CLEAN = status({}, 0)
 
-export type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, string | File> }
+/** `options`: what the owner set before the session began. */
+export type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, string | File>; options?: Record<string, unknown> }
+
+/** The options as another session of the owner's leaves them, before this one starts or while it is open. */
+export const setOptions = (w: World, options: Record<string, unknown>): void => void Object.assign(w.stored, options)
+/** The options that were ever set, as they are kept. */
+export const optionsSet = (w: World): Record<string, any> => w.stored
 
 export function world(on: any, given: Given = {}): World {
   // Before the kit's clock, which answers and asks no hook beneath it. `passes` has the poll of each second rest.
@@ -417,6 +423,7 @@ export function world(on: any, given: Given = {}): World {
     restsUntil: 0,
   } as World
   if (!('tokens' in given)) w.tokens = 380_000
+  if (given.options !== undefined) setOptions(w, given.options)
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
   clock = w.clock
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
@@ -1147,7 +1154,7 @@ export async function crossesAgain($: any, w: World, tokens = 560_000) {
 
 export async function closedSession($: any, on: any, given: Given = {}) {
   const w = world(on, given)
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
   return w
 }
@@ -1286,7 +1293,7 @@ export const SETTLE = 1000
 /** A session with no pane, its plan unmarked, the checkout clean. */
 export async function runSession($: any, on: any, given: Given = {}) {
   const w = world(on, { files: { [D1]: UNMARKED }, status: CLEAN, ...given })
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   w.engine = $
   await sessionStart($, START)
   return w
@@ -1861,7 +1868,7 @@ export async function cutTurn($: any, w: World, act: () => Promise<unknown> | vo
 }
 export async function cutRun($: any, on: any, given: Given = {}) {
   const w = await started($, on, { window: 200_000, tokens: 20_000, ...given })
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   return w
 }
 export const STARTS_INSIDE = (what: string) => `You start inside ${what}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`
