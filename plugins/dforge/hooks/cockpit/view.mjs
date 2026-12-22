@@ -861,7 +861,8 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (note) rows.push(...noteRows(note, noteEnd, width));
   if (others > 0) rows.push(...othersRows(others, width));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
-  if (land !== null && stands === 'here' && !isTold) rows.push(...landRows(land, width));
+  // One that this checkout built keeps it while another branch is out (D11); a worktree's stands with its folder.
+  if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
   if (!isAlone) rows.push(rule('magenta', width), ...below);
   if (next !== null) rows.push(...nextRows(next, width));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width, wt, land);

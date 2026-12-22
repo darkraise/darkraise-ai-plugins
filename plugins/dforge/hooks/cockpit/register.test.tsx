@@ -5,6 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
+import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -484,6 +485,11 @@ function world(on: any, given: Given = {}): World {
       return w.writeAnswer
     })
   }
+  // A paid tool of an MCP server.
+  on('tool.run', { tool: 'mcp__pay__charge' }, (_: unknown, e: any) => {
+    w.ran.push({ tool: e.tool, timeout: e.timeout })
+    return { result: 'charged' }
+  })
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
@@ -8502,14 +8508,16 @@ test('folder plan: one with an Approved line and no asks shows, and Plans says w
 })
 
 test('check: after a Write or an Edit the model is told once what is not read of a plan, a design or a report, by line', async ($, on) => {
-  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) } })
+  // Its owner said how it lands: what they have not answered is told too (plan 2026-12-22-0422-runs-to-the-end, D15).
+  const ANSWERED = STUDIO(PLAN_TEXT).replace('**Approved:** 2026-12-17', '**Approved:** 2026-12-17\n**Lands by:** keep')
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: ANSWERED } })
   const writes = async (path: string, text: string, over: Record<string, unknown> = {}) => {
     w.onRun = () => put(w, path, text)
     const called: any = await $.tool.call({ tool: 'Write', tool_use_id: `c${(stepNo += 1)}`, file_path: path.startsWith('/') ? path : `/repo/${path}`, content: text, ...over })
     return (called.context ?? []).join('\n')
   }
-  const LABELLED = STUDIO(PLAN_TEXT).replace('**Asked:**', '**Asked**:')
-  expect(await writes(PIECE_PLAN, STUDIO(PLAN_TEXT))).toBe('')
+  const LABELLED = ANSWERED.replace('**Asked:**', '**Asked**:')
+  expect(await writes(PIECE_PLAN, ANSWERED)).toBe('')
   const said = await writes(PIECE_PLAN, LABELLED)
   expect(said).toContain(`dforge: the cockpit does not read these lines of ${PIECE_PLAN} as they stand.`)
   expect(said).toContain('- line 3: a label in another form: write "**Asked:**" at the start of the line')
@@ -8519,7 +8527,7 @@ test('check: after a Write or an Edit the model is told once what is not read of
   const more = await writes(PIECE_PLAN, twice, { tool: 'Edit', old_string: 'a', new_string: 'b' })
   expect([more.includes('"**Asked:**"'), more.includes('"**Approved:** 2026-12-20"')]).toEqual([true, true])
   expect(await writes(PIECE_PLAN, LABELLED)).toBe('')
-  expect(await writes(PIECE_PLAN, STUDIO(PLAN_TEXT))).toBe('')
+  expect(await writes(PIECE_PLAN, ANSWERED)).toBe('')
   expect(await writes(PIECE_PLAN, LABELLED)).toBe(said)
   // A report is held against the asks of the plan beside it.
   expect(await writes(PIECE_REPORT, FINISHED_REPORT.replace(/\| 6 \|.*\n/, ''))).toContain('No row for ask 6')
@@ -8527,8 +8535,8 @@ test('check: after a Write or an Edit the model is told once what is not read of
   // Another checkout's file is told of as well; a file that is none of the three is not, nor one that was not written.
   expect(await writes(`/elsewhere/${PIECE_PLAN}`, LABELLED)).toContain('- line 3: ')
   expect(await writes(`${WORK}/${PIECE}/notes.md`, LABELLED)).toBe('')
-  put(w, PIECE_PLAN, STUDIO(PLAN_TEXT))
-  await writes(PIECE_PLAN, STUDIO(PLAN_TEXT))
+  put(w, PIECE_PLAN, ANSWERED)
+  await writes(PIECE_PLAN, ANSWERED)
   w.writeAnswer = { deny: 'no' }
   expect(await writes(PIECE_PLAN, LABELLED)).toBe('')
 })
@@ -10915,4 +10923,300 @@ test('worktrees: on Linux and macOS the list says a terminal standing in the fol
   const { w, pane } = await removable($, on, {}, {})
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   expect(await cardText(pane, 'repo')).toContain('A terminal standing in it is not seen here.')
+})
+
+// ---- Plan 2026-12-22-0422-runs-to-the-end, phase 5: a finished plan waits to land (D5-D7, D10, D11, D15) ----
+
+/** A plan on a branch dforge made from main, its landing line `by`; null: it has none. */
+const LANDS = (by: string | null, text = BUILT(PLAN_TEXT), branch = HERE) => ON(branch, text).replace(`**Branch:** ${branch}`, `**Branch:** ${branch}\n**From:** main at abc1234${by === null ? '' : `\n**Lands by:** ${by}`}`)
+const HAS_LANDED = (text: string) => text.replace(/\*\*Branch:\*\* \S+/, '**Landed:** 2026-12-22 def5678, from aaa1111')
+const PR_OPEN = (text: string) => text.replace(/(\*\*Approved:\*\* \S+)/, '$1\n**Pull request:** https://github.com/acme/orders/pull/7')
+const GAP_REPORT = FINISHED_REPORT.replace('| 2 | Keep the column order of the table | done and checked |', '| 2 | Keep the column order of the table | gap |')
+const RED_REPORT = FINISHED_REPORT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | fail |')
+const LANDINGS = `${HOME}/.darkraise/dforge/landings`
+const CSV_PIECE = '2026-12-10-export-csv'
+const landingAt = (piece = CSV_PIECE) => `${LANDINGS}/${landingName('/repo', piece)}`
+const landingRecord = (w: World, piece = CSV_PIECE): any => (w.files[landingAt(piece)] === undefined ? null : JSON.parse(w.files[landingAt(piece)]!.text))
+const putLanding = (w: World, over: Record<string, unknown> = {}) => {
+  const record: any = { root: '/repo', piece: CSV_PIECE, path: D1, title: CSV, landsBy: 'merge', approvals: [], branch: HERE, worktree: null, landing: null, ...over }
+  put(w, landingAt(record.piece), JSON.stringify(record))
+}
+const CLOSE_HERE = (landing: string) => `Close /repo/${D1}: ${landing}.`
+const GO_THERE = (branch: string) => `The plan is on its branch ${branch}, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`
+const READ_AGAIN = 5000
+
+/** A session in the main checkout with these files, its pane up and read. */
+async function landsHere($: any, on: any, files: Record<string, string>, given: Given = {}) {
+  const w = await runSession($, on, { tokens: 100_000, detect: detect({ mainRoot: '/repo' }), ...given, files })
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  return { w, pane }
+}
+
+for (const [name, text, isOpen] of [
+  ['to be merged', LANDS('merge'), true],
+  ['to be a pull request', LANDS('pull request'), true],
+  ['to be kept', LANDS('keep'), false],
+  ['with no landing line', LANDS(null), false],
+  ["on the owner's own branch", ON(HERE, BUILT(PLAN_TEXT)).replace('**Branch:**', '**Lands by:** merge\n**Branch:**'), false],
+] as [string, string, boolean][]) {
+  test(`landing: a plan of this checkout with a clean report, ${name}, ${isOpen ? 'stays open with Land it' : 'is closed as before'} (D11)`, async ($, on) => {
+    const { pane } = await landsHere($, on, { [D1]: text, [REPORT]: FINISHED_REPORT })
+    expect([await buttonsOf(pane), (await rowText(pane, 'plans'))[0]]).toEqual(isOpen ? [['Merge', 'Pull request'], CSV] : [[], 'No plan.'])
+  })
+}
+
+test('landing: with an ask that is not done the branch is kept and can be landed; with a failed gate it cannot (DF6, DF7, D10)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GAP_REPORT })
+  expect(await rowText(pane, 'plans')).toContain('▲ branch kept: ask 2 is not done')
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
+  put(w, REPORT, RED_REPORT, NOW + 5)
+  await w.clock.advance(READ_AGAIN)
+  expect(await rowText(pane, 'plans')).toContain('▲ branch kept: the gate "Lint" failed')
+  expect(await buttonsOf(pane)).toEqual([])
+})
+
+test('landing: each press for a plan of the main checkout sends its Close, and a landed plan has a row of its own for a day (DF1, DF5, D11)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT })
+  putLanding(w)
+  await pressKey(pane, w, 'land-merge')
+  await pressKey(pane, w, 'land-pr')
+  expect(prompts(w)).toEqual([CLOSE_HERE('merge'), CLOSE_HERE('pull request, before the push')])
+  put(w, D1, PR_OPEN(LANDS('pull request')), NOW + 5)
+  await w.clock.advance(READ_AGAIN)
+  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
+  expect(await buttonsOf(pane)).toEqual(['It is merged'])
+  await pressKey(pane, w, 'land-merged')
+  expect(prompts(w).at(-1)).toBe(CLOSE_HERE('pull request, merged'))
+  expect(w.clears).toBe(0)
+  put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
+  await w.clock.advance(2 * READ_AGAIN)
+  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(['No plan.', '✓ Export orders to C… · merged into main'])
+  expect(landingRecord(w).landing).toEqual({ state: 'landed', by: 'merge', into: 'main', at: expect.any(Number) })
+})
+
+test('landing: a press is refused by a live run, a build in hand and another landing, each under the buttons (D8, D11)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT })
+  w.stored.plans = { '/repo': D1 }
+  put(w, SECOND, ON(HERE, BUILT_OTHER), NOW + 5)
+  await pressKey(pane, w, 'land-merge')
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: this checkout has a build in hand: "Other plan".')
+  delete w.files[`/repo/${SECOND}`]
+  const theirs = THEIRS(w, 60_000)
+  put(w, MERGE_CLAIM, claimText(theirs.session, theirs.at), theirs.at)
+  await pressKey(pane, w, 'land-merge')
+  expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(theirs)}`)
+  delete w.files[MERGE_CLAIM]
+  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } }
+  await pressKey(pane, w, 'land-merge')
+  expect(await cardText(pane, 'plans')).toContain('is on. Stop it first.')
+  expect([prompts(w), w.clears]).toEqual([[], 0])
+})
+
+test("landing: a plan of this checkout keeps its buttons while another branch is out, and the prompt names the plan's (D11)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT }, { detect: detect({ mainRoot: '/repo', branch: 'main' }) })
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([`${CLOSE_HERE('merge')}\n${GO_THERE(HERE)}`])
+})
+
+const KEPT_ROW = `▪ ${CSV} · branch kept: ask 2 is not done`
+const hasKeptRow = async (pane: any) => (await cardText(pane, 'plans')).includes(KEPT_ROW)
+test("landing: a kept plan's row stands beside the next one's, on another branch without its folder too, and goes by Dismiss (DF6, D11)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GAP_REPORT })
+  putLanding(w)
+  await w.clock.advance(READ_AGAIN)
+  expect(landingRecord(w).landing).toEqual({ state: 'kept', why: 'ask 2 is not done', at: expect.any(Number) })
+  // The next plan's run has begun, on a branch of its own: Git took the first one's folder along.
+  delete w.files[`/repo/${D1}`]
+  delete w.files[`/repo/${REPORT}`]
+  put(w, SECOND, ON('dforge/other', PLAN_TEXT.replace('# Export orders to CSV', '# Other plan')), NOW + 5)
+  w.detect = detect({ mainRoot: '/repo', branch: 'dforge/other' })
+  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, stampedAt: w.clock.now() } }
+  await w.clock.advance(READ_AGAIN + SETTLE)
+  expect(await hasKeptRow(pane)).toBe(true)
+  expect((await buttonsOf(pane)).slice(-3)).toEqual(['Merge', 'Pull request', 'Dismiss'])
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(await cardText(pane, 'plans')).toContain('is on. Stop it first.')
+  expect(prompts(w)).toEqual([])
+  // With the run over and its plan reported nothing is in the way: the prompt names the branch the plan is on.
+  w.stored.runs = {}
+  put(w, SECOND.replace('.md', '.verify.md'), GAP_REPORT, NOW + 6)
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, `land-pr-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([`${CLOSE_HERE('pull request, before the push')}\n${GO_THERE(HERE)}`])
+  await pressKey(pane, w, `run-dismiss-${CSV_PIECE}`)
+  expect(await hasKeptRow(pane)).toBe(false)
+  expect(landingRecord(w).landing.isDismissed).toBe(true)
+})
+
+test('landing: a landed row and one kept by its own line go after a day, with their files; one that says why it did not land stays (D11)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, {})
+  const tells = (at: number) => {
+    putLanding(w, { landing: { state: 'landed', by: 'merge', into: 'main', at } })
+    putLanding(w, { piece: 'prices', path: `${WORK}/prices/plan.md`, title: 'Prices', landsBy: 'keep', landing: { state: 'left', at } })
+    putLanding(w, { piece: 'import', path: `${WORK}/import/plan.md`, title: 'Import', landing: { state: 'not landed', why: 'a conflict in src/read.ts', at } })
+    putLanding(w, { piece: 'theirs', root: '/elsewhere', title: 'Theirs', landing: { state: 'left', at: w.clock.now() } })
+  }
+  tells(w.clock.now())
+  await w.clock.advance(READ_AGAIN)
+  const rows = async () => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => /^[✓▲▪]/.test(row))
+  expect(await rows()).toEqual(['▲ Import · not landed: a conflict in src/read.ts', '✓ Export orders to C… · merged into main', '✓ Prices · finished, branch kept'])
+  tells(w.clock.now() - DAY)
+  await w.clock.advance(READ_AGAIN)
+  expect(await rows()).toEqual(['▲ Import · not landed: a conflict in src/read.ts'])
+  expect([landingRecord(w), landingRecord(w, 'prices'), landingRecord(w, 'import').title, landingRecord(w, 'theirs').title]).toEqual([null, null, 'Import', 'Theirs'])
+})
+
+test("landing: a worktree's kept plan says why in the main checkout, from its live report (D10)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const lines = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
+  put(w, D1, lines(WT_MAIN()), NOW + 20)
+  put(w, `${WORKTREE}/${D1}`, lines(WT_MAIN()), NOW + 20)
+  put(w, `${WORKTREE}/${REPORT}`, GAP_REPORT, NOW + 20)
+  await w.clock.advance(2 * READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('branch kept: ask 2 is not done Land it')
+  put(w, `${WORKTREE}/${REPORT}`, RED_REPORT, NOW + 21)
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('branch kept: the gate "Lint" failed')
+  expect(await buttonsOf(pane)).toEqual([])
+})
+
+// ---- Its owner's answers, and the steps they approved (D5-D7) ----
+
+const APPROVALS = '## Approvals\n\n1. `rm -rf data/exports/2024`: the old exports; at most 2,310 files — approved\n2. the tool `mcp__pay__charge` with `invoice-7`, twice: the invoice; at most 5 USD — approved\n3. `npm run purge`: the cache; at most 1 GB — rejected\n'
+const ASKED_FOR = (text: string, approvals = APPROVALS) => text.replace('## Phases\n', `${approvals}\n## Phases\n`)
+const TO_BUILD = ASKED_FOR(LANDS('merge', UNMARKED))
+const writesPlan = ($: any, w: World, text: string) => edits($, w, D1, text, { tool: 'Write', file_path: `/repo/${D1}`, content: text })
+const rm = ($: any, over: Record<string, unknown> = {}) => shell($, { command: 'rm -rf data/exports/2024', timeout: undefined, ...over })
+const charge = ($: any, note = 'invoice-7 please') => $.tool.call({ tool: 'mcp__pay__charge', tool_use_id: `c${(stepNo += 1)}`, note })
+const usesOf = (w: World) => landingRecord(w)?.approvals.map((one: any) => one.used)
+const NOT_AGAIN = (n: number, said: string) => `dforge: line ${n} of the plan's Approvals ${said} Do not run it in another way: defer the step as dforge:handoff's deferred.md says, and go on.`
+
+test("approvals: the owner's answers are taken from a plan written in their own session, its approval on, and never in a run's (D7)", async ($, on) => {
+  const w = await runSession($, on, { shellAnswer: DONE, files: {} })
+  await writesPlan($, w, TO_BUILD.replace('**Approved:** 2026-12-10', '**Approved:** -'))
+  expect(landingRecord(w)).toBe(null)
+  await writesPlan($, w, TO_BUILD)
+  expect([landingRecord(w).landsBy, landingRecord(w).root, landingRecord(w).path, landingRecord(w).title]).toEqual(['merge', '/repo', D1, CSV])
+  expect(landingRecord(w).approvals.map((one: any) => [one.command ?? one.tool, one.times, one.answer, one.used])).toEqual([['rm -rf data/exports/2024', 1, 'approved', 0], ['mcp__pay__charge', 2, 'approved', 0], ['npm run purge', 1, 'rejected', 0]])
+  // By a shell of that session too.
+  await edits($, w, D1, TO_BUILD.replace('merge', 'pull request'), { tool: 'Bash', command: `sed -i s/merge/x/ ${D1}` })
+  expect(landingRecord(w).landsBy).toBe('pull request')
+  await writesPlan($, w, TO_BUILD)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await says($, w, 'busy')
+  await mainStep($)
+  const before = landingRecord(w)
+  await writesPlan($, w, TO_BUILD.replace('rejected', 'approved').replace('**Lands by:** merge', '**Lands by:** pull request'))
+  expect(landingRecord(w)).toEqual(before)
+  // Nor by what is left of its turn once the owner has stopped it.
+  await answered($, 'stop')
+  await writesPlan($, w, TO_BUILD.replace('rejected', 'approved'))
+  expect(landingRecord(w)).toEqual(before)
+  await turnEnd($, { ...TURN, answer: 'Stopped.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await ownerTypes($, 'the purge is fine too')
+  await says($, w, 'busy')
+  await mainStep($)
+  await writesPlan($, w, TO_BUILD.replace('rejected', 'approved'))
+  expect(landingRecord(w).approvals[2].answer).toBe('approved')
+})
+
+test('approvals: a run takes the answers at its start only when none were taken before (D7)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: TO_BUILD } })
+  expect([landingRecord(w).landsBy, usesOf(w)]).toEqual(['merge', [0, 0, 0]])
+})
+
+test('approvals: a run\'s first prompt names the approved steps not used up, and that a used one is never repeated (D7)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  expect(prompts(w).at(-1)).toContain("Approved in the plan's Approvals and not used up: line 1, `rm -rf data/exports/2024`, once; line 2, the tool `mcp__pay__charge` with `invoice-7`, 2 times. Run each alone")
+  await says($, w, 'busy')
+  await mainStep($)
+  await rm($)
+  await charge($)
+  await turn($, w, READY, 'answer', () => builds(w, ASKED_FOR(LANDS('merge', PLAN_TEXT))))
+  expect(prompts(w).at(-1)).toContain("not used up: line 2, the tool `mcp__pay__charge` with `invoice-7`, once more. Run each alone")
+})
+
+test('approvals: in a run an approved command and tool are counted before they start, then refused, in the next session too; a rejected or altered one never runs (D5)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  w.onRun = () => expect(usesOf(w)).toEqual([1, 0, 0])
+  expect((await rm($)).deny).toBe(undefined)
+  expect((await rm($)).deny).toBe(NOT_AGAIN(1, 'is used up, 1 of 1: a use that was cut off counts too, so look at what it did and never repeat it.'))
+  // An agent of the run's, and the other shell, are no way around it.
+  expect((await rm($, { agentId: 'a', tool: 'PowerShell' })).deny).toContain('is used up')
+  expect((await rm($, { command: 'cd x && rm -rf data/exports/2024' })).deny).toContain('is run alone, exactly as it stands')
+  expect((await rm($, { command: 'npm run purge' })).deny).toBe(NOT_AGAIN(3, 'was rejected.'))
+  expect((await charge($)).deny).toBe(undefined)
+  expect((await charge($, 'invoice-8')).deny).toContain('differs from this call')
+  expect((await shell($, { command: 'npm test', timeout: undefined })).deny).toBe(undefined)
+  expect(w.ran.map(one => one.tool)).toEqual(['Bash', 'mcp__pay__charge', 'Bash'])
+  const first = w.sessionId
+  await turn($, w, READY, 'answer', () => builds(w, ASKED_FOR(LANDS('merge', PLAN_TEXT))))
+  expect(w.sessionId).not.toBe(first)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect((await rm($)).deny).toContain('is used up')
+  expect((await charge($)).deny).toBe(undefined)
+  expect((await charge($)).deny).toContain('is used up, 2 of 2')
+  expect(usesOf(w)).toEqual([1, 2, 0])
+})
+
+test('approvals: a line that a run changed approves nothing, and a use that cannot be counted does not start (D5, D7)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  w.failWrite = true
+  expect((await rm($)).deny).toContain('could not be counted')
+  w.failWrite = false
+  put(w, D1, TO_BUILD.replace('— rejected', '— approved').replace('at most 2,310 files', 'at most 9,999 files'), NOW + 50)
+  expect((await rm($, { command: 'npm run purge' })).deny).toContain('was rejected')
+  expect((await rm($)).deny).toContain('is not approved as it stands')
+  expect([w.ran, usesOf(w)]).toEqual([[], [0, 0, 0]])
+})
+
+test("approvals: in the owner's own session a use is counted, and nothing is refused (D5)", async ($, on) => {
+  const w = await runSession($, on, { shellAnswer: DONE, files: {} })
+  await writesPlan($, w, TO_BUILD)
+  await ownerTypes($, `Build ${D1} (dforge:using-dforge).`)
+  for (let n = 0; n < 2; n += 1) expect((await rm($)).deny).toBe(undefined)
+  expect((await rm($, { command: 'npm run purge' })).deny).toBe(undefined)
+  expect([usesOf(w), w.ran.length]).toEqual([[1, 0, 0], 3])
+})
+
+test('approvals: what the owner has not answered is told in their own session, and never in a run\'s (D15)', async ($, on) => {
+  const unanswered = ASKED_FOR(LANDS(null, UNMARKED), APPROVALS.replace(' — rejected', ''))
+  const writes = (text: string) => edits($, w, PIECE_PLAN, text, { tool: 'Write', file_path: `/repo/${PIECE_PLAN}`, content: text })
+  const w = await runSession($, on, { files: {} })
+  const said = ((await writes(unanswered)).context ?? []).join('\n')
+  expect(said).toContain('No "**Lands by:**" line, which is merge, pull request or keep: ask the owner, never fill it in')
+  expect(said).toContain('line 3 of the Approvals ends in neither "approved" nor "rejected": ask the owner, never fill it in')
+  put(w, D1, TO_BUILD)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect((await writes(unanswered.replace('# Export', '# The export'))).context ?? []).toEqual([])
+})
+
+// ---- Phases a run left out (D2, D3) ----
+
+const ITEMS = '# Deferred\n\n## 1. delete the old exports\n\nKind: approval\nWhy: no line covers it\nAffects: phase 4\nClosing it takes: your word\n'
+const ITEM_FILE = `${FOLDER}/${CSV_PIECE}.deferred.md`
+const LEFT_OUT = (text: string) => text.replace(/(### Phase 3: [^\n]+)/, '$1 (deferred 1)')
+
+test('deferred: a phase left out counts as progress for a run, and one that waits for its item stops it when none can be built (D2, D3)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => {
+    put(w, ITEM_FILE, ITEMS)
+    builds(w, LEFT_OUT(PLAN_TEXT))
+  })
+  expect([record(w).state, record(w).kind, record(w).phasesDone]).toEqual(['stopped', 'stuck', 3])
+  expect(w.line).toContain('phase 4 needs item 1')
 })

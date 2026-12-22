@@ -104,6 +104,11 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
     assert.deepEqual(closeOf(text), { plan: path, landing });
     assert.equal(text, `${landingPrompt(path, landing)}\nThe cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.`);
   }
+  // A plan of this checkout while it stands on another branch (D11): its branch is named, the file may be on it alone.
+  const away = landingPrompt(path, 'pr', false, 'dforge/csv');
+  assert.equal(away, `${landingPrompt(path, 'pr')}\nThe plan is on its branch dforge/csv, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`);
+  assert.deepEqual(closeOf(away), { plan: path, landing: 'pr' });
+  assert.equal(landingPrompt(path, 'pr', true, 'dforge/csv').split('\n').length, 3);
   assert.equal(closeOf(''), null);
   assert.equal(closeOf(undefined), null);
 });

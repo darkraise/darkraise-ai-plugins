@@ -588,8 +588,14 @@ const LANDINGS = { merge: 'merge', pr: 'pull request, before the push', 'pr-merg
 
 const AFTER_RUN = "The cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.";
 
-/** The prompt that lands a plan from the main checkout: `planPath` is the plan's absolute path where it was built. `isAfterRun`: the cockpit sends it by itself (plan 2026-12-22-0422-runs-to-the-end, D8). */
-export const landingPrompt = (planPath, landing, isAfterRun = false) => `Close ${planPath}: ${LANDINGS[landing]}.${isAfterRun ? `\n${AFTER_RUN}` : ''}`;
+/**
+ * The prompt that lands a plan from the main checkout: `planPath` is the plan's
+ * absolute path where it was built. `isAfterRun`: the cockpit sends it by itself
+ * (plan 2026-12-22-0422-runs-to-the-end, D8). `branch`: the plan's own, for a
+ * plan of this checkout that stands on another now, where its file may be missing (D11).
+ */
+export const landingPrompt = (planPath, landing, isAfterRun = false, branch = null) =>
+  [`Close ${planPath}: ${LANDINGS[landing]}.`, ...(isAfterRun ? [AFTER_RUN] : []), ...(branch === null ? [] : [`The plan is on its branch ${withoutControls(branch)}, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`])].join('\n');
 
 /**
  * The plan and landing of a Close prompt that merges into the main checkout
