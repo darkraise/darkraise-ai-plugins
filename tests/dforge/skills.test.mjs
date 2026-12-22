@@ -1248,6 +1248,11 @@ test('the README says what the folder, the branch and the line are', () => {
   assert.doesNotMatch(text, /it writes no document|until you write again/);
 });
 
+test('the README warns of what is on one disk alone, and of the keys that version 5 left (A3.70, F3.50)', () => {
+  const text = flatText('README.md');
+  for (const words of ['`git clean -fdX`', '`docs/dforge/**/evidence/`', '`~/.dforge/api-keys.json`']) assert.ok(text.includes(words), words);
+});
+
 // ---- The next step after a plan's run (suggest-next-step) ----
 
 test('ask 1: Verify ends the report and its message with `## Next`, from three sources in order, and starts none of it', () => {
