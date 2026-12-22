@@ -1,4 +1,4 @@
-// Types for account.mjs, ported from dflow's hooks/hud/account.d.mts.
+// Types for account.mjs.
 import type { Run } from './meter.mjs'
 
 export type Account = {

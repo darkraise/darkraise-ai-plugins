@@ -1,5 +1,6 @@
-// Ported from dflow's hooks/hud/account.mjs (plugins never import each other),
-// with the plan's display name and whether the file held a login or was read.
+// Ported from dagents' cockpit, hooks/cockpit/lib.ts and register.tsx (plugins
+// never import each other), with the plan's display name and whether the file
+// held a login or was read.
 
 function slashes(path) {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');

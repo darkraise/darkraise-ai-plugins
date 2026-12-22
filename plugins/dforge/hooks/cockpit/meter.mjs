@@ -1,8 +1,5 @@
-// Copied unchanged from dflow's hooks/hud/meter.mjs below this header: plugins
-// never import each other. Keep the two in step when one changes.
-
-// Meters, durations and terminal widths for the HUD, ported from the dforge
-// cockpit's lib.ts: plugins never import each other.
+// Meters, durations and terminal widths, ported from dagents' cockpit
+// (hooks/cockpit/lib.ts): plugins never import each other.
 
 /** 465000 → "465k"; 1234567 → "1.2M"; 999500, which rounds to 1000k, → "1.0M". */
 export function kTokens(n) {

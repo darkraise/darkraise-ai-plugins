@@ -642,5 +642,3 @@ still read as plans: give their asks and acceptance to `dforge:verifying`.
 dforge 6.1 adds a new [cockpit](#cockpit), and a later release an
 [auto run](#auto-run) that relays between sessions, with none of 5.x's
 machinery behind them.
-
-For a lighter workflow with a CLI and a HUD, see dflow in this marketplace.
