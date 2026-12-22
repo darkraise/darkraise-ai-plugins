@@ -4348,7 +4348,8 @@ const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming w
 const LABELS = ['Auto run', 'This session', 'New session']
 const QUESTION = `How should ${D1} be built?`
 const record = (w: World): any => (w.stored.runs as any)?.['/repo'] ?? null
-const prompts = (w: World) => w.prompts.map(one => one.text)
+// The rules of a landing stand under the plugin's own root, wherever that is here.
+const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`'))
 // What the mod does follows the end of a turn by a moment, so the session can settle.
 const SETTLE = 1000
 
@@ -10945,7 +10946,7 @@ const putLanding = (w: World, over: Record<string, unknown> = {}) => {
   put(w, landingAt(record.piece), JSON.stringify(record))
 }
 const CLOSE_HERE = (landing: string) => `Close /repo/${D1}: ${landing}.`
-const GO_THERE = (branch: string) => `The plan is on its branch ${branch}, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`
+const GO_THERE = (branch: string) => `The plan is on its branch ${branch}, and this checkout stands on another: go there first, as §1 of \`…/landing.md\` (dforge:verifying's landing.md) says.`
 const READ_AGAIN = 5000
 
 /** A session in the main checkout with these files, its pane up and read. */
@@ -11261,7 +11262,8 @@ test('deferred: a phase left out counts as progress for a run, and one that wait
 const TIP = 'b0b1b2b3b4b5b6b7b8b9'
 const HEADED = (text: string, head = TIP.slice(0, 8)) => text.replace('## Asked items', `**Head:** ${head}\n\n## Asked items`)
 const GREEN = HEADED(FINISHED_REPORT)
-const BY_ITSELF = "\nThe cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says."
+const BY_ITSELF = "\nThe cockpit sent this after the auto run's report, and nobody is at the prompt. Read `…/landing.md` (dforge:verifying's landing.md) first, then land the branch as it says."
+const BRING_UP = '\nmain has commits that the plan\'s branch lacks: in this turn bring the branch up to date, as §2 there says, and land nothing.'
 const OWN_CLOSE = (landing = 'merge', at = '/repo') => `Close ${at}/${D1}: ${landing}.${BY_ITSELF}`
 const PR_CLOSE = 'pull request, before the push'
 const closes = (w: World) => prompts(w).filter(text => text.startsWith('Close '))
@@ -11451,6 +11453,32 @@ test('landing by itself: the session of a worktree goes to the main checkout fir
   expect(told(w)).toEqual({ state: 'landed', by: 'merge', into: 'main' })
 })
 
+test("landing by itself: its prompt has the whole path of the rules, for a session that was cleared finds another version's on the disk (D8)", async ($, on) => {
+  const w = await endsRun($, on)
+  const rules = /Read `([^`\n]+)` \(dforge:verifying's landing\.md\) first/.exec(w.prompts.at(-1)!.text)?.[1]
+  expect(rules).toMatch(/^(?:[A-Za-z]:)?\/(?:[^\\]*\/)?skills\/verifying\/landing\.md$/)
+  await lands($, w, 'Merged.')
+  expect(w.prompts.at(-1)!.text).toContain(`the four last lines of §4 of \`${rules}\``)
+})
+
+test("landing by itself: a worktree whose folder went with the landing is landed all the same, by the main checkout's copy (D12)", async ($, on) => {
+  const w = await reportsThere($, on)
+  await lands($, w, 'Merged, and the worktree is gone.', () => {
+    put(w, D1, HAS_LANDED(w.files[`/repo/${D1}`]!.text), NOW + 2000)
+    for (const path of Object.keys(w.files).filter(one => one.startsWith(`${WORKTREE}/`))) delete w.files[path]
+  })
+  expect([told(w), w.notices.at(-1), claimOf(w)]).toEqual([{ state: 'landed', by: 'merge', into: 'main' }, `"${CSV}" is merged into main.`, null])
+})
+
+test("landing by itself: a worktree whose folder is gone before anything landed keeps the branch (D8, D12)", async ($, on) => {
+  const w = await reportsThere($, on)
+  await lands($, w, 'Merged.', () => {
+    for (const path of Object.keys(w.files).filter(one => one.startsWith(`${WORKTREE}/`))) delete w.files[path]
+  })
+  await lands($, w, 'Merged.')
+  expect(told(w)).toEqual(NOT_LANDED('its session did not say how it ended'))
+})
+
 for (const [name, act, why] of [
   ['the main checkout stands on another branch', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'fix/tax' })), 'the main checkout is on fix/tax, not main'],
   ['the main checkout has uncommitted changes', (w: World) => (w.status = status({ modified: 1 }, 0)), 'the main checkout has 1 uncommitted change: modified-0'],
@@ -11544,7 +11572,8 @@ test('landing by itself: main has moved: it is brought up to date, everything is
     Object.assign(w.branch, { tip: 'cccc0000', lacks: [] })
     put(w, REPORT, HEADED(FINISHED_REPORT, 'cccc0000'), NOW + 1500)
   })
-  expect([closes(w), told(w)]).toEqual([[OWN_CLOSE(), OWN_CLOSE()], LANDING_VIEW])
+  // The first turn is told that it lands nothing: a session that asked git and merged in one call landed on a main that had moved (the drive `red` of Verify).
+  expect([closes(w), told(w)]).toEqual([[OWN_CLOSE() + BRING_UP, OWN_CLOSE()], LANDING_VIEW])
   // Between its turns the claim stays its own.
   expect(claimOf(w)?.session).toBe(w.sessionId)
   await lands($, w, 'Landed: def5678', () => putLanded(w))

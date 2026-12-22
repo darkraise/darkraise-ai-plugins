@@ -592,20 +592,27 @@ export const backgroundArgv = ({ piece, mode, plan }) => ['claude', '--bg', '--n
 // A Close prompt's landings (worktree.md, "Close it"), by their key (D4).
 const LANDINGS = { merge: 'merge', pr: 'pull request, before the push', 'pr-merged': 'pull request, merged' };
 
-const AFTER_RUN = "The cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.";
-
 /**
  * The prompt that lands a plan from the main checkout: `planPath` is the plan's
- * absolute path where it was built. `isAfterRun`: the cockpit sends it by itself
- * (plan 2026-12-22-0422-runs-to-the-end, D8). `branch`: the plan's own, for a
- * plan of this checkout that stands on another now, where its file may be missing (D11).
+ * absolute path where it was built. `rules`: landing.md's whole path, since a
+ * session that was cleared looks for the name on the disk and may take another
+ * version's. `isAfterRun`: the cockpit sends it by itself (plan
+ * 2026-12-22-0422-runs-to-the-end, D8). `moved`: the default branch, when it has
+ * commits that the plan's lacks, so that this turn lands nothing (D9). `branch`:
+ * the plan's own, for a plan of this checkout that stands on another now, where
+ * its file may be missing (D11).
  */
-export const landingPrompt = (planPath, landing, isAfterRun = false, branch = null) =>
-  [`Close ${planPath}: ${LANDINGS[landing]}.`, ...(isAfterRun ? [AFTER_RUN] : []), ...(branch === null ? [] : [`The plan is on its branch ${withoutControls(branch)}, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`])].join('\n');
+export const landingPrompt = (planPath, landing, { rules = null, isAfterRun = false, moved = null, branch = null } = {}) =>
+  [
+    `Close ${planPath}: ${LANDINGS[landing]}.`,
+    ...(isAfterRun ? [`The cockpit sent this after the auto run's report, and nobody is at the prompt. Read \`${rules}\` (dforge:verifying's landing.md) first, then land the branch as it says.`] : []),
+    ...(moved === null ? [] : [`${withoutControls(moved)} has commits that the plan's branch lacks: in this turn bring the branch up to date, as §2 there says, and land nothing.`]),
+    ...(branch === null ? [] : [`The plan is on its branch ${withoutControls(branch)}, and this checkout stands on another: go there first, as §1 of \`${rules}\` (dforge:verifying's landing.md) says.`]),
+  ].join('\n');
 
 /** What the session of a landing is asked, once, when its message or the plan does not say how it ended (plan 2026-12-22-0422-runs-to-the-end, D12). */
-export const landingAsk = planPath =>
-  `The landing of ${planPath} ended without one of the four last lines of dforge:verifying's landing.md §4, or without the line that goes with it in the plan. Look at what was done and finish what is half done, as landing.md says; nobody is at the prompt. Then end with that line alone.`;
+export const landingAsk = (planPath, rules) =>
+  `The landing of ${planPath} ended without one of the four last lines of §4 of \`${rules}\` (dforge:verifying's landing.md), or without the line that goes with it in the plan. Look at what was done and finish what is half done, as that file says; nobody is at the prompt. Then end with that line alone.`;
 
 /**
  * The plan and landing of a Close prompt that merges into the main checkout

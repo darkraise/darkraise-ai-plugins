@@ -3,8 +3,9 @@
 For a `Close <plan>: <landing>.` with a second line that says it came after an auto
 run's report. The cockpit sent it: the report is clean, or lacks only a check of
 the owner's, and the plan's `**Lands by:**` line is their word for this landing and
-no other. Nobody is at the prompt: ask nothing. Where dforge:planning's worktree.md
-says to ask or to stop, end with `Not landed: <why>`.
+no other. Nobody is at the prompt: ask nothing. Where dforge:planning's
+[worktree.md](../planning/worktree.md) says to ask or to stop, end with `Not landed:
+<why>`.
 
 In no case: never push the default branch, merge no pull request, force nothing,
 stash or commit nothing of the owner's, and delete a branch by `git branch -d`
@@ -33,7 +34,8 @@ end: `Not landed: src/export.ts has an uncommitted change in the way`.
 ## 2. Has the default branch moved
 
 With a remote `git fetch` first; one that fails ends the landing. Then ask `git
-merge-base --is-ancestor <one> <branch>` of each that the landing goes by:
+merge-base --is-ancestor <one> <branch>`, in a call of its own, of each that the
+landing goes by. Exit code 1, with nothing printed, says that `<branch>` lacks it:
 
 - `merge`: `<default>`, and `origin/<default>` where there is a remote.
 - `pull request`: `origin/<default>` alone, so that nothing merged only on this
@@ -43,8 +45,8 @@ When `<branch>` holds them, go on with 3. Else, on `<branch>`:
 
 1. `git merge` each one it lacks. On a conflict `git merge --abort`, and end: `Not
    landed: <default> has a conflict in <files>`.
-2. Then run the plan's Gates again as dforge:verifying §2 says, those on CI left to
-   CI.
+2. Then run the plan's Gates again as §2 of [SKILL.md](SKILL.md) says, those on CI
+   left to CI.
 3. Bring the report up to date: its `**Head:**`, every gate's row, `pass` or
    `fail` alone as its result, and under
    `## Review` that `<default>` was merged in after it. Commit it, where Git tracks
@@ -57,14 +59,20 @@ last: the cockpit looks at everything again and sends the prompt once more.
 
 ## 3. Land it
 
-Take the steps of "Close it" in dforge:planning's worktree.md, with these
+Take the steps of "Close it" in [worktree.md](../planning/worktree.md), with these
 differences:
 
+- **The merge** is `git merge --ff-only <branch>`, never one without `--ff-only`: the
+  branch holds `<default>`, or section 2 is not done. Where Git refuses it, go back
+  to `<branch>` and to section 2.
 - **`merge`, the plan in a worktree:** steps 1 to 3. Not step 4: its folder and its
   branch stay for the owner's Remove.
 - **`merge`, the plan in this checkout:** as its last paragraph says. When the merge
   does not go, `git switch` back to `<branch>`. When `git branch -d` refuses, the
   plan has landed all the same: say that the branch is still there.
+- **Another plan on this branch**, with the same `**Branch:**` line and no
+  `**Landed:**` line, such as the one whose items this plan takes, lands with it. It
+  gets the same `**Landed:**` or `**Pull request:**` line, in the same step.
 - **`pull request, before the push`:** after `git push -u origin <branch>` open it:
   `gh pr create --base <default> --head <branch>`, with the plan's title, and a body
   of its asks, each with its row of the report, and the gates left to CI, as the
