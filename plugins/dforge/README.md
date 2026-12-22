@@ -3,7 +3,8 @@
 Plan, mock up, build and verify. dforge puts the effort at the two ends of a
 piece of work: a good plan going in, a verified result coming out. The build
 between them is the session's, under a short set of rules. No scripts and no
-ledgers: the skills are plain Markdown and work in any agent that reads skills.
+ledgers: the skills are plain Markdown and can be read by any agent that takes
+skills; whole pieces of work went through in Claude Code's terminal and in Codex.
 On Claude Code a [cockpit](#cockpit) shows the plan in hand, and can run it
 from session to session on its own.
 
@@ -38,11 +39,21 @@ and time and a short name, such as `2026-05-02-0930-export`:
 | `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
 | `verify.md` | The report. |
 | `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you). |
-| `mockups/`, `evidence/` | The approved screens; drive scripts and screenshots. |
+| `mockups/`, `evidence/` | The approved screens; what reviewers found, the output of long checks, drive scripts and screenshots. |
 
 A plan from before this layout stays in `docs/dforge/plans` with its files beside
 it until it is closed; nothing is moved. A `HANDOFF.md` at the root is still read,
 and replaced by a note in a folder at the next handoff.
+
+Whether Git holds `docs/dforge` is yours to choose. Where it is ignored, every
+design, plan and report lies on this disk alone, and `git clean -fdX` deletes them
+all. `git init docs/dforge` gives the folder a history of its own, which `git clean`
+passes over unless `-f` is given twice, and a private remote there holds against a
+dead disk; dforge makes no commits in it, so ask for them in the project's
+`CLAUDE.md`. Where Git tracks the folder, closing a plan commits all of it, and the
+screenshots of a plan with screens, megabytes at times, stay in the project's history
+and in its pull requests: `docs/dforge/**/evidence/` in `.gitignore` leaves them out
+and keeps the texts.
 
 A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
@@ -79,7 +90,9 @@ its turn ends the cockpit moves this session into the worktree, and it asks ther
 how to build the plan; you open nothing. Without the cockpit it builds nothing
 itself and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
 <the plan> is built (dforge:planning §5).'`, which starts the host's plain `claude`
-in PowerShell and in bash; the session it opens asks how to build it. The plan
+in PowerShell and in bash; the session it opens asks how to build it. A session under
+a profile of its own (`CLAUDE_CONFIG_DIR`) sets it in the line: a plain `claude` opens
+your default one, with another account. The plan
 and its note live there from then on, and the copy in the main checkout only says
 where. Remove a worktree through dforge: `git worktree remove` by hand takes an
 ignored note with it and says nothing. Once you accept the report you choose a
@@ -642,3 +655,8 @@ still read as plans: give their asks and acceptance to `dforge:verifying`.
 dforge 6.1 adds a new [cockpit](#cockpit), and a later release an
 [auto run](#auto-run) that relays between sessions, with none of 5.x's
 machinery behind them.
+
+API keys that the cockpit of 5.4 to 5.11 saved are still in
+`~/.dforge/api-keys.json`, others as `DFORGE_*_API_KEY` in your shell profile.
+dforge 6 reads neither and has no button that removes them: delete both, and revoke
+the keys you no longer use.
