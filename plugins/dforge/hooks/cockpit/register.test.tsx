@@ -87,6 +87,8 @@ type World = {
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
   clock: { advance: (ms: number) => Promise<void>; now: () => number }
+  /** Until when the cockpit's poll of each second rests (`passes`). */
+  restsUntil: number
   /** What the mod told the model: the text of each row it appended, oldest first. */
   said: () => string[]
   /** Those rows as they were appended. */
@@ -302,6 +304,8 @@ const CLEAN = status({}, 0)
 type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, string | File> }
 
 function world(on: any, given: Given = {}): World {
+  // Before the kit's clock, which answers and asks no hook beneath it. `passes` has the poll of each second rest.
+  on('clock.every', { ms: 1000 }, (_: unknown, e: any, next: any) => next({ ...e, ms: Math.max(e.ms, w.restsUntil - w.clock.now()) }))
   const files: Record<string, File> = {}
   const fileOf = (value: string | File): File => (typeof value === 'string' ? { text: value, mtimeMs: NOW - 60_000 } : value)
   for (const [path, value] of Object.entries(given.files ?? { [D1]: PLAN_TEXT })) files[path.startsWith('/') ? norm(path) : `/repo/${path}`] = fileOf(value)
@@ -409,6 +413,7 @@ function world(on: any, given: Given = {}): World {
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
+    restsUntil: 0,
   } as World
   if (!('tokens' in given)) w.tokens = 380_000
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
@@ -1737,6 +1742,16 @@ const LONG = { timeoutMs: 60_000 }
 
 // ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
 
+/**
+ * `ms` pass as with `w.clock.advance(ms)`, but the poll of each second rests until the last two: every other timer
+ * falls due at its time. The kit waits a few milliseconds of real time at each timer that falls due while a question
+ * or a task is held, and the poll, which these tests are not about, is 60 of them a minute: a quarter of the suite's time.
+ */
+async function passes(w: World, ms: number) {
+  if (ms >= 2 * MINUTE) w.restsUntil = w.clock.now() + ms - 2000
+  await w.clock.advance(ms)
+}
+
 const SPAWN = { tool_use_id: 'u1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as const
 /** An agent starts, its id the prompt it was given. */
 const spawns = ($: any, w: World, id: string, description: string, subagentType: string = 'Explore', over: Record<string, unknown> = {}) => {
@@ -1816,11 +1831,11 @@ for (const surface of SURFACES) {
     await start($, surface, true)
     const work = [described('b1', 'node scripts/test-all.mjs')]
     await leaves($, w, work)
-    await w.clock.advance(50 * 60_000)
+    await passes(w, 50 * 60_000)
     await leaves($, w, work)
-    await w.clock.advance(12 * 60_000 - 1000)
+    await passes(w, 12 * 60_000 - 1000)
     w.isPlaced = true
-    await w.clock.advance(1000)
+    await passes(w, 1000)
     await expectState($, surface, 'W4')
   })
 
@@ -1831,15 +1846,15 @@ for (const surface of SURFACES) {
     await spawns($, w, 'a', 'Build phase 3')
     await leaves($, w, [agent])
     // The agent starts the shell: no turn of the session's own.
-    await w.clock.advance(28 * 60_000)
+    await passes(w, 28 * 60_000)
     await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true, agentId: 'a' } as any)
     for (const minutes of [22, 50, 50]) {
-      await w.clock.advance(minutes * 60_000)
+      await passes(w, minutes * 60_000)
       await leaves($, w, [agent, background('b1', 'npm run dev')])
     }
-    await w.clock.advance(10 * 60_000 - 1000)
+    await passes(w, 10 * 60_000 - 1000)
     w.isPlaced = true
-    await w.clock.advance(1000)
+    await passes(w, 1000)
     await expectState($, surface, 'W5')
   })
 }
@@ -3256,12 +3271,12 @@ async function waitsFor($: any, on: any, given: Given = {}, tasks: unknown[] = [
 
 test('wake-up: one at 50 minutes, ten before the cache expires, with the pane closed', LONG, async ($, on) => {
   const w = await waitsFor($, on, { life: 60 })
-  await w.clock.advance(50 * MINUTE - 1000)
+  await passes(w, 50 * MINUTE - 1000)
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([wakeWords(50, '1 shell')])
   // One that started no turn is not repeated.
-  await w.clock.advance(12 * MINUTE)
+  await passes(w, 12 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
 })
 
@@ -3273,37 +3288,37 @@ test('watch: no wake-up for a comment watch alone', LONG, async ($, on) => {
 
 test('wake-up: three in a row and no fourth, also when work that ended started a turn between them; from zero once the owner writes', LONG, async ($, on) => {
   const w = await waitsFor($, on)
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   await leaves($, w, [SERVER, background('b2', 'npm test')])
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
   // b2 ends: its turn renews the cache by itself.
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w)).toEqual([wakeWords(5, '1 shell'), wakeWords(5, '1 shell')])
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).at(-1)).toBe(wakeWords(10, '1 shell'))
   await leaves($, w, [SERVER])
-  await w.clock.advance(16 * MINUTE)
+  await passes(w, 16 * MINUTE)
   expect(wakeUps(w).length).toBe(3)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(3)
   await $.prompt.submit({ text: 'go on', origin: { kind: 'composer' } } as any)
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(4)
 })
 
 test('wake-up: a request between turns moves the expiry, and the timer with it', async ($, on) => {
   const w = await waitsFor($, on)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   w.expiresAt = w.clock.now() + 15 * MINUTE
-  await w.clock.advance(5 * MINUTE - 1000)
+  await passes(w, 5 * MINUTE - 1000)
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([wakeWords(8, '1 shell')])
 })
 
@@ -3313,44 +3328,44 @@ test('wake-up: for an agent too, while the engine says busy for it, and none for
   await spawns($, w, 'a', 'Build phase 3')
   await leaves($, w, [agent])
   w.doing = { status: 'busy' }
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w)).toEqual([wakeWords(5, '1 agent')])
   await leaves($, w, [agent])
   w.agents = w.agents.map(one => ({ ...one, status: 'killed' }))
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
 })
 
 test('wake-up: none while a question is open; one once it is closed, and none after the cache expired', LONG, async ($, on) => {
   const w = await waitsFor($, on)
   await says($, w, 'waiting', 'dialog open')
-  await w.clock.advance(7 * MINUTE)
+  await passes(w, 7 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   await says($, w, 'idle')
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(wakeUps(w).length).toBe(1)
   await leaves($, w, [SERVER])
   await says($, w, 'waiting', 'dialog open')
-  await w.clock.advance(16 * MINUTE)
+  await passes(w, 16 * MINUTE)
   await says($, w, 'idle')
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
 })
 
 test('wake-up: none once the work has ended, nor for an interrupted turn or a failed one', LONG, async ($, on) => {
   const w = await waitsFor($, on)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   await leaves($, w, [])
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   for (const reason of ['aborted', 'error']) {
     // The timer of the turn before is pending as this one begins.
     await leaves($, w, [SERVER])
-    await w.clock.advance(MINUTE)
+    await passes(w, MINUTE)
     await mainStep($)
     await $.classic.Stop({ stop_hook_active: false, background_tasks: [SERVER] } as any)
     await turnEnd($, { ...TURN, reason, isAborted: reason === 'aborted' })
-    await w.clock.advance(6 * MINUTE)
+    await passes(w, 6 * MINUTE)
     expect({ reason, wakeUps: wakeUps(w) }).toEqual({ reason, wakeUps: [] })
   }
 })
@@ -3361,7 +3376,7 @@ for (const [what, given] of [
 ] as const) {
   test(`wake-up: none for a cache ${what}`, async ($, on) => {
     const w = await waitsFor($, on, given)
-    await w.clock.advance(6 * MINUTE)
+    await passes(w, 6 * MINUTE)
     expect(wakeUps(w)).toEqual([])
   })
 }
@@ -3369,14 +3384,14 @@ for (const [what, given] of [
 test('wake-up: none once the cache has expired, as on a machine that slept', async ($, on) => {
   const w = await waitsFor($, on)
   w.expiresAt = w.clock.now() + 4 * MINUTE
-  await w.clock.advance(8 * MINUTE)
+  await passes(w, 8 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
 test('wake-up: none in an auto run, which looks after its own session', async ($, on) => {
   const w = await started($, on, { ttl: '1h', life: 15 })
   await leaves($, w, [SERVER])
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
@@ -3384,7 +3399,7 @@ test('wake-up: one in the conversation of a run that was stopped', async ($, on)
   const w = await started($, on, { ttl: '1h', life: 15 })
   await answered($, 'stop')
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect([record(w).state, wakeUps(w)]).toEqual(['stopped', [wakeWords(5, '1 shell')]])
 })
 
@@ -3392,7 +3407,7 @@ test('wake-up: one after the turn that finished a run and left work, judged only
   const w = await started($, on, { ttl: '1h', life: 60 })
   w.files[`/repo/${REPORT}`] = { text: REPORT_TEXT, mtimeMs: NOW + 99_999 }
   await leaves($, w, [SERVER])
-  await w.clock.advance(50 * MINUTE)
+  await passes(w, 50 * MINUTE)
   expect([record(w).state, wakeUps(w)]).toEqual(['finished', [wakeWords(50, '1 shell')]])
 })
 
@@ -3401,44 +3416,44 @@ test('wake-up: none in a session that is not interactive', async ($, on) => {
   w.stored.openAtStart = 'never'
   await sessionStart($, { ...START, isInteractive: false })
   await leaves($, w, [SERVER])
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
 test('wake-up: the timer and the count go with the conversation', LONG, async ($, on) => {
   const w = await waitsFor($, on)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   for (let n = 1; n <= 3; n += 1) {
     await leaves($, w, [SERVER])
-    await w.clock.advance(5 * MINUTE)
+    await passes(w, 5 * MINUTE)
     expect(wakeUps(w).length).toBe(n)
   }
   await $.session.end({ reason: 'clear', sessionId: 's2', resume: { id: 's2' } } as any)
   await leaves($, w, [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(4)
 })
 
 test('wake-up: one that does not go in is not counted, and leaves the next turn its reminder', LONG, async ($, on) => {
   const w = await waitsFor($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, dropPrompts: true })
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   w.dropPrompts = false
   w.tokens = 560_000
   for (let n = 1; n <= 3; n += 1) {
     await leaves($, w, [SERVER])
     if (n === 1) expect(w.said()).toEqual([remind('560k', '500k', `"${CSV}"`)])
-    await w.clock.advance(5 * MINUTE)
+    await passes(w, 5 * MINUTE)
     expect(wakeUps(w).length).toBe(n)
   }
 })
 
 test('wake-up: no budget reminder in its turn, and the reminder in the next one', async ($, on) => {
   const w = await waitsFor($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   w.tokens = 560_000
   await leaves($, w, [SERVER])
   expect([wakeUps(w).length, w.said()]).toEqual([1, []])
@@ -3484,9 +3499,9 @@ async function opens($: any, w: World, over: Record<string, unknown> = {}, quest
 test('away, dialog: closed ten minutes before the cache expires, with the words the skill knows', async ($, on) => {
   const w = await working($, on)
   const call = await opens($, w)
-  await w.clock.advance(2 * MINUTE - 1000)
+  await passes(w, 2 * MINUTE - 1000)
   expect(call.result).toBe(undefined)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(call.result).toEqual({ deny: awayWords(2, true) })
   expect(w.prompts).toEqual([])
 })
@@ -3496,25 +3511,25 @@ test('away, dialog: answered in time its answer is the one read, the start quest
   await usesSkill($, 'dforge:planning')
   const questions = [{ question: QUESTION, header: 'Build', multiSelect: false, options: LABELS.map(label => ({ label, description: 'x' })) }]
   const call = await opens($, w, {}, questions)
-  await w.clock.advance(2 * MINUTE - 1000)
+  await passes(w, 2 * MINUTE - 1000)
   const result = { questions, answers: { [QUESTION]: 'Auto run' } }
   w.answer(result)
-  await w.clock.advance(0)
+  await passes(w, 0)
   expect(call.result).toEqual({ result, context: [PICKED_AUTO] })
   await says($, w, 'busy')
   await turnEnd($, { ...TURN, answer: 'The cockpit starts it.' })
   await says($, w, 'idle')
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([w.clears, record(w).state]).toEqual([1, 'running'])
 })
 
 test('away, dialog: an answer given between the timer and the close wins', async ($, on) => {
   const w = await working($, on)
   const call = await opens($, w)
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   // The mode is the last thing asked for before the close.
   w.onMode = () => w.answer({ answers: { x: 'Comma' } })
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(call.result).toEqual({ result: { answers: { x: 'Comma' } } })
 })
 
@@ -3522,10 +3537,10 @@ test('away, dialog: stays open while an agent runs, and is closed a minute after
   const w = await working($, on)
   await spawns($, w, 'a', 'Build phase 3')
   const call = await opens($, w)
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   expect(call.result).toBe(undefined)
   await ends($, w, 'a')
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(call.result).toEqual({ deny: awayWords(5, true) })
   expect(wakeUps(w)).toEqual([])
 })
@@ -3535,9 +3550,9 @@ test('away, dialog: an agent that outlasts the cache leaves it open', LONG, asyn
   await spawns($, w, 'a', 'Build phase 3')
   const call = await opens($, w)
   w.expiresAt = w.clock.now() + 3 * MINUTE
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   await ends($, w, 'a')
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(call.result).toBe(undefined)
 })
 
@@ -3545,12 +3560,12 @@ for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk', undefined]) {
   test(`away: nothing in the mode ${mode}, not a dialog nor a question in chat`, LONG, async ($, on) => {
     const w = await working($, on, { mode: mode as any })
     const call = await opens($, w)
-    await w.clock.advance(3 * MINUTE)
+    await passes(w, 3 * MINUTE)
     expect(call.result).toBe(undefined)
     w.answer()
     await says($, w, 'idle')
     await endsWith($, 'Comma or semicolon?')
-    await w.clock.advance(14 * MINUTE)
+    await passes(w, 14 * MINUTE)
     expect(wakeUps(w)).toEqual([])
   })
 }
@@ -3558,9 +3573,9 @@ for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk', undefined]) {
 test('away, dialog: the mode counts as it is when the time comes', async ($, on) => {
   const w = await working($, on, { mode: 'default' })
   const call = await opens($, w)
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   w.mode = 'bypassPermissions'
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(call.result).toEqual({ deny: awayWords(2, true) })
 })
 
@@ -3578,7 +3593,7 @@ for (const [what, given, over] of [
     await sessionStart($, { ...START, isInteractive })
     await usesSkill($, 'dforge:planning', skill ? 'dforge' : 'other')
     const call = await opens($, w, over)
-    await w.clock.advance(3 * MINUTE)
+    await passes(w, 3 * MINUTE)
     expect(call.result).toBe(undefined)
   })
 }
@@ -3587,7 +3602,7 @@ test('away, dialog: stays open once the cache has expired, as on a machine that 
   const w = await working($, on)
   const call = await opens($, w)
   w.expiresAt = w.clock.now() + 30_000
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect(call.result).toBe(undefined)
 })
 
@@ -3595,7 +3610,7 @@ test('away: nothing in an auto run of this session', LONG, async ($, on) => {
   const w = await started($, on, { ttl: '1h' })
   await usesSkill($)
   const call = await opens($, w)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect([call.result, record(w).state]).toEqual([undefined, 'waiting'])
 })
 
@@ -3605,33 +3620,33 @@ test('away: nothing while another session runs one in the checkout; once that se
   await endsWith($, 'Comma or semicolon?')
   for (let minute = 0; minute < 8; minute += 1) {
     lives()
-    await w.clock.advance(MINUTE)
+    await passes(w, MINUTE)
   }
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
 })
 
 test('away: one handoff until the owner answers or writes; a dialog the engine resolved is no answer', LONG, async ($, on) => {
   const w = await working($, on)
   const first = await opens($, w)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(first.result.deny).toBe(awayWords(2, true))
   await says($, w, 'idle')
   await endsWith($, 'Handed off. Comma or semicolon?')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 
   const second = await opens($, w)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect(second.result).toBe(undefined)
   w.answer({ answers: {}, afkTimeoutMs: 60_000 })
   const third = await opens($, w)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect(third.result).toBe(undefined)
   w.answer({ answers: { x: 'Comma' } })
   const fourth = await opens($, w)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(fourth.result).toEqual({ deny: awayWords(2, true) })
   for (const { lasts } of w.awaySets) expect(lasts).toBe('transcript')
 })
@@ -3639,7 +3654,7 @@ test('away: one handoff until the owner answers or writes; a dialog the engine r
 test('away: no budget reminder in the turn that hands off, and the reminder in the next one', LONG, async ($, on) => {
   const w = await working($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
   await opens($, w)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   w.tokens = 560_000
   await mainStep($)
   await turnEnd($, TURN)
@@ -3651,49 +3666,49 @@ test('away: no budget reminder in the turn that hands off, and the reminder in t
 test('away, chat: one prompt at 50 minutes after an answer that asks, and no second', LONG, async ($, on) => {
   const w = await working($, on, { life: 60 })
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(50 * MINUTE - 1000)
+  await passes(w, 50 * MINUTE - 1000)
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([awayWords(50)])
   await endsWith($, 'Shall I go on?')
-  await w.clock.advance(59 * MINUTE)
+  await passes(w, 59 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
   await ownerWrites($)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(50 * MINUTE)
+  await passes(w, 50 * MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(50), awayWords(50)])
 })
 
 test('away, chat: none after an answer that asks nothing, an interrupted turn, or a conversation with no dforge skill', LONG, async ($, on) => {
   const w = await closedSession($, on, { ttl: '1h', life: 15 })
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   await usesSkill($, 'review', 'other')
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   await usesSkill($)
   await endsWith($, 'Done: `a ? b : c` is fixed.')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   await endsWith($, 'Comma or semicolon?', [], { reason: 'aborted', isAborted: true })
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
 test('away, chat: none once the owner wrote, and none while a draft stands in the box', LONG, async ($, on) => {
   const w = await working($, on)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   await ownerWrites($, 'comma')
   await endsWith($, 'Done.')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 
   await endsWith($, 'Anything else?')
   w.draft = 'yes, the'
-  await w.clock.advance(7 * MINUTE)
+  await passes(w, 7 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   w.draft = ''
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(8)])
 })
 
@@ -3703,7 +3718,7 @@ test('away, chat: what the owner typed while the turn ran answers its question o
   await ownerWrites($, 'use the comma')
   await turnEnd($, { ...TURN, answer: 'Comma or semicolon?' })
   await endsWith($, 'Done, with the comma.')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
@@ -3713,23 +3728,23 @@ test('away, chat: none in a session that is not interactive, nor after a clear',
   await sessionStart($, { ...START, isInteractive: false })
   await usesSkill($)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   await sessionStart($, START)
   await usesSkill($)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
-  await w.clock.advance(12 * MINUTE)
+  await passes(w, 12 * MINUTE)
   expect(wakeUps(w)).toEqual([])
 })
 
 test('away, chat: the question still stands after a resume', LONG, async ($, on) => {
   const w = await working($, on)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   // The mod is loaded again: what it kept with the transcript is all it has.
   await sessionStart($, START)
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(5)])
 })
 
@@ -3737,11 +3752,11 @@ test('away, chat: a shell left running gets its three wake-ups first, then the q
   const w = await working($, on)
   await endsWith($, 'Comma or semicolon?', [SERVER])
   for (let n = 1; n <= 3; n += 1) {
-    await w.clock.advance(5 * MINUTE)
+    await passes(w, 5 * MINUTE)
     expect(wakeUps(w).at(-1)).toBe(wakeWords(5 * n, '1 shell'))
     await endsWith($, 'It still runs.', [SERVER])
   }
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(4)
   expect(wakeUps(w).at(-1)).toBe(awayWords(20))
 })
@@ -3750,22 +3765,22 @@ test('away, chat: an agent that ends after 20 minutes starts a turn, and the han
   const w = await working($, on, { life: 60 })
   await spawns($, w, 'a', 'Build phase 3')
   await endsWith($, 'Comma or semicolon?', [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }])
-  await w.clock.advance(20 * MINUTE)
+  await passes(w, 20 * MINUTE)
   await ends($, w, 'a')
   await endsWith($, 'The agent is done.')
-  await w.clock.advance(50 * MINUTE - 1000)
+  await passes(w, 50 * MINUTE - 1000)
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([awayWords(70)])
 })
 
 test('away, chat: a prompt that does not go in is not counted', LONG, async ($, on) => {
   const w = await working($, on, { dropPrompts: true })
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   w.dropPrompts = false
   await endsWith($, 'A task ended.')
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(10)])
 })
 
@@ -3784,21 +3799,21 @@ test('away, chat: nothing after three wake-ups and the handoff, though the work 
   const w = await working($, on)
   await endsWith($, 'Comma or semicolon?', [SERVER])
   for (let n = 1; n <= 4; n += 1) {
-    await w.clock.advance(5 * MINUTE)
+    await passes(w, 5 * MINUTE)
     await endsWith($, 'It still runs.', [SERVER])
   }
   expect(wakeUps(w).at(-1)).toBe(awayWords(20))
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w).length).toBe(4)
 })
 
 test('away, chat: a wake-up that asks is a question too, and the handoff follows at the next expiry', LONG, async ($, on) => {
   const w = await working($, on)
   await endsWith($, 'The server is up.', [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w)).toEqual([wakeWords(5, '1 shell')])
   await endsWith($, 'It has ended. Shall I start it again?')
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).slice(1)).toEqual([awayWords(5)])
 })
 
@@ -3807,16 +3822,16 @@ for (const first of [true, false]) {
     const w = await working($, on)
     if (!first) {
       await endsWith($, 'The server is up.')
-      await w.clock.advance(3 * MINUTE)
+      await passes(w, 3 * MINUTE)
     }
     const call = await opens($, w)
-    await w.clock.advance(2 * MINUTE)
+    await passes(w, 2 * MINUTE)
     expect(call.result).toEqual({ deny: awayWords(2, true) })
     await says($, w, 'idle')
     for (let n = 1; n <= 4; n += 1) {
       // The first is the request that reads the refusal and hands off, in the same turn.
       await endsWith($, n === 1 ? 'Handed off.' : 'It still runs.', [SERVER])
-      await w.clock.advance(2 * MINUTE)
+      await passes(w, 2 * MINUTE)
       const count = Math.min(n, 3)
       expect(wakeUps(w)).toEqual([2, 4, 6].slice(0, count).map(minutes => wakeWords(minutes, '1 shell')))
     }
@@ -3826,69 +3841,69 @@ for (const first of [true, false]) {
 test('away, chat: a turn that fails under an open question drops nothing: the next look comes five minutes later, not before', LONG, async ($, on) => {
   const w = await working($, on, { life: 60 })
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(50 * MINUTE)
+  await passes(w, 50 * MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(50)])
   // The handoff's own turn fails: it is tried again in the same window, once.
   await breaksOff($, w, 'error')
-  await w.clock.advance(5 * MINUTE - 1000)
+  await passes(w, 5 * MINUTE - 1000)
   expect(wakeUps(w).length).toBe(1)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([awayWords(50), awayWords(55)])
   await breaksOff($, w, 'error')
-  await w.clock.advance(20 * MINUTE)
+  await passes(w, 20 * MINUTE)
   expect(wakeUps(w).length).toBe(2)
 })
 
 test('away, chat: a failed wake-up and a failed turn of a task are followed by the next step, five minutes on at the earliest', LONG, async ($, on) => {
   const w = await working($, on, { life: 60 })
   await endsWith($, 'Comma or semicolon?', [SERVER])
-  await w.clock.advance(50 * MINUTE)
+  await passes(w, 50 * MINUTE)
   expect(wakeUps(w)).toEqual([wakeWords(50, '1 shell')])
   await breaksOff($, w, 'error')
-  await w.clock.advance(5 * MINUTE - 1000)
+  await passes(w, 5 * MINUTE - 1000)
   expect(wakeUps(w).length).toBe(1)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w).slice(1)).toEqual([awayWords(55)])
 
   await ownerWrites($)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(20 * MINUTE)
+  await passes(w, 20 * MINUTE)
   await breaksOff($, w, 'error')
-  await w.clock.advance(30 * MINUTE - 1000)
+  await passes(w, 30 * MINUTE - 1000)
   expect(wakeUps(w).length).toBe(2)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w).slice(2)).toEqual([awayWords(50)])
 })
 
 test('away, chat: after an interrupted turn nothing comes in that window; after one that renewed the cache, 50 minutes later', LONG, async ($, on) => {
   const w = await working($, on, { life: 60 })
   await endsWith($, 'Comma or semicolon?', [SERVER])
-  await w.clock.advance(50 * MINUTE)
+  await passes(w, 50 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
   await breaksOff($, w, 'aborted')
-  await w.clock.advance(20 * MINUTE)
+  await passes(w, 20 * MINUTE)
   expect(wakeUps(w).length).toBe(1)
 
   await ownerWrites($)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(30 * MINUTE)
+  await passes(w, 30 * MINUTE)
   await breaksOff($, w, 'aborted', true)
-  await w.clock.advance(50 * MINUTE - 1000)
+  await passes(w, 50 * MINUTE - 1000)
   expect(wakeUps(w).length).toBe(1)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w).slice(1)).toEqual([awayWords(80)])
 })
 
 test('away, dialog: a handoff whose turn failed is tried again, as a question open since the dialog was', LONG, async ($, on) => {
   const w = await working($, on)
   const call = await opens($, w)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(call.result).toEqual({ deny: awayWords(2, true) })
   await says($, w, 'idle')
   await turnEnd($, { ...TURN, answer: '', reason: 'error' })
-  await w.clock.advance(5 * MINUTE - 1000)
+  await passes(w, 5 * MINUTE - 1000)
   expect(wakeUps(w)).toEqual([])
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(wakeUps(w)).toEqual([awayWords(7)])
   for (const { lasts } of w.awaySets) expect(lasts).toBe('transcript')
 })
@@ -3896,9 +3911,9 @@ test('away, dialog: a handoff whose turn failed is tried again, as a question op
 test('away: a handoff that the model refuses is not asked for again', LONG, async ($, on) => {
   const w = await working($, on)
   await endsWith($, 'Comma or semicolon?')
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   await endsWith($, '', [], { reason: 'refusal' })
-  await w.clock.advance(14 * MINUTE)
+  await passes(w, 14 * MINUTE)
   expect(wakeUps(w)).toEqual([awayWords(5)])
 })
 
@@ -3906,15 +3921,15 @@ test('wake-up: again after the owner answered a dialog, though three were spent'
   const w = await working($, on)
   for (let n = 1; n <= 3; n += 1) {
     await endsWith($, 'It still runs.', [SERVER])
-    await w.clock.advance(5 * MINUTE)
+    await passes(w, 5 * MINUTE)
   }
   expect(wakeUps(w).length).toBe(3)
   await opens($, w)
   w.answer({ answers: { x: 'Comma' } })
-  await w.clock.advance(0)
+  await passes(w, 0)
   await says($, w, 'idle')
   await endsWith($, 'With the comma, then.', [SERVER])
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(wakeUps(w).length).toBe(4)
 })
 
@@ -4932,14 +4947,14 @@ test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fi
   for (const [index, minutes] of WAITS.entries()) {
     await turn($, w, '', 'error')
     expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes}m`)
-    await w.clock.advance(minutes * 60_000 - 2 * SETTLE)
+    await passes(w, minutes * 60_000 - 2 * SETTLE)
     expect(w.prompts.length).toBe(index + 1)
-    await w.clock.advance(2 * SETTLE)
+    await passes(w, 2 * SETTLE)
     expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([index + 2, 'Continue.', 'dforge auto run · session 1 of 3'])
   }
   await turn($, w, '', 'error')
   expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row · go on with /dforge:cockpit run'])
-  await w.clock.advance(31 * 60_000)
+  await passes(w, 31 * 60_000)
   expect(w.prompts.length).toBe(5)
 })
 
@@ -5006,11 +5021,11 @@ test('limit: waited out: no press, a fresh session from the note at the first be
   expect([w.notices, w.logs]).toEqual([[], []])
   // Stamped each minute, so that no other session reads it as gone.
   const stamped = record(w).stampedAt
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(record(w).stampedAt).toBeGreaterThan(stamped)
   expect(record(w).stoppedAt).toBe(stamped)
   expect([w.clears, prompts(w).length]).toEqual([1, 1])
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect([record(w).state, record(w).takenUp, record(w).auto, record(w).sessions.length, w.clears, w.notices]).toEqual(['running', resetsAt, undefined, 2, 2, []])
   expect(prompts(w).at(-1)).toContain(NEXT_PROMPT)
   expect(prompts(w).at(-1)).toContain('The last session of this run ended early.')
@@ -5026,10 +5041,10 @@ test('limit: waited out, the owner typed in the session since the stop: the rese
   await turn($, w, '', 'error')
   await ownerTypes($, 'what now?')
   await turn($, w, 'It waits for the limit.')
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect([record(w).state, record(w).auto, w.clears]).toEqual(['stopped', undefined, 1])
   expect(w.notices).toEqual(['The 5-hour limit has reset: go on with /dforge:cockpit run'])
-  await w.clock.advance(10 * MINUTE)
+  await passes(w, 10 * MINUTE)
   expect(w.notices.length).toBe(1)
 })
 
@@ -5039,14 +5054,14 @@ test('limit: waited out, held while the composer has words or the session works;
   await turn($, w, '', 'error')
   expect(w.line).toMatch(/^dforge auto run waits for the 7-day limit · goes on by itself in \dm$/)
   w.draft = 'half a thought'
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect([record(w).state, record(w).auto, w.clears]).toEqual(['stopped', true, 1])
   w.draft = ''
   await says($, w, 'busy')
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect(w.clears).toBe(1)
   await says($, w, 'idle')
-  await w.clock.advance(MINUTE + SETTLE)
+  await passes(w, MINUTE + SETTLE)
   expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
 
@@ -5061,7 +5076,7 @@ for (const [what, given] of [
     await turn($, w, '', 'error')
     expect([record(w).state, record(w).kind, record(w).auto]).toEqual(['stopped', 'limit', undefined])
     expect(w.notices.length).toBe(1)
-    await w.clock.advance(10 * MINUTE)
+    await passes(w, 10 * MINUTE)
     expect(w.clears).toBe(1)
   })
 }
@@ -5084,11 +5099,11 @@ test('limit: waited out, a refused take-up writes one line and leaves a plain st
   fullAt(w, 'five_hour', 4 * MINUTE)
   await turn($, w, '', 'error')
   w.mode = 'plan'
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
   expect(w.logs).toEqual(['the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'])
   expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset · go on with /dforge:cockpit run')
-  await w.clock.advance(10 * MINUTE)
+  await passes(w, 10 * MINUTE)
   expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 0, 1])
 })
 
@@ -5101,11 +5116,11 @@ test('limit: waited out, Stop pressed while the take-up reads leaves it stopped 
     w.onMode = null
     w.hold = new Promise<void>(resolve => (release = resolve))
   }
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   w.hold = null
   release()
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'owner', 1])
 })
 
@@ -5119,19 +5134,19 @@ test('limit: Stop on a wait makes it a stop by you that keeps its sessions and f
   expect(record(w)).toMatchObject({ state: 'stopped', kind: 'owner', sessions: before.sessions, head: before.head, leftFiles: before.leftFiles })
   expect(record(w).auto).toBe(undefined)
   // Past the reset, nothing goes on by itself.
-  for (let n = 0; n < 3; n += 1) await w.clock.advance(10 * MINUTE)
+  for (let n = 0; n < 3; n += 1) await passes(w, 10 * MINUTE)
   expect([record(w).kind, w.clears]).toEqual(['owner', 1])
 })
 
 test('limit: Dismiss on a wait forgets the run, and nothing goes on by itself past the reset (D7)', async ($, on) => {
   const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 5 * MINUTE, auto: true, waitsIn: 's1' }, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
   const pane = await paneOf($)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(item => !Array.isArray(item)).map((item: any) => item.button)).toEqual(['Go on', 'Stop', 'Dismiss'])
   await pane.press({ key: 'run-dismiss' })
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([record(w), w.logs.at(-1)]).toEqual([null, 'Auto run dismissed.'])
-  await w.clock.advance(10 * MINUTE)
+  await passes(w, 10 * MINUTE)
   expect([record(w), w.clears, w.prompts.length]).toEqual([null, 0, 0])
 })
 
@@ -5139,12 +5154,12 @@ test('limit: a wait unstamped for 3 minutes reads as a plain stop in another ses
   const wait = { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 2 * HOUR, auto: true, waitsIn: 's1', stoppedAt: NOW - 10 * MINUTE, stampedAt: NOW - 4 * MINUTE }
   const w = await withRun($, on, wait)
   const pane = await paneOf($)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   const runRows = async () => (await rowText(pane, 'plans')).filter(row => row.includes('auto run') || row.startsWith('  ')).map(row => row.trimEnd()).filter(Boolean)
   expect(await runRows()).toEqual(['■ auto run stopped', '  5-hour limit reached, resets in 2h0m'])
   // Stamped again by its session: the wait it is.
   w.stored.runs = { '/repo': { ...RUN, ...wait, stampedAt: w.clock.now() } }
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(await runRows()).toEqual(['▲ auto run waits for the 5-hour limit', '  goes on by itself in 2h0m'])
 })
 
@@ -6131,12 +6146,12 @@ test('owed stop: a turn the owner types then is not judged as a live run', async
   await says($, w, 'busy')
   // The step waits for what the owner changed to be written, which takes a few tries.
   const stepping = mainStep($)
-  await w.clock.advance(5000)
+  await passes(w, 5000)
   await stepping
   builds(w)
   await turnEnd($, { ...TURN, answer: READY })
   await says($, w, 'idle')
-  await w.clock.advance(SETTLE + TRIES)
+  await passes(w, SETTLE + TRIES)
   expect([w.clears, w.prompts.length]).toEqual([1, 1])
   await storeIsBack(w)
   expect([record(w).state, record(w).kind, w.clears, w.notices.length]).toEqual(['stopped', 'cockpit', 1, 1])
@@ -6146,16 +6161,16 @@ test('owed stop: a Go on after it is not stopped by it, and refused while the st
   const w = await owesStop($, on)
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE + TRIES)
+  await passes(w, SETTLE + TRIES)
   expect([w.logs.at(-1), w.clears]).toEqual([`Auto run not started: ${BUSY}`, 1])
   w.failStore = null
   await answered($, 'run')
   await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([record(w).state, record(w).owner, w.prompts.length]).toEqual(['running', 'n2', 2])
   await says($, w, 'busy')
   await mainStep($)
-  await w.clock.advance(5 * MINUTE)
+  await passes(w, 5 * MINUTE)
   expect([record(w).state, record(w).owner]).toEqual(['running', 'n2'])
 })
 
@@ -6173,7 +6188,7 @@ test("owed stop: a file changed between the notice and the write is the owner's"
   expect(record(w)).toMatchObject({ state: 'stopped', leftFiles: [] })
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect(record(w).ownerFiles).toEqual(['src/mine.ts'])
 })
 
@@ -6182,19 +6197,19 @@ test('owed stop: when its files cannot be listed the record gets no list later e
   w.failStore = always
   w.status = { unknown: 'git failed' }
   await turn($, w, 'Done.')
-  await w.clock.advance(TRIES)
+  await passes(w, TRIES)
   w.status = changed('src/mine.ts')
   await storeIsBack(w)
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect([record(w).state, record(w).leftFiles]).toEqual(['stopped', undefined])
 })
 
 test('backstop: a run that nothing moves any more is stopped after two minutes', async ($, on) => {
   // Its prompt went in, and no turn came of it.
   const w = await started($, on)
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   expect(record(w).state).toBe('running')
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect([record(w).state, record(w).kind, w.notices]).toEqual(['stopped', 'cockpit', [COULD_NOT]])
 })
 
@@ -6203,19 +6218,19 @@ test('backstop: a step whose repository never answers is given up after five min
   let answers = () => {}
   w.hold = new Promise(resolve => (answers = resolve))
   await turn($, w, READY, 'answer', () => builds(w))
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   expect([record(w).state, w.notices]).toEqual(['running', []])
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   expect([record(w).state, record(w).kind, record(w).leftFiles, w.notices]).toEqual(['stopped', 'cockpit', undefined, [COULD_NOT]])
-  await w.clock.advance(MINUTE)
+  await passes(w, MINUTE)
   w.hold = null
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([w.clears, record(w).state, w.prompts.length]).toEqual([2, 'running', 2])
   // What the old step still hears carries nothing out.
   answers()
-  await w.clock.advance(5000)
+  await passes(w, 5000)
   expect([w.clears, record(w).owner, w.prompts.length]).toEqual([2, 'n2', 2])
 })
 
@@ -6223,15 +6238,15 @@ test('backstop: a run that waits for its owner, for a turn or for background wor
   const w = await started($, on)
   await says($, w, 'busy')
   await mainStep($)
-  await w.clock.advance(10 * MINUTE)
+  await passes(w, 10 * MINUTE)
   await says($, w, 'waiting', 'permission prompt')
-  await w.clock.advance(10 * MINUTE)
+  await passes(w, 10 * MINUTE)
   expect(record(w).state).toBe('waiting')
   await says($, w, 'busy')
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
   await turnEnd($, { ...TURN, answer: 'The gate runs.' })
   await says($, w, 'idle')
-  await w.clock.advance(15 * MINUTE)
+  await passes(w, 15 * MINUTE)
   expect([record(w).state, w.prompts.length]).toEqual(['running', 1])
 })
 
@@ -6240,7 +6255,7 @@ test('backstop: a retry that a turn cancelled holds it no longer', async ($, on)
   await turn($, w, '', 'error')
   await turn($, w, 'Done.')
   expect([record(w).state, w.prompts.length]).toEqual(['running', 2])
-  await w.clock.advance(4 * MINUTE)
+  await passes(w, 4 * MINUTE)
   expect([record(w).state, record(w).kind]).toEqual(['stopped', 'cockpit'])
 })
 
@@ -7555,7 +7570,7 @@ test('old run: dismissed, left open: nothing starts, and a log line says so', LO
   await settles($, w, 'The cockpit settles the old run first.')
   await picks($, w, 'Auto run')
   await settles($, w, 'Asked again.')
-  await w.clock.advance(70 * 60_000)
+  await passes(w, 70 * 60_000)
   expect([w.asks.length, w.clears, w.stored.runs, w.toasts]).toEqual([3, 0, { '/repo': OLD_RUN }, []])
 })
 
@@ -8437,10 +8452,10 @@ test('record: other sessions leave a run whose session works again for three min
     w.logs.length = 0
     put(w, SECOND, CLOSED_OTHER)
     w.stored.runs = { '/repo': { ...one, stampedAt: w.clock.now() } }
-    await w.clock.advance(2 * MINUTE)
+    await passes(w, 2 * MINUTE)
     expect([one.state, record(w)?.plan, w.logs]).toEqual([one.state, SECOND, []])
     // A pane that nothing moves looks every five seconds.
-    await w.clock.advance(MINUTE + 6000)
+    await passes(w, MINUTE + 6000)
     expect([one.state, record(w), w.logs]).toEqual([one.state, null, [OVER('its plan is closed', ` "${CSV}" no longer follows it.`)]])
   }
 })
@@ -8679,7 +8694,7 @@ for (const [why, ends] of [
     expect([record(w).state, record(w).auto]).toEqual(['stopped', true])
     ends(w)
     // The pane is closed: the cockpit's own Go on, at the limit's reset, is the first to look.
-    await w.clock.advance(6 * MINUTE)
+    await passes(w, 6 * MINUTE)
     expect([w.clears, prompts(w).length, record(w), w.line, w.logs]).toEqual([1, 1, null, undefined, [`the auto run of "${CSV}" is over: ${why}.`]])
   })
 }
@@ -8691,7 +8706,7 @@ test('finding: Go on starts no session once the plan is gone, pressed, asked for
   const pane = await asked($, w)
   delete w.files[`/repo/${D1}`]
   await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE)
+  await passes(w, SETTLE)
   expect([w.clears, w.logs.at(-1), record(w)]).toEqual([0, `Auto run not started: ${D1} cannot be read.`, stopped])
   expect(await answered($, 'run')).toBe(`Auto run not started: ${D1} cannot be read.`)
 
@@ -8704,7 +8719,7 @@ test('finding: Go on starts no session once the plan is gone, pressed, asked for
   await turn($, w, '', 'error')
   expect(record(w).auto).toBe(true)
   delete w.files[`/repo/${D1}`]
-  await w.clock.advance(6 * MINUTE)
+  await passes(w, 6 * MINUTE)
   expect([w.clears, record(w).state, record(w).auto, w.logs.at(-1)]).toEqual([1, 'stopped', undefined, `the auto run did not go on by itself: ${D1} cannot be read.`])
 })
 
@@ -8940,7 +8955,7 @@ test('judge: the files stay while one reads, in the whole checkout but for evide
   const w = await closedSession($, on)
   expect(await changes($, `/repo/${D1}`)).toBe(undefined)
   await judges($, w)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   for (const path of [`/repo/${D1}`, '/repo/src/a.ts', 'src/a.ts', '/repo/evidence/a.md', '/repo/docs/dforge/work/x/evidence/../plan.md']) expect([path, await changes($, path)]).toEqual([path, READS])
   expect(await changes($, '/repo/src/a.ts', { tool: 'Write', content: 'x' })).toBe(READS)
   expect(await changes($, '/repo/src/a.ipynb', { tool: 'NotebookEdit' })).toBe(READS)
@@ -8953,11 +8968,11 @@ test('judge: the files stay until the last one has answered; another agent holds
   const w = await closedSession($, on)
   await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
   await judges($, w, 'n', 'judge-fable')
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(await changes($, '/repo/a.ts')).toBe(undefined)
   await judges($, w, 'j')
   await judges($, w, 'k', 'dforge:judge-opus')
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(await changes($, '/repo/a.ts')).toBe(READS)
   await ends($, w, 'j')
   expect(await changes($, '/repo/a.ts')).toBe(READS.replace('fable', 'opus'))
@@ -8971,7 +8986,7 @@ test('judge: the files stay until the last one has answered; another agent holds
 test('judge: the files stay no longer than it lives, whatever was heard of its end', async ($, on) => {
   const w = await closedSession($, on)
   await judges($, w)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(await changes($, '/repo/a.ts')).toBe(READS)
   w.agents = []
   expect(await changes($, '/repo/a.ts')).toBe(undefined)
@@ -8980,9 +8995,9 @@ test('judge: the files stay no longer than it lives, whatever was heard of its e
 test('judge: the files stay for 45 minutes at most', LONG, async ($, on) => {
   const w = await closedSession($, on)
   await judges($, w)
-  await w.clock.advance(45 * MINUTE - 1000)
+  await passes(w, 45 * MINUTE - 1000)
   expect(await changes($, '/repo/a.ts')).toBe(READS)
-  await w.clock.advance(1000)
+  await passes(w, 1000)
   expect(await changes($, '/repo/a.ts')).toBe(undefined)
 })
 
@@ -9221,7 +9236,7 @@ test('leftover: a kept command is like a watch: it blocks no Resume, holds no ro
   await starts($, w, GATE)
   await heldTurn($, w, [GATE], `Handed off: ${NOTE}.\n\n\`Continue from /repo/${NOTE}\``, 'Stays: b1 — it waits for CI')
   expect([w.said().length, await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim()]).toEqual([1, [], '◦ watching: Run the gate'])
-  await w.clock.advance(55 * MINUTE)
+  await passes(w, 55 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   expect(await answered($, 'resume')).toStartWith('Clearing, then: ')
 })
@@ -11528,12 +11543,12 @@ test("landing by itself: it waits for another session's landing, looks each minu
 test('landing by itself: text not sent yet holds it for 45 minutes, then it gives up and says so (D8)', async ($, on) => {
   const w = await endsRun($, on, { draft: 'and then' })
   expect(told(w)).toEqual({ state: 'waiting', why: 'the input holds text you have not sent' })
-  await w.clock.advance(44 * 60_000)
+  await passes(w, 44 * 60_000)
   expect(told(w).state).toBe('waiting')
-  await w.clock.advance(2 * 60_000)
+  await passes(w, 2 * 60_000)
   expect([closes(w), told(w), w.draft]).toEqual([[], NOT_LANDED('the input holds text you have not sent, still after 45 minutes'), 'and then'])
   w.draft = ''
-  await w.clock.advance(2 * 60_000)
+  await passes(w, 2 * 60_000)
   expect(closes(w)).toEqual([])
 })
 
