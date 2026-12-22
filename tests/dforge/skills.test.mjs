@@ -790,6 +790,11 @@ test('ui: the skill and its references name only what this version has', () => {
   }
 });
 
+// Asked 4: Codex draws a Markdown image of a local file in its reply, from 0.174 in the terminal too; where it cannot, the alt text alone is left.
+test('a picture that the owner asks to see stands in the message, in the form Codex draws, wherever one is made', () => {
+  for (const name of ['ui', 'game-visual-debugging', 'game-asset-production']) assert.match(flatText(`skills/${name}/SKILL.md`), /`!\[<what it shows>\]\(<its absolute path[^>]*>\)`/, name);
+});
+
 // ---- The game studio skills ----
 
 const GAME_LIMIT = 5000;
