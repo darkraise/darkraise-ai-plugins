@@ -73,10 +73,10 @@ installed plugins or call a paid model.
 
 CI runs at two scopes. Each push runs the Linux suites and one Windows job,
 `node scripts/test-all.mjs --slice`, which runs the Windows portability slice
-(`windowsSlice` in `scripts/test-shards.mjs`). On GitHub's runners the Linux
-suites run as three jobs beside `validate`, and dagents' as two beside
-`validate-dagents`; the homelab runner takes them in those two jobs. The full run comes nightly at
-02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the Linux
+(`windowsSlice` in `scripts/test-shards.mjs`). The Linux suites run as three
+jobs beside `validate`, and dagents' as two beside `validate-dagents`; every job
+runs on GitHub's hosted runners. The full run comes nightly at 02:17 UTC+7, and
+on `gh workflow run validate.yml -f scope=full`: the Linux
 suites and every Windows shard, 3 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
 without running it), each uploading its JUnit timings as an artifact, plus
@@ -87,12 +87,10 @@ passes, which then releases (dispatch one to clear it sooner). A full run of
 `main` where every job passed releases too. A suite that fails on Windows
 only in a full run joins `windowsSlice`, so the next push catches it. A
 manual `release.yml` dispatch without `validated` releases `main` as it is,
-bypassing both. A pull request from a fork always
-runs on GitHub's hosted runners. A new shell suite is discovered
-automatically, but it needs a weight in `scripts/test-shards.mjs`:
-`tests/test-shards.test.mjs` fails without one. A weight above 80% of the
-suite's limit (its `suiteSeconds` in `scripts/test-shards.mjs`, else 600 s)
-fails the same test until the limit is
+bypassing both. A new shell suite is discovered automatically, but it needs a
+weight in `scripts/test-shards.mjs`: `tests/test-shards.test.mjs` fails without
+one. A weight above 80% of the suite's limit (its `suiteSeconds` in
+`scripts/test-shards.mjs`, else 600 s) fails the same test until the limit is
 raised or the suite is split.
 
 ### Tests
