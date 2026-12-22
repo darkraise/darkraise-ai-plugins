@@ -3,8 +3,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  NOW, HOME, world, START, sessionStart, run, headline, label, opened, inSettings, LONG, MINUTE, mainStep, noted, put, itemRowsOf, paneOf, SETTINGS, setOptions,
-  optionsSet,
+  NOW, PLAN_TEXT, OTHER, D1, SECOND, HOME, world, START, sessionStart, run, headline, label, opened, shownTitle, inSettings, LONG, MINUTE, mainStep, noted, always, put,
+  itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -13,6 +13,7 @@ const asides = (w: World) => Object.entries(w.files).filter(([path]) => path.inc
 const leaves = (w: World, options: Record<string, unknown>) => put(w, SETTINGS, JSON.stringify(options))
 const ZEROS = '\0'.repeat(64)
 const UNREAD = `${SETTINGS} cannot be read: the default settings hold until you change one.`
+const notChanged = (why: string) => `nothing was changed: ${SETTINGS} could not be written (${why}). Ask again.`
 /** Past every wait of a reading, a writing over and a disk that refuses. */
 const PATIENCE = 12_000
 
@@ -253,7 +254,7 @@ test('settings: a file that is there and may not be read is no missing one: noth
   await startsSlowly($, w)
   const pane = await paneOf($)
   await pressSlowly(pane, w, 'repo-title')
-  expect([optionsSet(w), asides(w), w.logs]).toEqual([{ budget: 35 }, [], [UNREAD]])
+  expect([optionsSet(w), asides(w), w.logs]).toEqual([{ budget: 35 }, [], [UNREAD, notChanged('it cannot be read')]])
   // Once whoever held it lets go, it is read, though it stands as it did.
   w.failRead.clear()
   await w.clock.advance(3000)
@@ -283,6 +284,40 @@ test('settings: over a broken file a write that is cut half way keeps the copy, 
   w.cutWrites = 1
   await pressSlowly(pane, w, 'repo-title')
   expect([optionsSet(w), asides(w), w.logs.length]).toEqual([{ collapsed: ['repo'] }, [[`${SETTINGS}.broken-<then>-s1`, ZEROS]], 2])
+})
+
+// ---- A press that did nothing says so ----
+
+test('settings: a press that the disk does not take says so, and leaves what is drawn (G3.49)', async ($, on) => {
+  const w = world(on, { options: { budget: 40 } })
+  const pane = await opened($)
+  w.failWrite = true
+  const drawn = async (...keys: string[]) => Promise.all(keys.map(key => label(pane, key)))
+  const cards = await drawn('repo-title', 'plans-title')
+  for (const key of ['repo-title', 'plans-title']) await pressSlowly(pane, w, key)
+  expect(await drawn('repo-title', 'plans-title')).toEqual(cards)
+  await pane.press({ key: 'pane-settings' })
+  const settings = ['open-never', 'card-repo', 'option-fetch', 'option-limits']
+  const before = await drawn(...settings)
+  for (const key of settings) await pressSlowly(pane, w, key)
+  expect(await drawn(...settings)).toEqual(before)
+  await pressSlowly(pane, w, 'budget-lower')
+  await pane.press({ key: 'options-reset' })
+  await pressSlowly(pane, w, 'reset-confirm')
+  expect(w.logs).toEqual(Array.from({ length: 8 }, () => notChanged('EPERM')))
+  expect([optionsSet(w), w.fetches]).toEqual([{ budget: 40 }, []])
+  // The disk takes it again: the same press goes through, and nothing is said.
+  w.failWrite = false
+  await pane.press({ key: 'reset-confirm' })
+  expect([optionsSet(w), w.logs.length]).toEqual([{ reset: true }, 8])
+})
+
+test('plans: a pick that the store does not take shows its plan at once all the same (G3.49)', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  const pane = await opened($)
+  w.failStore = always
+  await pane.press({ key: 'plan-next' })
+  expect([await shownTitle(pane), w.logs]).toEqual(['Other plan', []])
 })
 
 // ---- What each profile's old store gives (D12) ----
