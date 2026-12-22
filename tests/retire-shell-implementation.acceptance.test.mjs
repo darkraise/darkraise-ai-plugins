@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname as pathDirname, join as pathJoin, relative as pathRelative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { guardIsolation } from '../scripts/test-shards.mjs';
 import { runHook } from './dagents/fixtures/hook-run.mjs';
 
 // Git Bash reads a path with forward slashes: with backslashes a script cannot find its own directory.
@@ -65,7 +66,8 @@ function world(t, p, { env = {} } = {}) {
   const home = join(dir, 'home');
   const repo = join(dir, 'repo');
   mkdirSync(home, { recursive: true });
-  const w = { p, dir, home, repo, env: cleanEnv({ HOME: home, [`${p.P}_NO_SETTINGS`]: '1', [`${p.P}_NOW`]: String(NOW), ...env }) };
+  // Node on Windows ignores HOME: without this the workflow guard reads the real profile's plugins.
+  const w = { p, dir, home, repo, env: guardIsolation(cleanEnv({ HOME: home, [`${p.P}_NO_SETTINGS`]: '1', [`${p.P}_NOW`]: String(NOW), ...env }), home) };
   spawnSync('git', ['init', '-q', '-b', 'main', repo], { env: w.env, timeout: 30000 });
   spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'init'], { cwd: repo, env: w.env, timeout: 30000 });
   w.runs = join(repo, p.state, 'sdd/auto-run');
