@@ -1,11 +1,3 @@
-// A Windows push runs only these suites: each has had a portability fault on
-// Windows while Linux passed (see CONTRIBUTING.md).
-export const windowsSlice = [
-  // dforge's text tests: what a push checks on Windows. dagents runs its own
-  // Windows jobs.
-  'tests/dforge/skills.test.mjs',
-];
-
 // Suites that stand in for one platform run only on it: test-all leaves them
 // out elsewhere, and --platform-only runs just them (the macOS CI job). The
 // node-processes suites trace with strace, which only Linux has.
@@ -36,6 +28,7 @@ export const windowsSeconds = {
   'tests/dforge/cockpit-worktrees.test.mjs': 10,
   'tests/dforge/codex-hooks.test.mjs': 10,
   'tests/dagents/codex-statusline.test.mjs': 15,
+  'tests/workflow-guard.test.mjs': 10,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
   'tests/harness-review-leftovers.acceptance.test.mjs': 400,
@@ -303,6 +296,11 @@ export const pluginNodeSuites = {
   'tests/dagents/next-step-registers.test.mjs': 320,
   'tests/dagents/next-step-worktrees.test.mjs': 295,
 };
+
+// What a push runs on Windows, some ten seconds in all: dforge's node suites
+// and the workflow guard's. A green push of main releases, so a fault that only
+// Windows shows must turn up here; dagents' own suites run there in a full run.
+export const windowsSlice = ['tests/workflow-guard.test.mjs', ...Object.keys(pluginNodeSuites).filter(path => path.startsWith('tests/dforge/'))];
 
 // A node --test job's first argument is the --test flag every such job shares,
 // so the job is named by its first test file instead.

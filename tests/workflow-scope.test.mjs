@@ -87,6 +87,13 @@ test('the Windows jobs follow the scope', () => {
   assert.match(job('windows-dagents'), /needs\.scope\.outputs\.scope == 'full'/);
 });
 
+// The slice's suites call neither jq nor rg, and a push must not hang on Chocolatey.
+test('the Windows slice installs no shell tool', () => {
+  const steps = job('windows').split(/\n {6}- /).slice(1).filter(step => /choco/i.test(step));
+  assert.equal(steps.length, 2, 'the install, and the PATH entry of what it installs');
+  for (const step of steps) assert.match(step, /^ {8}if: needs\.scope\.outputs\.scope == 'full'$/m);
+});
+
 test('full-scope Windows jobs upload their timing per shard unless cancelled', () => {
   for (const name of ['windows', 'windows-dagents']) {
     const block = job(name);
