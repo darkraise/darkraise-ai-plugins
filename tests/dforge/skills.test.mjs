@@ -1742,6 +1742,7 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   assert.match(two, /a call of its own/);
   // Two plans on one branch, the kept one and the small one that takes its item: the first kept its buttons for a branch that had gone.
   assert.match(three, /\*\*Another plan on this branch\*\*, by its `\*\*Branch:\*\*` line, with no `\*\*Landed:\*\*` or `\*\*Closed:\*\*` line/);
+  assert.match(three, /look for one first, beside this plan where it was built, since a worktree's report is not in the main checkout yet/);
   assert.match(three, /With a report/);
   // One that is approved and not built needs the branch, and is never told as landed.
   assert.match(three, /Approved and with no report it still needs the branch: land nothing, and end: `Not landed: "<title>" on this branch is not built`/);

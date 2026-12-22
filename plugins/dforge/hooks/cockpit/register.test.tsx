@@ -4340,8 +4340,11 @@ test('next row: waits for a hand-off and the work', async ($, on) => {
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
 // Each fresh prompt carries the run's own rules (Verify finding F10): a session that reads no skill still has them.
-const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.'
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.'
 const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
+// A plan with no branch and nothing built is told to make it first, on the second row (Verify of 2026-12-22-0422-runs-to-the-end, FE4).
+const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
+const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}`
 const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
 const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
 const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
@@ -4432,7 +4435,7 @@ test('start question: Auto run starts the run once the turn is over, in a cleare
   expect(w.clears).toBe(0)
   await turn($, w, 'The cockpit starts it.')
   expect(w.clears).toBe(1)
-  expect(w.prompts).toEqual([{ text: `${START_PROMPT}\n${OWNERS}`, asUser: true }])
+  expect(w.prompts).toEqual([{ text: `${FIRST_PROMPT}\n${OWNERS}`, asUser: true }])
   expect(record(w)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3, cap: 6, phasesDone: 0, head: 'a1b2c3d4e5f60718', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1'])
   expect(w.line).toBe('dforge auto run · session 1 of 3')
@@ -4712,7 +4715,7 @@ test('run: a hand-off starts the next session once, and none while a background 
   await says($, w, 'idle')
   await w.clock.advance(10_000)
   expect(w.clears).toBe(2)
-  expect(prompts(w)).toEqual([START_PROMPT, NEXT_PROMPT])
+  expect(prompts(w)).toEqual([FIRST_PROMPT, NEXT_PROMPT])
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', phasesDone: 2, head: (w.detect as any).revision })
   expect(w.tokenSets.length).toBe(before + 1)
   expect(record(w).sessions.map((one: any) => [one.id, one.tokens])).toEqual([['n1', 1050], ['n2', undefined]])
@@ -5305,7 +5308,7 @@ test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts n
   pane = await asked($, w)
   await pane.press({ key: 'run-start' })
   await w.clock.advance(SETTLE)
-  expect([w.clears, prompts(w), record(w).state]).toEqual([1, [START_PROMPT], 'running'])
+  expect([w.clears, prompts(w), record(w).state]).toEqual([1, [FIRST_PROMPT], 'running'])
   expect(await answered($, 'run')).toBe('The auto run is on: session 1 of 3.')
 })
 
@@ -5461,7 +5464,7 @@ test("go on: a fresh session after a stop before any hand-off still names the ow
   await w.clock.advance(SETTLE)
   expect(w.clears).toBe(2)
   expect(prompts(w).at(-1)).toBe(
-    `${START_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.\n${SESSION_DONE}`,
+    `${FIRST_PROMPT}\n${OWNERS}\nThe last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand.\n${SESSION_DONE}`,
   )
   expect(record(w)).toMatchObject({ owner: 'n2', state: 'running', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1', 'n2'])
@@ -5606,7 +5609,7 @@ for (const [what, over] of [
       w.status = changed('src/a.ts', 'src/half.ts', 'src/notes.ts', 'src/late.ts')
       await pane.press({ key })
       await w.clock.advance(SETTLE)
-      expect(prompts(w).at(-1)).toBe(`${START_PROMPT}\n${owners('src/a.ts', ...theirs, 'src/late.ts')}\n${itsWork}`)
+      expect(prompts(w).at(-1)).toBe(`${FIRST_PROMPT}\n${owners('src/a.ts', ...theirs, 'src/late.ts')}\n${itsWork}`)
       expect(record(w)).toMatchObject({ state: 'running', ownerFiles: ['src/a.ts', ...theirs, 'src/late.ts'] })
       expect('leftFiles' in record(w)).toBe(false)
       await pane.unmount()
@@ -5652,7 +5655,7 @@ test("U1: The run's work after a hand-off is said to be the run's, which its not
   const pane = await asked($, w)
   await pane.press({ key: 'run-theirs' })
   await w.clock.advance(SETTLE)
-  expect(prompts(w).at(-1)).toBe(`${START_PROMPT}\n${itsWork}`)
+  expect(prompts(w).at(-1)).toBe(`${FIRST_PROMPT}\n${itsWork}`)
   expect([record(w).state, record(w).cap]).toEqual(['running', 4])
 })
 
@@ -5882,7 +5885,7 @@ test('busy store: down for a moment, the relay still goes on, with one prompt an
   expect(w.clears).toBe(1)
   w.failStore = null
   await w.clock.advance(5000)
-  expect([prompts(w), w.clears, record(w).state, record(w).owner, w.notices]).toEqual([[START_PROMPT, NEXT_PROMPT], 2, 'running', 'n2', []])
+  expect([prompts(w), w.clears, record(w).state, record(w).owner, w.notices]).toEqual([[FIRST_PROMPT, NEXT_PROMPT], 2, 'running', 'n2', []])
 })
 
 test('busy store: down for a moment, a nudge is sent once', async ($, on) => {
@@ -6506,7 +6509,7 @@ test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-
 test('worktree: Where first: Auto run picked in a session opened in the worktree starts there, and leaves the main checkout alone', async ($, on) => {
   const w = await startedThere($, on)
   expect(w.toasts).toEqual([])
-  expect([w.clears, prompts(w)]).toEqual([1, [START_PROMPT]])
+  expect([w.clears, prompts(w)]).toEqual([1, [FIRST_PROMPT]])
   expect(recordAt(w, WORKTREE)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3 })
   expect(record(w)).toBe(null)
   // Its hand-off stays there.
@@ -6642,7 +6645,7 @@ for (const isBusy of [false, true]) {
       await says($, w, 'idle')
       await w.clock.advance(SETTLE)
     }
-    expect([isBusy, w.clears, prompts(w), w.logs]).toEqual([isBusy, 1, [START_PROMPT], []])
+    expect([isBusy, w.clears, prompts(w), w.logs]).toEqual([isBusy, 1, [FIRST_PROMPT], []])
     expect(record(w)).toMatchObject({ plan: D1, state: 'running' })
   })
 }
@@ -7321,7 +7324,7 @@ test('old run: aside and back', async ($, on) => {
   expect(w.asks).toEqual([])
   await settles($, w, 'The cockpit settles the old run first.')
   expect(w.asks).toEqual([{ question: oldAsked(' and its 1 uncommitted file'), options: OLD_OPTIONS, header: 'Auto run' }])
-  expect([w.clears, prompts(w), record(w)?.plan, record(w)?.owner, record(w)?.state]).toEqual([1, [`${START_PROMPT}\n${owners('src/a.ts', 'src/half.ts')}`], D1, 'n1', 'running'])
+  expect([w.clears, prompts(w), record(w)?.plan, record(w)?.owner, record(w)?.state]).toEqual([1, [`${FIRST_PROMPT}\n${owners('src/a.ts', 'src/half.ts')}`], D1, 'n1', 'running'])
   expect((w.stored.runs as any)[ASIDE]).toEqual({ ...OLD_RUN, kind: 'session', asideAt: 'a1b2c3d4e5f60718' })
   expect(w.toasts).toEqual([])
   expect(w.logs).toEqual([`the auto run of "Other plan" was set aside; the auto run of "${CSV}" starts.`])
@@ -8493,7 +8496,7 @@ test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from
   expect(await answered($, 'run')).toBe('Cockpit opened.')
   await pane.press({ key: 'run-start' })
   await w.clock.advance(SETTLE)
-  expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [START_PROMPT.replace(D1, SUB_PLAN)]])
+  expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [`${START_PROMPT.replace(D1, SUB_PLAN)}\n${MAKE_BRANCH(SUB_PIECE.split('/').at(-1))}`]])
   await turn($, w, READY.replace(NOTE, `${SUB_PIECE}/handoff.md`), 'answer', () => {
     put(w, SUB_PLAN, STUDIO(PLAN_TEXT))
     commits(w)
@@ -11306,6 +11309,18 @@ async function lands($: any, w: World, answer: string, act: () => void = () => {
   await w.clock.advance(SETTLE)
 }
 const putLanded = (w: World) => put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 2000)
+
+const UNPLACED = PLAN_TEXT.replaceAll(' (done)', '')
+for (const [name, plan, given, isTold] of [
+  ['with no branch and nothing built is told to make it first', UNPLACED, {}, true],
+  ['that has its branch is not', UNPLACED.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Branch:** feat/export-csv'), {}, false],
+  ['with phases done and no line, an old build, is not', PLAN_TEXT, {}, false],
+] as [string, string, Given, boolean][]) {
+  test(`the auto run: a plan ${name} (Verify, FE4)`, async ($, on) => {
+    const w = await started($, on, { files: { [D1]: plan }, ...given })
+    expect([w.prompts.length, prompts(w)[0]!.startsWith(START_PROMPT), prompts(w)[0]!.includes(MAKE_BRANCH())]).toEqual([1, true, isTold])
+  })
+}
 
 test('landing by itself: after a clean report the cockpit sends the Close with its second line, holds the claim until it has landed, and says so (D8, D10, D12)', async ($, on) => {
   const w = await endsRun($, on)

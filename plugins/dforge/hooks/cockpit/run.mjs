@@ -396,7 +396,7 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
  * bypassPermissions, has them still.
  */
 export const RUN_RULES =
-  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.';
+  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.';
 
 // A command as Markdown shows it whole: one with backticks of its own in two.
 const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
@@ -418,13 +418,17 @@ function approvedRow(approvals) {
  * The first prompt of a fresh session (D5, D13): from the note, or from the
  * plan when there is none; `isClean`, a stop judged clean at Go on (D3).
  * `approvals`: the approved lines not used up, null where they are not known.
+ * `branch`: the one that a plan with no branch and nothing built yet is to get.
  */
-export function freshPrompt(run, note, isClean = false, approvals = null) {
+export function freshPrompt(run, note, isClean = false, approvals = null, branch = null) {
   const rows = [
     note === null
       ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
       : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
   ];
+  if (branch !== null) {
+    rows.push(`The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`${withoutControls(branch)}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`);
+  }
   if (approvals !== null) rows.push(approvedRow(approvals));
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));

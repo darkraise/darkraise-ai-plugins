@@ -3459,6 +3459,12 @@ function stopKept(now: CockpitRun, before: CockpitRun, time: number): CockpitRun
 /** A stopped run, stopped by you: the list of its session's files stays its own (D7). */
 const ownerStop = (run: CockpitRun, time: number): CockpitRun => ({ ...advance(run, { act: 'stop', kind: 'owner' }, time), ...(run.leftFiles === undefined ? {} : { leftFiles: run.leftFiles }) })
 
+/** The branch that a run's plan is to get before a file changes (work-folder.md, "Start a build"): a plan in git with no branch and nothing built; else null. */
+async function branchToMake($: any, at: string, run: CockpitRun): Promise<string | null> {
+  const plan = run.head === null ? null : await planText($, `${at}/${run.plan}`)
+  return plan === null || plan.branch !== null || plan.marked ? null : `dforge/${pieceName(run.plan)}`
+}
+
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
 async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words, isClean = false }: Next): Promise<boolean> {
   const left = await $.session.id()
@@ -3497,7 +3503,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   follow($, at, session, run.plan)
   if (from.state === 'stopped') leftBefore = from.leftFiles ?? []
   await showRun($, run)
-  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null)))
+  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), await branchToMake($, at, from)))
   return true
 }
 

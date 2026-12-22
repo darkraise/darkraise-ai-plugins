@@ -319,7 +319,7 @@ test('D12: how a stopped run goes on', () => {
 
 // Verify finding F10: a background run's first session read no skill file, and pushed its branch under bypassPermissions;
 // its Verify session wrote no report. The rules that prevent that travel in every fresh prompt, on its first row.
-const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.';
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.';
 
 test('Verify F10: every fresh prompt carries the run\'s own rules on its first row: no push, no merge out, Verify\'s report', () => {
   const stopped = run({ state: 'stopped', kind: 'session', reason: 'x', head: 'abc1234', ownerFiles: ['src/a.ts'] });
@@ -327,6 +327,13 @@ test('Verify F10: every fresh prompt carries the run\'s own rules on its first r
     const first = freshPrompt(one, note, isClean).split('\n')[0];
     assert.ok(first.endsWith(` ${RUN_RULES}`), first);
   }
+});
+
+// Verify of that plan, finding FE4: a run's first session read the half of work-folder.md that has no branch in it, and built on main.
+test('a run that begins a plan with no branch is told to make it before a file changes, on a row of its own', () => {
+  const row = freshPrompt(run(), null, false, null, 'dforge/2026-12-22-1000-hello').split('\n')[1];
+  assert.equal(row, 'The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge\'s work-folder.md. On the default branch it makes `dforge/2026-12-22-1000-hello`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.');
+  assert.equal(freshPrompt(run(), null, false, null, null).split('\n').length, 1);
 });
 
 test('D5, D13: the prompts are fixed text with paths, and hold nothing the model wrote', () => {
