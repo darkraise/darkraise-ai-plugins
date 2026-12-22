@@ -64,7 +64,7 @@ there.
 
 ## Not doing
 
-- <what> — <why>
+- <what> — <why, or `later` when it is only put off>
 
 ## Found
 
