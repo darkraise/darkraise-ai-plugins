@@ -234,8 +234,8 @@ test('size: nothing measured keeps nothing, twenty plans stay, and a stored valu
 test('size: the planner is told the middle and the largest', () => {
   assert.equal(sizesWords([], 1_000_000), null);
   const kept = [{ plan: 'a', phases: { 1: { tokens: 84_000, done: true }, 2: { tokens: 210_000, done: true }, 3: { tokens: 40_000, done: true } } }];
-  assert.equal(sizesWords(kept, 1_000_000), "dforge: the last 3 phases built in this checkout took 84k tokens in the middle and 210k at most (15% of this window is 150k). Size this plan's phases with that in mind.");
-  assert.match(sizesWords([{ plan: 'a', phases: { 1: { tokens: 84_000, done: true } } }], null), /^dforge: the one phase built in this checkout took 84k tokens in the middle and 84k at most\. Size/);
+  assert.equal(sizesWords(kept, 1_000_000), "dforge: the last 3 phases built in this repository took 84k tokens in the middle and 210k at most (15% of this window is 150k). Size this plan's phases with that in mind.");
+  assert.match(sizesWords([{ plan: 'a', phases: { 1: { tokens: 84_000, done: true } } }], null), /^dforge: the one phase built in this repository took 84k tokens in the middle and 84k at most\. Size/);
 });
 
 // ---- What a session is told ----
