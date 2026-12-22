@@ -243,6 +243,7 @@ test('D7: a write takes only the answers it changed itself: one that a run chang
   assert.deepEqual([yes.landsBy, yes.approvals[REJECTED].answer, yes.approvals.length, yes.approvals[0].used], ['keep', 'approved', record.approvals.length + 1, 1]);
   assert.deepEqual(answersTaken(record, plan(''), FACTS, plan()).approvals, [], 'lines the owner takes out');
   assert.deepEqual(answersTaken(null, altered, FACTS, plan()).landsBy, 'merge', 'a first reading takes them all');
+  assert.deepEqual(answersTaken(record, altered, FACTS), record, 'with no text from before nothing is known to be theirs');
 });
 
 test('what counts is the command or tool, the limit and the answer: a line changed in one of them since is not approved', () => {
@@ -257,7 +258,7 @@ test('what counts is the command or tool, the limit and the answer: a line chang
   assert.match(verdictOf(kept, planText(LINES.replace('build/old', 'build')), shell('rm -rf build')).refuse, /not approved/);
   assert.match(verdictOf(kept, planOf(), shell('rm -rf build/old')).refuse, /not approved/, 'a line taken out');
   // Taken anew by the owner's own session, the uses made stay.
-  const again = answersTaken(withUse(kept, 0), planText(LINES.replace('`rm -rf build/old`:', '`rm -rf build/old`, twice:')), FACTS);
+  const again = answersTaken(withUse(kept, 0), planText(LINES.replace('`rm -rf build/old`:', '`rm -rf build/old`, twice:')), FACTS, planText());
   assert.deepEqual([again.approvals[0].times, again.approvals[0].used], [2, 1]);
 });
 
@@ -281,7 +282,7 @@ test("the landing's file: one name a plan and checkout, read back as written, nu
   assert.deepEqual([kept.piece, kept.path, kept.root, kept.title], [FACTS.piece, FACTS.path, FACTS.root, FACTS.title]);
   for (const text of ['', '{', '{}', 'null', '{"piece":"a"}', '[]']) assert.equal(landingFrom(text), null, text);
   const how = { ...kept, how: { state: 'landed', at: 5 } };
-  assert.deepEqual(answersTaken(how, planText(LINES, 'keep'), FACTS), { ...how, landsBy: 'keep' }, 'how it went stays');
+  assert.deepEqual(answersTaken(how, planText(LINES, 'keep'), FACTS, planText()), { ...how, landsBy: 'keep' }, 'how it went stays');
 });
 
 // ---- the plan's own lines ----
@@ -349,6 +350,7 @@ test('the gates a plan names are held against the rows of its report, by name', 
   assert.deepEqual(read('- **Types:** `tsc` — budget 60 s\n- Win — on CI\n- **Mac:** on CI\n'), [{ name: 'Types', isCi: false }, { name: 'Win', isCi: true }, { name: 'Mac', isCi: true }]);
   for (const none of ['none', 'nothing', '**n/a**', 'None, there is no remote']) assert.deepEqual(read(`- On CI: ${none}\n`), [], none);
   assert.deepEqual(read('- On CI — none\n'), []);
+  for (const some of ['nothing here runs, but the Linux suites do', 'none of the suites is run here; Linux after the push']) assert.deepEqual(read(`- On CI: ${some}\n`), [{ name: 'On CI', isCi: true }], some);
 });
 
 test('D8: a line of the Gates that names none is told as the plan is written, and keeps the branch', () => {
@@ -356,7 +358,7 @@ test('D8: a line of the Gates that names none is told as the plan is written, an
   for (const line of ['- `npm test`', '- Every suite there is', '`npm test` in the root', '| Gate | Command |\n|---|---|\n| Unit tests | `npm test` |']) {
     assert.deepEqual(unread(`${line}\n`), [line.split('\n')[0]], line);
     const plan = { gates: `${GATES}${line}\n` };
-    assert.deepEqual([outcome(plan).kind, outcome(plan).why], ['open', `a line of the plan's Gates names no gate: "${line.split('\n')[0]}"`], line);
+    assert.deepEqual([outcome(plan).kind, outcome(plan).why], ['kept', `a line of the plan's Gates names no gate: "${line.split('\n')[0]}"`], line);
     assert.equal(outcome({ by: 'keep', ...plan }).kind, 'closed', 'nothing lands, nothing is held');
     assert.match(said('plan', planOf(plan))[0], /names no gate: write "- <name>: `<command>`"/);
   }
@@ -370,7 +372,9 @@ test('D8: only "pass" and "pass, known failures only" let a branch land; what sa
   const plan = parsePlan(planOf({ top: `${MINE}**Lands by:** merge\n`, gates: GATES }));
   const text = cell => `# V\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n${DONE}\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n${rows(cell).join('\n')}\n`;
   for (const cell of ['pass, 3 new failures', 'passed 40 of 42', 'passing: no', 'pass / pass, known failures only / fail (also at base: yes/no) / on CI', 'pass (2 failed)', 'pass, 482/482']) {
-    assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['open', 'the result of the gate "The types" is not "pass" alone'], cell);
+    assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['kept', 'the result of the gate "The types" is not "pass" alone'], cell);
+    const seen = REPORT({ gates: rows(cell) });
+    assert.equal(landingOffer(plan, seen, landingNow(plan, seen, []), []), 'land', 'nothing by itself, and the owner has the buttons');
     assert.match(said('verify', text(cell), { plan })[0], /"The types".*write "pass" or "pass, known failures only" alone/, cell);
     // A report that lands nothing reads as before.
     assert.equal(outcome({ by: 'keep', gateRows: rows(cell) }).kind, 'closed', cell);

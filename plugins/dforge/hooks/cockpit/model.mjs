@@ -874,7 +874,7 @@ const gateKey = name => name.replace(/[`*_"']/g, '').replace(/\s+/g, ' ').trim()
 const ON_CI = /^[`*_]*on CI\b/i;
 
 const NO_GATE = /^[`*_]*(?:known|none|n\/a)\b/i;
-const NONE_ON_CI = /^[`*_]*on CI\b[\s:*,—–-]*(?:none|nothing|n\/a)\b/i;
+const NONE_ON_CI = /^[`*_]*on CI\b[\s:*,—–-]*(?:none|nothing|n\/a)\b[`*_]*\s*(?:$|[,.;:(—–-])/i;
 
 /**
  * The gates a plan names, `isCi` for one it leaves to CI: `- <name>: …` or
