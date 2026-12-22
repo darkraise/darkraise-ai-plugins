@@ -60,11 +60,12 @@ test('the new reference files stay short', () => {
   }
 });
 
-test('the plugin holds no script or settings: Markdown, its manifests, and the cockpit mod in hooks/, types/ and its command', () => {
+test('the plugin holds no script or settings: Markdown, its manifests, the cockpit mod in hooks/, types/ and its command, and in hooks/ the Codex hooks and the program for heavy runs', () => {
   const kinds = own()
     .filter(rel => !rel.endsWith('.md') && rel !== '.claude-plugin/plugin.json' && rel !== '.codex-plugin/plugin.json' && !rel.startsWith('LICENSES/'))
     .filter(rel => !rel.startsWith('hooks/') && !rel.startsWith('types/'));
   assert.deepEqual(kinds, []);
+  assert.deepEqual([...new Set(own().filter(rel => rel.startsWith('hooks/')).map(rel => rel.split('/')[1]))].sort(), ['cockpit', 'codex', 'heavy.mjs', 'hooks.json']);
   const extraMarkdown = own().filter(rel => rel.endsWith('.md') && !/^(skills|agents|LICENSES)\//.test(rel) && rel !== 'README.md');
   assert.deepEqual(extraMarkdown, COMMANDS.filter(name => fs.existsSync(path.join(PLUGIN, `commands/${name}.md`))).map(name => `commands/${name}.md`));
   const manifest = JSON.parse(read('.claude-plugin/plugin.json'));
