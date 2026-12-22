@@ -1715,7 +1715,7 @@ test('runs to the end: a branch dforge makes has its From line, and only then do
 test('runs to the end: the landing session, from the prompt the cockpit sends to its last line (D8, D9, D12)', async () => {
   const { landingPrompt } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
   const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
-  assert.match(landingPrompt('D:/x/docs/dforge/work/a/plan.md', 'merge', true), /dforge:verifying's landing\.md/);
+  assert.match(landingPrompt('D:/x/docs/dforge/work/a/plan.md', 'merge', { rules: 'D:/p/skills/verifying/landing.md', isAfterRun: true }), /`D:\/p\/skills\/verifying\/landing\.md` \(dforge:verifying's landing\.md\)/);
   const landing = flatText('skills/verifying/landing.md');
   inOrder(landing, ['## 1. Where to stand', '## 2. Has the default branch moved', '`git fetch`', '`git merge-base --is-ancestor', '`Brought up to date: <commit>`', '## 3. Land it', '"Close it"', '`gh pr create', '`**Pull request:** <link>`', '## 4. The last line']);
   assert.match(landing, /Nobody is at the prompt: ask nothing/);
@@ -1730,6 +1730,16 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   for (const line of ['`Landed: <commit>`', '`Pull request: <link>`', '`Brought up to date: <commit>`', '`Not landed: <why>`']) assert.ok(last.includes(line), line);
   for (const never of [/never push the default branch/i, /merge no pull request/, /force nothing/, /stash or commit nothing of the owner's/]) assert.match(landing, never);
   assert.equal(parsePlan('# a\n\n**Pull request:** https://github.com/a/b/pull/1\n').pullRequest, 'https://github.com/a/b/pull/1');
+  // Read by its path alone, so what it sends to is a link; a merge that git refuses when main has moved, for a session once asked and merged in one call.
+  assert.match(landing, /\[worktree\.md\]\(\.\.\/planning\/worktree\.md\)/);
+  assert.match(landing, /\[SKILL\.md\]\(SKILL\.md\)/);
+  const three = landing.split('## 3. Land it')[1].split('## 4. ')[0];
+  assert.match(three, /`git merge --ff-only <branch>`/);
+  assert.match(three, /[Nn]ever .*without `--ff-only`/);
+  assert.match(two, /a call of its own/);
+  // Two plans on one branch, the kept one and the small one that takes its item: the first kept its buttons for a branch that had gone.
+  assert.match(three, /\*\*Another plan on this branch\*\*, with the same `\*\*Branch:\*\*` line and no `\*\*Landed:\*\*` line/);
+  assert.match(three, /the same `\*\*Landed:\*\*` or `\*\*Pull request:\*\*` line/);
   // The worktree goes on the owner's Remove; a branch in the main checkout by git's own refusing delete.
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);
   assert.match(landing, /never `-D`/);

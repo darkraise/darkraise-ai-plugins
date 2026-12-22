@@ -782,6 +782,9 @@ async function keepFetch($: any, common: string, at: number): Promise<void> {
 // A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
 const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
 
+/** landing.md of this plugin, whole: a session that was cleared finds another version's by its name. */
+const rulesOf = ($: any) => `${slash($.plugin.root)}/skills/verifying/landing.md`
+
 /**
  * Whether a fetch may start now (D5): on, Repo open (checked by the caller),
  * the pane placed, due or asked for, and no turn and no auto run live: the
@@ -4584,7 +4587,7 @@ async function landHere($: any, mainRoot: string, path: string, branch: string |
   const why = (await leaveRefusal($, mainRoot)) ?? (await buildRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
   if (why !== null) return why
   const isAway = branch !== null && (await readBranch($, mainRoot)) !== branch
-  return sendClose($, landingPrompt(`${mainRoot}/${path}`, landing, false, isAway ? branch : null))
+  return sendClose($, landingPrompt(`${mainRoot}/${path}`, landing, { rules: rulesOf($), branch: isAway ? branch : null }))
 }
 
 async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
@@ -4819,7 +4822,11 @@ const isInMain = (own: Pick<OwnLanding, 'at' | 'mainRoot'>): boolean => folderKe
 /** The plan of a landing read now where it was built, a worktree's with what the main copy says of it; null when it is not on the disk, as in the middle of a merge. */
 async function landingPlan($: any, own: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>): Promise<(Live & { text: string }) | null> {
   const text = await $.fs.read(`${own.at}/${own.path}`).catch(() => null)
-  if (text === null) return null
+  if (text === null) {
+    // A worktree that went with its landing: the main checkout's copy counts, once it says that the plan has landed.
+    const main = isInMain(own) ? null : await planText($, `${own.mainRoot}/${own.path}`)
+    return main === null || main.landed === null ? null : landingPlan($, { ...own, at: own.mainRoot })
+  }
   const report = await $.fs.read(`${own.at}/${placeOf(own.path).report}`).then(parseReport).catch(() => null)
   const live: Live = { plan: parsePlan(text), report, items: await itemsAt($, own.at, own.path) }
   const main = isInMain(own) ? null : await planText($, `${own.mainRoot}/${own.path}`)
@@ -4982,11 +4989,12 @@ async function sendLanding($: any, own: OwnLanding): Promise<void> {
     if (left !== null) return endLanding($, own, notLanded(left))
     void readRepo($, true).catch(() => undefined)
   }
-  await showLanding($, own, { state: (await hasMoved($, own, live!.plan)) ? 'moved' : 'landing', by: own.by, into: own.into })
+  const isBehind = await hasMoved($, own, live!.plan)
+  await showLanding($, own, { state: isBehind ? 'moved' : 'landing', by: own.by, into: own.into })
   if (ownLanding !== own || isTurnLive) return
   // From here on what the session does is the landing's: its turn may begin before the submit comes back.
   Object.assign(own, { isSent: true, isAsked: false, isBeaten: false, ended: null, quiet: 0 })
-  const refused = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', true), true)
+  const refused = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', { rules: rulesOf($), isAfterRun: true, moved: isBehind ? own.into : null }), true)
   if (refused !== null) await endLanding($, own, notLanded(refused))
 }
 
@@ -5036,7 +5044,7 @@ async function judgeLanding($: any, own: OwnLanding): Promise<void> {
   if (own.isAsked) return endLanding($, own, notLanded('its session did not say how it ended'))
   own.isAsked = true
   await showLanding($, own, { state: 'asked', by: own.by, into: own.into })
-  if (ownLanding === own && !(await submit($, landingAsk(`${own.at}/${own.path}`)))) await endLanding($, own, notLanded('its session did not say how it ended'))
+  if (ownLanding === own && !(await submit($, landingAsk(`${own.at}/${own.path}`, rulesOf($))))) await endLanding($, own, notLanded('its session did not say how it ended'))
 }
 
 /** The landing is over: its claim is given back, Plans and the owner are told, and the plan kept to follow the run starts (D13), unless this session was left. */

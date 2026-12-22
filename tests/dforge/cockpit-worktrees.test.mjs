@@ -99,19 +99,23 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
   // A Close goes by its first line (plan 2026-12-22-0422-runs-to-the-end, D8): the cockpit's own after a run says more below it.
   assert.deepEqual(closeOf(`Close ${path}: merge.\nAnd more.`), { plan: path, landing: 'merge' });
   assert.equal(closeOf(`And more.\nClose ${path}: merge.`), null, 'only its first line');
+  // The rules by their whole path: a session that was cleared looked for the name on the disk, and took another version's (Verify of that plan).
+  const rules = 'C:/plugins/dforge 7/skills/verifying/landing.md';
   for (const landing of ['merge', 'pr']) {
-    const text = landingPrompt(path, landing, true);
+    const text = landingPrompt(path, landing, { rules, isAfterRun: true });
     assert.deepEqual(closeOf(text), { plan: path, landing });
-    assert.equal(text, `${landingPrompt(path, landing)}\nThe cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.`);
+    assert.equal(text, `${landingPrompt(path, landing)}\nThe cockpit sent this after the auto run's report, and nobody is at the prompt. Read \`${rules}\` (dforge:verifying's landing.md) first, then land the branch as it says.`);
+    // Where the default branch has moved, the turn is told that it lands nothing (D9).
+    assert.equal(landingPrompt(path, landing, { rules, isAfterRun: true, moved: 'main' }), `${text}\nmain has commits that the plan's branch lacks: in this turn bring the branch up to date, as §2 there says, and land nothing.`);
   }
   // A plan of this checkout while it stands on another branch (D11): its branch is named, the file may be on it alone.
-  const away = landingPrompt(path, 'pr', false, 'dforge/csv');
-  assert.equal(away, `${landingPrompt(path, 'pr')}\nThe plan is on its branch dforge/csv, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`);
+  const away = landingPrompt(path, 'pr', { rules, branch: 'dforge/csv' });
+  assert.equal(away, `${landingPrompt(path, 'pr')}\nThe plan is on its branch dforge/csv, and this checkout stands on another: go there first, as §1 of \`${rules}\` (dforge:verifying's landing.md) says.`);
   assert.deepEqual(closeOf(away), { plan: path, landing: 'pr' });
-  assert.equal(landingPrompt(path, 'pr', true, 'dforge/csv').split('\n').length, 3);
+  assert.equal(landingPrompt(path, 'pr', { rules, isAfterRun: true, branch: 'dforge/csv' }).split('\n').length, 3);
   // Asked once how it ended (D12): no Close of its own.
-  assert.match(landingAsk(path), new RegExp(`^The landing of ${path.replace(/[.]/g, '\\.')} ended without one of the four last lines`));
-  assert.equal(closeOf(landingAsk(path)), null);
+  assert.ok(landingAsk(path, rules).startsWith(`The landing of ${path} ended without one of the four last lines of §4 of \`${rules}\` (dforge:verifying's landing.md), or `));
+  assert.equal(closeOf(landingAsk(path, rules)), null);
   assert.equal(closeOf(''), null);
   assert.equal(closeOf(undefined), null);
 });
