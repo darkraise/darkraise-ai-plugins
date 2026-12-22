@@ -66,8 +66,8 @@ their word: `**Closed:** <date> — landed on the owner's word`.
      the plan stays, as `<name>.main.md`. Name it.
    - Move the plan's files here aside, those alone that the branch brings (`git diff
      --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`. On success
-     delete them. When it does not succeed, `git merge --abort` if one is
-     in progress, put the copies back, name what stood in its way and stop.
+     delete them. When it does not succeed, `git merge --abort` if one is in
+     progress, put the copies back, name what stood in its way and stop.
    - Copy over the plan's files that the branch did not bring: all when Git ignores
      the folder. If the plan came from yet another checkout, its copy there too. Copy
      each `docs/dforge/work/*/design.md` of the worktree whose `**Follows:**` names

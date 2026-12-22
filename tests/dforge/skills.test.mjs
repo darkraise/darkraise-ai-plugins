@@ -191,7 +191,6 @@ test('D15: the router and planning name brainstorming', () => {
   assert.match(read('skills/using-dforge/SKILL.md'), /^\|[^\n]*\| dforge:brainstorming \|$/m);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
-  assert.match(planning, /start from its `design\.md`/);
 });
 
 // ---- What a talk and its plan share (plan 2026-12-22-2345-the-words, D3) ----
@@ -231,8 +230,8 @@ test('planning: what a plan has to say before the owner leaves it to a run', asy
   assert.match(partOf('Decisions for the owner'), /^3\. Needed from you before the build/m);
   assert.match(partOf('Approvals'), /a key as its variable: \$NAME/);
   assert.match(partOf('Acceptance'), /where the owner's words leave two, is a question under Decisions for the owner/);
-  // What is put off goes where the next planning looks. A real session read the name of the kind, opened no deferred.md, and wrote an item that the cockpit cannot read: the form stands here whole.
-  const later = /only put off[^\n]*`deferred\.md` beside the plan too: `(## 1\. [^`]+)`, under it `([^`]+)`, `([^`]+)` and `([^`]+)`/.exec(partOf('Design decisions')).slice(1);
+  // What is put off goes where the next planning looks. Real sessions read the kind's name alone and wrote an item that the cockpit cannot read, or filled in a line of the template and wrote no file: the form stands whole, in the steps, behind the status that each of them sets.
+  const later = /set its design's `\*\*Status:\*\*`, `planned — plan\.md`, and write what only waits, [^:]*`deferred\.md` beside the plan: `(## 1\. [^`]+)`, under it `([^`]+)`, `([^`]+)` and `([^`]+)`/.exec(flatText('skills/planning/SKILL.md')).slice(1);
   const [item] = parseItems(later.join('\n'));
   assert.ok(KINDS.includes(item.kind));
   assert.deepEqual([item.kind, item.affects, item.why], ['later', { phases: [], asks: [] }, '<why>']);
@@ -244,6 +243,8 @@ test('planning: the reader has the owner\'s own words, and asks what the plan ta
   assert.match(flatText('skills/planning/SKILL.md').split('## 3. The panel')[1], /with the plan's path, the owner's messages it comes from, word for word, and \[panel\.md\]/);
   const lens = name => flatText('skills/planning/panel.md').split(`## ${name} `)[1].split(' ## ')[0];
   assert.match(lens('requirements'), /an ask of the owner's messages, or of the design this comes from, missing/);
+  // Seven of eighteen real plans said that nothing was left from before and had not looked, eight had no item for what the design puts off.
+  assert.match(lens('requirements'), /Run the search of \[contract\.md\]\([^)]*\) yourself: does "Left from before" tell what it prints\? Is what only waits an item of `deferred\.md`\?/);
   // The rewrite of 2026-12-14 listed the files it dropped, not what they had held.
   assert.match(lens('design'), /What the plan drops or replaces: does it say what that held, and what holds it now\?/);
   assert.match(lens('ui'), /each with its sizes and themes\? Can the platform draw them\?/);
@@ -1279,10 +1280,12 @@ test('D20, D21: the design file, and its statuses where both skills read them', 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
   // Claude Code's search from the root of this repository found none of its designs: Git ignores them.
-  assert.match(contract(), /Search `docs\/dforge\/work\/` for the idea and for the files and names it touches, in that folder itself: a search from the root skips what Git ignores/);
+  // Told to search, real planners wrote "nothing left" over an open finding they had not looked for: the command stands there, and prints it.
+  assert.match(contract(), /a search from the root skips what Git ignores: `grep -rnE '<them>' docs\/dforge\/work --include=\{design,verify,deferred\}\.md`/);
+  // The end of a design tells its open asks once: after that only this look meets them.
+  assert.match(contract(), /a design that is not planned, or only in part, or `done but for` an ask, go on with that one/);
   assert.match(contract(), /What an earlier design refused stays refused[^.]*\. What a `deferred\.md` there, or a report's Low findings, leave open/);
   const planning = flatText('skills/planning/SKILL.md');
-  assert.match(planning, /set its `\*\*Status:\*\*`/);
   // A session told to plan loads this skill alone.
   const first = planning.split('## 1. Read first')[1].split('## 2.')[0];
   assert.match(first, /`plan\.md` in the same folder of the other worktrees \(`git worktree list`\)[^#]*stop/);
@@ -1710,7 +1713,7 @@ test('runs to the end: a destructive or paid step is a numbered line before the 
   assert.match(hint, /before its colon/);
   assert.match(template, /the tool `<its full name, as mcp__server__tool>` with/);
   const planning = flatText('skills/planning/SKILL.md');
-  assert.match(planning, /- \*\*Approvals\.\*\* Each step of the build or of Verify that deletes, overwrites for good, pays or sends something out is a line of `## Approvals`/);
+  assert.match(hint, /every step of the build or of Verify that deletes, overwrites for good, pays or sends something out, one a line/);
   assert.match(planning, /A plain yes takes every recommendation and approves every line but those they name/);
   assert.match(planning, /A rejected step changes the plan before the build/);
   assert.match(planning, /Never fill in an answer they did not give/);
