@@ -31,7 +31,8 @@ export const windowsSeconds = {
   'tests/workflow-guard.test.mjs': 10,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
-  'tests/harness-review-leftovers.acceptance.test.mjs': 400,
+  // On Windows it skips every test; on Linux, whose shards these weights split too, its lock waits take minutes.
+  'tests/harness-review-leftovers.acceptance.test.mjs': process.platform === 'win32' ? 10 : 400,
   'tests/node-hooks.acceptance.test.mjs': 385,
   'tests/dagents/agy-gate.test.sh': 55,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 110,
