@@ -935,12 +935,19 @@ function gateResult([name = '', , result = '']) {
   return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
 }
 
-// The two forms of the template: with more behind them, as in `pass, 3 new failures`, no branch lands (D8).
-const PASSED = /^pass(?:, known failures only)?\.?$/i;
+// The two forms of the template, with counts behind them at most, as sessions write them: `pass (3 tests, 0 fail)`. What speaks of a failure, or of less than all, as in `pass, 3 new failures`, lands no branch (D8).
+const PASSED = /^pass(?:ed)?(?:, known failures only|, \d+ ?(?:of|\/) ?\d+)?(?: ?\(([^()]*)\))?\.?$/i;
+const NO_FAILURE = /\b(?:(?:0|no|zero) (?:new )?(?:fail|error|skip)\w*|(?:fail|error|skip)\w*:? 0)\b/gi;
+const IN_DOUBT = /\b(?:fail|error|skip|broke|crash|red\b|except|but\b|not\b|only\b|flak|timed? ?out|disabl|ignor|exclud|without|partial|most)/i;
+const isWhole = said => [...said.matchAll(/(\d+) ?(?:of|\/) ?(\d+)/gi)].every(([, some, all]) => some === all);
+function isPassed(said) {
+  const found = PASSED.exec(said);
+  return found !== null && isWhole(said) && !IN_DOUBT.test((found[1] ?? '').replace(NO_FAILURE, ''));
+}
 const gateRow = cells => {
   const result = gateResult(cells);
   const said = plain(cells[2]);
-  return { name: plain(cells[0]), result, ...(result === 'pass' && !PASSED.test(said) ? { said } : {}) };
+  return { name: plain(cells[0]), result, ...(result === 'pass' && !isPassed(said) ? { said } : {}) };
 };
 
 // The commit a report was written for, on a line above its first section; null when none stands there.
