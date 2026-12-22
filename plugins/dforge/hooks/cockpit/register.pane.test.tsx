@@ -993,7 +993,7 @@ test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores 
   expect(optionsSet(w).budget).toBe(30)
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
-  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'cards', 'folders']) expect({ key, value: optionsSet(w)[key] }).toEqual({ key, value: undefined })
+  expect(optionsSet(w)).toEqual({ reset: true })
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('50%')
   expect(await label(pane, 'open-always')).toBe('(•) Always')
   await pane.press({ key: 'settings-back' })
