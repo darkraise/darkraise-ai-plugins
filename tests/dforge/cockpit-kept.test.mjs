@@ -112,6 +112,6 @@ test('differWords: the file, and each option by its name with both values', () =
 });
 
 test('unreadWords: the file, and what holds until it can be read', () => {
-  assert.equal(unreadWords('/s.json', optionsFrom({})), '/s.json cannot be read: the default settings hold until you change one.');
-  assert.equal(unreadWords('/s.json', optionsFrom({ budget: 35 })), '/s.json cannot be read: the settings stay as they were in this session until you change one.');
+  assert.equal(unreadWords('/s.json', optionsFrom({})), '/s.json cannot be read. Until it can be, or you change a setting, the defaults hold.');
+  assert.equal(unreadWords('/s.json', optionsFrom({ budget: 35 })), '/s.json cannot be read. Until it can be, or you change a setting, this session keeps the settings it has.');
 });

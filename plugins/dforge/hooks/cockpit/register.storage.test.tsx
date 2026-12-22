@@ -12,7 +12,7 @@ const asides = (w: World) => Object.entries(w.files).filter(([path]) => path.inc
 /** The file as another session writes it, whatever stood there. */
 const leaves = (w: World, options: Record<string, unknown>) => put(w, SETTINGS, JSON.stringify(options))
 const ZEROS = '\0'.repeat(64)
-const UNREAD = `${SETTINGS} cannot be read: the default settings hold until you change one.`
+const UNREAD = `${SETTINGS} cannot be read. Until it can be, or you change a setting, the defaults hold.`
 const notChanged = (why: string) => `nothing was changed: ${SETTINGS} could not be written (${why}). Ask again.`
 /** Past every wait of a reading, a writing over and a disk that refuses. */
 const PATIENCE = 12_000
@@ -200,7 +200,7 @@ test('settings: a file that goes bad while the session is open leaves what is dr
   const pane = await opened($)
   put(w, SETTINGS, '{ "budget": 35, "hidden": [], }')
   await w.clock.advance(5000)
-  expect(w.logs).toEqual([`${SETTINGS} cannot be read: the settings stay as they were in this session until you change one.`])
+  expect(w.logs).toEqual([`${SETTINGS} cannot be read. Until it can be, or you change a setting, this session keeps the settings it has.`])
   await mainStep($)
   expect(w.said()[0]).toBe(noted(35, '350k'))
   await pressSlowly(pane, w, 'repo-title')
@@ -255,7 +255,11 @@ test('settings: a file that is there and may not be read is no missing one: noth
   const pane = await paneOf($)
   await pressSlowly(pane, w, 'repo-title')
   expect([optionsSet(w), asides(w), w.logs]).toEqual([{ budget: 35 }, [], [UNREAD, notChanged('it cannot be read')]])
-  // Once whoever held it lets go, it is read, though it stands as it did.
+  // Until whoever holds it lets go, the poll asks once a second and waits for nothing.
+  const before = reads(w)
+  await w.clock.advance(10_000)
+  expect(reads(w) - before).toBe(10)
+  // Then it is read, though it stands as it did.
   w.failRead.clear()
   await w.clock.advance(3000)
   await mainStep($)
@@ -439,6 +443,12 @@ test('start: a store and a settings file of zeros at once: the pane opens and go
   expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, [UNREAD]])
   await mainStep($)
   expect(w.said()).toEqual([])
+})
+
+test('start: with no home folder the pane opens and goes on, and nothing is said', async ($, on) => {
+  const w = world(on, { env: {} })
+  await sessionStart($, START)
+  expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, []])
 })
 
 test('start: whatever fails in it, the poll runs, and fills the pane once that is well again (G3.35)', async ($, on) => {
