@@ -45,7 +45,8 @@ When `<branch>` holds them, go on with 3. Else, on `<branch>`:
    landed: <default> has a conflict in <files>`.
 2. Then run the plan's Gates again as dforge:verifying §2 says, those on CI left to
    CI.
-3. Bring the report up to date: its `**Head:**`, every gate's row, and under
+3. Bring the report up to date: its `**Head:**`, every gate's row, `pass` or
+   `fail` alone as its result, and under
    `## Review` that `<default>` was merged in after it. Commit it, where Git tracks
    the folder.
 4. A gate that fails now: fix nothing, its row says `fail`, and end: `Not landed: the

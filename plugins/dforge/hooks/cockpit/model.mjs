@@ -935,14 +935,38 @@ function gateResult([name = '', , result = '']) {
   return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
 }
 
-// The two forms of the template, with counts behind them at most, as sessions write them: `pass (3 tests, 0 fail)`. What speaks of a failure, or of less than all, as in `pass, 3 new failures`, lands no branch (D8).
-const PASSED = /^pass(?:ed)?(?:, known failures only|, \d+ ?(?:of|\/) ?\d+)?(?: ?\(([^()]*)\))?\.?$/i;
-const NO_FAILURE = /\b(?:(?:0|no|zero) (?:new )?(?:fail|error|skip)\w*|(?:fail|error|skip)\w*:? 0)\b/gi;
-const IN_DOUBT = /\b(?:fail|error|skip|broke|crash|red\b|except|but\b|not\b|only\b|flak|timed? ?out|disabl|ignor|exclud|without|partial|most)/i;
-const isWhole = said => [...said.matchAll(/(\d+) ?(?:of|\/) ?(\d+)/gi)].every(([, some, all]) => some === all);
+// What may stand behind a pass, as test runners and sessions count: nothing else is taken for one, since nobody is there to read it (D8).
+const COUNTED = 'fail|error|skip|cancel|todo|warning';
+const ALL_WELL = [
+  /^\d+ (?:suites?|files?|checks?|jobs?)$|^(?:suites?|files?|checks?|jobs?):? \d+$/,
+  new RegExp(`^(?:0|no|zero|none) (?:new )?(?:${COUNTED})\\w*$|^(?:${COUNTED})\\w*:? 0$`),
+  /^all(?: \d+)?(?: tests?)?(?: pass(?:ed)?| green)?$/,
+  /^exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^at [0-9a-f]{7,40}$/,
+  // What a landing writes that brought the branch up to date (D9).
+  /^(?:again )?after (?:the merge|merging [\w/.-]+|(?:the )?[\w/.-]+ (?:was )?merged(?: in)?)$/,
+];
+const TESTS = /^([1-9]\d*) tests?$|^tests?:? ([1-9]\d*)$/;
+const PASSES = /^([1-9]\d*) (?:tests? )?pass(?:ed|ing)?$|^pass(?:ed|ing)?:? ([1-9]\d*)$/;
+const OF = /^([1-9]\d*) ?(?:of|\/) ?(\d+)(?: tests?)?(?: pass(?:ed)?)?$/;
+const IN_DOUBT = /\b(?:new|but|except|also|plus|not|fail\w*|broke\w*|cancel\w*|skip\w*)\b/;
+
+// Whether a gate's cell says that all of it passed: `pass`, `pass, known failures only` with their names, and the counts a session writes behind it, `pass (3 tests, 0 fail)` (D8).
 function isPassed(said) {
-  const found = PASSED.exec(said);
-  return found !== null && isWhole(said) && !IN_DOUBT.test((found[1] ?? '').replace(NO_FAILURE, ''));
+  const rest = /^pass(?:ed)?(?![\w])([^]*)$/i.exec(said)?.[1].toLowerCase().replace(/\.$/, '').trim();
+  if (rest === undefined) return false;
+  const known = /^, known failures only(?![\w])([^]*)$/.exec(rest)?.[1];
+  if (known !== undefined) return !IN_DOUBT.test(known.replace(/\b(?:0|no) new\b/g, ''));
+  // The names of what passed, behind the whole count of them.
+  const named = /^\(([1-9]\d*) ?(?:of|\/) ?(\d+): ([^()]*)\)$/.exec(rest);
+  if (named !== null) return named[1] === named[2] && !IN_DOUBT.test(named[3]);
+  const parts = rest.split(/[(),;:—–]|\band\b/).map(part => part.trim());
+  const counts = pattern => parts.flatMap(part => pattern.exec(part)?.slice(1).filter(Boolean) ?? []);
+  const [tests, passes] = [counts(TESTS), counts(PASSES)];
+  if (tests.length > 0 && passes.some(n => n !== tests[0])) return false;
+  return parts.every(part => {
+    const whole = OF.exec(part);
+    return part === '' || (whole !== null ? whole[1] === whole[2] : TESTS.test(part) || PASSES.test(part) || ALL_WELL.some(one => one.test(part)));
+  });
 }
 const gateRow = cells => {
   const result = gateResult(cells);
