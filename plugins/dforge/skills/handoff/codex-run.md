@@ -2,7 +2,9 @@
 
 In Codex an auto run is one session that builds on through Codex's compaction
 to the verification report: no fresh session and no handoff budget.
-[auto-run.md](auto-run.md) holds too, but for its "How a session ends".
+[auto-run.md](auto-run.md) holds too, but for its "How a session ends". It defers
+as [deferred.md](deferred.md) says. Nothing lands by itself in Codex: after the
+report the owner says how, whatever the plan's `**Lands by:**` line names.
 
 ## Start
 

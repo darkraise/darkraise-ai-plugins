@@ -4,22 +4,24 @@ One piece of work has one folder, one plan, one branch and one handoff note.
 
 ## The folder
 
-`docs/dforge/work/<YYYY-MM-DD-HHMM>-<short-name>/` under the repository root.
-Its name is `<piece>` everywhere, its date and time too, and a branch or a
-worktree takes it whole: the date and time, read from the clock by a command
-(`date +%Y-%m-%d-%H%M`), then two to four words of the request in `a-z0-9-`. Make it with its first file: `mkdir -p
-docs/dforge/work`, then the folder itself without `-p`. When that fails on a
-taken name add `-2`: two sessions never share a folder. Its files, each only
-when it is needed:
+`docs/dforge/work/<YYYY-MM-DD-HHMM>-<short-name>/` under the repository root. Its
+name is `<piece>` everywhere, its date and time too, and a branch or a worktree
+takes it whole: the date and time, read from the clock by a command (`date
++%Y-%m-%d-%H%M`), then two to four words of the request in `a-z0-9-`. Make it with
+its first file: `mkdir -p docs/dforge/work`, then the folder itself without `-p`.
+When that fails on a taken name add `-2`: two sessions never share a folder. Its
+files, each only when it is needed:
 
 - `design.md` (dforge:brainstorming), `plan.md` (dforge:planning), `mockups/`
-  (dforge:ui), `handoff.md` (dforge:handoff), `verify.md` (dforge:verifying);
+  (dforge:ui), `handoff.md` (dforge:handoff), `deferred.md` (an auto run,
+  dforge:handoff's deferred.md), `verify.md` (dforge:verifying);
 - `evidence/`: the panel's findings, drive scripts, screenshots.
 
-Work that has a folder keeps it: what comes later goes in beside what is there.
-A design that gives several plans keeps its own folder, and each part gets one,
-named in the design's roadmap ([parts.md](../planning/parts.md)). The part's plan carries the asks it took over and
-names the design's folder; its worktree gets a copy of that `design.md` to read.
+Work that has a folder keeps it: what comes later goes in beside what is there. A
+design that gives several plans keeps its own folder, and each part gets one, named
+in the design's roadmap ([parts.md](../planning/parts.md)). The part's plan carries
+the asks it took over and names the design's folder; its worktree gets a copy of
+that `design.md` to read.
 
 **The old layout.** A plan in `docs/dforge/plans/` is read, built, handed off
 (`<plan>.handoff.md`) and verified (`<plan>.verify.md`) there until it is closed;
@@ -90,7 +92,9 @@ open plan names, say that the new one carries that plan's commits. The owner's
 uncommitted changes come along as they are; where Git refuses the switch for
 them, name the files and ask. Stash and commit nothing of theirs.
 
-Then write the line, note in the Log what the branch was made from, and write the
+Then write the line, and under it `**From:** <branch> at <sha7>`, what you made the
+branch from: only a branch made from the default branch lands by itself. A build on
+a branch of the owner's gets no such line: nothing of it lands. Write the
 `**Where:**` line of a note that is there anew. A build in hand is never moved:
 it stays on the branch it is on, `main` too, and its line names that one.
 

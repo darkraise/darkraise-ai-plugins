@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/codex-run.md': 3500, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -397,7 +397,7 @@ test('asked 1: Where first, a line to start there', () => {
   for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
   inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
-  assert.match(closing, /the branch the Log says it was made from, or for a stacked part the default branch, the merge/);
+  assert.match(closing, /the branch its `\*\*From:\*\*` line names, in an older plan its Log, or for a stacked part the default branch/);
   const close = "`Close <the plan's absolute path in the worktree>: <landing>.`";
   for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) {
     assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
@@ -756,7 +756,7 @@ test("D13: CLAUDE.md asks for what a change can reach, and for no suite of an un
 test('D16: a start that failed leaves nothing behind that stops the next one, and removes nothing it did not make', () => {
   const making = flatText('skills/planning/worktree.md').split('## Close it')[0];
   assert.match(making, /When step 1 itself fails, remove nothing/);
-  assert.match(making, /When a later step fails, take back the lines, the Log's too, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<piece>`/);
+  assert.match(making, /When a later step fails, take back the lines, the folder \(`git worktree remove --force <folder>`\) and the branch \(`git branch -d dforge\/<piece>`/);
 });
 
 test('D16: after a squashed pull request the branch goes only when its last commit is what was merged', () => {
@@ -767,7 +767,7 @@ test('D16: after a squashed pull request the branch goes only when its last comm
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Before you build/);
   assert.match(flatText('skills/using-dforge/work-folder.md'), /dforge:handoff's reconcile\.md when that folder is gone/);
-  assert.match(flatText('skills/verifying/SKILL.md'), /ask in the message's text, above `## Next`, how its branch lands[^.]*\. An auto run asks nothing, leaves the branch and says where it is/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /ask in the message's text, above `## Next`, how its branch lands[^.]*\. An auto run asks nothing and lands nothing: the cockpit lands the branch after the report/);
 });
 
 test('D6: nothing of a dead session is merged or built on before its processes are named and its state is known', () => {
@@ -1150,7 +1150,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   inOrder(making, ['`**Branch:** dforge/<piece>`', '`**Where:**` line anew', "the project's install", 'Delete the handoff note in the checkout you came from', "`cd '<the worktree's absolute path>'; claude"]);
   // Two of seven real sessions wrote the lines into the copy alone, and the plan left behind looked free to start.
   inOrder(making, ['In the plan where it stands, before any copy, write', '`**Landing:**', 'It points at the worktree from now on', "Then copy the plan's files"]);
-  assert.match(making, /[Nn]ote in its Log the commit the branch was made from/);
+  assert.ok(making.includes('`**From:** <branch> at <sha7>`'));
   assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
   assert.match(making, /only one checkout runs it at a time/);
@@ -1442,7 +1442,7 @@ test('skills: a phase is sized by what it reads (D1)', () => {
   assert.match(phases, /the text it has to read, 1 KB as 2k tokens/);
   assert.match(phases, /over 15% of the window \(75 KB on 1M, 15 KB on 200k\) split it/);
   const template = read('skills/planning/plan-template.md');
-  assert.match(template, /^Delivers: asked <n>, … · Changes: <files or areas> · about <n> KB to read$/m);
+  assert.match(template, /^Delivers: asked <n>, … · Needs: <phases, or none> · Changes: <files or areas> · about <n> KB to read$/m);
   assert.match(template.replace(/\s+/g, ' '), /the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens/);
   const feasibility = flatText('skills/planning/panel.md').split('## feasibility')[1].split(' ## ')[0];
   assert.match(feasibility, /Add up the files it names/);
@@ -1552,4 +1552,187 @@ test('worktrees: Remove is the owner\'s word in Close it, and the README names e
   assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
   const readme = flatText('README.md');
   for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -d dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
+});
+
+// ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end) ----
+
+const deferredText = () => flatText('skills/handoff/deferred.md');
+
+test('runs to the end: an item has the form the cockpit reads, with one of its kinds (D1)', async () => {
+  const { KINDS, parseItems, itemsPath } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const items = parseItems(fenced('skills/handoff/deferred.md', '## 1. '));
+  assert.equal(items.length, 1);
+  assert.ok(KINDS.includes(items[0].kind), String(items[0].kind));
+  assert.deepEqual(items[0].affects, { phases: [5, 6], asks: [2] });
+  assert.ok(items[0].why !== null && items[0].closing !== null && items[0].dropped === null);
+  const text = deferredText();
+  for (const kind of KINDS) assert.ok(text.includes(`\`${kind}\``), kind);
+  assert.match(text, /`deferred\.md` beside the plan/);
+  assert.equal(itemsPath('docs/dforge/plans/x.md'), 'docs/dforge/plans/x.deferred.md');
+  assert.ok(text.includes('`<plan>.deferred.md`'));
+  // An item is read by a session that knows nothing else of the run.
+  assert.match(text, /A later session plans it from these lines alone/);
+  const struck = parseItems('## 1. a\n\n- Kind: approval\n- State: dropped — settled: the owner said yes\n');
+  assert.match(text, /`- State: dropped — settled: <what they said>`/);
+  assert.equal(struck[0].dropped, 'settled: the owner said yes');
+});
+
+test('runs to the end: what is deferred, and what still stops a run (D2)', async () => {
+  const { stuckWords, parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const run = flatText('skills/handoff/auto-run.md');
+  const [, defers, stops] = /## What to defer(.*?)## What to stop for(.*?)## A choice that is the owner's/.exec(run);
+  assert.ok(defers.includes('[deferred.md](deferred.md)'));
+  for (const part of [/deletes, overwrites for good, pays or sends something out/, /`## Approvals`/, /a key, an account, a device/, /a prompt of its own/, /a file listed as the owner's/, /Never push, merge or release in a run/, /the cockpit lands the branch as the plan's `\*\*Lands by:\*\*` line says/]) assert.match(defers, part);
+  assert.doesNotMatch(stops, /what you cannot undo|what only the owner has|file listed as the owner's/);
+  for (const part of [/`- Stop: <what the owner does>` step/, /a `Try it` phase's stop/, /a place that is not clear/, /do not account for/]) assert.match(stops, part);
+  // The stop when nothing can be built has the cockpit's own words.
+  const words = stuckWords({ phases: [5, 6], items: [1] });
+  assert.ok(stops.includes(`\`Auto run stopped: ${words}\``), words);
+  const text = deferredText();
+  assert.match(text, /With the owner there, ask them instead/);
+  assert.match(text, /Build and commit the rest of the phase/);
+  const mark = /`(\(deferred \d+\))`/.exec(text)[1];
+  assert.deepEqual(parsePlan(`# a\n\n## Phases\n\n### Phase 1: b ${mark}\n`).phases[0].deferred, [1]);
+  assert.match(text, /in place of the `\(building from …\)` mark/);
+  assert.match(text, /neither done, deferred nor waiting/);
+  assert.match(text, /When none is left, go on to Verify/);
+  assert.match(text, /A phase without a `Needs:` needs every phase before it/);
+});
+
+test('runs to the end: a destructive or paid step is a numbered line before the approval, and runs once as it stands there (D5)', async () => {
+  const { approvalsOf } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const template = read('skills/planning/plan-template.md');
+  const lines = approvalsOf(template);
+  assert.deepEqual(lines.map(one => [one.command !== null, one.tool !== null, one.words.length, one.times, one.answer]), [[true, false, 0, 1, null], [false, true, 1, 3, null]]);
+  for (const one of lines) assert.match(one.limit, /^at most /);
+  // The answer the hint names is read when it stands at the line's end.
+  const answers = [...template.split('## Approvals')[1].split('## Phases')[0].matchAll(/` (— (?:approved|rejected))`/g)].map(match => match[1]);
+  assert.deepEqual(answers, ['— approved', '— rejected']);
+  assert.deepEqual(answers.map(answer => approvalsOf(template.replace(/^(1\. `.*)$/m, `$1 ${answer}`))[0].answer), ['approved', 'rejected']);
+  const planning = flatText('skills/planning/SKILL.md');
+  assert.match(planning, /- \*\*Approvals\.\*\* Each step of the build or of Verify that deletes, overwrites for good, pays or sends something out is a line of `## Approvals`/);
+  assert.match(planning, /A plain yes takes every recommendation and approves every line but those they name/);
+  assert.match(planning, /A rejected step changes the plan before the build/);
+  assert.match(planning, /Never fill in an answer they did not give/);
+  const step = deferredText().split('## An approved step')[1].split('## At Verify')[0];
+  for (const part of [/alone, exactly as its line has it/, /once unless its line says how often/, /cut off after it began counts as used/, /looks at what it did/, /Never run a refused step in another way/, /never write or change a line of the Approvals, nor `\*\*Lands by:\*\*`/]) assert.match(step, part);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /\*\*Delete, overwrite for good, pay or send out only what is approved\.\*\*/);
+  assert.match(flatText('skills/handoff/reconcile.md'), /An approved step that had begun counts as used/);
+});
+
+test('runs to the end: planning asks how the branch lands, and the plan has the answer in words the cockpit reads (D6)', async () => {
+  const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const template = read('skills/planning/plan-template.md');
+  assert.match(template, /\*\*Closed:\*\* -\n\*\*Lands by:\*\* -\n/);
+  assert.equal(parsePlan(template).landsBy, null, 'nothing is filled in before the owner answers');
+  const decisions = template.split('## Decisions for the owner')[1].split('\n## ')[0];
+  const options = [...decisions.matchAll(/^ {3}- `([^`]+)`: /gm)].map(match => match[1]);
+  assert.deepEqual(options.map(option => parsePlan(`# a\n\n**Lands by:** ${option}\n`).landsBy), ['merge', 'pull request', 'keep']);
+  assert.match(decisions, /How does the branch land after the report\?/);
+  assert.match(decisions, /merged into the default branch on this machine, then deleted with `git branch -d`, which refuses when anything is unmerged; nothing is pushed\. Not offered when a gate runs on CI/);
+  assert.match(decisions, /recommended when a gate runs on CI/);
+  const four = flatText('skills/planning/SKILL.md').split('## 4. One approval')[1].split('## 5.')[0];
+  assert.match(four, /how the branch lands among them/);
+  assert.match(four, /`\*\*Lands by:\*\*`/);
+  // The words the owner picks Auto run under say that a branch lands.
+  const auto = /- `Auto run`: (.*?) - `This session`/.exec(flatText('skills/planning/SKILL.md'))[1];
+  assert.match(auto, /then the branch lands as the plan says/);
+  assert.match(auto, /Its sessions never push or merge/);
+  assert.match(auto, /defer what only the owner can settle/);
+  assert.match(flatText('skills/planning/background.md'), /after the report it lands the branch as the plan's `\*\*Lands by:\*\*` line says/);
+});
+
+test('runs to the end: a phase says what it needs, and a gate has a name of its own, in the forms the cockpit reads (D2, D8)', async () => {
+  const { needsIn } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const template = read('skills/planning/plan-template.md');
+  // A `Try it` phase says nothing: it needs all before it.
+  assert.ok(template.split('\n').find(line => line.startsWith('Delivers: ')).includes(' · Needs: '));
+  const forms = [...template.split('## Phases')[1].split('### Phase 1')[0].matchAll(/`(Needs: [^`]+)`/g)].map(match => match[1]);
+  assert.deepEqual(forms.map(form => needsIn(form).phases), [[1, 3], []]);
+  assert.match(flatText('skills/planning/SKILL.md'), /\*\*Phases\.\*\* In build order\. Each names the phases it needs,/);
+  assert.match(template, /the report has a row for each by this name/);
+  assert.match(flatText('skills/verifying/report-template.md'), /one row for each gate of the plan, by its name there/);
+  assert.match(flatText('skills/verifying/SKILL.md'), /The report has a row for each, by its name there/);
+});
+
+test('runs to the end: a branch dforge makes has its From line, and only then does it land (D8, D11)', async () => {
+  const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  for (const rel of ['skills/using-dforge/work-folder.md', 'skills/planning/worktree.md']) {
+    assert.ok(flatText(rel).includes('`**From:** <branch> at <sha7>`'), rel);
+  }
+  assert.deepEqual(parsePlan('# a\n\n**From:** main at a817a59\n').from, { branch: 'main', commit: 'a817a59' });
+  const folder = workFolder();
+  assert.match(folder, /A build on a branch of the owner's gets no such line: nothing of it lands/);
+  assert.match(folder, /`deferred\.md` \(an auto run, dforge:handoff's deferred\.md\)/);
+  assert.match(flatText('skills/planning/parts.md'), /Then write its `\*\*From:\*\*` line anew/);
+  const closing = flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1];
+  assert.match(closing, /One whose report is clean is closed without the line; with a `\*\*From:\*\*` line and a merge or a pull request in `\*\*Lands by:\*\*`, once it has its `\*\*Landed:\*\*` line/);
+});
+
+test('runs to the end: the landing session, from the prompt the cockpit sends to its last line (D8, D9, D12)', async () => {
+  const { landingPrompt } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  assert.match(landingPrompt('D:/x/docs/dforge/work/a/plan.md', 'merge', true), /dforge:verifying's landing\.md/);
+  const landing = flatText('skills/verifying/landing.md');
+  inOrder(landing, ['## 1. Where to stand', '## 2. Has the default branch moved', '`git fetch`', '`git merge-base --is-ancestor', '`Brought up to date: <commit>`', '## 3. Land it', '"Close it"', '`gh pr create', '`**Pull request:** <link>`', '## 4. The last line']);
+  assert.match(landing, /Nobody is at the prompt: ask nothing/);
+  const two = landing.split('## 2. ')[1].split('## 3. ')[0];
+  assert.match(two, /`merge`: `<default>`, and `origin\/<default>` where there is a remote/);
+  assert.match(two, /`pull request`: `origin\/<default>` alone/);
+  assert.match(two, /`git merge --abort`/);
+  assert.match(two, /run the plan's Gates again/);
+  assert.match(two, /Land nothing in this turn/);
+  assert.match(two, /fix nothing/i);
+  const last = landing.split('## 4. The last line')[1];
+  for (const line of ['`Landed: <commit>`', '`Pull request: <link>`', '`Brought up to date: <commit>`', '`Not landed: <why>`']) assert.ok(last.includes(line), line);
+  for (const never of [/never push the default branch/i, /merge no pull request/, /force nothing/, /stash or commit nothing of the owner's/]) assert.match(landing, never);
+  assert.equal(parsePlan('# a\n\n**Pull request:** https://github.com/a/b/pull/1\n').pullRequest, 'https://github.com/a/b/pull/1');
+  // The worktree goes on the owner's Remove; a branch in the main checkout by git's own refusing delete.
+  assert.match(landing, /its folder and its branch stay for the owner's Remove/);
+  assert.match(landing, /never `-D`/);
+});
+
+test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {
+  const four = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
+  assert.match(four, /After an auto run every row that is not "done and checked" names its item, and the message lists the items: \[deferred\.md\]\(\.\.\/handoff\/deferred\.md\), "At Verify"/);
+  assert.match(four, /An auto run asks nothing and lands nothing: the cockpit lands the branch after the report, by that line \(\[landing\.md\]\(landing\.md\)\)/);
+  assert.match(four, /and with the one of `\*\*Lands by:\*\*` recommended/);
+  const at = deferredText().split('## At Verify')[1].split('## Planning the items')[0];
+  assert.match(at, /`item 2`/);
+  assert.match(at, /write the missing ones/i);
+  assert.match(at, /nothing is left to build/);
+  assert.match(at, /the judge confirms/i);
+  assert.match(at, /Low findings stay in the report/);
+  assert.match(read('skills/verifying/report-template.md'), /\| 2 \| <item> \| not verified \| item <n>: /);
+  assert.match(flatText('skills/handoff/auto-run.md'), /a `gap` row that names the choice and its item/);
+  assert.match(flatText('skills/verifying/reviewer.md'), /`Owner choice` line is not a finding, nor is one left to an item of `deferred\.md`/);
+});
+
+test('runs to the end: the items picked become a plan, on their kept branch where they have one (D14)', async () => {
+  const { takesOf } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const text = deferredText().split('## Planning the items')[1];
+  const line = /`\*\*Takes:\*\* ([^`]+)`/.exec(text)[1];
+  assert.deepEqual(takesOf(line), { takes: [{ piece: '2026-05-02-0930-export', items: [1, 3] }, { piece: '2026-05-04-1015-import', items: [2] }], unread: [] });
+  assert.match(text, /Write nothing into the other plans' files/);
+  assert.match(text, /with its `\*\*Branch:\*\*` and `\*\*From:\*\*` lines/);
+  assert.match(text, /how the whole branch lands, both plans in it/);
+  assert.match(text, /Both plans get the `\*\*Landed:\*\*` line/);
+  assert.match(text, /what it leaves undone is an item of its own/i);
+  assert.match(flatText('skills/planning/SKILL.md').split('## 2.')[0], /Deferred items take \[deferred\.md\]\(\.\.\/handoff\/deferred\.md\), "Planning the items"/);
+});
+
+test('runs to the end: Codex defers and lands nothing', () => {
+  const codex = flatText('skills/handoff/codex-run.md');
+  assert.match(codex, /It defers as \[deferred\.md\]\(deferred\.md\) says/);
+  assert.match(codex, /Nothing lands by itself in Codex/);
+  assert.match(deferredText(), /In Codex nothing counts for you: write the use in the plan's Log before the step starts/);
+});
+
+test("runs to the end: every skill file the hooks' words name is there", () => {
+  const named = new Set();
+  for (const file of files(path.join(PLUGIN, 'hooks')).filter(one => /\.(mjs|tsx)$/.test(one) && !/\.test\.|fixture/.test(one))) {
+    for (const [, skill, name] of fs.readFileSync(file, 'utf8').matchAll(/dforge:([a-z-]+)\\?'s ([a-z-]+\.md)/g)) named.add(`skills/${skill}/${name}`);
+  }
+  assert.ok(named.has('skills/handoff/deferred.md') && named.has('skills/verifying/landing.md'), [...named].join(', '));
+  for (const rel of named) assert.ok(fs.existsSync(path.join(PLUGIN, rel)), rel);
 });

@@ -10,9 +10,10 @@ and, when the review is split, the part you own. Edit nothing.
    delivered as its words mean; every design decision is followed; nothing out
    of scope was added. Each acceptance line that a test can check must be
    shown by a test in the diff, or that is a finding.
-   After an auto run, read the plan's Log too: a departure recorded in an
-   `Owner choice` line is not a finding, one that no line logs is a finding, and
-   so is a line whose "affects" leaves out something the diff shows.
+   After an auto run, read the plan's Log and `deferred.md` too: a departure
+   recorded in an `Owner choice` line is not a finding, nor is one left to an item
+   of `deferred.md`; one that no line logs is a finding, and so is a line whose
+   "affects" leaves out something the diff shows.
 4. Look for what breaks: wrong results, unhandled input or state, broken
    callers, lost data, secrets or paid calls without their caps, a test that
    cannot fail. In a split review, look at how your files meet the rest.

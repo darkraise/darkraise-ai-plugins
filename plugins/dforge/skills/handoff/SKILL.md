@@ -37,8 +37,8 @@ the middle of a phase and with nothing committed, as [away.md](away.md) says.
 
 Take [note.md](note.md)'s template: without its `**Where:**` and `**Resume:**`
 lines the next session may build in the wrong place. Rewrite the whole note each
-time: it holds the current state, and the plan's `## Log` the decisions. When the
-cockpit says what the note lacks, add that and end with the prompt again.
+time: the decisions are in the plan's `## Log`. When the cockpit says what the note
+lacks, add that and end with the prompt again.
 
 ## End with the prompt
 
@@ -51,8 +51,7 @@ whole first next step, never cut with "…":
 
 `Continue from D:/work/shop/docs/dforge/work/2026-05-02-0930-export/handoff.md: phase 3, write the CSV writer's test.`
 
-Nothing comes after it. Then stop. A later message of the same session ends
-with it again.
+Then stop. A later message of the same session ends with it again.
 
 A session asks or hands off, never both. While a question to the owner is open in
 this session, no message carries the prompt: not the one that asks, and not a
@@ -74,10 +73,10 @@ To start from a note:
    - A note without that line: go by where its text or its plan says the work is.
      When neither does and there is more than one worktree, ask.
 2. Read the note, then the plan; read only the files the next phase touches, and
-   only search a transcript the note names.
-   When the plan's `**Branch:**` line names this branch, leave work-folder.md
-   unread. Else take its "Before you build", and "Start a build" when no phase is
-   begun: either way the plan has its `**Branch:**` line then.
+   only search a transcript the note names. When the plan's `**Branch:**` line names
+   this branch, leave work-folder.md unread. Else take its "Before you build", and
+   "Start a build" when no phase is begun: either way the plan has its `**Branch:**`
+   line then.
 3. Check the note against the repository: `git status`, and `git log` from the
    note's head. A commit the note does not know of, or uncommitted work (the note
    itself aside), is told to the owner before you build on it: take it up as

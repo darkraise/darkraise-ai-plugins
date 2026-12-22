@@ -15,10 +15,14 @@
 | # | Asked | Result | Evidence or what is missing |
 |---|---|---|---|
 | 1 | <item> | done and checked | test `<name>` passes; `<command>` → <result> |
-| 2 | <item> | not verified | <why>; owner: <exact steps to try> |
-| 3 | <item> | gap | <what it does not do>; closing it: <what it takes> |
+| 2 | <item> | not verified | item <n>: <why>; owner: <exact steps to try> |
+| 3 | <item> | gap | item <n>: <what it does not do>; closing it: <what it takes> |
+
+<`item <n>`: its number in the plan's `deferred.md`, after an auto run only>
 
 ## Gates
+
+<one row for each gate of the plan, by its name there: a gate without a row keeps the branch from landing>
 
 | Gate | Command | Result | Time |
 |---|---|---|---|

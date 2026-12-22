@@ -26,12 +26,14 @@ the same asks? Are the honest constraints named?
 
 ## feasibility
 
-Do the files, functions, APIs, tools and accounts the plan names exist and do
-what it assumes? Can each phase be built from what the earlier ones leave?
-Is any phase too large to finish and check in one go? Add up the files it names,
-or the parts of them it reads and changes: over 75 KB on a 1M window, 15 KB on
-200k, it has to be split. Is `## Sessions` the template's line or a
-`| Session | Phases |` table, the two forms the cockpit reads?
+Do the files, functions, APIs, tools and accounts the plan names exist and do what
+it assumes? Can each phase be built from what the earlier ones leave? Is any phase
+too large to finish and check in one go? Add up the files it names, or the parts of
+them it reads and changes: over 75 KB on a 1M window, 15 KB on 200k, it has to be
+split. Does each phase's `Needs:` name every phase it builds on? Does a phase or a
+gate delete, overwrite for good, pay or send something out with no line under `##
+Approvals`, or with one that is not the command it will run? Is `## Sessions` the
+template's line or a `| Session | Phases |` table, the two forms the cockpit reads?
 
 ## verification
 

@@ -1,9 +1,7 @@
 # Taking up an interrupted build
 
-A crash, a closed terminal, a killed process or a handoff inside the phase can
-end a session in the middle of one. The plan's mark, the commits and the files
-then say what a note does not. Take these steps in order, and build nothing
-before the fifth.
+A crash, a killed process or a handoff inside the phase can end a session in the
+middle of one. Take these steps in order, and build nothing before the fifth.
 
 When the plan's `**Branch:**` line does not name this branch, take
 dforge:using-dforge's work-folder.md, "Before you build", first: whose build it
@@ -27,12 +25,13 @@ Ask how to go on.
    the plan. Leave the owner's files as they are, and name them. With the owner
    there, tell them of the uncommitted work before you build on it. Throw away or
    redo nothing uncommitted without their word. In an auto run,
-   [auto-run.md](auto-run.md) says what is whose.
+   [auto-run.md](auto-run.md) says what is whose. An approved step that had begun
+   counts as used ([deferred.md](deferred.md)): never repeat it.
 3. **Parallel phases.** `git worktree list` and `git branch --list
    "dforge-phase/<piece>/*"` show what their agents left; `<piece>` is the work's
-   name, its folder's or an old plan's file name without `.md`. Uncommitted work there is committed on its own branch as it
-   stands. Merge none of them yet. Remove nothing that holds
-   work.
+   name, its folder's or an old plan's file name without `.md`. Uncommitted work
+   there is committed on its own branch as it stands. Merge none of them yet. Remove
+   nothing that holds work.
 4. **Processes.** The dead session may have left some running: a dev server, a
    test run. Name each to the owner with its command line, and stop one only
    on their word: nothing ties a process to the session that started it, and
