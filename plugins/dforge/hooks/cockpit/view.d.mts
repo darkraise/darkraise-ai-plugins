@@ -80,7 +80,7 @@ export type OtherLanding = { piece: string; title: string; landing: LandingView;
 export type DeferredCount = { own?: number; items: number; plans: number }
 /** The open items of one plan, `isKept` when its branch has not landed. */
 export type DeferredGroup = { piece: string; title: string; isKept: boolean; items: readonly Pick<Item, 'n' | 'what' | 'kind'>[] }
-export function pickKey(piece: string, n: number): string
+export function deferredKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isOpen: boolean; isList: boolean; items: number }): boolean
 export function deferredPages(groups: readonly DeferredGroup[]): number
 export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number): Card
 /** What a Remove reads in a worktree (D7). */

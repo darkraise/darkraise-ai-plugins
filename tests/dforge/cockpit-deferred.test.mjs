@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { checkWords, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
-import { itemStates, itemsPath, parseItems, takesOf, takerOf } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
+import { deferredCount, deferredGroups, itemNumbers, itemStates, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce, takesOf, takerOf } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import {
   LANDINGS_FOLDER,
   answersChanged,
@@ -28,6 +28,7 @@ import {
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
+import { unlandedFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { currentPhase, currentPhases, gatesWithoutRow, isClosed, parsePlan, parseReport, sessionOf, settledPhases, stuckOf, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 
 const planOf = ({ top = '', phases = '### Phase 1: a\n', gates = '', approvals = '', asks = 2 } = {}) =>
@@ -557,4 +558,93 @@ test('D8, D12: what the owner hears of a landing that ended', () => {
   assert.equal(landingWords('Export CSV', { state: 'pull request' }), '"Export CSV": its pull request is open. Press "It is merged" in the cockpit once it is.');
   assert.equal(landingWords('Export CSV', { state: 'not landed', why: 'main has a conflict in a.ts' }), '"Export CSV" is not landed: main has a conflict in a.ts. Its branch is kept.');
   assert.equal(landingWords('Export CSV', { state: 'open', why: 'the gate "Lint" failed' }), '"Export CSV" is not landed: the gate "Lint" failed. Its branch is kept.');
+});
+
+// ---- the Deferred list: the items of every plan, picked and planned (D14) ----
+
+const WORK = 'docs/dforge/work';
+const REPORTED = parseReport('# V\n\n## Asked items\n\n| # | Asked | Result | Evidence |\n|---|---|---|---|\n| 1 | a | done and checked | x |\n| 2 | b | gap | item 1 |\n\n## Gates\n\nNone.\n');
+const placed = (piece, { top = '', items = '', report = REPORTED, title = piece } = {}) => ({
+  path: `${WORK}/${piece}/plan.md`,
+  plan: parsePlan(planOf({ top }).replace('# Export CSV', `# ${title}`)),
+  items: items === '' ? null : parseItems(items),
+  report,
+});
+const ON = (piece, more = '') => `**Branch:** dforge/${piece}\n**From:** main at a1b2c3d\n${more}`;
+const LANDED = '**Landed:** 2026-12-22 def5678\n';
+const namesOf = groups => groups.map(one => `${one.piece} ${one.items.map(row => row.n).join(',')}${one.isKept ? ` on ${one.branch} in ${one.folder}` : ''}`);
+const groupsOf = (main, places = [], old = '') => deferredGroups(plansOnce(main, places), places, parseItems(old));
+
+test('the list: the open items of every plan by plan, a kept branch told by git, the old list last', () => {
+  const main = [placed('b-import', { top: ON('b-import'), items: item(1) + item(2, { state: 'State: dropped — no' }) }), placed('a-export', { top: LANDED, items: item(1) + item(3) }), placed('c-none')];
+  const places = [{ branch: 'dforge/b-import', folder: null, found: [] }];
+  assert.deepEqual(namesOf(groupsOf(main, places, item(2))), ['a-export 1,3', 'b-import 1 on dforge/b-import in null', 'deferred.md 2']);
+  assert.deepEqual(namesOf(groupsOf(main)), ['a-export 1,3', 'b-import 1'], 'a branch that git no longer lists has landed');
+  const [export_, import_, old] = groupsOf(main, places, item(2));
+  assert.deepEqual([export_.title, export_.list, old.title, old.list], ['a-export', `${WORK}/a-export/deferred.md`, 'docs/dforge/deferred.md', 'docs/dforge/deferred.md']);
+  assert.deepEqual(import_.items[0], { n: 1, what: 'item 1', kind: 'approval' });
+  assert.deepEqual(deferredCount([export_, import_, old], 'a-export'), { own: 2, items: 4, plans: 3 });
+  assert.equal(deferredCount([export_], null).own, 0);
+});
+
+test('the list: a branch counts for the piece of its name and for a plan that names it, never for an old copy of another', () => {
+  const main = [placed('x', { top: ON('x') }), placed('z', { top: LANDED, items: item(1) })];
+  const found = [placed('x', { top: ON('x'), items: item(1) }), placed('small', { top: ON('x'), items: item(1) }), placed('z', { items: item(1) + item(2) }), placed('y', { top: ON('y'), items: item(4) })];
+  const places = [{ branch: 'dforge/x', folder: '/repo/.claude/worktrees/x', found }];
+  assert.deepEqual(namesOf(groupsOf(main, places)), ['small 1 on dforge/x in /repo/.claude/worktrees/x', 'x 1 on dforge/x in /repo/.claude/worktrees/x', 'z 1']);
+  // What the main checkout says is over is as it stands there, whatever a worktree still holds.
+  const landed = [placed('x', { top: LANDED, items: item(1) + item(2) })];
+  assert.deepEqual(namesOf(groupsOf(landed, places)), ['small 1 on dforge/x in /repo/.claude/worktrees/x', 'x 1,2']);
+});
+
+test('the list: an item is off it once an approved plan takes it, and on it again when that plan is given up', () => {
+  const first = placed('a', { top: LANDED, items: item(1) + item(2) });
+  const taker = (more, over = {}) => placed('b', { top: `**Takes:** a 1 · docs/dforge/deferred.md 1\n${more}`, report: null, ...over });
+  const names = plan => namesOf(groupsOf([first, plan], [], item(1) + item(2)));
+  assert.deepEqual(names(taker('')), ['a 2', 'deferred.md 2']);
+  assert.deepEqual(names(taker('**Closed:** 2026-12-22 — given up\n')), ['a 1,2', 'deferred.md 1,2']);
+  assert.deepEqual(names(taker(LANDED, { report: REPORTED })), ['a 2', 'deferred.md 2']);
+  const draft = taker('');
+  draft.plan.approved = null;
+  assert.deepEqual(names(draft), ['a 1,2', 'deferred.md 1,2']);
+  // The small plan on a kept branch takes that branch's item.
+  const kept = [{ branch: 'dforge/k', folder: null, found: [placed('k', { top: ON('k'), items: item(1) }), placed('small', { top: `**Takes:** k 1\n${ON('k')}`, report: null })] }];
+  assert.deepEqual(namesOf(groupsOf([], kept)), []);
+});
+
+test('the list: every number there is, for the check of a Takes line, whatever became of the item', () => {
+  const plans = [placed('a', { items: item(1) + item(4, { state: 'State: dropped — no' }) }), placed('b')];
+  assert.deepEqual([...itemNumbers(plans, parseItems(item(2)))], [['a', [1, 4]], ['deferred.md', [2]]]);
+});
+
+test('the picks: those of plans that have landed go together, those of a kept branch by themselves (UX-3)', () => {
+  const places = [{ branch: 'dforge/k', folder: null, found: [placed('k', { top: ON('k'), items: item(1) + item(2) }), placed('small', { top: ON('k'), items: item(1) })] }, { branch: 'dforge/m', folder: null, found: [placed('m', { top: ON('m'), items: item(1) })] }];
+  const groups = groupsOf([placed('a', { top: LANDED, items: item(1) }), placed('b', { top: LANDED, items: item(1) })], places);
+  const press = (...keys) => keys.reduce((now, key) => pickOne(groups, now.picks, key), { picks: [], hasLetGo: false });
+  assert.deepEqual(press('a 1', 'b 1'), { picks: ['a 1', 'b 1'], hasLetGo: false });
+  assert.deepEqual(press('a 1', 'b 1', 'a 1'), { picks: ['b 1'], hasLetGo: false });
+  assert.deepEqual(press('a 1', 'b 1', 'k 1'), { picks: ['k 1'], hasLetGo: true });
+  assert.deepEqual(press('k 1', 'k 2', 'small 1'), { picks: ['k 1', 'k 2', 'small 1'], hasLetGo: false });
+  assert.deepEqual(press('k 1', 'm 1'), { picks: ['m 1'], hasLetGo: true });
+  assert.deepEqual(press('k 1', 'a 1'), { picks: ['a 1'], hasLetGo: true });
+  assert.deepEqual(namesOf(pickedGroups(groups, ['b 1', 'a 1', 'gone 3'])), ['a 1', 'b 1'], 'one that is open no more is no pick');
+});
+
+test('Plan them: one prompt that names the items as a Takes line does, where they stand, and the kept branch the plan is built on', () => {
+  const [a, old] = groupsOf([placed('2026-12-22-0930-export', { top: LANDED, items: item(1) + item(3) })], [], item(2));
+  const said = planItemsPrompt([a, old]);
+  assert.equal(said, `Plan these deferred items as one small plan with dforge:planning, as dforge:handoff's deferred.md says under "Planning the items": 2026-12-22-0930-export 1, 3 · docs/dforge/deferred.md 2.\nThey stand in ${WORK}/2026-12-22-0930-export/deferred.md and docs/dforge/deferred.md.`);
+  const taken = takesOf(/items": (.+)\.\n/.exec(said)[1]);
+  assert.deepEqual(taken, { takes: [{ piece: '2026-12-22-0930-export', items: [1, 3] }, { piece: 'deferred.md', items: [2] }], unread: [] });
+  const [k] = groupsOf([], [{ branch: 'dforge/k', folder: null, found: [placed('k', { top: ON('k'), items: item(1) })] }]);
+  assert.match(planItemsPrompt([k]), /\nTheir branch dforge\/k was kept, and this checkout stands on it: the plan is written and built here\.\n/);
+  assert.match(planItemsPrompt([k], true), /\nTheir branch dforge\/k was kept: the plan is written and built on it\. This checkout stands on another, so go there first with `git switch dforge\/k`, forcing nothing; where Git refuses, change nothing and say why\.\n/);
+});
+
+test("git's branches that have not landed: each with its last commit and the folder it is out in", () => {
+  assert.deepEqual(unlandedFrom('dforge/a\tb0b1b2\t\r\ndforge/b c\tc0c1\tD:\\repo\\.claude\\worktrees\\b\n'), [
+    { branch: 'dforge/a', tip: 'b0b1b2', folder: null },
+    { branch: 'dforge/b c', tip: 'c0c1', folder: 'D:/repo/.claude/worktrees/b' },
+  ]);
+  assert.deepEqual(unlandedFrom(''), []);
 });

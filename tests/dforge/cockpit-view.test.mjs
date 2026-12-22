@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
+import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
@@ -22,6 +23,7 @@ import {
   askRows,
   contextCard,
   deferredCard,
+  deferredKey,
   deferredPages,
   dueWords,
   heatOf,
@@ -30,7 +32,6 @@ import {
   handoffPages,
   handoffsCard,
   noPlansCard,
-  pickKey,
   plansCard,
   promptRows,
   RESUME_LINE,
@@ -1271,4 +1272,16 @@ test('DF10, DF11: the Deferred list, its picks, its pages and its messages', () 
   assert.deepEqual(picks.map(one => one.at), [pickKey(DP, 1), pickKey(DP, 2), pickKey('2026-12-21-import', 1)], 'each item is a button of its own');
   const long = 'Rework the importer so that large uploads stream to the queue in batches';
   assert.match(cardText(deferredList(36, { groups: [{ ...GROUPS[1], title: long }] })), /\nRewo[^\n]*… · on its kept branch\n/);
+});
+
+test('f is the Deferred list\'s where no button has it: Plans folded, or the handoffs in its place (UX-1)', () => {
+  const does = over => deferredKey({ view: 'cards', hidden: [], collapsed: [], isOpen: false, isList: false, items: 2, ...over });
+  assert.equal(does({}), false, 'the Deferred button has it');
+  assert.equal(does({ isOpen: true }), false, 'Close list has it');
+  assert.equal(does({ isList: true }), true);
+  assert.equal(does({ collapsed: ['plans'] }), true);
+  assert.equal(does({ collapsed: ['plans'], items: 0 }), false);
+  assert.equal(does({ collapsed: ['plans'], items: 0, isOpen: true }), true);
+  assert.equal(does({ collapsed: ['plans'], hidden: ['plans'] }), false);
+  assert.equal(does({ view: 'settings', collapsed: ['plans'] }), false);
 });

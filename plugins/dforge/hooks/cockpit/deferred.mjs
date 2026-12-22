@@ -1,7 +1,7 @@
 // What a run left for the owner: the items of a plan's deferred.md, the plans
 // that take them, and what became of each (plan 2026-12-22-0422-runs-to-the-end,
 // D1, D14). Pure: the mod hands it the text.
-import { isClosed, linesOf, numbersOf, placeOf } from './model.mjs';
+import { isClosed, linesOf, numbersOf, pieceName, placeOf } from './model.mjs';
 
 /** The kinds of an item. */
 export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done'];
@@ -113,4 +113,89 @@ export function itemStates(sources, takers) {
     for (const { piece, items } of takes) for (const n of items) if (states.get(`${piece} ${n}`) !== 'over') states.set(`${piece} ${n}`, state);
   }
   return sources.map(source => ({ ...source, items: source.items.map(one => ({ ...one, state: one.dropped !== null ? 'dropped' : (states.get(`${source.piece} ${one.n}`) ?? 'open') })) }));
+}
+
+// ---- The Deferred list: the open items of every plan, picked and planned (D14) ----
+
+const isRead = report => report !== null && !('error' in report);
+
+/**
+ * Every plan here once. `main`: those of the main checkout; `places`: the
+ * branches of dforge's that have not landed, each with the folder it is checked
+ * out in, null for none, and the plans found there. A branch counts for the
+ * piece of its name and for a plan whose Branch line names it, so that old
+ * copies of others are passed over; what the main checkout says has landed or
+ * closed is as it stands there.
+ */
+export function plansOnce(main, places) {
+  const plans = new Map(main.map(one => [pieceName(one.path), one]));
+  const isOver = one => one !== undefined && (one.plan.landed !== null || one.plan.closed !== null);
+  for (const { branch, found } of places) {
+    for (const one of found) {
+      const piece = pieceName(one.path);
+      if ((branch === `dforge/${piece}` || one.plan.branch === branch) && !isOver(plans.get(piece))) plans.set(piece, one);
+    }
+  }
+  return [...plans.values()];
+}
+
+/**
+ * The open items by their plan, the old list's last. `isKept`: the plan's
+ * `branch` has not landed, and is out in `folder`; `isBuilt`: nothing of the
+ * plan is left to build or verify, so that its items wait for a plan of their own.
+ */
+export function deferredGroups(plans, places, old) {
+  const folders = new Map(places.map(one => [one.branch, one.folder]));
+  const sources = plans.flatMap(({ path, plan, report, items }) => {
+    if (!items?.length) return [];
+    const isKept = plan.landed === null && plan.branch !== null && folders.has(plan.branch);
+    const isBuilt = plan.landed !== null || plan.closed !== null || isRead(report);
+    return [{ piece: pieceName(path), title: plan.title, list: itemsPath(path), isKept, branch: isKept ? plan.branch : null, folder: isKept ? folders.get(plan.branch) : null, isBuilt, items }];
+  });
+  if (old.length > 0) sources.push({ piece: OLD_PIECE, title: OLD_LIST, list: OLD_LIST, isKept: false, branch: null, folder: null, isBuilt: true, items: old });
+  const takers = plans.filter(one => one.plan.takes !== null).map(one => takerOf(pieceName(one.path), one.plan, one.report));
+  return itemStates(sources, takers)
+    .map(group => ({ ...group, items: group.items.filter(one => one.state === 'open').map(({ n, what, kind }) => ({ n, what, kind })) }))
+    .filter(group => group.items.length > 0)
+    .sort((a, b) => (a.piece < b.piece ? -1 : 1));
+}
+
+/** How many items the list has, in how many plans, and how many of them are those of the plan on show, `piece`. */
+export const deferredCount = (groups, piece) => ({
+  own: groups.find(one => one.piece === piece)?.items.length ?? 0,
+  items: groups.reduce((sum, one) => sum + one.items.length, 0),
+  plans: groups.length,
+});
+
+/** The numbers of each list by its piece, open or not: what a Takes line may name. */
+export const itemNumbers = (plans, old) =>
+  new Map([...plans.map(one => [pieceName(one.path), one.items ?? []]), [OLD_PIECE, old]].filter(([, items]) => items.length > 0).map(([piece, items]) => [piece, items.map(one => one.n)]));
+
+/** An item by its piece and number: what a pick names. */
+export const pickKey = (piece, n) => `${piece} ${n}`;
+
+/** The picked items by their plan; one that is open no more is no pick. */
+export const pickedGroups = (groups, picks) =>
+  groups.map(group => ({ ...group, items: group.items.filter(one => picks.includes(pickKey(group.piece, one.n))) })).filter(group => group.items.length > 0);
+
+/** The picks after a press on the item `key`: those of a kept branch are planned by themselves, so a pick lets go of those of another branch (UX-3). */
+export function pickOne(groups, picks, key) {
+  if (picks.includes(key)) return { picks: picks.filter(one => one !== key), hasLetGo: false };
+  const [own] = pickedGroups(groups, [key]);
+  const stay = picks.filter(one => pickedGroups(groups, [one])[0]?.branch === own?.branch);
+  return { picks: [...stay, key], hasLetGo: stay.length < picks.length };
+}
+
+/** The prompt that plans the picked items, named as a Takes line names them. `isAway`: this checkout stands on another branch than their kept one. */
+export function planItemsPrompt(groups, isAway = false) {
+  const names = groups.map(({ piece, items }) => `${piece === OLD_PIECE ? OLD_LIST : piece} ${items.map(one => one.n).join(', ')}`).join(' · ');
+  const [{ branch }] = groups;
+  const place = isAway
+    ? `Their branch ${branch} was kept: the plan is written and built on it. This checkout stands on another, so go there first with \`git switch ${branch}\`, forcing nothing; where Git refuses, change nothing and say why.`
+    : `Their branch ${branch} was kept, and this checkout stands on it: the plan is written and built here.`;
+  return [
+    `Plan these deferred items as one small plan with dforge:planning, as dforge:handoff's deferred.md says under "Planning the items": ${names}.`,
+    ...(branch === null ? [] : [place]),
+    `They stand in ${groups.map(one => one.list).join(' and ')}.`,
+  ].join('\n');
 }

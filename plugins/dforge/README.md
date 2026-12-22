@@ -37,6 +37,7 @@ and time and a short name, such as `2026-05-02-0930-export`:
 | `plan.md` | The plan, and the state of its build. |
 | `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
 | `verify.md` | The report. |
+| `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you). |
 | `mockups/`, `evidence/` | The approved screens; drive scripts and screenshots. |
 
 A plan from before this layout stays in `docs/dforge/plans` with its files beside
@@ -127,10 +128,10 @@ worktree, with `claude --bg --name '<the folder's name>' --permission-mode <mode
 '/dforge:cockpit run <the plan>'`, and the session tells you its id: you paste
 nothing. Where it cannot start one (no terminal, a background session itself, a
 session already there, or a failed start), the session ends with that line for you
-to run. The background session builds the plan as an auto run to its report,
-with no more questions, and never pushes or merges; the main checkout's Plans
-shows its run, a session with no run yet, or `▲ no session builds it  [ Run in
-background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
+to run. The background session builds the plan as an auto run to its report, with no
+more questions, and then its branch [lands as the plan says](#after-a-runs-report);
+the main checkout's Plans shows its run, a session with no run yet, or `▲ no session
+builds it  [ Run in background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
 does. The mode is the permission mode of the session that planned it, or `manual`
 where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
 waits at each prompt until you answer it. When the session runs under a profile
@@ -291,11 +292,15 @@ session is told which files to read again. What it told lasts with the
 conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
-repository's status. The only processes it runs are `git branch --list`, for
-the upstream while Repo is open, when the branch, a commit, a push or a fetch
-changed and once a minute otherwise, and `git fetch` when you turn fetching on. The only files it writes are small
-records of who went on from a note, in `~/.darkraise/dforge/claims`, which go
-after thirty days. Codex loads the
+repository's status. With no press and no run the only processes it runs are `git
+branch --list`, for the upstream while Repo is open, when the branch, a commit, a
+push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
+`dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
+plans on one that is checked out nowhere; `git worktree list` and `claude agents
+--json` while plans have worktrees; and `git fetch` when you turn fetching on. The
+only files it writes are small records: of who went on from a note or lands a plan,
+in `~/.darkraise/dforge/claims`, which go after thirty days, and of your answers of a
+plan and how its landing went, in `~/.darkraise/dforge/landings`. Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
 ### Resume
@@ -450,8 +455,9 @@ goes on with that run. Go on starts nothing when the plan is gone, closed or has
 its report by then, or when another run has taken the place of the one you were
 asked about.
 
-A run never pushes, merges or releases. It leaves alone the files you had
-changed before it, and those with uncommitted changes you make while it is
+A run's sessions never push, merge or release: the branch lands [after the
+report](#after-a-runs-report), as you said when you approved the plan. A run leaves
+alone the files you had changed before it, and those with uncommitted changes you make while it is
 stopped, but for a file its last session left half done. When that session died
 before it could say which files those are (a killed terminal, a crash), Go on
 names every uncommitted file it does not know and asks: `The run's work` hands
@@ -504,10 +510,67 @@ worktrees can each have one.
 
 The cockpit does only this for a run: it sends back a build question it cannot
 carry out, asks its own question about an old run in the checkout, clears the
-conversation, submits one fixed prompt a session, writes its `dforge:` lines
-into the transcript, and keeps a small record of the run, and of each run set
-aside, in the plugin's own storage. It writes no project file, runs no process,
-and never changes your permission mode or answers a prompt for you.
+conversation, submits one fixed prompt a session, counts the steps you approved and
+refuses one past its count, sends the prompt that lands the branch, writes its
+`dforge:` lines into the transcript, and keeps a small record of the run, and of
+each run set aside, in the plugin's own storage. It writes no project file, and
+never changes your permission mode or answers a prompt for you.
+
+### What a run leaves to you
+
+A run asks nothing. What only you can settle it writes into the plan's
+`deferred.md`, one numbered item each, and builds on with every phase that does not
+need it: a step to approve, a key or an account, a check on a phone, a change to a
+file of yours, a push or a release, an ask that is not done. The phase says
+`(deferred 1)`, and the report names the item of each row that is not done. The run
+stops only when phases are left and all of them wait for an item.
+
+A step that deletes, overwrites for good, pays or sends something out is a numbered
+line of the plan's `## Approvals`, with the exact command, what it touches and the
+most it may cost or delete; you answer each when you approve the plan. An approved
+one runs once unless its line says how often: the cockpit counts the use before the
+command starts and refuses it past its count. A step without a line, a rejected one
+and one that differs from its line do not run: they are deferred. Your answers count
+as they stood when a session of your own wrote them; a run that changes one approves
+nothing.
+
+The Plans card counts what is deferred here, `▪ 3 deferred items in 2 plans  [
+Deferred ]`. The button, `f` or `/dforge:cockpit deferred` opens the list in the
+plan's place: the open items of every plan in this checkout, in the worktrees and on
+the `dforge/` branches that have not landed, and those of a `docs/dforge/deferred.md`
+kept by hand. Tab goes from item to item, Enter or a click picks one, and `Plan them`
+sends one prompt that plans the picked items as one small plan, into this
+conversation, cleared first only when its context is over 75% of the handoff budget.
+Several plans can finish before you do that. Once you approve that plan its items
+are off the list; give it up and they are back. To end one by hand, write `State:
+dropped — <why>` under it.
+
+Items of a branch that was kept are planned by themselves, on that branch: the
+session goes to its worktree, or switches this checkout to it, and the new plan
+decides how the whole branch lands. Nothing is sent, and a row says why, while this
+session works or holds unsent text, while an auto run is on, while the checkout has
+a build in hand, and for the items of a plan that is not finished: tell its session
+what you decide.
+
+### After a run's report
+
+dforge:planning asks how the branch lands, and the plan's `**Lands by:**` line has
+your answer: `merge` into the default branch on this machine, `pull request`, or
+`keep`. After the report the cockpit sends the `Close` prompt that does it, with
+nobody there, when every ask is done and every gate has passed; only a check of your
+own may be missing, and it stays on the list. The report has to cover the branch's
+last commit, the branch has to come from the default one, your answers have to be as
+you gave them, and the checkout has to be free: it waits up to 45 minutes for
+another session's landing or for text you have not sent. When the default branch has
+moved, the session merges it into the plan's branch, runs the gates again and brings
+the report up to date first. Nothing pushes the default branch, and a pull request is
+yours to merge: `[ It is merged ]` closes the plan then.
+
+Anything else keeps the branch, and the Plans card says why: an ask that is not
+done, a gate that failed, a conflict. `Land it  [ Merge ]  [ Pull request ]` stays
+there for you, but after a failed gate. Each plan's landing has a row of its own
+also once another plan is on show; `Dismiss` takes it away. A plan kept to follow the
+run starts when the landing has ended. A plan with no landing line keeps its branch.
 
 ### Auto run in Codex
 
@@ -541,8 +604,10 @@ line holds a plan: a session that held it before stops at its next turn end, so
 end that session first. A session that never got the start line is never sent
 on.
 
-A run never pushes, merges or releases, takes the option it would recommend on
-a choice of yours and reports it, and waits at each prompt your approval mode
+A run never pushes, merges or releases, and in Codex nothing lands its branch
+afterwards either: that is yours. What only you can settle it leaves in the plan's
+[`deferred.md`](#what-a-run-leaves-to-you), but nothing counts an approved step's
+uses there. It takes the option it would recommend on a choice of yours and reports it, and waits at each prompt your approval mode
 raises; with approvals off only its rules stop a push or a deletion. Under
 `workspace-write`, `.git` is read-only, so commits and worktrees need `.git` in
 `[sandbox_workspace_write] writable_roots`. That also lets the sandboxed model
