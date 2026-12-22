@@ -5,6 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
+import { SETTINGS_FILE, keptText } from './kept.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -72,6 +73,8 @@ export type World = {
   startedAt: number
   sessionRoot: string
   isPlaced: boolean
+  /** Why a pane that is not placed waits. */
+  waitsFor: string
   isPaneUp: boolean
   calls: string[]
   /** The folder each `vcs.detect` asked of. */
@@ -84,6 +87,11 @@ export type World = {
   /** What each file the mod wrote stands at, and whether it may write none. */
   fileVersions: Record<string, number>
   failWrite: boolean
+  /** How many of the next writes the disk cuts half way: each leaves half its text, and rejects. */
+  cutWrites: number
+  /** Runs once a file was copied, and once as a conditional write comes, before its version is looked at: another session that gets in between. */
+  onCopy: (() => void) | null
+  onWrite: (() => void) | null
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
@@ -133,6 +141,8 @@ export type World = {
    */
   failStore: ((value: any, isRead: boolean) => boolean) | null
   isStoreDown: boolean
+  /** The store's file is zeros, as a power cut leaves it: every call of the store rejects, a plain read too. */
+  isStoreBroken: boolean
   /** What the start question's dialog resolves to. */
   dialog: unknown
   /** A dialog stays open until the test calls `answer` with its result. */
@@ -305,10 +315,12 @@ export const CLEAN = status({}, 0)
 /** `options`: what the owner set before the session began. */
 export type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, string | File>; options?: Record<string, unknown> }
 
+/** The one settings file of the owner's sessions. */
+export const SETTINGS = `${HOME}/${SETTINGS_FILE}`
 /** The options as another session of the owner's leaves them, before this one starts or while it is open. */
-export const setOptions = (w: World, options: Record<string, unknown>): void => void Object.assign(w.stored, options)
+export const setOptions = (w: World, options: Record<string, unknown>): void => put(w, SETTINGS, keptText({ ...optionsSet(w), ...options }))
 /** The options that were ever set, as they are kept. */
-export const optionsSet = (w: World): Record<string, any> => w.stored
+export const optionsSet = (w: World): Record<string, any> => JSON.parse(w.files[SETTINGS]?.text ?? '{}')
 
 export function world(on: any, given: Given = {}): World {
   // Before the kit's clock, which answers and asks no hook beneath it. `passes` has the poll of each second rest.
@@ -356,6 +368,7 @@ export function world(on: any, given: Given = {}): World {
     startedAt: NOW - 3_600_000,
     sessionRoot: '/repo',
     isPlaced: true,
+    waitsFor: 'the terminal is too narrow',
     isPaneUp: false,
     calls: [],
     vcsPaths: [],
@@ -365,6 +378,9 @@ export function world(on: any, given: Given = {}): World {
     failStat: new Set(),
     fileVersions: {},
     failWrite: false,
+    cutWrites: 0,
+    onCopy: null,
+    onWrite: null,
     failUsage: false,
     hold: null,
     sets: [],
@@ -388,6 +404,7 @@ export function world(on: any, given: Given = {}): World {
     missedWrites: 0,
     failStore: null,
     isStoreDown: false,
+    isStoreBroken: false,
     dialog: undefined,
     isDialogHeld: false,
     answer: () => {},
@@ -564,7 +581,8 @@ export function world(on: any, given: Given = {}): World {
     const real = w.real[at]
     if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
     const file = w.files[at]
-    if (file === undefined || w.failStat.has(at)) throw new Error(file === undefined ? 'ENOENT' : 'EACCES')
+    // Only a deny brings its words to the mod; these are the engine's.
+    if (file === undefined || w.failStat.has(at)) return { deny: `${e.path} failed: ${file === undefined ? 'ENOENT' : 'EACCES'}` }
     return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
   })
   on('fs.list', (_: unknown, e: any) => {
@@ -584,24 +602,44 @@ export function world(on: any, given: Given = {}): World {
   on('fs.read', async (_: unknown, e: any) => {
     const path = norm(e.path)
     if (path.endsWith('/.claude-plugin/plugin.json') && w.manifest !== null) return { value: w.manifest }
-    w.calls.push(`read ${path}`)
+    // Its own word: what the tests count as a reading is the project's.
+    w.calls.push(path === SETTINGS ? 'settings read' : `read ${path}`)
     if (!(path in w.files)) throw new Error('ENOENT')
     if (w.failRead.has(path)) throw new Error('EACCES')
     const { text } = w.files[path]!
     await w.holdRead?.(path)
     return { value: text }
   })
+  const once = (name: 'onCopy' | 'onWrite') => {
+    const act = w[name]
+    w[name] = null
+    act?.()
+  }
   // One caller alone creates a file at version 0; each write leaves another version.
   const stands = (at: string) => (at in w.files ? (w.fileVersions[at] ?? 1) : 0)
   on('fs.write', (_: unknown, e: any) => {
     const at = norm(e.path)
     w.calls.push(`write ${at}`)
-    if (w.failWrite) throw new Error('EPERM: not permitted')
+    if (w.failWrite) return { deny: `${e.path} failed: EPERM` }
+    if (e.ifVersion !== undefined) once('onWrite')
     if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isSet: false, version: stands(at) } }
+    const isCut = w.cutWrites > 0
     w.fileVersions[at] = (w.fileVersions[at] ?? 1) + 1
-    w.files[at] = { text: e.text, mtimeMs: w.clock.now() }
+    w.files[at] = { text: isCut ? e.text.slice(0, e.text.length / 2) : e.text, mtimeMs: w.clock.now() }
+    if (isCut) {
+      w.cutWrites -= 1
+      return { deny: `${e.path} failed: ENOSPC` }
+    }
     for (let dir = at.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
     return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: w.fileVersions[at] } }
+  })
+  on('fs.copy', (_: unknown, e: any) => {
+    const [from, to] = [norm(e.from), norm(e.to)]
+    w.calls.push(`copy ${from} ${to}`)
+    if (!(from in w.files) || w.failWrite) return { deny: `${e.from} failed: ${w.failWrite ? 'EPERM' : 'ENOENT'}` }
+    put(w, to, w.files[from]!.text, w.files[from]!.mtimeMs)
+    once('onCopy')
+    return { value: undefined }
   })
   on('fs.remove', (_: unknown, e: any) => {
     const at = norm(e.path)
@@ -648,7 +686,11 @@ export function world(on: any, given: Given = {}): World {
     w.sessionRoot = norm(e.args ?? '')
     return { text: `Moved to ${e.args}` }
   })
+  const answers = () => {
+    if (w.isStoreBroken) throw new Error("the store's file is malformed")
+  }
   const locks = (value: unknown, isRead: boolean) => {
+    answers()
     if (w.failStore === null) w.isStoreDown = false
     else if (w.isStoreDown || w.failStore(value, isRead)) {
       w.isStoreDown = true
@@ -657,6 +699,7 @@ export function world(on: any, given: Given = {}): World {
   }
   on('store.get', (_: unknown, e: any) => {
     w.storeGets += 1
+    answers()
     if (e.isVersioned) locks(undefined, true)
     return { value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }
   })
@@ -733,6 +776,7 @@ export function world(on: any, given: Given = {}): World {
   })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   on('store.delete', (_: unknown, e: any) => {
+    answers()
     delete w.stored[e.key]
     return { value: undefined }
   })
@@ -743,7 +787,7 @@ export function world(on: any, given: Given = {}): World {
   on('ui.open', (_: unknown, e: any) => {
     w.calls.push(`open ${e.id}${e.focus ? ' focus' : ''}`)
     w.isPaneUp = true
-    return { value: w.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: 'the terminal is too narrow' } }
+    return { value: w.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: w.waitsFor } }
   })
   on('ui.close', (_: unknown, e: any) => {
     w.calls.push(`close ${e.id}`)
@@ -1541,6 +1585,7 @@ export function put(w: World, path: string, text: string, mtimeMs = w.clock.now(
   const full = path.startsWith('/') ? path : `/repo/${path}`
   for (let dir = full.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   w.files[full] = { text, mtimeMs }
+  w.fileVersions[full] = (w.fileVersions[full] ?? 1) + 1
 }
 export const listsOf = (w: World, from = 0) => w.calls.slice(from).filter(call => call.startsWith('list ')).map(call => call.slice('list /repo/'.length))
 export const buttonsOf = async (pane: any, prefix = 'plans-row-') => (await itemRowsOf(pane, prefix)).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))

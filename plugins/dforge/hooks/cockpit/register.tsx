@@ -23,17 +23,19 @@ import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWord
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
-import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
+import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
+import { WRITE_TRIES, changeKept, homeOf, readKept, settingsPath, slash, versionOf } from './storage'
+import type { Values } from './storage'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
 // the processes it runs are a few of git's and claude's (the README names
-// them), and the only files it writes are its claims on handoff notes and,
-// for each plan, its owner's answers with the uses of what they approved and
-// how its landing went. Under an answer that left a handoff note and not the
+// them), and the only files it writes are the owner's settings, its claims on
+// handoff notes and, for each plan, its owner's answers with the uses of what
+// they approved and how its landing went. Under an answer that left a handoff note and not the
 // prompt to go on with, it shows that prompt. It acts in ten cases only: for
 // an auto run the owner started it clears the conversation and submits the
 // next prompt, and after its report the one that lands the branch as they
@@ -62,8 +64,7 @@ const MINUTE_MS = 60_000
 // After a turn the session is given this long to settle before a run goes on.
 const SETTLE_MS = 1000
 const CLEAR_RETRY_MS = 2000
-const WRITE_TRIES = 8
-// The waits before a store that rejected is asked again: a hook has 10 s in all, a timer's work has time for more.
+// The waits before a store or a disk that refused is asked again: a hook has 10 s in all, a timer's work has time for more.
 const BUSY_WAITS = [100, 200, 400, 800]
 const PATIENT_WAITS = [...BUSY_WAITS, 2000, 5000, 10_000]
 // A live run that nothing would move for this long is stopped, and a step of it that takes this long is given up.
@@ -185,16 +186,72 @@ const branchReads = new Map<string, Promise<string | null | undefined>>()
 // Whether an open plan names a branch: only then does the checkout's matter.
 let isBranchNamed = false
 
-const slash = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
 // An atom is written only when its value changed, so an unchanged reading draws nothing.
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** The settings file as this process knows it: what stood there when it could last be read, null before that; where it stands, null when a look has to read it; and that the last look could not read it. */
+type Settings = { value: Values | null; version: number | null; isUnread: boolean }
+const NOT_LOOKED: Settings = { value: null, version: null, isUnread: false }
+let settings = NOT_LOOKED
+
+/**
+ * The options as they stand now (plan 2026-12-22-2340-where-data-lives, D8):
+ * the file is read only when it has changed. One that cannot be read leaves
+ * them as this session knew them, at its start the defaults, and the owner is
+ * told once (D9).
+ */
 async function loadOptions($: any): Promise<CockpitOptions> {
-  const stored: Record<string, unknown> = {}
-  for (const key of ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'fetch']) stored[key] = await $.store.get(key)
-  const options = optionsFrom(stored) as CockpitOptions
-  await update($, optionsAtom, () => options)
+  const path = await settingsPath($)
+  const last = settings
+  if (path !== null && (last.version === null || (await versionOf($, path)) !== last.version)) {
+    const kept = await readKept($, path)
+    // One that a press or a later look overtook is dropped: the next look reads what stands then.
+    if (settings === last) {
+      settings = { value: kept.value ?? last.value, version: kept.version, isUnread: kept.is === 'unreadable' }
+      if (settings.isUnread && !last.isUnread && isInteractive) say($, unreadWords(path, await showOptions($)))
+    }
+  }
+  return showOptions($)
+}
+
+/** The options as this process knows them, drawn: a clear empties the mod's state, and this fills it again. With no home folder, or before the file could be read, what is drawn is all there is. */
+async function showOptions($: any): Promise<CockpitOptions> {
+  const shown = await read($, optionsAtom)
+  const options = settings.value === null ? shown : (optionsFrom(settings.value) as CockpitOptions)
+  if (!same(shown, options)) await update($, optionsAtom, () => options)
   return options
+}
+
+/**
+ * The options that this profile's own store kept before there was one settings
+ * file go into it, once a profile (D12): those it lacks, and none after a
+ * Reset. They hold in this session at once, whatever becomes of the file; a
+ * session that nobody sees leaves the rest to the next one that is seen, for
+ * what gives way is told. A store or a file that cannot be read is asked again
+ * at the next start.
+ */
+async function takeOver($: any): Promise<void> {
+  const path = await settingsPath($)
+  if (path === null || settings.value === null || (await $.store.get('givenAt')) !== undefined) return
+  const stored: Values = {}
+  for (const key of OPTION_KEYS) stored[key] = await $.store.get(key)
+  const given = givenOptions(stored)
+  if (Object.keys(given).length === 0) return
+  settings = { ...settings, value: withGiven(settings.value, given).value }
+  await showOptions($)
+  if (isInteractive) later($, () => giveOptions($, path, given))
+}
+
+/** The same in the file. The store keeps what it has, for a session or a dforge that is older, and when it gave it. */
+async function giveOptions($: any, path: string, given: ReturnType<typeof givenOptions>): Promise<void> {
+  let differs: ReturnType<typeof withGiven>['differs'] = []
+  const value = await changeKept($, path, now => {
+    const taken = withGiven(now, given)
+    differs = taken.differs
+    return same(taken.value, now) ? undefined : taken.value
+  }, PATIENT_WAITS)
+  await $.store.set('givenAt', await $.clock.now())
+  if (differs.length > 0) say($, differWords(path, optionsFrom(value), given, differs))
 }
 
 async function storedMap($: any, key: string): Promise<Record<string, string>> {
@@ -640,8 +697,6 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
   if (!same(usage, next)) await update($, usageAtom, () => next)
 }
 
-const homeOf = async ($: any): Promise<string> => slash(String((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''))
-
 // The account file of CLAUDE_CONFIG_DIR, else of home: once a session.
 async function readAccount($: any): Promise<void> {
   const home = await homeOf($)
@@ -795,7 +850,8 @@ async function isFetchDue($: any, at: string, fetch: Fetch, common: string | nul
   if (fetchOwn.isRunning || fetch.busyAt !== null || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
   const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchOwn.common === common ? fetchTriedAt : 0)
   if (!isFetchAsked && (await $.clock.now()) - last < FETCH_EVERY_MS) return false
-  return !isLive((await readRuns($, at).catch(() => null))?.run ?? null)
+  // Another session may have turned it off since the last look (plan 2026-12-22-2340-where-data-lives, D8).
+  return (await loadOptions($)).fetch && !isLive((await readRuns($, at).catch(() => null))?.run ?? null)
 }
 
 // Git's words in English, whatever language the host speaks: `trackFrom` reads `ahead`, `behind` and `gone`, `fetchWords` drops `fatal: ` (review F1).
@@ -1017,10 +1073,10 @@ async function pastWords($: any, tokens: number, line: number, isSecond: boolean
 /** The words of a hand-off as this session hears them: an auto run's is told that it does not end the run. */
 const inRun = async ($: any, words: string): Promise<string> => (held !== null && isLive(await readRun($, held.root)) ? `${words} ${RUN_GOES_ON}` : words)
 
-const budgetNow = async ($: any): Promise<number> => optionsFrom({ budget: await $.store.get('budget') }).budget
+const budgetNow = async ($: any): Promise<number> => (await loadOptions($)).budget
 
 /**
- * At a main-loop step, placed or not: one usage call and one store read, and
+ * At a main-loop step, placed or not: one usage call and one look at the settings file, and
  * at a turn's first one whether auto-compaction is on. The note says a budget
  * that differs from the last one noted (none counts as half). Past the budget
  * the session is told once, and once more past the second line (D3, D4); both
@@ -1029,7 +1085,6 @@ const budgetNow = async ($: any): Promise<number> => optionsFrom({ budget: await
  */
 async function decideAtStep($: any, isTurnsFirst: boolean): Promise<void> {
   const budget = await budgetNow($)
-  if ((await read($, optionsAtom)).budget !== budget) await update($, optionsAtom, now => ({ ...now, budget }))
   await readContext($, isTurnsFirst)
   const context = await read($, contextAtom)
   if (context === null) return
@@ -1939,6 +1994,8 @@ async function tick($: any): Promise<void> {
   // A new session, or a pane that was waiting and is now placed, is read in full.
   const isFresh = (await checkSession($)) || !wasPlaced
   wasPlaced = true
+  // Asked each second: a setting changed in another session holds here too (D8).
+  await loadOptions($).catch(() => undefined)
   await dropEnded($).catch(() => undefined)
   await showWaiting($).catch(() => undefined)
   if (isFresh) return readAll($)
@@ -2011,24 +2068,39 @@ async function pickPlan($: any, path: string): Promise<void> {
   await readFiles($, true)
 }
 
+/** The cards of `list` with or without this one, in their fixed order. */
+const withCard = (list: readonly CardKey[], key: CardKey, isIn: boolean): CardKey[] => CARDS.filter(one => (one === key ? isIn : list.includes(one)))
+
+/** Folds or unfolds a card as it is drawn here; the others stay as the file has them. */
 async function toggleCollapsed($: any, key: CardKey): Promise<void> {
-  const options = await read($, optionsAtom)
-  const collapsed = options.collapsed.includes(key) ? options.collapsed.filter(one => one !== key) : CARDS.filter(one => one === key || options.collapsed.includes(one))
-  await setOption($, 'collapsed', collapsed)
-  if (key === 'repo' && !collapsed.includes('repo')) await reopenRepo($)
+  const isFolded = !(await read($, optionsAtom)).collapsed.includes(key)
+  await changeOption($, 'collapsed', ({ collapsed }) => withCard(collapsed, key, isFolded))
+  if (key === 'repo' && !isFolded) await reopenRepo($)
 }
 
-// Reset deletes the new keys and the old ones (D8).
-const OPTION_KEYS = ['hidden', 'limits', 'openAtStart', 'collapsed', 'budget', 'fetch', 'cards', 'folders'] as const
 const OPEN_LABELS: Record<string, string> = { never: 'Never', 'with-plan': 'With a plan', always: 'Always' }
 const RESET_QUESTION = 'Reset every option to the defaults? The handoff budget goes back to 50%.'
 
-async function setOption<K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> {
-  await $.store.set(key, value)
-  await update($, optionsAtom, now => ({ ...now, [key]: value }))
+/** Changes one option in what the settings file holds at that moment (D8): `change` gets the options that stand there, and answers undefined to leave it. */
+async function changeOption<K extends keyof CockpitOptions>($: any, key: K, change: (options: CockpitOptions) => CockpitOptions[K] | undefined): Promise<void> {
+  await changeSettings($, value => {
+    const next = change(optionsFrom(value) as CockpitOptions)
+    return next === undefined ? undefined : { ...value, [key]: next }
+  })
+}
+
+const setOption = <K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> => changeOption($, key, () => value)
+
+/** A press of the owner's on the settings: a file that cannot be read is written anew from what this session knew of it (D5). With no home folder they are kept here alone. */
+async function changeSettings($: any, change: (value: Values) => Values | undefined): Promise<void> {
+  const path = await settingsPath($)
+  const held: Values = settings.value ?? (path === null ? await read($, optionsAtom) : {})
+  settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : await changeKept($, path, change, BUSY_WAITS, () => held) }
+  await showOptions($)
 }
 
 async function showView($: any, view: CockpitView): Promise<void> {
+  if (view === 'settings') await loadOptions($).catch(() => undefined)
   await update($, viewAtom, () => view)
 }
 
@@ -2040,23 +2112,29 @@ async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
   await focus($, ESCAPE_FOCUS[from])
 }
 
+/** Hides or shows a card as it is drawn here; the others stay as the file has them. */
 async function toggleCardShown($: any, key: CardKey): Promise<void> {
-  const { hidden } = await read($, optionsAtom)
-  const next = hidden.includes(key) ? hidden.filter(one => one !== key) : CARDS.filter(one => one === key || hidden.includes(one))
-  if (next.length === CARDS.length) {
-    await $.ui.toast('Keep one card shown')
-    return
-  }
-  await setOption($, 'hidden', next)
-  if (key === 'repo' && !next.includes('repo')) await reopenRepo($)
+  const isHidden = !(await read($, optionsAtom)).hidden.includes(key)
+  let isLast = false
+  await changeOption($, 'hidden', ({ hidden }) => {
+    const next = withCard(hidden, key, isHidden)
+    isLast = next.length === CARDS.length
+    return isLast ? undefined : next
+  })
+  if (isLast) await $.ui.toast('Keep one card shown')
+  else if (key === 'repo' && !isHidden) await reopenRepo($)
 }
 
 // The budget steps by 5%; at an end it stays and a toast says why. The focus stays on the button (UX-7).
 function stepBudgetBy($: any, by: number, key: string): Promise<void> {
   const press = async () => {
-    const next = stepBudget((await read($, optionsAtom)).budget, by)
-    if ('refused' in next) await $.ui.toast(next.refused)
-    else await setOption($, 'budget', next.budget)
+    let refused = null as string | null
+    await changeOption($, 'budget', ({ budget }) => {
+      const next = stepBudget(budget, by)
+      refused = 'refused' in next ? next.refused : null
+      return 'refused' in next ? undefined : next.budget
+    })
+    if (refused !== null) await $.ui.toast(refused)
     await focus($, key)
   }
   budgetPress = budgetPress.then(press, press)
@@ -2084,8 +2162,8 @@ async function reopenRepo($: any): Promise<void> {
 
 async function resetOptions($: any): Promise<void> {
   const { hidden, collapsed } = await read($, optionsAtom)
-  for (const key of OPTION_KEYS) await $.store.delete(key)
-  await update($, optionsAtom, () => ({ ...DEFAULT_OPTIONS, hidden: [], collapsed: [] }))
+  // That it was reset stays there: no profile adds what its old store held (D3).
+  await changeSettings($, () => ({ reset: true }))
   isFetchAsked = false
   if (hidden.includes('repo') || collapsed.includes('repo')) await reopenRepo($)
   await showView($, 'settings')
@@ -2210,6 +2288,7 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => 
   )
 }
 
+const NO_HOME = 'No home folder: these settings last as long as this session.'
 // The settings view (T1–T4): the cockpit's own options, each stored at once.
 // Every row is one Box keyed settings-row-<n>, in the order the mockups draw.
 async function drawSettings($: any, table: any, columns: number) {
@@ -2320,6 +2399,7 @@ async function drawSettings($: any, table: any, columns: number) {
     }
   }
 
+  if ((await settingsPath($)) === null) for (const text of wrap(NO_HOME, columns)) row(<Text color={table.palette.yellow}>{text}</Text>)
   blank()
   row(
     <Text color={table.palette.cyan} bold>
@@ -6265,7 +6345,9 @@ export const register: Register = on => {
     })
     sessionId = ''
     wasPlaced = false
+    settings = NOT_LOOKED
     await checkSession($)
+    await takeOver($).catch(() => undefined)
     // A session starts on the cards, whatever view the last one left.
     await showView($, 'cards')
     const options = await read($, optionsAtom)
@@ -6646,6 +6728,8 @@ export const register: Register = on => {
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const args = (e.args ?? '').trim()
+    // With the pane closed nothing has looked at the settings since the last step (plan 2026-12-22-2340-where-data-lives, D8).
+    await loadOptions($).catch(() => undefined)
     if (args === 'settings') {
       await showView($, 'settings')
       // A pane waiting for room is not open to the person: asking places it.

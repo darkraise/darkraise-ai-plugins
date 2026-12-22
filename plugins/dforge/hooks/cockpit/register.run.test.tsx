@@ -21,7 +21,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS,
 } from './register.fixture'
 
 
@@ -176,7 +176,7 @@ test('D8: a request does not wait for what the cockpit does beside it', async ($
   expect(w.said().length).toBe(1)
 })
 
-test('the cockpit writes no file and runs no process but git branch --list', async ($, on) => {
+test('the cockpit writes no file but the settings at a press, and runs no process but git branch --list', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   await pane.press({ key: 'pane-refresh' })
@@ -188,7 +188,7 @@ test('the cockpit writes no file and runs no process but git branch --list', asy
   await stepTurn($, STEP)
   await turnEnd($, TURN)
   await $.command.run(run())
-  expect(w.calls.filter(call => call.startsWith('write ') || (call.startsWith('process ') && !call.startsWith('process git branch --list ')))).toEqual([])
+  expect(w.calls.filter(call => call.startsWith('write ') || (call.startsWith('process ') && !call.startsWith('process git branch --list ')))).toEqual([`write ${SETTINGS}`, `write ${SETTINGS}`])
 })
 
 test('prompt: a turn that wrote a note and names it, not ending with the prompt, gets it as a row; one that does not name it hands nothing off', async ($, on) => {
