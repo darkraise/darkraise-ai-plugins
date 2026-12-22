@@ -29,6 +29,9 @@ Everyone taking part is expected to follow the
 - Preserve existing `DCC_*` environment variables and the statusline's user
   storage paths.
 - Do not enroll unrelated plugin directories in a catalog.
+- A plugin that leaves the Claude Code catalog gets an entry in that file's
+  `renames`: `null` when it is retired, else its new name. Claude Code looks up
+  there what became of an installed plugin, so an entry stays for good.
 - Write code, comments, documentation and commit messages in English.
 - Comment only where the reason is not obvious from the code.
 

@@ -100,6 +100,12 @@ export function validateRepository(root, { names = maintained } = {}) {
         }
       }
     }
+    // What became of a name that left the catalog: null when the plugin is gone, else its new name, which
+    // may have been renamed since. `claude plugin validate` says nothing of an entry for a listed plugin.
+    for (const [name, now] of Object.entries(catalog.renames ?? {})) {
+      if (seen.has(name)) errors.push(`${client}: renames lists ${name}, which is in the catalog`);
+      if (now !== null && !seen.has(now) && !Object.hasOwn(catalog.renames, now)) errors.push(`${client}: renames ${name} to ${now}, which is neither in the catalog nor renamed itself`);
+    }
   }
   for (const name of claudeOnly) {
     if (existsSync(resolve(root, `plugins/${name}/.codex-plugin/plugin.json`))) errors.push(`${name}: Claude-only plugin has a Codex manifest`);
