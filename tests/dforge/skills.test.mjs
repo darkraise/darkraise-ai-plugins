@@ -291,6 +291,16 @@ test('the screens are compared by one who drove none of them, as they stand afte
   assert.match(read('skills/verifying/reviewer.md'), /^## The pictures$/m);
 });
 
+test('debugging has an end, and on its way neither shows a secret nor takes the owner\'s changes along', () => {
+  const text = flatText('skills/debugging/SKILL.md');
+  assert.match(text, /go back to step 2; after three more, say what you tried and ask/);
+  assert.match(text, /or to loosen a test, skip it or give it more time/);
+  // The owner's uncommitted changes stand in the same files.
+  assert.match(text, /Take that back by hand, never by `git stash`, `checkout`, `restore` or `reset`/);
+  // An evidence file goes out with the pull request where Git tracks the folder.
+  assert.match(text, /Of a secret say whether it is set, never its value/);
+});
+
 // ---- Closing, one note, reconciling ----
 
 test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {
