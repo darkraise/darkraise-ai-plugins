@@ -33,7 +33,7 @@
    - `pull request`: pushed, and a pull request opened that you merge; recommended when a gate runs on CI. Not offered without a remote
    - `keep`: nothing is merged or pushed
 2. <question, also one on a public name or a stored format: once out, nobody takes it back> — recommended: <answer>, because <reason>.
-3. Needed from you before the build: <a key, a login, a device, an install>, for phase <n>; tried with `<a command that only reads>`
+3. Needed from you before the build, if anything is: <a key, a login, a device, an install>, for phase <n>; tried with `<a command that only reads>`
 
 <the first is asked of every plan in Git. After an auto run the cockpit lands the branch by it, with no further word, once every ask is done and every gate passed. The answer stands on `**Lands by:**` as that word alone, and `**Approved:**` begins with the date: `2026-05-02, as recommended`>
 
