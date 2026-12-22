@@ -60,14 +60,15 @@ function wordsOf(text, { from, to }) {
   return inner.length > 2 && inner.startsWith(' ') && inner.endsWith(' ') ? inner.slice(1, -1) : inner;
 }
 
-const ANSWER = /^\s*\**(approved|rejected)\**\.?\s*$/i;
+// Approved is that word alone, since a condition behind it would be read by nobody; a rejected line may say why.
+const ANSWER = /^\s*\**(?:(approved)\**\.?|(rejected)\**(?:\.|\s*[:,;(][^]*)?)\s*$/i;
 const DASH = /\s[—–-]+(?=\s)/g;
 
 // The answer a line ends with after its last dash, and the text before it.
 function answerOf(text) {
   const at = [...text.matchAll(DASH)].at(-1);
   const answer = at === undefined ? null : ANSWER.exec(text.slice(at.index + at[0].length));
-  return answer === null ? { text, answer: null } : { text: text.slice(0, at.index), answer: answer[1].toLowerCase() };
+  return answer === null ? { text, answer: null } : { text: text.slice(0, at.index), answer: (answer[1] ?? answer[2]).toLowerCase() };
 }
 
 // One line: the command, or the tool with the words its input must hold; how often; the most it may cost or delete, all that is said of it when no `at most` stands there; the answer.
@@ -226,6 +227,7 @@ function askWhy(plan, report, items, isLanding) {
   };
   const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
   if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
+  if (isLanding && plan.askNumbers.length === 0) return "the plan's asks cannot be read";
   const missing = asksWithoutRow(plan.askNumbers, report);
   return missing.length === 0 ? null : `no row for ${list(missing)}`;
 }

@@ -37,8 +37,9 @@ used twice.
 2. Build the next phase that is neither done, deferred nor waiting. The phases an
    Affects line names wait, and those that need one that waits. A phase without a
    `Needs:` needs every phase before it.
-3. When none is left, go on to Verify. When some are left and all of them wait,
-   write the note and stop: `Auto run stopped: phases 5 and 6 need item 1`.
+3. When none is left, Verify is next, in a fresh session if this one built
+   anything. When some are left and all of them wait, write the note and stop: `Auto
+   run stopped: phases 5 and 6 need item 1`.
 
 When the owner settles an item while its plan is still being built, add `- State:
 dropped — settled: <what they said>` to it, take the mark off its phase and build

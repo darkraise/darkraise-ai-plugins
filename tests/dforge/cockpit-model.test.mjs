@@ -1070,6 +1070,7 @@ test('reader: asks in a list under the label or under "## Asked", with gaps and 
   assert.deepEqual(asks('**Asked:** 1. Node 22. 2. b\n4. d'), [1, 2, 4]);
   assert.deepEqual(asks('**Asked:** 1. Support Node\n22. 2. Keep it'), [1, 2], 'a number that a line only happens to begin with');
   assert.deepEqual(asks('**Asked:** see below\n\n## Asked\n\n1. One'), [1]);
+  assert.deepEqual(asks('**Asked (changed by the owner at approval: 2024 stays):** 1. One 2. Two'), [1, 2], 'a word on the label');
   assert.deepEqual(asks('**Asked:** 2. Two 3. Three'), [2, 3]);
   assert.deepEqual(asks('**Asked:**\n\n1. One\n\n2. Two\n\n   more of it\n\n5. Five\n\n**Approved:** -'), [1, 2, 5], 'a blank line between the asks');
   assert.deepEqual(asks('**Asked:** 1. One\n\n2. Two'), [1, 2]);

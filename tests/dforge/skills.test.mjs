@@ -946,6 +946,10 @@ test("game D2: the router's reference has the hand-offs and the workspace's upke
   assert.match(free, /level 2: [^#]*`export_workspace_files`/);
 });
 
+test("C2: Claude Code's sidebar for plans takes no plan of dforge's", () => {
+  assert.match(flatText('skills/planning/SKILL.md').split('## 1.')[0], /Claude Code's note on a `plan-for-review\.md` is for other plans: none of it holds/);
+});
+
 test('game D6: the three skills that meet a game first name the game skills', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Also: [^#]*dforge:game-development-studio for work on a game/);
   assert.match(flatText('skills/planning/SKILL.md'), /When the work is on a game, read dforge:game-development-studio before the acceptance lines/);
@@ -1595,7 +1599,8 @@ test('runs to the end: what is deferred, and what still stops a run (D2)', async
   assert.deepEqual(parsePlan(`# a\n\n## Phases\n\n### Phase 1: b ${mark}\n`).phases[0].deferred, [1]);
   assert.match(text, /in place of the `\(building from …\)` mark/);
   assert.match(text, /neither done, deferred nor waiting/);
-  assert.match(text, /When none is left, go on to Verify/);
+  assert.match(text, /When none is left, Verify is next, in a fresh session if this one built anything/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /After the last phase hand off; a session that finds none left runs dforge:verifying/);
   assert.match(text, /A phase without a `Needs:` needs every phase before it/);
 });
 

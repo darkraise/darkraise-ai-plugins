@@ -146,6 +146,12 @@ const LINES = [
   '6. `npm publish`: publishes the package — approved or rejected',
 ].join('\n');
 
+test('Approvals: a rejected line may say why, an approved one is approved by that word alone', () => {
+  const answerTo = end => approvalsOf(planOf({ approvals: `1. \`npm publish\`: publishes the package — ${end}` }))[0].answer;
+  for (const end of ['rejected', '**rejected**.', 'rejected: not run, 2024 stays', 'rejected, 2024 stays', 'rejected (2024 stays)']) assert.equal(answerTo(end), 'rejected', end);
+  for (const end of ['approved: only on Friday', 'approved, but ask me first', 'approved or rejected', 'rejected or approved', 'rejected by nobody']) assert.equal(answerTo(end), null, end);
+});
+
 test('Approvals: the exact command or tool, how often, its limit and the answer', () => {
   const lines = approvalsOf(planOf({ approvals: LINES }));
   assert.deepEqual(lines.map(one => [one.n, one.command, one.times, one.answer]), [
@@ -322,6 +328,10 @@ test('D10: each ending', () => {
   assert.equal(outcome({ rows: ['| 1 | a | gap | item 1 |', '| 2 | b | not verified | item 2 |'] }).why, 'asks 1, 2 are not done');
   assert.deepEqual([outcome({ rows: [DONE] }).kind, outcome({ rows: [DONE] }).why], ['kept', 'no row for ask 2']);
   assert.equal(outcome({ rows: [DONE, '| 2 | b | half met | |'] }).kind, 'kept', 'a row that does not read');
+  // A plan whose asks nobody can read never lands by itself: no row could be missing.
+  const unread = by => outcomeOf(parsePlan(planOf({ top: `**Lands by:** ${by}\n` }).replace(/^\*\*Asked:\*\*.*$/m, '**What is asked:** a and b')), REPORT({ gates: ['| Unit tests | x | pass | |', '| The types | x | pass | |'] }), []);
+  assert.deepEqual([unread('merge').kind, unread('merge').why], ['kept', "the plan's asks cannot be read"]);
+  assert.equal(unread('keep').kind, 'closed');
   // A failed gate: the plan stays open.
   const failed = { gateRows: ['| Unit tests | x | fail | |', '| The types | x | pass | |'] };
   for (const by of ['merge', 'pull request', 'keep', null]) assert.deepEqual([outcome({ by, ...failed }).kind, outcome({ by, ...failed }).why], ['open', 'the gate "Unit tests" failed']);
