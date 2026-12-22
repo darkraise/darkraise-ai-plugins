@@ -10,23 +10,23 @@ them.
 
 ## 1. Review
 
-Write the diff to a file (`git diff <base>..HEAD > <file>`; the `**From:**` line or
-the Log has the base). A plan with a `**Design:** … · part` line takes
-[parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a landed
-parent's commits, merges the default branch in and names the base. One reviewer
-reads up to about 3,000 changed lines; more are split by area among reviewers
-dispatched in one message.
+Write the diff to a file: `git diff --output=<file> <base>..HEAD -- ':!docs/dforge'`
+(the `**From:**` line or the Log has the base). A plan with a `**Design:** … · part`
+line takes [parts.md](../planning/parts.md)'s "Before its Verify" first: it drops a
+landed parent's commits, merges the default branch in and names the base. One
+reviewer reads up to about 3,000 changed lines; more are split by area among
+reviewers dispatched in one message.
 
 The reviewer is `dforge:judge-opus`, or `dforge:judge-fable` when the plan's
-panel read it through the `risk` lens. Where the host has neither, read
+panel read it through the `risk` lens. Where one cannot run, read
 [no-agents.md](../planning/no-agents.md).
 
 Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff file and
-its part. Then one judge (`dforge:judge-opus`) rules every finding confirmed or
-refuted and corrects a wrong severity. Until each has answered, change no file of
-the checkout but in `evidence/`, not through a shell either. Fix each confirmed
-Blocker, High and Medium finding, commit, and send the fix's diff to the judge once.
-List each confirmed Low finding in the report and leave it.
+its part. Then one judge (`dforge:judge-opus`) rules on the findings, by "The judge"
+there. Until each has answered, change no file of the checkout but in `evidence/`,
+not through a shell either. Fix each confirmed Blocker, High and Medium finding,
+commit, and send the fix's diff to the judge once. List each confirmed Low finding in
+the report and leave it.
 
 ## 2. Gates
 
