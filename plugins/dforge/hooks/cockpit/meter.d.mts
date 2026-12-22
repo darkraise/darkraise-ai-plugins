@@ -1,4 +1,4 @@
-// Types for meter.mjs, copied from dflow's hooks/hud/meter.d.mts.
+// Types for meter.mjs.
 
 export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean }
 export type TrackMark = { at: number; glyph: string; name: string }

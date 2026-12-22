@@ -1,8 +1,8 @@
 // The Repo card's reading, from what the engine answers: `$.session.repo()`,
 // `$.vcs.detect` and `$.vcs.status`, with what `git branch --list` says of
 // the upstream and the times of the repository's FETCH_HEAD files (part D1).
-// Pure. `repoName` is ported from dflow's hooks/hud/repo.mjs: plugins never
-// import each other.
+// Pure. `repoName` is ported from dagents' cockpit (hooks/cockpit/lib.ts):
+// plugins never import each other.
 
 function slashes(path) {
   return path.replace(/\\/g, '/').replace(/\/+$/, '');
