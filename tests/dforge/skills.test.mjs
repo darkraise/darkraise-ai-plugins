@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/contract.md': 3000, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/panel.md': 4000, 'planning/parts.md': 4000, 'planning/plan-template.md': LIMIT, 'planning/worktree.md': LIMIT, 'using-dforge/contract.md': 3000, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -221,6 +221,29 @@ test('contract: what a design settles is not asked again, and each of its asks a
   assert.match(part, /under Decided is settled: ask none of it again/);
   assert.match(part, /Each line under Open gets settled/);
   assert.match(part, /Each ask of the design ends in a phase, in the plan's "Out of scope" with the reason, or in another part/);
+});
+
+test('planning: what a plan has to say before the owner leaves it to a run', async () => {
+  const { KINDS } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const template = read('skills/planning/plan-template.md');
+  const partOf = heading => template.split(`\n## ${heading}\n`)[1].split('\n## ')[0];
+  assert.match(partOf('What reading the code found'), /^- Taken out or replaced[^\n]*: lives on in <place>, or dropped/m);
+  assert.match(partOf('Decisions for the owner'), /^3\. Needed from you before the build/m);
+  assert.match(partOf('Approvals'), /a key as its variable: \$NAME/);
+  assert.match(partOf('Acceptance'), /where the owner's words leave two, is a question under Decisions for the owner/);
+  // What is put off goes where the next planning looks, as a kind that the cockpit lists.
+  assert.ok(KINDS.includes(/only put off[^\n]*an item `([^`]+)` of the plan's `deferred\.md`/.exec(partOf('Design decisions'))[1]));
+  // Three of 27 plans were changed at their approval, and three defects of one such ask were found only at Verify.
+  assert.match(flatText('skills/planning/SKILL.md').split('## 4. One approval')[1], /What they add or reshape the judge reads first/);
+});
+
+test('planning: the reader has the owner\'s own words, and asks what the plan takes away and what a screen has to hold', () => {
+  assert.match(flatText('skills/planning/SKILL.md').split('## 3. The panel')[1], /with the plan's path, the owner's messages it comes from, word for word, and \[panel\.md\]/);
+  const lens = name => flatText('skills/planning/panel.md').split(`## ${name} `)[1].split(' ## ')[0];
+  assert.match(lens('requirements'), /an ask of the owner's messages, or of the design this comes from, missing/);
+  // The rewrite of 2026-12-14 listed the files it dropped, not what they had held.
+  assert.match(lens('design'), /What the plan drops or replaces: does it say what that held, and what holds it now\?/);
+  assert.match(lens('ui'), /each with its sizes and themes\? Can the platform draw them\?/);
 });
 
 // ---- Checks and gates ----
@@ -1369,7 +1392,7 @@ test('asked 1: a Codex auto run', async () => {
   assert.ok(using.includes("past the handoff budget: half the window unless the cockpit's note names another, run dforge:handoff and stop — none in a Codex auto run (dforge:handoff's codex-run.md)."));
   // D11: §5's Codex clause.
   const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
-  assert.ok(five.includes("Without the cockpit's line, leave `Auto run` out, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives its description and what follows."));
+  assert.ok(five.includes("Without the cockpit's line, leave `Auto run` out and say so, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives its description and what follows."));
   // D12: auto-run.md's Codex line and Claude Code's answer to the start line; no-agents.md.
   const run = flatText('skills/handoff/auto-run.md');
   inOrder(run, [
