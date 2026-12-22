@@ -1,4 +1,5 @@
 import type { CockpitRun, CockpitRunStop } from '../../types'
+import type { Approval } from './landing.mjs'
 import type { NoteStands, Plan, Stands } from './model.mjs'
 
 export type Run = CockpitRun
@@ -27,6 +28,8 @@ export type Seen = {
   phasesDone: number
   /** Every phase of the plan is marked done (D5). */
   isBuilt: boolean
+  /** What the phases left need, as stuckWords says it, when none of them can be built (plan 2026-12-22-0422-runs-to-the-end, D2). */
+  stuck?: string | null
   head: string | null
   /** The turn answered a prompt the owner typed: it is never nudged (D6). */
   isOwnerTurn?: boolean
@@ -69,7 +72,7 @@ export function relayed(run: Run, step: Relay): Pick<Run, 'still' | 'after' | 'i
 export function isPathIn(path: string, files: readonly string[]): boolean
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
-export function freshPrompt(run: Run, note: string | null, isClean?: boolean): string
+export function freshPrompt(run: Run, note: string | null, isClean?: boolean, approvals?: readonly (Approval & { left: number | null })[] | null): string
 export function noteHead(text: string | null | undefined): string | null
 export function isCleanStop(input: { note: string | null; head: string | null; building: readonly number[]; leftFiles: readonly string[] | undefined; ownerFiles: readonly string[] }): boolean
 export const EARLIER: string
@@ -134,5 +137,5 @@ export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, 
 export function clockWords(at: number, now: number): string
 export function backgroundArgv(seen: { piece: string; mode: string | null | undefined; plan: string }): string[]
 export type Landing = 'merge' | 'pr' | 'pr-merged'
-export function landingPrompt(planPath: string, landing: Landing): string
+export function landingPrompt(planPath: string, landing: Landing, isAfterRun?: boolean): string
 export function closeOf(text: string | null | undefined): { plan: string; landing: Landing } | null

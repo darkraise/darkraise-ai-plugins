@@ -4,7 +4,7 @@
 import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
-import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf } from './model.mjs';
+import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
@@ -501,7 +501,9 @@ function sessionRow(plan, current, isReported) {
   if (!plan.marked) return sessions.length > 0 ? row('Sessions', `: ${sessions.map(one => `${one.k}: ${sessionWhat(one)}`).join(' · ')}`) : null;
   const session = sessionOf(sessions, current);
   if (current === 'built') {
-    return [run('✓ ', loud('green')), run('All phases built', tone('green')), ...(isReported ? [] : [dim(` · next: Verify${session ? ` (session ${session.k})` : ''}`)])];
+    const left = plan.phases.filter(phase => phase.deferred !== undefined).length;
+    const words = left === 0 ? 'All phases built' : `Built, ${counted(left, 'phase')} deferred`;
+    return [run('✓ ', loud('green')), run(words, tone('green')), ...(isReported ? [] : [dim(` · next: Verify${session ? ` (session ${session.k})` : ''}`)])];
   }
   if (session === null) return null;
   const isVerifyNext = sessions.find(one => one.k === session.k + 1)?.phases === 'verify';
@@ -550,6 +552,14 @@ function leftRows(plan, path, width) {
 // What was not read of a file.
 const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
 
+// A phase left out for an item (plan 2026-12-22-0422-runs-to-the-end, D3): what holds it beside its name, else on a row below.
+function deferredPhaseRows({ n, name, deferred }, width) {
+  const words = `deferred${deferred.length === 0 ? '' : `, item${deferred.length === 1 ? '' : 's'} ${deferred.join(', ')}`}`;
+  const head = [run('▪ ', loud('yellow')), run(`${n} ${name}`)];
+  const inline = [...head, dim(`${SEPARATOR}${words}`)];
+  return runsWidth(inline.map(clean)) <= width ? [inline] : [head, [dim(`  ${words}`)]];
+}
+
 // The plan's own rows: its title, path and asks, a rule, then its phases.
 function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
@@ -563,9 +573,10 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   if (plan.marked) {
     rows.push(progressRow(plan.phases.filter(phase => phase.done).length, plan.phases.length, width));
     const inHand = currentPhases(plan.phases);
-    const { shown, before, after } = phaseWindow(plan.phases, current);
+    const { shown, before, after } = phaseWindow(plan.phases, current ?? stuckOf(plan.phases)?.phases[0] ?? null);
     for (const phase of shown) {
       if (phase.done) rows.push([run('✓ ', loud('green')), dim(`${phase.n} ${phase.name}`)]);
+      else if (phase.deferred !== undefined) rows.push(...deferredPhaseRows(phase, width));
       else if (inHand.includes(phase.n)) rows.push([run(`▸ ${phase.n} ${phase.name}`, loud('yellow'))]);
       else rows.push([dim('○ '), run(`${phase.n} ${phase.name}`)]);
     }
@@ -757,7 +768,10 @@ function runRows(autoRun, plan, choices, now, width) {
     ? { mark: null, words: [`${counted(plannedSessions(plan), 'session')}${plan.marked ? ' left' : ''}`], color: null, why: null }
     : runState(autoRun, choices, now);
   const look = isOffer ? { dim: true } : loud(color);
-  const parts = words.map(word => [run(width < NARROW - 4 ? word.replace('session ', '') : word, look)]);
+  const isDone = !isOffer && autoRun.record.state === 'finished';
+  // A narrow pane drops the word for its sessions, and where the run is over that leaves Dismiss its room.
+  const short = word => (isDone ? word.replace(/ sessions?$/, '') : word.replace('session ', ''));
+  const parts = words.map(word => [run(width < NARROW - 4 ? short(word) : word, look)]);
   if (mark !== null) parts[0].unshift(run(`${mark} `, look));
   const buttons = buttonRows(runButtons(autoRun), width);
 
@@ -820,23 +834,35 @@ function reportRows(report, reportPath, path, plan, choices, width) {
  * plan's run is on; `others`: how many more handoffs are here; `next`: the step
  * the last answer ended with. `isLeft`: its phases marked building were so before this
  * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
- * another branch or in a worktree (U1, U2, P3, P3b).
+ * another branch or in a worktree (U1, U2, P3, P3b). `landing`: where the
+ * landing of its branch stands, told under its run with Land it; `landings`,
+ * those of other plans, and `deferred`, the items a run left to the owner,
+ * `own` of them this plan's (plan 2026-12-22-0422-runs-to-the-end, D11, D14).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land = null, landing = null, landings = [], deferred = null }, width) {
   const shown = error ? last : plan;
   const rows = [];
+  const told = toldRows(landing, deferred?.own ?? 0, width);
+  // Where its landing has rows, Land it stands with them; a pull request open here is told there too.
+  const isTold = land !== null && (told.length > 0 || (land.kind === 'pull request' && stands === 'here'));
   if (error) {
     const room = Math.max(1, width - cellWidth(`× : ${error}`));
     rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land }, width));
+  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land: isTold ? null : land }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
+  rows.push(...told, ...(isTold ? landRows(land, width, false) : []));
+  const below = belowRows(landings, deferred, hasList(told), width);
+  // The plan's own item count stands with it; the rows of other plans come after everything of its own.
+  const isAlone = landings.length === 0;
+  if (isAlone) rows.push(...below);
   if (note || others > 0) rows.push(rule('blue', width));
   if (note) rows.push(...noteRows(note, noteEnd, width));
   if (others > 0) rows.push(...othersRows(others, width));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
-  if (land !== null && stands === 'here') rows.push(...landRows(land, width));
+  if (land !== null && stands === 'here' && !isTold) rows.push(...landRows(land, width));
+  if (!isAlone) rows.push(rule('magenta', width), ...below);
   if (next !== null) rows.push(...nextRows(next, width));
   const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width, wt, land);
   if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
@@ -844,13 +870,14 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   return card('plans', headline, rows, width);
 }
 
-/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); `others` and `next` as plansCard's. */
-export function noPlansCard({ oldPlans, others = 0, next = null }, width) {
+/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); the rest as plansCard's. */
+export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null }, width) {
   const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
     rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
   }
+  rows.push(...belowRows(landings, deferred, false, width));
   if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
   if (next !== null) rows.push(...nextRows(next, width));
   return card('plans', 'none', rows, width);
@@ -919,7 +946,7 @@ function worktreeRows(wt, land, width) {
 }
 
 // Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); a refusal under them.
-function landRows({ kind, refusal = null }, width) {
+function landRows({ kind, refusal = null }, width, isRuled = true) {
   const refused = refusal === null ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
   if (kind === 'pull request') {
     const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
@@ -927,7 +954,144 @@ function landRows({ kind, refusal = null }, width) {
     return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
   }
   const keys = [button('Merge'), run('  '), button('Pull request')];
-  return [rule('magenta', width), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
+  return [...(isRuled ? [rule('magenta', width)] : []), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
+}
+
+// ---- Runs to the end: a landing by itself, and what was left to the owner (plan 2026-12-22-0422-runs-to-the-end) ----
+
+// What a landing says (D8-D12): its mark, its words, and what comes after a colon.
+const LANDING_SAID = {
+  landing: ({ by, into }) => ['●', 'green', 'landing', by === 'merge' ? `merge into ${into}` : `pull request to ${into}`],
+  asked: () => ['●', 'green', 'landing', 'asked once more how it ended'],
+  moved: ({ into }) => ['●', 'green', 'landing', `${into} has moved, the gates run again`],
+  waiting: ({ why }) => ['◷', 'yellow', 'waits to land', why],
+  landed: ({ by, into }) => ['✓', 'green', by === 'merge' ? `merged into ${into}` : 'pull request merged'],
+  'pull request': () => ['⇡', 'cyan', 'pull request opened, not merged yet'],
+  'not landed': ({ why }) => ['▲', 'yellow', 'not landed', why],
+  kept: ({ why }) => ['▪', 'yellow', 'branch kept', why],
+  open: ({ why }) => ['▲', 'yellow', 'branch kept', why],
+  left: () => ['✓', 'green', 'finished, branch kept'],
+};
+// The states that need the owner, first; then those that go on, and those that are over (UX-5).
+const LANDING_ORDER = ['not landed', 'open', 'kept', 'pull request', 'waiting', 'landing', 'asked', 'moved', 'landed', 'left'];
+const LANDING_KEYS = {
+  'not landed': ['Merge', 'Pull request', 'Dismiss'],
+  kept: ['Merge', 'Pull request', 'Dismiss'],
+  open: ['Dismiss'],
+  'pull request': ['It is merged', 'Dismiss'],
+  landed: ['Dismiss'],
+  left: ['Dismiss'],
+};
+/** Of how many other plans the landing is shown. */
+const LANDINGS_SHOWN = 3;
+// The states of a plan that is finished: its items are what a new plan takes.
+const isFinished = landing => landing !== null && ['kept', 'landed', 'left'].includes(landing.state);
+
+const plainText = text => String(withoutControls(text ?? ''));
+
+// A row with its button at its end, else the button on a row below.
+function besideRows(head, last, width) {
+  const room = width - runsWidth(head) - cellWidth(last.text);
+  return room > 0 ? [[...head, run(' '.repeat(room)), last]] : [head, [last]];
+}
+
+const deferredRows = (words, width) => besideRows([run('▪ ', loud('yellow')), run(words)], button('Deferred'), width);
+const finishedRows = (n, width) => deferredRows(`finished, with ${counted(n, 'deferred item')}`, width);
+const hasList = rows => rows.some(row => row.some(one => one.button === 'Deferred'));
+/** How many items are deferred here, and in how many plans. */
+const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
+
+// The landing of the plan on show, under its run (DF2-DF4, DF6, DF7): with items, why the branch is kept stands under their count.
+function toldRows(landing, items, width) {
+  if (landing === null) return [];
+  const hasItems = items > 0 && isFinished(landing);
+  const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
+  const words = [lead, what].filter(Boolean).map(plainText).join(': ');
+  if (hasItems) return [...finishedRows(items, width), ...wrap(words, width - 2).map(text => [run(`  ${text}`)])];
+  const own = landing.state === 'kept' ? '▲' : mark;
+  return what === undefined ? saidRows(`${own} `, loud(color), words, width) : wtLead(`${own} ${lead}`, loud(color), plainText(what), width);
+}
+
+// Another plan's landing (DF1, DF6, DF8): its title gives way to what happened, one button beside it, several below.
+function landingRows({ piece, title, landing, items = 0, refusal = null }, isListed, width) {
+  const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
+  const labels = LANDING_KEYS[landing.state] ?? [];
+  const keys = labels.map(label => button(label, piece));
+  const tail = `${SEPARATOR}${lead}${what === undefined ? '' : ':'}`;
+  const isBeside = width >= NARROW - 4 && keys.length === 1;
+  const room = Math.max(TITLE_LEAST, width - 2 - cellWidth(tail) - (isBeside ? cellWidth(keys[0].text) + 1 : 0));
+  const text = `${cutText(plainText(title), room)}${tail}${what === undefined ? '' : ` ${plainText(what)}`}`;
+  const head = [run(`${mark} `, loud(color)), run(text)];
+  const isOne = keys.length === 1 && runsWidth(head) + 1 + cellWidth(keys[0].text) <= width;
+  const rows = isOne ? besideRows(head, keys[0], width) : saidRows(`${mark} `, loud(color), text, width);
+  if (!isOne && keys.length > 0) rows.push(...wrapParts(keys.map(one => [one]), width - 2).map(row => [run('  '), ...row]));
+  if (refusal !== null) rows.push(...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width));
+  return items > 0 && !isListed && isFinished(landing) ? [...rows, ...finishedRows(items, width)] : rows;
+}
+
+/**
+ * What stands of other plans (D11, D14): their landings, three at most, then
+ * how many more, and last the count of what is deferred here, unless a row
+ * above opens the list already: a card has one button for it.
+ */
+function belowRows(landings, deferred, isListed, width) {
+  const sorted = [...landings].sort((a, b) => LANDING_ORDER.indexOf(a.landing.state) - LANDING_ORDER.indexOf(b.landing.state));
+  const rows = [];
+  for (const one of sorted.slice(0, LANDINGS_SHOWN)) rows.push(...landingRows(one, isListed || hasList(rows), width));
+  if (sorted.length > LANDINGS_SHOWN) rows.push([dim(`  +${sorted.length - LANDINGS_SHOWN} more`)]);
+  if (deferred !== null && deferred.items > 0 && !isListed && !hasList(rows)) rows.push(...deferredRows(deferredWords(deferred), width));
+  return rows;
+}
+
+/** An item of the Deferred list by its piece and number: what a pick names. */
+export const pickKey = (piece, n) => `${piece} ${n}`;
+
+const itemsIn = groups => groups.flatMap(group => group.items.map(item => ({ group, item })));
+/** How many pages the Deferred list has, five items to a page (UX-4). */
+export const deferredPages = groups => Math.max(1, Math.ceil(itemsIn(groups).length / LISTED));
+
+// One item (UX-2): the button of its first row, the rest of its words, none cut, and its kind where it fits.
+function pickRows(piece, { n, what, kind }, isPicked, width) {
+  const lead = `[${isPicked ? 'x' : ' '}] ${n} `;
+  const indent = ' '.repeat(cellWidth(lead));
+  const [first = '', ...rest] = wrapWhole(plainText(what), width - indent.length);
+  const rows = [[{ text: `${lead}${first}`, button: 'Pick', at: pickKey(piece, n) }], ...rest.map(text => [run(`${indent}${text}`)])];
+  if (kind === null) return rows;
+  const last = rows[rows.length - 1];
+  if (runsWidth(last) + cellWidth(`${SEPARATOR}${kind}`) <= width) last.push(dim(`${SEPARATOR}${kind}`));
+  else rows.push([dim(`${indent}${kind}`)]);
+  return rows;
+}
+
+/**
+ * The Deferred list in the place of the plan (D14, DF10, DF11), five items to
+ * a page under their plans. `picks` are pickKey's, kept from page to page;
+ * `said`: why a press did nothing.
+ */
+export function deferredCard({ groups, page, picks, said = null }, width) {
+  const all = itemsIn(groups);
+  const pages = deferredPages(groups);
+  const from = (page % pages) * LISTED;
+  const shown = all.slice(from, from + LISTED);
+  const rows = [];
+  if (all.length === 0) rows.push([dim('Nothing deferred.')]);
+  else rows.push([run(deferredWords({ items: all.length, plans: groups.length }), { bold: true }), ...(from === 0 ? [] : [dim(` · ${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''}`)])]);
+  shown.forEach(({ group, item }, index) => {
+    if (index === 0 || shown[index - 1].group !== group) {
+      const tail = group.isKept ? `${SEPARATOR}on its kept branch` : '';
+      rows.push([run(cutText(plainText(group.title), Math.max(TITLE_LEAST, width - cellWidth(tail))), loud('blue')), dim(tail)]);
+    }
+    rows.push(...pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width));
+  });
+  const keys = buttonRows([...(all.length > 0 ? ['Plan them'] : []), 'Close list', ...(pages > 1 ? ['More'] : [])], width);
+  if (picks.length > 0) {
+    const count = `${picks.length} picked`;
+    const last = keys[keys.length - 1];
+    if (runsWidth(last) + 3 + cellWidth(count) <= width) last.push(dim(`   ${count}`));
+    else keys.push([dim(count)]);
+  }
+  rows.push(...keys, ...(said === null ? [] : saidRows('× ', loud('red'), said, width)));
+  return card('plans', [run('deferred', loud('blue'))], rows, width);
 }
 
 // Repo in a linked worktree: its name and Leave (WT3), a refusal under them.
@@ -1100,13 +1264,14 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
 
 /** What is still to build and the sessions it takes: "Phases 3-4, then Verify · 2 sessions". */
 export function leftWords(plan) {
-  const left = (plan.phases ?? []).filter(phase => !phase.done).map(phase => phase.n);
+  const settled = settledPhases(plan.phases);
+  const left = (plan.phases ?? []).filter(phase => !settled.includes(phase)).map(phase => phase.n);
   const phases = left.length > 0 ? `${phaseWords(left)}, then Verify` : plan.phases?.length > 0 ? 'Verify' : '';
   return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
 }
 
 const START_WORDS = [
-  'It builds phase by phase, hands off to fresh sessions, then verifies. It never pushes or merges.',
+  "It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges: after the report the branch lands as the plan's line says.",
   'Where a choice is yours it takes the recommended option and goes on; the report lists each one and what it affected.',
   'Your uncommitted changes are left alone.',
 ];
@@ -1121,6 +1286,7 @@ function freshWords({ kind, why }) {
   if (kind === 'note') return "The last session's handoff note lacks something. A fresh one works from what it says, the commits and the changes.";
   if (kind === 'progress' && why === 'cuts') return 'That phase filled three sessions. A fresh one goes on inside it from the note.';
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
+  if (kind === 'stuck') return 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }

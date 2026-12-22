@@ -96,7 +96,14 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
   assert.equal(closeOf('Close the door: merge.'), null);
   assert.equal(closeOf(`Close ${path}: merge it later.`), null);
   assert.equal(closeOf(`Please Close ${path}: merge.`), null);
-  assert.equal(closeOf(`Close ${path}: merge.\nAnd more.`), null);
+  // A Close goes by its first line (plan 2026-12-22-0422-runs-to-the-end, D8): the cockpit's own after a run says more below it.
+  assert.deepEqual(closeOf(`Close ${path}: merge.\nAnd more.`), { plan: path, landing: 'merge' });
+  assert.equal(closeOf(`And more.\nClose ${path}: merge.`), null, 'only its first line');
+  for (const landing of ['merge', 'pr']) {
+    const text = landingPrompt(path, landing, true);
+    assert.deepEqual(closeOf(text), { plan: path, landing });
+    assert.equal(text, `${landingPrompt(path, landing)}\nThe cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.`);
+  }
   assert.equal(closeOf(''), null);
   assert.equal(closeOf(undefined), null);
 });

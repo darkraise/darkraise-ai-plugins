@@ -99,6 +99,23 @@ test('D4: every row of the table, the first that fits', () => {
   for (const [name, over, want] of cases) assert.deepEqual(decide(run(), seen(over)), want, name);
 });
 
+// Plan 2026-12-22-0422-runs-to-the-end, D2: with phases left and none that can be built, a hand-off stops the run.
+test('decide: a run stops when no phase left can be built, and says what they need', () => {
+  const stuck = 'phases 5 and 6 need item 1';
+  const want = { act: 'stop', kind: 'stuck', reason: stuck };
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck })), want);
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck, phasesDone: 0, head: 'aaa' })), want, 'the better reason of the two, with nothing new built');
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck, lacks: { words: 'its Next step', isSoft: false } })), want, 'whatever its note lacks');
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck: null })), { act: 'relay' });
+  assert.deepEqual(decide(run(), seen({ stuck })), { act: 'nudge' }, 'not before the session has handed off');
+  assert.deepEqual(decide(run(), seen({ stuck, hasReport: true, answer: READY })), { act: 'finish' });
+  const stopped = advance(run(), want, NOW);
+  assert.deepEqual([stopped.state, stopped.kind, stopWords(stopped, NOW)], ['stopped', 'stuck', stuck]);
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${stuck} · go on with /dforge:cockpit run`);
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true }, 'the session has handed off');
+  assert.doesNotMatch(freshPrompt(stopped, NOTE, true), /item 1/, "none of the plan's words");
+});
+
 test('D4: a full window is a limit only when the turn did not end in an answer', () => {
   const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
@@ -290,7 +307,7 @@ test('D12: how a stopped run goes on', () => {
 
 // Verify finding F10: a background run's first session read no skill file, and pushed its branch under bypassPermissions;
 // its Verify session wrote no report. The rules that prevent that travel in every fresh prompt, on its first row.
-const RUN_RULES = 'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.';
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.';
 
 test('Verify F10: every fresh prompt carries the run\'s own rules on its first row: no push, no merge out, Verify\'s report', () => {
   const stopped = run({ state: 'stopped', kind: 'session', reason: 'x', head: 'abc1234', ownerFiles: ['src/a.ts'] });
@@ -317,6 +334,22 @@ test('D5, D13: the prompts are fixed text with paths, and hold nothing the model
   assert.equal(RETRY, 'Continue.');
 });
 
+// Plan 2026-12-22-0422-runs-to-the-end, D7: each session hears which approved steps are left, whole.
+test("D7: the first prompt names the approved steps not used up, and that every other one is deferred", () => {
+  const line = (n, over) => ({ n, command: null, tool: null, words: [], times: 1, limit: 'at most 1 file', answer: 'approved', left: 1, ...over });
+  const rows = approvals => freshPrompt(run({ ownerFiles: ['src/a.ts'] }), NOTE, false, approvals).split('\n');
+  assert.equal(
+    rows([line(1, { command: 'rm -rf out', left: null, times: null }), line(3, { command: 'npm run drop -- `old`', times: 3, left: 2 }), line(4, { tool: 'mcp__img__make', words: ['cat', 'dog'] })])[1],
+    'Approved in the plan\'s Approvals and not used up: line 1, `rm -rf out`, as often as needed; line 3, `` npm run drop -- `old` ``, 2 more times; line 4, the tool `mcp__img__make` with `cat` and `dog`, once. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated.',
+  );
+  assert.equal(rows([])[1], "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated.");
+  assert.match(rows([])[2], /^These files have uncommitted changes of the owner's/);
+  assert.equal(rows(null).length, 2, 'nothing said where the approvals are not known');
+  assert.equal(rows(undefined).length, 2);
+  const long = `node drop.mjs ${'x'.repeat(900)}`;
+  assert.ok(rows([line(1, { command: long })])[1].includes(`\`${long}\``), 'a command is never cut');
+});
+
 test('D13: past 100 files the prompt names their folders', () => {
   const files = Array.from({ length: 130 }, (_, i) => `src/part${i % 4}/f${i}.ts`);
   const line = freshPrompt(run({ ownerFiles: files }), null).split('\n')[1];
@@ -340,6 +373,13 @@ test('plannedSessions: those left from the current phase on, Verify included', (
   assert.equal(plannedSessions({ ...parsePlan(D1.replace(/ \(done\)/g, '')), sessions: [] }), 5);
   assert.equal(plannedSessions({ ...plan, phases: null, sessions: [] }), 2, 'no phases either: a build and a Verify');
   assert.equal(plannedSessions({ ...plan, phases: [], sessions: [] }), 2);
+});
+
+test('plannedSessions: a phase left out for an item takes no session', () => {
+  const out = D1.replace(/(### Phase 4: [^\n]+)/, '$1 (deferred 1)');
+  assert.equal(plannedSessions({ ...parsePlan(D1), sessions: [] }), 3);
+  assert.equal(plannedSessions({ ...parsePlan(out), sessions: [] }), 2, 'phase 3, then Verify');
+  assert.equal(plannedSessions(parsePlan(out.replace(/(### Phase 3: [^\n]+)/, '$1 (done)'))), 1, 'all built or left out: Verify');
 });
 
 test('D10: plannedSessions reads a Sessions table', () => {
@@ -756,7 +796,7 @@ const SAY_REST = "dforge: nothing starts in this session. Unless a part this pla
 test('background: Where and run <plan> — a main checkout\'s Where offers Background in its words, or goes back with them', () => {
   assert.equal(
     BACKGROUND_WHY,
-    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
+    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
   );
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['Background (Recommended)', 'This checkout', 'New worktree']), FACTS), null, 'the order is the model\'s, from §5');
