@@ -1,10 +1,14 @@
 # <Title>
 
-**Asked:** 1. <item, in the owner's words> 2. <item> …
 **Panel:** -
 **Approved:** -
 **Closed:** -
 **Lands by:** -
+
+## Asked
+
+1. <item, in the owner's words, under the number its design gives it>
+2. <item>
 
 ## What reading the code found
 

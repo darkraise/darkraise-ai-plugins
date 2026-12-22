@@ -4,12 +4,6 @@ A design whose asks take more than one plan has a roadmap, and each of its parts
 a plan of its own, in a folder of its own
 ([work-folder.md](../using-dforge/work-folder.md)).
 
-## When a part is its own plan
-
-A part is its own plan when it lands and is useful alone, or when later parts need
-what it teaches; size alone is no reason. A part that needs what an earlier one
-teaches is planned once that one is built.
-
 ## The roadmap
 
 In `design.md`, under `## Roadmap`, one row a part:
@@ -26,11 +20,13 @@ or build, get a `Depends on`.
 A part is planned only in the main checkout, never in a worktree: planning there
 writes the roadmap, the part's Folder and the design's `**Status:**`. A part's plan
 opens with `**Design:** <the design's path relative to the main checkout> · part
-<n> of <m>`. No session in a worktree writes to the main checkout: a Verify there
-gives the next part as `cd '<the main checkout>'; claude 'Plan <the design's path>
-part <n> with dforge:planning.'`, on another host the folder and the prompt.
+<n> of <m>`. No session in a worktree writes to the main
+checkout: a Verify there gives the next part as `cd '<the main checkout>'; claude
+'Plan <the design's path> part <n> with dforge:planning.'`, on another host the folder
+and the prompt.
 
-A part starts only once every part it `Depends on` has its report, whatever the
+A part that needs what an earlier one teaches is planned once that one is built. A
+part starts only once every part it `Depends on` has its report, whatever the
 dependency is for. Its report is its `verify.md` in its live folder: the worktree
 its main-checkout copy names in `**Worktree:**` while it has one, else the main
 checkout.
