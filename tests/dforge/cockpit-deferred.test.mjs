@@ -98,7 +98,7 @@ test('deferred.md: an item a heading, its lines in any of the ways a hand writes
   assert.deepEqual([three.kind, three.dropped, three.affects], ['only yours', 'the store is gone', null]);
   assert.equal(parseItems('# Deferred\n\nNone.\n').length, 0);
   assert.equal(parseItems(item(4, { kind: 'whatever' }))[0].kind, null, 'a kind that is none of the six');
-  for (const kind of ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done']) assert.equal(parseItems(item(1, { kind }))[0].kind, kind);
+  for (const kind of ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later']) assert.equal(parseItems(item(1, { kind }))[0].kind, kind);
   assert.equal(parseItems(`\`\`\`\n${item(1)}\`\`\`\n${item(2)}`).length, 1, 'a fenced example is none');
 });
 
