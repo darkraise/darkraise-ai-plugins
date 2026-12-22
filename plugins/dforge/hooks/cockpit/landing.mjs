@@ -126,7 +126,8 @@ const isAmong = (one, others) => others.some(other => isSame(one, other));
  * a session of the owner's own and never in a run's (D7). The uses made and
  * how the landing went stay. `was`: the text before the write that is heard,
  * null when it is not known. Only what that write changed is the owner's: a
- * line that a run had changed before it keeps the answer they gave.
+ * line that a run had changed before it keeps the answer they gave, and with
+ * no text from before every line does.
  */
 export function answersTaken(before, text, { root, piece, path, title }, was = null) {
   const kept = before?.approvals ?? [];
@@ -135,7 +136,8 @@ export function answersTaken(before, text, { root, piece, path, title }, was = n
   const { landsBy } = parsePlan(text);
   const taken = now.map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
   const facts = { ...before, root, piece, path, title };
-  if (before === null || was === null) return { ...facts, landsBy, approvals: taken };
+  if (before === null) return { ...facts, landsBy, approvals: taken };
+  if (was === null) return { ...facts, landsBy: before.landsBy, approvals: kept };
   const old = stepsOf(was);
   const changed = new Set([...now.filter(one => !isAmong(one, old)), ...old.filter(one => !isAmong(one, now))].map(keyOf));
   const isChanged = one => changed.has(keyOf(one));
@@ -252,26 +254,30 @@ function askWhy(plan, report, items, isLanding) {
 const SAID = 80;
 const quoted = name => `the gate "${name}"`;
 
-// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here. `isLanding`: also what cannot be read of them, on either side.
-function gateWhy(plan, report, isLanding) {
+// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here.
+function gateWhy(plan, report) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
   const failed = rows.find(row => row.result === 'fail');
   if (failed !== undefined) return `${quoted(failed.name)} failed`;
   if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
-  const [unread] = plan.gatesUnread ?? [];
-  if (isLanding && unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
-  const loose = rows.find(row => row.said !== undefined);
-  if (isLanding && loose !== undefined) return `the result of ${quoted(loose.name)} is not "pass" alone`;
   const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
   return left === undefined ? null : `${quoted(left.name)} was left to CI, and the plan does not leave it there`;
+}
+
+// What cannot be read of the gates, on either side: nothing lands by itself with it, and the owner who has looked may still press.
+function gateDoubt(plan, report) {
+  const [unread] = plan.gatesUnread ?? [];
+  if (unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
+  const loose = report.gateRows.find(row => row.said !== undefined);
+  return loose === undefined ? null : `the result of ${quoted(loose.name)} is not "pass" alone`;
 }
 
 /**
  * What the end of a report does with the plan's branch (D8, D10): 'land' as its
  * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
- * and nothing lands; 'kept' when an ask is not done; 'open' when a gate is not
- * passed. `why` says what kept it. Null for no report, or one that cannot be
+ * and nothing lands; 'kept' when an ask is not done, or a gate cannot be read;
+ * 'open' when a gate is not passed. `why` says what kept it. Null for no report, or one that cannot be
  * read: it ends nothing.
  */
 export function outcomeOf(plan, report, items) {
@@ -279,10 +285,12 @@ export function outcomeOf(plan, report, items) {
   const by = plan.landsBy;
   const isLanding = by === 'merge' || by === 'pull request';
   const end = (kind, why = null, isOnCi = false) => ({ kind, by, isOnCi, why });
-  const gate = gateWhy(plan, report, isLanding);
+  const gate = gateWhy(plan, report);
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);
+  const doubt = isLanding ? gateDoubt(plan, report) : null;
+  if (doubt !== null) return end('kept', doubt);
   const onCi = report.gateRows.find(row => row.result === 'ci');
   if (onCi === undefined) return end(isLanding ? 'land' : 'closed');
   if (by === 'pull request') return end('land', null, true);
