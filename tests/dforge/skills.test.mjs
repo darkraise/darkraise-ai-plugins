@@ -517,7 +517,7 @@ test('asked 2: one design, several plans', () => {
     'opens the `verify.md` of every part and looks up each ask of the design there', '`done — <date>` only when each has a row "done and checked", else `done but for asks 5, 8`',
     '| Part | Asks | Areas it changes | Depends on | Folder |', 'No state column', '`**Closed:**` is no sign that it landed', 'the same editor, port or build',
     'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>; the last to land takes dforge:planning's parts.md`",
-    "No session in a worktree writes to the main checkout",
+    "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
     'has its report, whatever the dependency is for',
     'decided when its branch is made, never at planning', '`**Stacked on:** dforge/<piece>; lands after it, into the default branch; its Verify takes dforge:planning\'s parts.md first`',
     "merges the parent's branch, never the default branch", 'rebase --onto <default>', 'Never after a merge of the default branch',
