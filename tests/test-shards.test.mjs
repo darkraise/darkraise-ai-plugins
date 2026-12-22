@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -265,9 +265,10 @@ test('jobs run with the guard isolated from the host', () => {
   assert.equal(sched.guardIsolation({ WORKFLOW_GUARD_CLAUDE_DIR: '/set' }, '/empty').WORKFLOW_GUARD_CLAUDE_DIR, '/set');
 });
 
-test('the Windows slice names dforge\'s text tests, and each suite in it exists', async () => {
+test('the Windows slice names the workflow guard\'s tests and every node suite of dforge, and each suite in it exists', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
-  assert.deepEqual(windowsSlice, ['tests/dforge/skills.test.mjs']);
+  const dforge = readdirSync(join(root, 'tests/dforge')).filter(name => name.endsWith('.test.mjs')).map(name => `tests/dforge/${name}`);
+  assert.deepEqual([...windowsSlice].sort(), [...dforge, 'tests/workflow-guard.test.mjs'].sort());
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 

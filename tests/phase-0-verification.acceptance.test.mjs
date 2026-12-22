@@ -414,8 +414,9 @@ test('A20: A29 of dagents-split fails when a tests/dagents suite runs a root scr
 });
 
 // --- the Windows slice (A18, A28) ---
-// dforge 6's text checks; dagents has Windows jobs of its own.
-const SLICE = ['tests/dforge/skills.test.mjs'];
+// dforge's node suites and the workflow guard's; dagents' own suites run on
+// Windows in a full run alone.
+const SLICE = [...readdirSync(join(ROOT, 'tests/dforge')).filter(name => name.endsWith('.test.mjs')).map(name => `tests/dforge/${name}`), 'tests/workflow-guard.test.mjs'];
 const listed = (cwd, ...args) => {
   const result = spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd, encoding: 'utf8', timeout: 60000, env: cleanEnv() });
   assert.equal(result.status, 0, result.stderr);

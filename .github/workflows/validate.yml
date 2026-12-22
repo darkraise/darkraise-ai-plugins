@@ -377,7 +377,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
+      # Not for the slice: its suites call neither jq nor rg.
       - name: Install shell prerequisites
+        if: needs.scope.outputs.scope == 'full'
         timeout-minutes: 3
         shell: pwsh
         run: choco install jq ripgrep --yes --no-progress
@@ -385,6 +387,7 @@ jobs:
       # 46 ms a call against 17 ms (run 46580830010), and the suites call jq
       # tens of thousands of times.
       - name: Put the real jq before its shim
+        if: needs.scope.outputs.scope == 'full'
         shell: pwsh
         run: |
           $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
