@@ -54,7 +54,8 @@ each, read the lines it cites and try to refute it. Reply one line per finding, 
   older than this work. It is told in the report, not fixed.
 
 Of a fix's diff say for each finding `gone` or `still there`; of an item of
-`deferred.md`, whether its kind holds.
+`deferred.md`, whether its kind holds: `your check` only when nothing is left to build
+or to run here.
 
 ## The pictures
 
