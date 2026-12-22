@@ -8,7 +8,7 @@
 - [ ] `node scripts/test-all.mjs`
 - [ ] `node scripts/test-all.mjs --plugin dagents` (when dagents, `scripts/` or `tests/` changed)
 - [ ] `claude plugin validate` on the marketplace and each changed Claude plugin
-- [ ] `claude plugin test plugins/<plugin>` for each changed plugin among dagents and dflow
+- [ ] `claude plugin test plugins/<plugin>` for each changed plugin among dagents and dforge
 
 ## Checklist
 

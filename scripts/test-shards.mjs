@@ -1,9 +1,8 @@
 // A Windows push runs only these suites: each has had a portability fault on
 // Windows while Linux passed (see CONTRIBUTING.md).
 export const windowsSlice = [
-  // dflow's node suites (one job, named by its first file) and dforge's text
-  // tests: what a push checks on Windows. dagents runs its own Windows jobs.
-  'tests/dflow/board.test.mjs',
+  // dforge's text tests: what a push checks on Windows. dagents runs its own
+  // Windows jobs.
   'tests/dforge/skills.test.mjs',
 ];
 
@@ -41,7 +40,6 @@ export const windowsSeconds = {
   'tests/guard-isolation.test.mjs': 620,
   'tests/harness-review-leftovers.acceptance.test.mjs': 400,
   'tests/node-hooks.acceptance.test.mjs': 385,
-  'tests/dflow/board.test.mjs': 240,
   'tests/dagents/agy-gate.test.sh': 55,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 110,
   'tests/dagents/antigravity-executor-lane.acceptance.test.sh': 210,

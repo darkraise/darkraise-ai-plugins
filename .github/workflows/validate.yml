@@ -132,12 +132,6 @@ jobs:
             timeout 30s "$CLAUDE" plugin validate "plugins/$plugin"
           done
 
-      - name: Validate and test dflow
-        timeout-minutes: 3
-        run: |
-          timeout 60s "$CLAUDE" plugin validate plugins/dflow
-          timeout 90s "$CLAUDE" plugin test plugins/dflow
-
       # dforge 6 is skills and agents plus the cockpit mod: validate it and
       # test the mod; its text and parser tests run with the other node suites.
       # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for 414 tests on 2026-12-17).

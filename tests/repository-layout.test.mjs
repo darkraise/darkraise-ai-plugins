@@ -7,9 +7,10 @@ import test from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const json = path => JSON.parse(readFileSync(resolve(root, path), 'utf8'));
-test('Claude offers five maintained plugins', () => {
-  assert.deepEqual(json('.claude-plugin/marketplace.json').plugins.map(p => p.name).sort(),
-    ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge']);
+test('Claude offers four maintained plugins, and learns that dflow is gone', () => {
+  const catalog = json('.claude-plugin/marketplace.json');
+  assert.deepEqual(catalog.plugins.map(p => p.name).sort(), ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dforge']);
+  assert.deepEqual(catalog.renames, { dflow: null });
 });
 test('Codex root discovery offers only supported plugins', () => {
   assert.ok(existsSync(resolve(root, '.agents/plugins/marketplace.json')), 'dedicated Codex catalog is required');
@@ -82,6 +83,21 @@ test('renames says what became of a name that left the catalog: gone, or a plugi
   assert.deepEqual(found({ gone: null, old: 'dforge', older: 'old' }), []);
   assert.deepEqual(found({ dforge: null }), ['claude: renames lists dforge, which is in the catalog']);
   assert.deepEqual(found({ old: 'no-such-plugin' }), ['claude: renames old to no-such-plugin, which is neither in the catalog nor renamed itself']);
+});
+
+test('a Claude-only plugin is in no Codex catalog and has no Codex manifest', async t => {
+  const { validateRepository } = await import('../scripts/validate-repository.mjs');
+  const dir = mkdtempSync(resolve(tmpdir(), 'dr-catalog-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
+    cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
+  }
+  const errors = () => validateRepository(dir, { claudeOnly: ['darkraise-ui'] });
+  assert.deepEqual(errors(), ['codex: incorrect catalog membership', 'darkraise-ui: Claude-only plugin has a Codex manifest']);
+  const codex = json('.agents/plugins/marketplace.json');
+  writeFileSync(resolve(dir, '.agents/plugins/marketplace.json'), JSON.stringify({ ...codex, plugins: codex.plugins.filter(p => p.name !== 'darkraise-ui') }));
+  rmSync(resolve(dir, 'plugins/darkraise-ui/.codex-plugin'), { recursive: true });
+  assert.deepEqual(errors(), []);
 });
 
 for (const plugin of ['dagents']) {
@@ -256,7 +272,7 @@ test('a namespaced plugin resolves references within its own tree', async t => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
   writeFileSync(resolve(dir, 'plugins/dagents/reference/stray.md'), 'see dagents:no-such-skill and dagents:brainstorming\n');
-  const names = ['darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge', 'dagents'];
+  const names = ['darkraise-ui', 'darkraise-win32ui', 'dforge', 'dagents'];
   const errors = validateRepository(dir, { names });
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:1: unresolved dagents reference no-such-skill'), errors.join('\n'));
   assert.ok(!errors.some(e => e.includes('dagents reference brainstorming')), errors.join('\n'));
@@ -296,17 +312,6 @@ test('dagents spells dforge only where it must, and names only its 1.x version',
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:1: dforge name in dagents'), errors.join('\n'));
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:2: dagents version other than 1.x'), errors.join('\n'));
   assert.ok(!errors.some(e => e.startsWith('plugins/dagents/reference/stray.md:3')), errors.join('\n'));
-});
-
-test('the two workflow-guard copies are byte-identical', async t => {
-  const { validateRepository } = await import('../scripts/validate-repository.mjs');
-  const copies = ['dagents', 'dflow'].map(p => readFileSync(resolve(root, `plugins/${p}/scripts/workflow-guard.mjs`), 'utf8'));
-  assert.ok(copies.every(c => c === copies[0]));
-  const dir = mkdtempSync(resolve(tmpdir(), 'guard-copy-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
-  writeFileSync(resolve(dir, 'plugins/dflow/scripts/workflow-guard.mjs'), copies[0] + '\n// drift\n');
-  assert.ok(validateRepository(dir).includes('plugins/dflow/scripts/workflow-guard.mjs: differs from plugins/dagents/scripts/workflow-guard.mjs'));
 });
 
 // A18 (2026-11-20 parallel-session handoff spec): handoffs are keyed files, and

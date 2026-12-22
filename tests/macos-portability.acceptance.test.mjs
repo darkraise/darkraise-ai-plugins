@@ -40,7 +40,7 @@ function lintFixture(t, files) {
   return { status: run.status, hits, out: run.stdout, err: run.stderr };
 }
 const script = (...lines) => ['#!/usr/bin/env bash', ...lines, ''].join('\n');
-const PLUGINS = ['dagents', 'dflow'];
+const PLUGINS = ['dagents', 'dforge'];
 
 test('A14: lint-portability reports each GNU-only sed, grep and timeout form in a shipped script', t => {
   const cases = [

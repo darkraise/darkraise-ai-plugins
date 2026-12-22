@@ -11,21 +11,21 @@ Everyone taking part is expected to follow the
 
 | Path | Contents |
 | --- | --- |
-| `.claude-plugin/marketplace.json` | The Claude Code catalog: `dforge`, `dagents`, `dflow`, `darkraise-ui`, `darkraise-win32ui`. |
+| `.claude-plugin/marketplace.json` | The Claude Code catalog: `dforge`, `dagents`, `darkraise-ui`, `darkraise-win32ui`. |
 | `.agents/plugins/marketplace.json` | The Codex catalog: `dforge`, `dagents` and the two UI plugins. Codex discovers it from the repository root. |
 | `plugins/<name>/` | One plugin as it installs: its manifests, skills, hooks and scripts, plus a mod's `*.test.ts` files and the fixtures they import, which `claude plugin test` finds only inside the plugin. |
 | `scripts/` | Repository validation and the full test runner. |
 | `tests/` | Repository-level tests (catalog layout, shards, UI discovery), and in `tests/<name>/` each plugin's shell and Node suites, kept out of the installed plugin. |
-| `docs/` | The marketplace and dflow design records, the migration guide and the README images. Maintainers' dforge and dflow working records stay local and are ignored. |
+| `docs/` | The marketplace's design record, the migration guide and the README images. Maintainers' dforge working records stay local and are ignored. |
 
 ## Conventions
 
 - The marketplace ID is `darkraise`. A plugin's directory name, its catalog
   entries and its client manifest names must agree.
 - Keep the Claude (`.claude-plugin/plugin.json`) and Codex
-  (`.codex-plugin/plugin.json`) manifest versions equal. `dflow` is Claude Code
-  only and has no Codex manifest; add a Codex manifest only for a plugin Codex
-  supports.
+  (`.codex-plugin/plugin.json`) manifest versions equal. Add a Codex manifest
+  only for a plugin Codex supports; list any other in `CLAUDE_ONLY` in
+  `scripts/validate-repository.mjs`.
 - Preserve existing `DCC_*` environment variables and the statusline's user
   storage paths.
 - Do not enroll unrelated plugin directories in a catalog.
@@ -55,7 +55,7 @@ node scripts/test-all.mjs --plugin dagents
 claude plugin validate .
 claude plugin validate plugins/<plugin>
 claude plugin test plugins/dagents
-claude plugin test plugins/dflow
+claude plugin test plugins/dforge
 ```
 
 `node scripts/test-all.mjs` runs the full maintained suite except dagents',

@@ -236,9 +236,7 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plu
   [process.execPath, ['--test', 'tests/harness-review-leftovers.acceptance.test.mjs'], 900],
   // Its A7 suite reruns and A10's 60 s overruns outlast the root group's bound.
   [process.execPath, ['--test', 'tests/node-hooks.acceptance.test.mjs'], 1800],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
   ...pluginNodeJobs('dforge'),
-  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
   ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 120]] : []),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);

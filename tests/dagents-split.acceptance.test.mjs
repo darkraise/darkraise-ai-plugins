@@ -1,20 +1,21 @@
-// Regression tests for running dagents and dflow beside the other workflow
-// plugins: the workflow guard CLI, the hooks' stand-down, dagents' suite limits
-// and the CI path filter, run through the repository scripts and the shipped
-// files. dforge 6 ships no guard and no hooks, but the guard still counts an
-// enabled dforge as a sibling, so dforge stays in the settings these tests write.
+// Regression tests for running dagents beside the other workflow plugins: the
+// workflow guard CLI, the hooks' stand-down, dagents' suite limits and the CI
+// path filter, run through the repository scripts and the shipped files. Only
+// dagents ships the guard, but the guard counts an enabled dforge as a sibling,
+// and an installed copy of dflow, which has left the marketplace, so both stay
+// in the settings these tests write.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SIBLINGS = ['dforge', 'dagents', 'dflow'];
-// The siblings that ship the guard and a SessionStart hook.
-const GUARDED = ['dagents', 'dflow'];
+// The sibling that ships the guard and a SessionStart hook.
+const GUARDED = ['dagents'];
 const GUARD = name => join(ROOT, 'plugins', name, 'scripts/workflow-guard.mjs');
 
 function cleanEnv(extra = {}) {
@@ -232,30 +233,6 @@ test('A24: dagents\' Codex entry skill names the guard itself and its reference 
   }
 });
 
-// A16
-test('A16: the two guard copies are byte-identical, and validate-repository fails when one differs', t => {
-  const bytes = GUARDED.map(name => readFileSync(GUARD(name)));
-  assert.ok(bytes[0].equals(bytes[1]), 'copies differ');
-  const dir = scratch(t);
-  const copy = join(dir, 'repo');
-  mkdirSync(copy);
-  for (const path of execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', timeout: 120000 }).split('\0').filter(Boolean)) {
-    mkdirSync(dirname(join(copy, path)), { recursive: true });
-    copyFileSync(join(ROOT, path), join(copy, path));
-  }
-  const clean = run(process.execPath, [join(copy, 'scripts/validate-repository.mjs'), copy], { cwd: copy, timeout: 90000 });
-  assert.equal(clean.status, 0, clean.stderr);
-  for (const name of GUARDED) {
-    const file = join(copy, 'plugins', name, 'scripts/workflow-guard.mjs');
-    const original = readFileSync(file);
-    writeFileSync(file, Buffer.concat([original, Buffer.from('\n// drift\n')]));
-    const drift = run(process.execPath, [join(copy, 'scripts/validate-repository.mjs'), copy], { cwd: copy, timeout: 90000 });
-    assert.notEqual(drift.status, 0, `${name}'s copy differs and validation still passes`);
-    assert.match(drift.stderr, /workflow-guard/);
-    writeFileSync(file, original);
-  }
-});
-
 // A22
 test('A22: each dagents suite has its own limit, parts and weight, keyed by repository path', async () => {
   const shards = await import(pathToFileURL(join(ROOT, 'scripts/test-shards.mjs')).href);
@@ -358,7 +335,7 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
     return value;
   };
   const ROOT_SCRIPTS = ['test-all', 'test-shards', 'validate-repository', 'lint-portability', 'dagents-rename'].map(name => `scripts/${name}.mjs`);
-  for (const file of ['plugins/dflow/x.md', 'plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md', 'README.md2', 'tests/dforge/x.test.sh', 'tests/dflow/x.test.mjs', 'tests/x.test.mjs', 'scripts/release.mjs']) {
+  for (const file of ['plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md', 'README.md2', 'tests/dforge/x.test.sh', 'tests/dforge/x.test.mjs', 'tests/x.test.mjs', 'scripts/release.mjs']) {
     assert.equal(decide(file), 'false', `${file} starts a dagents job`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request) starts a dagents job`);
   }
@@ -392,7 +369,7 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });
 
-// A11 and A27: dagents' and dflow's hooks under a conflict, dforge a sibling
+// A11 and A27: dagents' hooks under a conflict, dforge and dflow the siblings
 const hooksOf = name => json(`plugins/${name}/hooks/hooks.json`).hooks;
 const commandsOf = (name, event) => (hooksOf(name)[event] ?? []).flatMap(group => group.hooks.map(hook => hook.command));
 function hookWorld(t) {
@@ -417,8 +394,8 @@ function hookWorld(t) {
   };
   return { ...w, datas, fire, files };
 }
-const COMBOS = [['dforge', 'dagents'], ['dagents', 'dflow'], ['dforge', 'dflow'], ['dforge', 'dagents', 'dflow']];
-test('A11: dagents\' and dflow\'s SessionStart name every active plugin with the local command first, then stay quiet', t => {
+const COMBOS = [['dforge', 'dagents'], ['dagents', 'dflow'], ['dforge', 'dagents', 'dflow']];
+test('A11: dagents\' SessionStart names every active plugin with the local command first, then stays quiet', t => {
   for (const active of COMBOS) {
     const w = hookWorld(t);
     w.install(w.user(...SIBLINGS));
@@ -518,12 +495,12 @@ test('A17: a session with exactly one workflow plugin active gets no guard outpu
       assert.deepEqual(Object.keys(w.files(w.datas[self])), [], `${self} wrote a marker with only ${only} active`);
     }
     const out = w.fire(only, 'SessionStart', { source: 'startup' });
-    if (only !== 'dflow') assert.match(JSON.parse(out.stdout).hookSpecificOutput?.additionalContext ?? '', new RegExp(`using-${only}`), `${only} still injects its entry skill`);
+    assert.match(JSON.parse(out.stdout).hookSpecificOutput?.additionalContext ?? '', new RegExp(`using-${only}`), `${only} still injects its entry skill`);
   }
 });
 
 // A25
-test('A25: with an exported host config enabling the siblings, the hook suites of dagents and dflow still pass', t => {
+test('A25: with an exported host config enabling the siblings, dagents\' hook suite still passes', t => {
   const dir = scratch(t);
   const claude = join(dir, 'claude'); const project = join(dir, 'project');
   mkdirSync(join(claude, 'plugins'), { recursive: true });
@@ -533,12 +510,6 @@ test('A25: with an exported host config enabling the siblings, the hook suites o
   writeFileSync(join(project, '.claude/settings.json'), JSON.stringify({ enabledPlugins: everyone }));
   writeFileSync(join(claude, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: Object.fromEntries(SIBLINGS.map(name => [`${name}@darkraise`, [{ scope: 'user', installPath: '/x', version: '1' }]])) }));
   const env = cleanEnv({ CLAUDE_CONFIG_DIR: claude, CLAUDE_PROJECT_DIR: project });
-  const suites = [
-    ['bash', ['tests/dagents/hook.test.sh']],
-    [process.execPath, ['--test', 'tests/dflow/hooks.test.mjs']],
-  ];
-  for (const [command, args] of suites) {
-    const result = run(command, args, { env, timeout: 600000 });
-    assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout.slice(-1500)}${result.stderr.slice(-500)}`);
-  }
+  const result = run('bash', ['tests/dagents/hook.test.sh'], { env, timeout: 600000 });
+  assert.equal(result.status, 0, `${result.stdout.slice(-1500)}${result.stderr.slice(-500)}`);
 });
