@@ -22,7 +22,7 @@ async function waited(w: World, work: Promise<unknown>): Promise<void> {
   let isOver = false
   const end = () => void (isOver = true)
   const ended = work.then(end, end)
-  for (let at = 0; at < PATIENCE && !isOver; at += 50) await w.clock.advance(50)
+  for (let at = 0; at < PATIENCE && !isOver; at += 500) await w.clock.advance(500)
   return ended
 }
 const startsSlowly = ($: any, w: World, input: Record<string, unknown> = START) => waited(w, sessionStart($, input))
