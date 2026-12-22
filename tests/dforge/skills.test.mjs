@@ -1617,6 +1617,14 @@ test('runs to the end: what is deferred, and what still stops a run (D2)', async
   assert.match(text, /When none is left, Verify is next, in a fresh session if this one built anything/);
   assert.match(flatText('skills/handoff/auto-run.md'), /After the last phase hand off; a session that finds none left runs dforge:verifying/);
   assert.match(text, /A phase without a `Needs:` needs every phase before it/);
+  // The cockpit takes that line for the stop it is, not for an ask that a Go on would settle.
+  const { decide } = await import('../../plugins/dforge/hooks/cockpit/run.mjs');
+  for (const flat of [stops, text]) assert.equal(decide({}, { reason: 'answer', stuck: words, limit: null, answer: `Built.\n\n${/`(Auto run stopped: phases[^`]+)`/.exec(flat)[1]}` }).kind, 'stuck');
+});
+
+test('runs to the end: Verify commits its report and the items, or the next plan finds them in the way (D4, D14)', () => {
+  const verify = deferredText().split('## At Verify')[1].split('## Planning the items')[0];
+  assert.match(verify, /Where Git tracks the folder, commit the report and the items on the branch, the last thing before your message/);
 });
 
 test('runs to the end: a destructive or paid step is a numbered line before the approval, and runs once as it stands there (D5)', async () => {
@@ -1629,6 +1637,12 @@ test('runs to the end: a destructive or paid step is a numbered line before the 
   const answers = [...template.split('## Approvals')[1].split('## Phases')[0].matchAll(/` (— (?:approved|rejected))`/g)].map(match => match[1]);
   assert.deepEqual(answers, ['— approved', '— rejected']);
   assert.deepEqual(answers.map(answer => approvalsOf(template.replace(/^(1\. `.*)$/m, `$1 ${answer}`))[0].answer), ['approved', 'rejected']);
+  // How often is read where the hint has it, and only there.
+  const hint = template.split('## Approvals')[1].split('\n1. ')[0];
+  const often = /`` (.*?) ``/.exec(hint)[1];
+  assert.equal(approvalsOf(`## Approvals\n\n1. ${often} the cache; at most 1 GB — approved\n`)[0].times, 2, often);
+  assert.match(hint, /before its colon/);
+  assert.match(template, /the tool `<its full name, as mcp__server__tool>` with/);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /- \*\*Approvals\.\*\* Each step of the build or of Verify that deletes, overwrites for good, pays or sends something out is a line of `## Approvals`/);
   assert.match(planning, /A plain yes takes every recommendation and approves every line but those they name/);
@@ -1637,7 +1651,7 @@ test('runs to the end: a destructive or paid step is a numbered line before the 
   const step = deferredText().split('## An approved step')[1].split('## At Verify')[0];
   for (const part of [/alone, exactly as its line has it/, /once unless its line says how often/, /cut off after it began counts as used/, /looks at what it did/, /Never run a refused step in another way/, /never write or change a line of the Approvals, nor `\*\*Lands by:\*\*`/]) assert.match(step, part);
   assert.match(flatText('skills/using-dforge/SKILL.md'), /\*\*Delete, overwrite for good, pay or send out only what is approved\.\*\*/);
-  assert.match(flatText('skills/handoff/reconcile.md'), /An approved step that had begun counts as used/);
+  assert.match(flatText('skills/handoff/reconcile.md'), /An approved step that had begun counts as used \(\[deferred\.md\]\(deferred\.md\)\): never repeat it, and say so in the Log, never on its line\./);
 });
 
 test('runs to the end: planning asks how the branch lands, and the plan has the answer in words the cockpit reads (D6)', async () => {
@@ -1649,6 +1663,11 @@ test('runs to the end: planning asks how the branch lands, and the plan has the 
   const options = [...decisions.matchAll(/^ {3}- `([^`]+)`: /gm)].map(match => match[1]);
   assert.deepEqual(options.map(option => parsePlan(`# a\n\n**Lands by:** ${option}\n`).landsBy), ['merge', 'pull request', 'keep']);
   assert.match(decisions, /How does the branch land after the report\?/);
+  // One word more is no answer, and a date has to begin the approval.
+  assert.match(decisions, /on `\*\*Lands by:\*\*` as that word alone/);
+  assert.equal(parsePlan(`# a\n\n**Lands by:** ${options[0]} (recommended)\n`).landsBy, null);
+  const approved = /`\*\*Approved:\*\*` begins with the date: `([^`]+)`/.exec(decisions)[1];
+  assert.equal(parsePlan(`# a\n\n**Approved:** ${approved}\n`).approved, approved.slice(0, 10));
   assert.match(decisions, /merged into the default branch on this machine, then deleted with `git branch -d`, which refuses when anything is unmerged; nothing is pushed\. Not offered when a gate runs on CI/);
   assert.match(decisions, /recommended when a gate runs on CI/);
   const four = flatText('skills/planning/SKILL.md').split('## 4. One approval')[1].split('## 5.')[0];
@@ -1671,6 +1690,10 @@ test('runs to the end: a phase says what it needs, and a gate has a name of its 
   assert.deepEqual(forms.map(form => needsIn(form).phases), [[1, 3], []]);
   assert.match(flatText('skills/planning/SKILL.md'), /\*\*Phases\.\*\* In build order\. Each names the phases it needs,/);
   assert.match(template, /the report has a row for each by this name/);
+  // Its own Gates read whole, and so does a project without CI.
+  const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  assert.equal(parsePlan(template).gatesUnread, undefined);
+  assert.deepEqual(parsePlan(`# a\n\n## Gates\n\n${/With no CI: `([^`]+)`/.exec(template)[1]}\n`).gates, []);
   assert.match(flatText('skills/verifying/report-template.md'), /one row for each gate of the plan, by its name there/);
   assert.match(flatText('skills/verifying/SKILL.md'), /The report has a row for each, by its name there/);
 });

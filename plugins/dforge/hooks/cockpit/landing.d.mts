@@ -18,7 +18,7 @@ export function landingText(record: Landing): string
 export function landingFrom(text: string): Landing | null
 /** `at` is counted from 0. */
 export function approvalsOf(text: string): (Approval & { at: number })[]
-export function answersTaken<T extends Landing>(before: T | null, text: string, facts: { root: string; piece: string; path: string; title: string }): T
+export function answersTaken<T extends Landing>(before: T | null, text: string, facts: { root: string; piece: string; path: string; title: string }, was?: string | null): T
 export function answersChanged(record: Landing | null, text: string): string | null
 export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]

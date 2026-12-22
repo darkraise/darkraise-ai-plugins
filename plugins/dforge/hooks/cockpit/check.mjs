@@ -3,7 +3,7 @@
 // problem with its line and the right form. Pure: the mod hands it the text.
 import { takesOf } from './deferred.mjs';
 import { approvalsOf } from './landing.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, gatesWithoutRow, hasGates, headingAt, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isToLand, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
 
@@ -80,6 +80,9 @@ function takesProblems(fields, known) {
   return [...unread, ...missing].map(said => ({ at: line.at, words: `"**Takes:**" names no item with "${said}": write "**Takes:** <the plan's folder name> 1, 3"` }));
 }
 
+// The lines of the Gates that name none: a gate there would never be asked for in the report (D8).
+const gatesProblems = rows => gatesUnreadIn(rows).map(({ at, said }) => ({ at, words: `"${said}" names no gate: write "- <name>: \`<command>\`", and a note under its gate with spaces before it` }));
+
 const ASK = 'ask the owner, never fill it in';
 
 // The answers an approved plan lacks, which are the owner's alone: how its branch lands, unless it is built on a branch of theirs, and each step of its Approvals (D15).
@@ -88,7 +91,7 @@ function ownerProblems(text, plan, fields) {
   const steps = approvalsOf(text).filter(one => one.answer === null).map(one => ({ at: one.at, isOwners: true, words: `line ${one.n} of the Approvals ends in neither "approved" nor "rejected": ${ASK}` }));
   if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return steps;
   const line = fields.get('Lands by');
-  return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line' : '"**Lands by:**" names no landing'}, which is merge, pull request or keep: ${ASK}` }, ...steps];
+  return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line, which is merge, pull request or keep' : '"**Lands by:**" is not merge, pull request or keep alone'}: ${ASK}` }, ...steps];
 }
 
 function planProblems(text, { known, isOwnerHere }) {
@@ -96,7 +99,7 @@ function planProblems(text, { known, isOwnerHere }) {
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
 }
 
 function designProblems(text) {
@@ -121,6 +124,8 @@ function verifyProblems(text, plan) {
   return [
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
+    // Only a plan that lands is held to it.
+    ...(plan === null || !isToLand(plan) ? [] : report.gateRows.filter(row => row.said !== undefined)).map(({ name, said }) => ({ at: gatesAt, words: `"${said}" for the gate "${name}": write "pass" or "pass, known failures only" alone, the rest beside its command` })),
     ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
   ];
 }

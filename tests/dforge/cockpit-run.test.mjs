@@ -116,6 +116,18 @@ test('decide: a run stops when no phase left can be built, and says what they ne
   assert.doesNotMatch(freshPrompt(stopped, NOTE, true), /item 1/, "none of the plan's words");
 });
 
+test("decide: a stop line that names the items the phases wait for is that same stop, never one whose ask is done", () => {
+  const stuck = 'phases 5 and 6 need items 1 and 3';
+  const stop = (words, over = {}) => decide(run(), seen({ answer: `Built.\n\nAuto run stopped: ${words}`, stuck, ...over }));
+  for (const words of [stuck, 'phases 5 and 6 need items 1, 3', 'phase 5 waits for item 3.']) assert.deepEqual(stop(words), { act: 'stop', kind: 'stuck', reason: stuck }, words);
+  // Another ask of the owner's stands as the session said it.
+  for (const words of ['Plug in the phone and press the red button', 'item 7 is unclear']) assert.equal(stop(words).kind, 'session', words);
+  assert.equal(stop('phase 5 needs item 1', { stuck: null }).kind, 'session', 'a phase can still be built');
+  const next = kind => freshPrompt(run({ state: 'stopped', kind, reason: 'x' }), NOTE, true, []);
+  assert.match(next('session'), /what it asked of them is done/);
+  assert.doesNotMatch(next('stuck'), /what it asked of them is done/, 'a Go on is no yes to the item');
+});
+
 test('D4: a full window is a limit only when the turn did not end in an answer', () => {
   const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
@@ -340,9 +352,9 @@ test("D7: the first prompt names the approved steps not used up, and that every 
   const rows = approvals => freshPrompt(run({ ownerFiles: ['src/a.ts'] }), NOTE, false, approvals).split('\n');
   assert.equal(
     rows([line(1, { command: 'rm -rf out', left: null, times: null }), line(3, { command: 'npm run drop -- `old`', times: 3, left: 2 }), line(4, { tool: 'mcp__img__make', words: ['cat', 'dog'] })])[1],
-    'Approved in the plan\'s Approvals and not used up: line 1, `rm -rf out`, as often as needed; line 3, `` npm run drop -- `old` ``, 2 more times; line 4, the tool `mcp__img__make` with `cat` and `dog`, once. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated.',
+    'Approved in the plan\'s Approvals and not used up: line 1, `rm -rf out`, as often as needed; line 3, `` npm run drop -- `old` ``, 2 more times; line 4, the tool `mcp__img__make` with `cat` and `dog`, once. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan\'s Log.',
   );
-  assert.equal(rows([])[1], "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated.");
+  assert.equal(rows([])[1], "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log.");
   assert.match(rows([])[2], /^These files have uncommitted changes of the owner's/);
   assert.equal(rows(null).length, 2, 'nothing said where the approvals are not known');
   assert.equal(rows(undefined).length, 2);

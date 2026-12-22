@@ -27,14 +27,14 @@
    - `keep`: nothing is merged or pushed
 2. <question> — recommended: <answer>, because <reason>.
 
-<the first is asked of every plan in Git. After an auto run the cockpit lands the branch by it, with no further word, once every ask is done and every gate passed>
+<the first is asked of every plan in Git. After an auto run the cockpit lands the branch by it, with no further word, once every ask is done and every gate passed. The answer stands on `**Lands by:**` as that word alone, and `**Approved:**` begins with the date: `2026-05-02, as recommended`>
 
 ## Approvals
 
-<every step of the build or of Verify that deletes, overwrites for good, pays or sends something out, one a line, in one of the two forms below; "None." when there is none. The owner's answer ends the line, ` — approved` or ` — rejected`; nobody else writes it. A step without its line does not run in an auto run. Once unless the line says how often: `twice`, `3 times`, `as often as needed`>
+<every step of the build or of Verify that deletes, overwrites for good, pays or sends something out, one a line, in one of the two forms below; "None." when there is none. The owner's answer ends the line, ` — approved` or ` — rejected`; nobody else writes it. A step without its line does not run in an auto run. It runs once unless how often stands before its colon, `twice`, `3 times` or `as often as needed`: `` `npm run purge`, twice: ``>
 
 1. `<the exact command, as it will run>`: <what it touches>; at most <files, rows or money it may cost or delete>
-2. the tool `<its name>` with `<words its input holds>`, 3 times: <what it touches>; at most <money>
+2. the tool `<its full name, as mcp__server__tool>` with `<words its input holds>`, 3 times: <what it touches>; at most <money>
 
 ## Phases
 
@@ -69,7 +69,7 @@ Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends w
 
 ## Gates
 
-<the report has a row for each by this name: without one the branch does not land>
+<the report has a row for each by this name: without one the branch does not land. Each line names a gate before its colon; a note stands under its gate, with spaces before it. With no CI: `- On CI: none`>
 
 - <name>: `<command>` — budget <seconds> s
 - On CI: <what the push runs, which is not run here as well>

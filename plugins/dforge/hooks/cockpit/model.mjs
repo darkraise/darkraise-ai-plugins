@@ -217,9 +217,9 @@ function parseLanded(value) {
 
 const LANDINGS = ['merge', 'pull request', 'keep'];
 
-/** How a plan's branch lands, its Lands by line's first words before a dash; null for none of the three (plan 2026-12-22-0422-runs-to-the-end, D6). */
+/** How a plan's branch lands, one of the three alone on its Lands by line (plan 2026-12-22-0422-runs-to-the-end, D6); null for anything else, since a condition behind it would be read by nobody. */
 function parseLandsBy(value) {
-  const said = (value ?? '').split(/\s[—–-]/, 1)[0].replace(/[`*_.]/g, '').trim().toLowerCase();
+  const said = (value ?? '').replace(/[`*_.]/g, '').trim().toLowerCase();
   return LANDINGS.includes(said) ? said : null;
 }
 
@@ -463,7 +463,8 @@ export function readPlan(text) {
     landsBy: parseLandsBy(fieldOf('Lands by')),
     pullRequest: parseWords(fieldOf('Pull request')),
     takes: parseWords(fieldOf('Takes')),
-    gates: parseGates(rows),
+    gates: gatesOf(rows),
+    ...withUnread(gatesUnreadIn(rows).map(one => one.said)),
     phases,
     marked: isMarked(phases),
     sessions,
@@ -862,29 +863,52 @@ function askedRow({ at, cells }, seen) {
   return { at, unread, said: plain(cells[2]), row: { n: number === undefined ? null : Number(number), label, asked: cells[1] ?? '', result, ...(items.length === 0 ? {} : { items }) } };
 }
 
-// The items of deferred.md that a row's evidence names, `item 2` or `items 1 and 3` (D4).
-const itemsIn = text => union(...[...text.matchAll(/\bitems?\s+(\d(?:[\d\s,&]|and)*)/gi)].map(match => numbersOf(match[1])));
+// What stands between two numbers of a list; a dash with spaces only behind the plural, for `item 1 — 3 steps` is one item.
+const ITEMS = /\bitem(?:s\s+(\d+(?:(?:[\s,&]+(?:and\s+)?|\s+to\s+|\s*[-–—]\s*)\d+)*)|\s+(\d+(?:(?:[\s,&]+(?:and\s+)?|\s+to\s+|[-–—])\d+)*))/gi;
+
+/** The items of deferred.md that a text names: `item 2`, `items 1 and 3`, `items 1 to 3` (D4). */
+export const itemsIn = text => union(...[...text.matchAll(ITEMS)].map(match => numbersOf(match[1] ?? match[2])));
 
 // A gate's name as a plan and its report are compared by it.
 const gateKey = name => name.replace(/[`*_"']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const ON_CI = /^[`*_]*on CI\b/i;
 
+const NO_GATE = /^[`*_]*(?:known|none|n\/a)\b/i;
+const NONE_ON_CI = /^[`*_]*on CI\b[\s:*,—–-]*(?:none|nothing|n\/a)\b/i;
+
 /**
  * The gates a plan names, `isCi` for one it leaves to CI: `- <name>: …` or
- * `- <name> — …`, and `On CI` for `- On CI, …`. A line with neither, the known
- * failures and `none` are no gates.
+ * `- <name> — …`, and `On CI` for `- On CI, …`. The known failures and `none`
+ * are no gates, nor is what stands under one. Any other item, a table and a
+ * line with a command have `name` null: a gate may stand there that no report
+ * would be asked for (D8). `at` is counted from the section's heading.
  */
-function parseGates(rows) {
-  return (section(rows, 'Gates') ?? []).flatMap(line => {
+function gateLines(rows) {
+  const lines = section(rows, 'Gates') ?? [];
+  return lines.flatMap((line, at) => {
     const text = item(line)?.trim();
-    if (text === undefined || /^[`*_]*(?:known|none|n\/a)\b/i.test(text)) return [];
-    if (ON_CI.test(text)) return [{ name: 'On CI', isCi: true }];
+    if (text === undefined) {
+      const isTable = line.startsWith('|') && !lines[at - 1]?.startsWith('|');
+      const isCommand = /^[^\s|<#>]/.test(line) && codeSpans(line).length > 0 && !NO_GATE.test(line);
+      return isTable || isCommand ? [{ at, name: null, said: line.trim() }] : [];
+    }
+    if (NO_GATE.test(text) || NONE_ON_CI.test(text)) return [];
+    if (ON_CI.test(text)) return [{ at, name: 'On CI', isCi: true }];
     const spans = codeSpans(text);
-    const colon = [...text.matchAll(/:(?=\s|$)/g)].find(({ index }) => !spans.some(span => span.from < index && index < span.to))?.index ?? -1;
+    // A name in bold may hold its colon.
+    const colon = [...text.matchAll(/:(?=\*{0,2}(?:\s|$))/g)].find(({ index }) => !spans.some(span => span.from < index && index < span.to))?.index ?? -1;
     const end = colon >= 0 ? colon : text.indexOf(' — ');
-    return end <= 0 ? [] : [{ name: text.slice(0, end).replace(/\*\*/g, '').trim(), isCi: ON_CI.test(text.slice(end + 1).trim()) }];
+    const name = text.slice(0, Math.max(0, end)).replace(/\*\*/g, '').trim();
+    return [name === '' ? { at, name: null, said: line.trim() } : { at, name, isCi: ON_CI.test(text.slice(end + 1).replace(/^[\s*—–-]+/, '')) }];
   });
 }
+
+/** The lines of a plan's Gates that name no gate, `at` counted from 0. */
+export const gatesUnreadIn = rows => gateLines(rows).filter(one => one.name === null).map(({ at, said }) => ({ at: headingAt(rows, 'Gates') + 1 + at, said }));
+
+const gatesOf = rows => gateLines(rows).filter(one => one.name !== null).map(({ name, isCi }) => ({ name, isCi }));
+// Only a plan that has such lines carries them.
+const withUnread = said => (said.length === 0 ? {} : { gatesUnread: said });
 
 /** Each gate row of a report with the plan's gate it answers, null for one the plan does not name, and the plan's gates with no row. */
 export function gatesHeld(plan, report) {
@@ -911,6 +935,14 @@ function gateResult([name = '', , result = '']) {
   return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
 }
 
+// The two forms of the template: with more behind them, as in `pass, 3 new failures`, no branch lands (D8).
+const PASSED = /^pass(?:, known failures only)?\.?$/i;
+const gateRow = cells => {
+  const result = gateResult(cells);
+  const said = plain(cells[2]);
+  return { name: plain(cells[0]), result, ...(result === 'pass' && !PASSED.test(said) ? { said } : {}) };
+};
+
 // The commit a report was written for, on a line above its first section; null when none stands there.
 function headOf(rows) {
   const line = topOf(rows).find(one => one.includes('**Head:**'));
@@ -927,7 +959,7 @@ export function readReport(text) {
   const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
   if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0 };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
-  const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => ({ name: plain(cells[0]), result: gateResult(cells) }));
+  const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
   for (const { result } of gateRows) gates[result] += 1;
   const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: headOf(rows) };
   return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')) };

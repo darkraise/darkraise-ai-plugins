@@ -1084,13 +1084,13 @@ async function countPhase($: any, at: string): Promise<void> {
   if (took !== null) await keepSizes($, at, sizes => withPhase(sizes, { ...took!, isDone: false }))
 }
 
-/** A piece's files as they stand: when each was written, and its plan's phases; null with no plan that can be read. */
-async function pieceNow($: any, at: string, piece: string): Promise<{ times: string; phases: Plan['phases'] }> {
+/** A piece's files as they stand: when each was written, its plan's text and its phases; null with no plan that can be read. */
+async function pieceNow($: any, at: string, piece: string): Promise<{ times: string; text: string | null; phases: Plan['phases'] }> {
   const plan = planIn(piece)
   const paths = piece === plan ? [plan] : ['plan.md', 'design.md', 'handoff.md'].map(name => `${piece}/${name}`)
   const times: (number | null)[] = await Promise.all(paths.map(path => $.fs.stat(`${at}/${path}`).then((one: any) => one.mtimeMs, () => null)))
   const text = times[0] == null ? null : await textOf($, `${at}/${plan}`, times[0]).catch(() => null)
-  return { times: times.join(' '), phases: text === null ? null : parsePlan(text).phases }
+  return { times: times.join(' '), text, phases: text === null ? null : parsePlan(text).phases }
 }
 
 /** The folders of the pieces of work, by name. */
@@ -1117,11 +1117,11 @@ async function heardWork($: any, e: { agentId?: string }, named: string, write: 
   if (made !== null) await setHandoff($, kept => ({ ...kept, piece: made })).catch(() => undefined)
   if (made !== null && !before.some(one => one.piece === made)) await takeAnswers($, await currentRoot($), planIn(made)).catch(() => undefined)
   const said: string[] = []
-  for (const { at, piece, times, phases } of before) {
+  for (const { at, piece, times, text: was, phases } of before) {
     const words = await (async () => {
       const now = await pieceNow($, at, piece)
       if (now.times === times) return null
-      await takeAnswers($, at, planIn(piece)).catch(() => undefined)
+      await takeAnswers($, at, planIn(piece), { was }).catch(() => undefined)
       const { begun, ended } = phases === null ? { begun: null, ended: [] } : marksMade(phases, now.phases)
       if (begun !== null || ended.length > 0) return marked($, at, piece, begun, ended)
       await setHandoff($, kept => ({ ...kept, piece }))
@@ -3073,7 +3073,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
         hasEnded = false
         if (now === null || now.owner !== owner || isOver()) return undefined
         hasEnded = isLive(now) || (why.act === 'finish' && now.state === 'stopped')
-        isTheirs = isCut || (now.state === 'stopped' && now.kind === 'owner')
+        isTheirs = isCut || (now.state === 'stopped' && (now.kind === 'owner' || now.kind === 'interrupted'))
         const kept = keep === undefined ? now : keep(now)
         return hasEnded ? advance(kept, why, time, base) : keep === undefined ? undefined : kept
       },
@@ -3767,7 +3767,7 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
   if (isOver()) return
   if (ownerFiles === null) return void notStarted($, NO_CHANGES)
-  await takeAnswers($, at, path, true).catch(() => undefined)
+  await takeAnswers($, at, path, { isFirst: true }).catch(() => undefined)
   const planned = plannedSessions(plan.plan)
   const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
   // Claimed before the clear: two sessions that start at once make one run.
@@ -4365,10 +4365,12 @@ async function isRuns($: any): Promise<boolean> {
 
 /**
  * Takes the owner's answers from a plan just written in a session of their own,
- * from its approval on, and never in a run's (D7). `isFirst`: only when none
- * were taken yet, as at a start of a plan that no such session has written.
+ * from its approval on, and never in a run's (D7). `was`: the plan before that
+ * write, for only what the write changed is theirs. `isFirst`: only when none
+ * were taken yet, as at a start of a plan that no such session has written; from
+ * there on it has its file, so that a line the run adds is no first answer.
  */
-async function takeAnswers($: any, at: string, path: string, isFirst = false): Promise<void> {
+async function takeAnswers($: any, at: string, path: string, { isFirst = false, was = null }: { isFirst?: boolean; was?: string | null } = {}): Promise<void> {
   if (await isRuns($)) return
   const text = await $.fs.read(`${at}/${path}`).catch(() => null)
   if (text === null) return
@@ -4376,11 +4378,11 @@ async function takeAnswers($: any, at: string, path: string, isFirst = false): P
   const mainRoot = await mainAt($, at)
   const facts = { root: await realOf($, mainRoot), piece: pieceName(path), path, title: plan.title }
   await changeLanding($, await landingFile($, mainRoot, facts.piece), before => {
-    if (before !== null) return isFirst ? undefined : answersTaken(before, text, facts)
-    // A plan that is over gets none, and one that answers nothing needs none.
+    if (before !== null) return isFirst ? undefined : answersTaken(before, text, facts, was)
+    // A plan that is over gets none, and one that answers nothing needs none before a run.
     if (plan.approved === null || plan.closed !== null || plan.landed !== null) return undefined
     const taken = answersTaken(null, text, facts)
-    return taken.landsBy === null && taken.approvals.length === 0 ? undefined : taken
+    return !isFirst && taken.landsBy === null && taken.approvals.length === 0 ? undefined : taken
   })
 }
 
@@ -4412,13 +4414,17 @@ async function countUse($: any, e: { tool: string; [field: string]: unknown }): 
   const at = own?.root ?? (await currentRoot($))
   const text = await $.fs.read(`${at}/${path}`).catch(() => '')
   if (!isInRun && approvalsOf(text).length === 0) return null
-  const file = await landingFile($, await mainAt($, at), pieceName(path))
   let verdict = null as ReturnType<typeof verdictOf>
-  const isCounted = await changeLanding($, file, record => {
-    verdict = verdictOf(record, text, e)
-    return verdict !== null && 'use' in verdict ? withUse(record!, verdict.use) : undefined
-  }).then(() => true, () => false)
-  if (!isInRun || verdict === null) return null
+  const isCounted = await (async () => {
+    await changeLanding($, await landingFile($, await mainAt($, at), pieceName(path)), record => {
+      verdict = verdictOf(record, text, e)
+      return verdict !== null && 'use' in verdict ? withUse(record!, verdict.use) : undefined
+    })
+  })().then(() => true, () => false)
+  if (!isInRun) return null
+  // With no count to be read, what a line of the plan speaks of does not start; every other call does.
+  if (!isCounted && verdict === null) return verdictOf(null, text, e) === null ? null : NOT_COUNTED
+  if (verdict === null) return null
   return 'refuse' in verdict ? verdict.refuse : isCounted ? null : NOT_COUNTED
 }
 
@@ -4823,8 +4829,8 @@ async function landingPlan($: any, own: Pick<OwnLanding, 'at' | 'path' | 'mainRo
 /**
  * A run has finished with its report: its landing begins when the report lets
  * the branch land and the plan's line says so (D8); else what keeps the branch
- * is told (D10). `isTheirs`: the owner had stopped the run, so nothing lands by
- * itself. Whether it began.
+ * is told (D10). `isTheirs`: the owner had stopped or interrupted the run, so
+ * nothing lands by itself. Whether it began.
  */
 async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean): Promise<boolean> {
   const place = { at, path: run.plan, mainRoot: await mainAt($, at) }

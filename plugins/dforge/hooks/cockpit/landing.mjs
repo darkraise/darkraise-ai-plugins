@@ -117,17 +117,30 @@ const keyOf = one => JSON.stringify([one.command, one.tool, one.words]);
 // What counts of a line: the command or tool, how often, the limit and the answer (D7). Its number and other words do not.
 const isSame = (a, b) => keyOf(a) === keyOf(b) && a.times === b.times && a.limit === b.limit && a.answer === b.answer;
 
+// The lines that name a command or a tool.
+const stepsOf = text => approvalsOf(text).filter(one => one.command !== null || one.tool !== null);
+const isAmong = (one, others) => others.some(other => isSame(one, other));
+
 /**
  * The plan's file with the answers its text gives now, which the mod takes in
  * a session of the owner's own and never in a run's (D7). The uses made and
- * how the landing went stay.
+ * how the landing went stay. `was`: the text before the write that is heard,
+ * null when it is not known. Only what that write changed is the owner's: a
+ * line that a run had changed before it keeps the answer they gave.
  */
-export function answersTaken(before, text, { root, piece, path, title }) {
-  const used = new Map((before?.approvals ?? []).map(one => [keyOf(one), one.used]));
-  const approvals = approvalsOf(text)
-    .filter(one => one.command !== null || one.tool !== null)
-    .map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
-  return { ...before, root, piece, path, title, landsBy: parsePlan(text).landsBy, approvals };
+export function answersTaken(before, text, { root, piece, path, title }, was = null) {
+  const kept = before?.approvals ?? [];
+  const used = new Map(kept.map(one => [keyOf(one), one.used]));
+  const now = stepsOf(text);
+  const { landsBy } = parsePlan(text);
+  const taken = now.map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
+  const facts = { ...before, root, piece, path, title };
+  if (before === null || was === null) return { ...facts, landsBy, approvals: taken };
+  const old = stepsOf(was);
+  const changed = new Set([...now.filter(one => !isAmong(one, old)), ...old.filter(one => !isAmong(one, now))].map(keyOf));
+  const isChanged = one => changed.has(keyOf(one));
+  const approvals = changed.size === 0 ? kept : [...kept.filter(one => !isChanged(one)), ...taken.filter(isChanged)].sort((a, b) => a.n - b.n);
+  return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, approvals };
 }
 
 /** The file with one more use of the approval at `index`. */
@@ -141,8 +154,8 @@ export const withUse = (record, index) => ({ ...record, approvals: record.approv
 export function answersChanged(record, text) {
   if (record === null) return 'your answer on how it lands is not kept here';
   if (parsePlan(text).landsBy !== record.landsBy) return 'its landing line is not as you answered it';
-  const now = approvalsOf(text).filter(one => one.command !== null || one.tool !== null);
-  const differs = (from, others) => from.find(one => !others.some(other => isSame(one, other)));
+  const now = stepsOf(text);
+  const differs = (from, others) => from.find(one => !isAmong(one, others));
   const line = differs(now, record.approvals) ?? differs(record.approvals, now);
   return line === undefined ? null : `line ${line.n} of its Approvals is not as you answered it`;
 }
@@ -174,6 +187,9 @@ function isWithin(line, command) {
 // Every text of a tool's input, whatever holds it.
 const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
 
+// Whether a call's tool is the one a line names: by its whole name, or by the short one that a server's tool ends in.
+const isTool = (line, tool) => line.tool !== null && (line.tool === tool || String(tool).endsWith(`__${line.tool}`));
+
 const DEFER = "Do not run it in another way: defer the step as dforge:handoff's deferred.md says, and go on.";
 const refused = (line, words) => ({ refuse: `dforge: line ${line.n} of the plan's Approvals ${words} ${DEFER}` });
 
@@ -190,7 +206,7 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   if (lines.length === 0) return null;
   const command = isText(input.command) ? input.command.trim() : null;
   const said = textsIn(input);
-  const isIt = line => (line.command !== null ? line.command === command : line.tool === tool && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
+  const isIt = line => (line.command !== null ? line.command === command : isTool(line, tool) && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
   const its = lines.filter(isIt);
   if (its.length === 0) return besideLine(lines, command, tool);
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
@@ -209,7 +225,7 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
 function besideLine(lines, command, tool) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
   if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`.`);
-  const named = lines.find(line => line.tool === tool);
+  const named = lines.find(line => isTool(line, tool));
   if (named === undefined) return null;
   return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
 }
@@ -232,15 +248,21 @@ function askWhy(plan, report, items, isLanding) {
   return missing.length === 0 ? null : `no row for ${list(missing)}`;
 }
 
+/** How much of a line is said again. */
+const SAID = 80;
 const quoted = name => `the gate "${name}"`;
 
-// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here.
-function gateWhy(plan, report) {
+// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here. `isLanding`: also what cannot be read of them, on either side.
+function gateWhy(plan, report, isLanding) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
   const failed = rows.find(row => row.result === 'fail');
   if (failed !== undefined) return `${quoted(failed.name)} failed`;
   if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
+  const [unread] = plan.gatesUnread ?? [];
+  if (isLanding && unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
+  const loose = rows.find(row => row.said !== undefined);
+  if (isLanding && loose !== undefined) return `the result of ${quoted(loose.name)} is not "pass" alone`;
   const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
   return left === undefined ? null : `${quoted(left.name)} was left to CI, and the plan does not leave it there`;
 }
@@ -257,7 +279,7 @@ export function outcomeOf(plan, report, items) {
   const by = plan.landsBy;
   const isLanding = by === 'merge' || by === 'pull request';
   const end = (kind, why = null, isOnCi = false) => ({ kind, by, isOnCi, why });
-  const gate = gateWhy(plan, report);
+  const gate = gateWhy(plan, report, isLanding);
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);

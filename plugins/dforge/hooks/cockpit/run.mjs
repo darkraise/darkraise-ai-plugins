@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, namesNote, phaseWords, pieceName, placeOf, sessionOf, settledPhases, stuckOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, itemsIn, namesNote, phaseWords, pieceName, placeOf, sessionOf, settledPhases, stuckOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -240,10 +240,14 @@ export function decide(run, seen) {
     return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
   }
   const { stop, isHanded } = endOf(seen.answer);
+  // Phases are left and none can be built (plan 2026-12-22-0422-runs-to-the-end, D2): the next session would find nothing to do.
+  const stuck = seen.stuck ?? null;
+  const isStuck = { act: 'stop', kind: 'stuck', reason: cutText(stuck ?? '', REASON) };
+  // Said by the session itself it is that same stop: a Go on after it is no yes to the item.
+  if (stop !== null && stuck !== null && itemsIn(stop).some(n => itemsIn(stuck).includes(n))) return isStuck;
   if (stop !== null) return { act: 'stop', kind: 'session', reason: cutText(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
-  // Phases are left and none can be built (plan 2026-12-22-0422-runs-to-the-end, D2): the next session would find nothing to do.
-  if (isHanded && (seen.stuck ?? null) !== null) return { act: 'stop', kind: 'stuck', reason: cutText(seen.stuck, REASON) };
+  if (isHanded && stuck !== null) return isStuck;
   if (isHanded) {
     const isCut = isInside(run, seen);
     const isOnward = seen.isNoteFresh && (isCut || seen.phasesDone > run.phasesDone || seen.head !== run.head);
@@ -397,15 +401,17 @@ export const RUN_RULES =
 // A command as Markdown shows it whole: one with backticks of its own in two.
 const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 
+const ON_ITS_LINES = "Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log.";
+
 // The approved steps a session may still take (plan 2026-12-22-0422-runs-to-the-end, D7), none cut: a part of a command is another command.
 function approvedRow(approvals) {
-  if (approvals.length === 0) return "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated.";
+  if (approvals.length === 0) return "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. " + ON_ITS_LINES;
   const lines = approvals.map(({ n, command, tool, words, times, left }) => {
     const what = command !== null ? codeOf(command) : `the tool ${codeOf(tool)}${words.length === 0 ? '' : ` with ${words.map(codeOf).join(' and ')}`}`;
     const more = left !== null && left < times ? ' more' : '';
     return `line ${n}, ${what}, ${left === null ? 'as often as needed' : left === 1 ? `once${more}` : `${left}${more} times`}`;
   });
-  return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated.`;
+  return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated. ${ON_ITS_LINES}`;
 }
 
 /**

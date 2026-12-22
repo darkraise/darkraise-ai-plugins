@@ -38,6 +38,8 @@ export type Plan = {
   /** Its Takes line's words: takesOf reads them (deferred.mjs). */
   takes: string | null
   gates: Gate[]
+  /** The lines of its Gates that name none; left out when there is none. */
+  gatesUnread?: string[]
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
@@ -50,7 +52,8 @@ export type Current = number | 'built' | null
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 /** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2; `items`: those of deferred.md its evidence names. */
 export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }
-export type GateRow = { name: string; result: 'pass' | 'fail' | 'ci' }
+/** `said`: a pass that says more than one, in its words. */
+export type GateRow = { name: string; result: 'pass' | 'fail' | 'ci'; said?: string }
 /** `unread`: the labels of the rows that do not read. `gates.none`: the rows that say there is no gate. `head`: the commit it was written for. */
 export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number }; gateRows: GateRow[]; head: string | null }
 export type Report = GoodReport | { error: string }
@@ -107,6 +110,9 @@ export function reportProblems(report: GoodReport, askNumbers: readonly number[]
 export function hasGates(report: GoodReport): boolean
 export function gatesHeld(plan: Plan, report: GoodReport): { rows: (GateRow & { gate: Gate | null })[]; missing: Gate[] }
 export function gatesWithoutRow(plan: Plan, report: GoodReport): string[]
+/** `at` is counted from 0. */
+export function gatesUnreadIn(rows: string[]): { at: number; said: string }[]
+export function itemsIn(text: string): number[]
 export function reportSummary(report: GoodReport): ReportSummary
 export function isClosed(plan: Plan, report: Report | null): boolean
 export function isOver(plan: Plan, report: Report | null): boolean
