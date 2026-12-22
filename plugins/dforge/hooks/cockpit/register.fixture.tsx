@@ -5,7 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
-import { SETTINGS_FILE, keptText } from './kept.mjs'
+import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText } from './kept.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -142,7 +142,9 @@ export type World = {
    */
   failProject: ((value: any, isRead: boolean) => boolean) | null
   isStoreDown: boolean
-  /** The store's file is zeros, as a power cut leaves it: every call of the store rejects, a plain read too. */
+  /** Which call of the store of an older dforge rejects, as one that cannot get the lock: told what is written, and whether it is a versioned read. */
+  failStore: ((value: any, isRead: boolean) => boolean) | null
+  /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too. */
   isStoreBroken: boolean
   /** What the start question's dialog resolves to. */
   dialog: unknown
@@ -326,14 +328,36 @@ export const optionsSet = (w: World): Record<string, any> => JSON.parse(w.files[
 /** The auto runs on record as another session leaves them: each under its checkout's root, those set aside beside it, under `<root>#aside:<plan>`. */
 export const setRuns = (w: World, runs: Record<string, unknown>): void => void (w.stored.runs = runs)
 export const runsOf = (w: World): Record<string, any> => (w.stored.runs as Record<string, any> | undefined) ?? {}
+
+// What the cockpit keeps with a project stands under its main checkout, whichever of its checkouts is asked for.
+const mainOf = (root: string) => norm(root).replace(/\/\.claude\/worktrees\/.*$/, '')
+/** The folder of it in the main checkout here, and what makes it and keeps the last fetch there, as `calls` has it: once, as Repo is first read. */
+export const STATE = '/repo/.dforge'
+export const KEEPS_FETCH = [`write ${STATE}/.gitignore`, `write ${STATE}/cockpit.json`]
+/** The file that all the checkouts of a project share, by the root of any of them. */
+export const cockpitOf = (root = '/repo') => cockpitFile(mainOf(root))
+/** What stands in a file of the cockpit's; nothing for none. */
+export const keptIn = (w: World, path: string): Record<string, any> => JSON.parse(w.files[path]?.text ?? '{}')
+const alters = (w: World, path: string, value: Record<string, unknown>) => put(w, path, keptText({ ...keptIn(w, path), ...value }))
+/** Every such file in the world of this name, with its main checkout and what it holds. */
+const projects = (w: World, name: string): [string, Record<string, any>][] => Object.keys(w.files).flatMap(path => (path.endsWith(`/.dforge/${name}`) ? [[path.slice(0, -`/.dforge/${name}`.length), keptIn(w, path)]] : []))
+/** The root of the checkout that goes by `name` there. */
+const rootOf = (w: World, main: string, name: string): string => [main, ...w.dirs].find(root => checkoutName(main, root) === name) ?? `${main} ${name}`
+
 /** The plan picked in each checkout, by its root. */
-export const setPicked = (w: World, picked: Record<string, string>): void => void (w.stored.plans = picked)
-export const pickedOf = (w: World): Record<string, any> => (w.stored.plans as Record<string, any> | undefined) ?? {}
-/** The sizes of the phases built in each checkout, by its root. */
-export const setSizes = (w: World, sizes: Record<string, unknown>): void => void (w.stored.sizes = sizes)
+export function setPicked(w: World, picked: Record<string, string>): void {
+  for (const [root, plan] of Object.entries(picked)) alters(w, cockpitOf(root), { picked: { ...keptIn(w, cockpitOf(root)).picked, [checkoutName(mainOf(root), norm(root))]: plan } })
+}
+export const pickedOf = (w: World): Record<string, string> => Object.fromEntries(projects(w, 'cockpit.json').flatMap(([main, value]) => Object.entries(cockpitFrom(value).picked).map(([name, plan]) => [rootOf(w, main, name), plan])))
+/** The sizes of the phases built in each project, by its root. */
+export function setSizes(w: World, sizes: Record<string, unknown>): void {
+  for (const [root, list] of Object.entries(sizes)) alters(w, cockpitOf(root), { sizes: list })
+}
 /** When each repository was last fetched for good, by its git folder. */
-export const setFetched = (w: World, fetched: Record<string, unknown>): void => void (w.stored.fetched = fetched)
-export const fetchedOf = (w: World): Record<string, any> => (w.stored.fetched as Record<string, any> | undefined) ?? {}
+export function setFetched(w: World, fetched: Record<string, unknown>): void {
+  for (const [folder, at] of Object.entries(fetched)) alters(w, cockpitOf(folder.replace(/\/\.git$/, '')), { fetchedAt: at })
+}
+export const fetchedOf = (w: World): Record<string, number> => Object.fromEntries(projects(w, 'cockpit.json').flatMap(([main, value]) => (value.fetchedAt === undefined ? [] : [[`${main}/.git`, value.fetchedAt]])))
 
 export function world(on: any, given: Given = {}): World {
   // Before the kit's clock, which answers and asks no hook beneath it. `passes` has the poll of each second rest.
@@ -417,6 +441,7 @@ export function world(on: any, given: Given = {}): World {
     missedWrites: 0,
     failProject: null,
     isStoreDown: false,
+    failStore: null,
     isStoreBroken: false,
     dialog: undefined,
     isDialogHeld: false,
@@ -594,6 +619,8 @@ export function world(on: any, given: Given = {}): World {
     const real = w.real[at]
     if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
     const file = w.files[at]
+    // Where it really is is told of the cockpit's own folder alone, in the session's spelling: any other is where it is asked for.
+    if (file === undefined && w.dirs.has(at) && !w.failStat.has(at)) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, version: 1, ...(e.resolve && at.includes('/.dforge') ? { realPath: `${/^[A-Za-z]:/.exec(w.sessionRoot)?.[0] ?? ''}${at}` } : {}) } }
     // Only a deny brings its words to the mod; these are the engine's.
     if (file === undefined || w.failStat.has(at)) return { deny: `${e.path} failed: ${file === undefined ? 'ENOENT' : 'EACCES'}` }
     return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
@@ -704,6 +731,7 @@ export function world(on: any, given: Given = {}): World {
   }
   const locks = (value: unknown, isRead: boolean) => {
     answers()
+    if (w.failStore?.(value, isRead)) throw new Error('the store is locked')
     if (w.failProject === null) w.isStoreDown = false
     else if (w.isStoreDown || w.failProject(value, isRead)) {
       w.isStoreDown = true
@@ -1533,10 +1561,18 @@ export const START_THERE = `Built in ${BUILT_IN}: start it there.`
 export const GONE = 'Its worktree is gone: say Continue 2026-12-10-export-csv.'
 export const recordAt = (w: World, at: string): any => runsOf(w)[at] ?? null
 
+/** A linked worktree's .git as git makes it: a file that names its folder under the main checkout's. */
+export function linked(w: World, root: string) {
+  const own = `/repo/.git/worktrees/${root.split('/').pop()}`
+  put(w, `${root}/.git`, `gitdir: ${own}\n`, NOW)
+  put(w, `${own}/commondir`, '../..\n', NOW)
+}
+
 /** The session makes the plan's worktree: the Worktree line in both copies of the plan, the live one there. */
 export function makesWorktree(w: World, text = UNMARKED, live = text) {
   builtNo += 1
-  for (const dir of ['', '/.git', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${WORKTREE}${dir}`)
+  for (const dir of ['', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${WORKTREE}${dir}`)
+  linked(w, WORKTREE)
   w.files[`/repo/${D1}`] = { text: IN_WORKTREE(text), mtimeMs: NOW + builtNo }
   w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(live), mtimeMs: NOW + builtNo }
 }
@@ -1544,7 +1580,7 @@ export function stands(w: World, at: string) {
   w.sessionRoot = at
   w.detect = at === WORKTREE ? detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }) : detect({ mainRoot: '/repo' })
 }
-export const losesWorktree = (w: World) => w.dirs.delete(`${WORKTREE}/.git`)
+export const losesWorktree = (w: World) => delete w.files[`${WORKTREE}/.git`]
 export const WHERE = `Where should ${D1} be built?`
 export const PLACES = ['This checkout', 'New worktree', 'Background']
 export const WHERE_ASKED = { question: WHERE, header: 'Where', multiSelect: false, options: PLACES.map(optionOf) }
@@ -1871,7 +1907,7 @@ export async function edits($: any, w: World, path: string, text: string, call: 
 export const BUILDING = (n: number, text = PIECE_TEXT) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (building from 1a2b3c4)')
 export const DONE_TOO = (n: number, text: string) => text.replace(new RegExp(`(### Phase ${n}: [^\\n(]*[^\\n( ])(?: \\(.*\\))?`), '$1 (done)')
 export const PIECE_TEXT = STUDIO(PLAN_TEXT)
-export const sizesOf = (w: World): any => (w.stored.sizes as any)?.['/repo'] ?? []
+export const sizesOf = (w: World): any => cockpitFrom(keptIn(w, cockpitOf())).sizes
 /** A session past its start on a piece with a plan, its shells answering at once. */
 export const onPiece = ($: any, on: any, given: Given = {}) => closedSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: PIECE_TEXT }, tokens: 40_000, window: 200_000, ...given })
 

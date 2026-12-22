@@ -1,9 +1,9 @@
 // Where the cockpit keeps what it keeps (plan 2026-12-22-2340-where-data-lives):
-// the names of its files, what stands in them, and the options that an old store gives.
+// the names of its files, what stands in them, and what an old store gives to them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { asideWords, brokenName, checkoutName, keptText, parseKept, runsFromFile, runsToFile } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
+import { asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, keptText, olderCockpit, parseKept, runsFromFile, runsToFile, withOlderCockpit } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { asideKey, asideRuns, runKey, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { OPTION_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
@@ -69,6 +69,71 @@ test('brokenName: beside the file, by the time and the session, so that no two s
 test('asideWords: names the file and where what stood in it is', () => {
   const words = asideWords('/home/dev/.darkraise/dforge/settings.json', '/home/dev/.darkraise/dforge/settings.json.broken-20261203-090507-1a2b3c4d');
   assert.equal(words, '/home/dev/.darkraise/dforge/settings.json could not be read and was written anew. What stood in it is kept as /home/dev/.darkraise/dforge/settings.json.broken-20261203-090507-1a2b3c4d.');
+});
+
+// ---- What stands with a project: the picked plans, the sizes of built phases, the last good fetch (D3) ----
+
+const sized = (plan, ...tokens) => ({ plan, phases: Object.fromEntries(tokens.map((one, k) => [k + 1, { tokens: one, done: true }])) });
+
+test('cockpitFile: under the main checkout, in the folder that Git does not see', () => {
+  assert.equal(cockpitFile('/home/dev/shop'), '/home/dev/shop/.dforge/cockpit.json');
+});
+
+test('cockpitFrom: each value checked, and nothing for a file that holds something else', () => {
+  const value = { picked: { main: 'a.md', 'csv-1a2b3c4d': 'b.md' }, sizes: [sized('a.md', 40_000)], fetchedAt: 1000 };
+  assert.deepEqual(cockpitFrom(value), value);
+  const none = { picked: {}, sizes: [], fetchedAt: null };
+  assert.deepEqual(cockpitFrom({}), none);
+  assert.deepEqual(cockpitFrom({ picked: ['a.md'], sizes: { 'a.md': 1 }, fetchedAt: '2026-12-22' }), none);
+  assert.deepEqual(cockpitFrom({ picked: { main: 7, other: 'b.md' }, sizes: [7, sized('a.md', 5)] }), { ...none, picked: { other: 'b.md' }, sizes: [sized('a.md', 5)] });
+});
+
+const HERE = { main: 'D:/Work/Shop', at: 'D:/Work/Shop', name: 'main' };
+const STORE = {
+  plans: { 'd:/work/shop': 'a.md', 'D:/Work/Shop/.claude/worktrees/csv': 'b.md', 'D:/Work/Shop-2': 'c.md' },
+  sizes: { 'D:/Work/Shop': [sized('a.md', 40_000)], 'd:/work/shop/.claude/worktrees/gone': [sized('b.md', 90_000)], 'D:/Work/Shop-2': [sized('c.md', 1)] },
+  fetched: { 'D:/Work/Shop/.git': 5000, 'D:/Work/Shop-2/.git': 9000 },
+};
+
+test('olderCockpit: what an old store holds of a project: this checkout\'s pick, and the sizes of every one at or under the main checkout, standing or not', () => {
+  const { value, keys } = olderCockpit(STORE, HERE);
+  assert.deepEqual(value, { picked: { main: 'a.md' }, sizes: [sized('a.md', 40_000), sized('b.md', 90_000)], fetchedAt: 5000 });
+  assert.deepEqual(keys, { plans: ['d:/work/shop'], sizes: ['D:/Work/Shop', 'd:/work/shop/.claude/worktrees/gone'], fetched: ['D:/Work/Shop/.git'] });
+});
+
+test('olderCockpit: from a worktree its own pick, by its name; one outside the main checkout brings its own sizes', () => {
+  const tree = olderCockpit(STORE, { ...HERE, at: 'D:/Work/Shop/.claude/worktrees/csv', name: 'csv-1a2b3c4d' });
+  assert.deepEqual([tree.value.picked, tree.keys.plans], [{ 'csv-1a2b3c4d': 'b.md' }, ['D:/Work/Shop/.claude/worktrees/csv']]);
+  const outside = olderCockpit(STORE, { ...HERE, at: 'D:/Work/Shop-2', name: 'shop-2-1a2b3c4d' });
+  assert.deepEqual(outside.value.sizes.map(one => one.plan), ['a.md', 'b.md', 'c.md']);
+});
+
+test('olderCockpit: null where the store holds nothing of the project, or nothing that can be read', () => {
+  assert.equal(olderCockpit({ plans: {}, sizes: {}, fetched: {} }, HERE), null);
+  assert.equal(olderCockpit({ ...STORE, plans: { 'D:/Else': 'a.md' } }, { main: '/srv', at: '/srv', name: 'main' }), null);
+  assert.equal(olderCockpit({ plans: { 'D:/Work/Shop': 7 }, sizes: { 'D:/Work/Shop': 'x' }, fetched: { 'D:/Work/Shop/.git': null } }, HERE), null);
+});
+
+test('olderCockpit: of two spellings of one checkout the pick under its own counts, and a phase that both have counts with its larger size', () => {
+  const { value } = olderCockpit({ plans: { 'd:/work/shop': 'a.md', 'D:/Work/Shop': 'b.md' }, sizes: { 'd:/work/shop': [sized('a.md', 10, 80)], 'D:/Work/Shop': [sized('a.md', 30, 20, 5)] }, fetched: {} }, HERE);
+  assert.deepEqual([value.picked, value.sizes], [{ main: 'b.md' }, [sized('a.md', 30, 80, 5)]]);
+  const open = { plan: 'a.md', phases: { 1: { tokens: 90 } } };
+  assert.deepEqual(withOlderCockpit({ sizes: [sized('a.md', 30)] }, { picked: {}, sizes: [open], fetchedAt: null }).sizes, [sized('a.md', 90)], 'done once is done');
+});
+
+test('withOlderCockpit: the file\'s own picks and larger sizes stand, what it lacks is added ahead of it, and what a later dforge keeps there stays', () => {
+  const older = { picked: { main: 'a.md', tree: 'b.md' }, sizes: [sized('a.md', 40), sized('old.md', 7)], fetchedAt: 5000 };
+  const file = { picked: { main: 'z.md' }, sizes: [sized('a.md', 50, 60)], fetchedAt: 9000, later: { of: 'another version' } };
+  assert.deepEqual(withOlderCockpit(file, older), { picked: { main: 'z.md', tree: 'b.md' }, sizes: [sized('old.md', 7), sized('a.md', 50, 60)], fetchedAt: 9000, later: { of: 'another version' } });
+  assert.deepEqual(withOlderCockpit({}, older), older);
+  assert.deepEqual(withOlderCockpit({ picked: { main: { a: 'later form' } } }, { ...older, sizes: [], fetchedAt: null }), { picked: { main: { a: 'later form' }, tree: 'b.md' } });
+});
+
+test('withOlderCockpit: a file that has it all is as it was, to the letter, so that nothing is written', () => {
+  const file = { sizes: [sized('b.md', 9), sized('a.md', 50, 60)], picked: { tree: 'b.md', main: 'z.md' }, fetchedAt: 9000 };
+  const older = { picked: { main: 'a.md' }, sizes: [sized('a.md', 50)], fetchedAt: 1 };
+  assert.equal(JSON.stringify(withOlderCockpit(file, older)), JSON.stringify(file));
+  assert.equal(JSON.stringify(withOlderCockpit({ fetchedAt: 3 }, { picked: {}, sizes: [], fetchedAt: null })), '{"fetchedAt":3}');
 });
 
 // ---- The options that a profile's old store gives to the settings file (D12) ----

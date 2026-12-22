@@ -304,7 +304,7 @@ export function withPhase(stored, { plan, n, tokens, isDone }) {
 
 const doneSizes = entry => Object.values(entry?.phases ?? {}).filter(one => one.done === true).map(one => one.tokens);
 
-/** The middle and the largest size of the phases built in a checkout; null with none. */
+/** The middle and the largest size of the phases built in a repository; null with none. */
 export function phaseSizes(stored) {
   const sizes = sizesFrom(stored).flatMap(doneSizes).sort((a, b) => a - b);
   if (sizes.length === 0) return null;
@@ -320,7 +320,7 @@ export function sizesWords(stored, window) {
   const sizes = phaseSizes(stored);
   if (sizes === null) return null;
   const share = isTokens(window) ? ` (15% of this window is ${kTokens(window * 0.15)})` : '';
-  return `dforge: the ${sizes.count === 1 ? 'one phase' : `last ${sizes.count} phases`} built in this checkout took ${kTokens(sizes.middle)} tokens in the middle and ${kTokens(sizes.largest)} at most${share}. Size this plan's phases with that in mind.`;
+  return `dforge: the ${sizes.count === 1 ? 'one phase' : `last ${sizes.count} phases`} built in this repository took ${kTokens(sizes.middle)} tokens in the middle and ${kTokens(sizes.largest)} at most${share}. Size this plan's phases with that in mind.`;
 }
 
 // ---- D3 to D5, D10: what a session is told ----

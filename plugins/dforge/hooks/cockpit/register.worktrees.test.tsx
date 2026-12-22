@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, removable, REMOVED, told, lands, set_builtNo,
-  setRuns,
+  setRuns, linked, pickedOf,
 } from './register.fixture'
 
 
@@ -481,7 +481,7 @@ for (const surface of SURFACES) {
     await w.clock.advance(1000)
     expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
     w.detect = detect({ branch: 'main' })
-    w.dirs.add(`/repo/.claude/worktrees/${PIECE}`).add(`/repo/.claude/worktrees/${PIECE}/.git`)
+    linked(w, `/repo/.claude/worktrees/${PIECE}`)
     put(w, PIECE_PLAN, STUDIO(ON(`dforge/${PIECE}\n**Worktree:** .claude/worktrees/${PIECE}`, PLAN_TEXT)), NOW + 1)
     await w.clock.advance(1000)
     await pane.unmount()
@@ -586,7 +586,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
   // The worktree has the docs that Git tracks, the first plan with its line among them.
   put(w, `${tree}/${D1}`, ON(HERE, PLAN_TEXT))
   put(w, `${tree}/${second}`, ON('dforge/2026-12-18-0900-second', OTHER('Second piece').replace(' (done)', '')))
-  w.dirs.add(`${tree}/.git`)
+  linked(w, tree)
   w.sessionRoot = tree
   w.detect = detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' })
   await picks($, w, 'Auto run', {}, 'Build', `How should ${second} be built?`)
@@ -658,7 +658,8 @@ test('one checkout, two spellings: the chosen plan is one for both, and the root
   expect(await shownTitle(pane)).toBe('Other plan')
   await pane.press({ key: 'plan-next' })
   expect(await shownTitle(pane)).toBe(CSV)
-  expect(w.stored.plans).toEqual({ 'd:/repo': D1 })
+  // An older dforge kept it under either spelling; the project has it once.
+  expect([pickedOf(w), w.stored.plans]).toEqual([{ '/repo': D1 }, {}])
 })
 
 test('one checkout, two spellings: a session that moves to the other one has not left its run', async ($, on) => {
@@ -977,7 +978,8 @@ test('worktrees: Merge pressed in another worktree that carries the plan names t
   const w = await runSession($, on, { tokens: 100_000 })
   inWorktree(w)
   w.files[`${WORKTREE}/${REPORT}`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
-  for (const dir of ['', '/.git', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${CHILD}${dir}`)
+  for (const dir of ['', '/docs', '/docs/dforge', `/${FOLDER}`]) w.dirs.add(`${CHILD}${dir}`)
+  linked(w, CHILD)
   w.files[`${CHILD}/${D1}`] = { text: WT_MAIN(), mtimeMs: NOW + 2 }
   w.sessionRoot = CHILD
   w.detect = (path: string) => (norm(path).startsWith(WORKTREE) ? WT_COPY : norm(path).startsWith(CHILD) ? detect({ root: CHILD, mainRoot: '/repo', branch: 'dforge/child' }) : MAIN_COPY)

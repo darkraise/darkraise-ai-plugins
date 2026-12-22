@@ -17,7 +17,7 @@ import {
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
   manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf,
+  pickedOf, KEEPS_FETCH,
 } from './register.fixture'
 
 
@@ -674,7 +674,7 @@ test('UX-9: while placed, the folder each second, the repository every 5 s and a
   expect(count(/^vcs\.status$/)).toBe(3)
   await w.clock.advance(10_000)
   expect(count(/\.claude\.json$/)).toBe(1)
-  expect(count(/^write /)).toBe(0)
+  expect(w.calls.filter(call => call.startsWith('write '))).toEqual(KEEPS_FETCH)
   expect(count(/^process (?!git branch --list )/)).toBe(0)
 })
 

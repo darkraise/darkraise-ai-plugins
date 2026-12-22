@@ -1,10 +1,13 @@
-// Where the cockpit keeps what it keeps (plan 2026-12-22-2340-where-data-lives): the one settings file of every session, what a
-// profile's old store gives to it, and a start that needs neither.
+// Where the cockpit keeps what it keeps (plan 2026-12-22-2340-where-data-lives): the one settings file of every session, a
+// project's data in the project, what a profile's old store gives to both, and a start that needs none of it.
 import { expect, test } from 'claude-code/testing'
+import { checkoutName } from './kept.mjs'
 import type { World } from './register.fixture'
 import {
   NOW, PLAN_TEXT, OTHER, D1, SECOND, HOME, world, START, sessionStart, run, headline, label, opened, shownTitle, inSettings, LONG, MINUTE, mainStep, answered, noted,
-  always, put, itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet,
+  always, put, itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet, HOUR, repoRows, fetchesNoRefs, sizesOf, setSizes, setPicked, pickedOf, fetchedOf,
+  keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
+  BEHIND_MAIN, STATE,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -163,7 +166,7 @@ test('settings: with no home folder they last as long as the session, the view s
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('50%')
-  expect([w.calls.filter(call => call.startsWith('write ')), w.logs]).toEqual([[], []])
+  expect([w.calls.filter(call => call.startsWith('write ') && !call.startsWith(`write ${STATE}/`)), w.logs]).toEqual([[], []])
 })
 
 // ---- A file that cannot be read is not one that is not there (D5) ----
@@ -316,12 +319,172 @@ test('settings: a press that the disk does not take says so, and leaves what is 
   expect([optionsSet(w), w.logs.length]).toEqual([{ reset: true }, 8])
 })
 
-test('plans: a pick that the store does not take shows its plan at once all the same (G3.49)', async ($, on) => {
-  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+test('plans: a pick that the disk does not take shows its plan at once all the same (G3.49)', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
   const pane = await opened($)
-  w.failProject = always
+  w.failWrite = true
   await pane.press({ key: 'plan-next' })
-  expect([await shownTitle(pane), w.logs]).toEqual(['Other plan', []])
+  expect([await shownTitle(pane), w.logs, pickedOf(w)]).toEqual(['Other plan', [], {}])
+})
+
+// ---- A project's data stands with the project (D2 to D4): the picked plans, the sizes of phases, the last fetch ----
+
+const COCKPIT = `${STATE}/cockpit.json`
+const TWO_PLANS = { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }
+/** What stands in the project's folder, but for the copies of files that could not be read. */
+const inState = (w: World) => Object.keys(w.files).filter(path => path.startsWith(`${STATE}/`) && !path.includes('.broken-')).sort()
+/** What the planner is told of the phases built so far; null for nothing. */
+const planner = async ($: any) => /dforge: the (?:one|last) .*? at most/.exec((await $.skill.prompt({ skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' })).text)?.[0] ?? null
+const UNREAD_PROJECT = `${COCKPIT} cannot be read. Until it can be, or you step to another plan, the cockpit keeps no pick, no size of a phase and no fetch time there.`
+
+test('project: the pick, the sizes and the last fetch stand in one file with the project, which Git does not see, and nothing goes into the store (A1)', async ($, on) => {
+  const w = world(on, { files: { ...TWO_PLANS, [PIECE_PLAN]: { text: PIECE_TEXT, mtimeMs: NOW - 99_000 } }, shellAnswer: DONE, window: 200_000 })
+  const pane = await opened($)
+  await pane.press({ key: 'plan-next' })
+  await buildsPhase($, w, 3, 20_000, 45_000)
+  expect(keptIn(w, COCKPIT)).toEqual({ fetchedAt: w.fetchedAt, picked: { main: SECOND }, sizes: [{ plan: PIECE_PLAN, phases: { 3: { tokens: 25_000, done: true } } }] })
+  expect([inState(w), w.files[`${STATE}/.gitignore`]!.text, w.stored]).toEqual([[`${STATE}/.gitignore`, COCKPIT], '*\n', {}])
+})
+
+test('project: another session in the checkout, under any profile, shows the plan that was picked', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  // What a session picked goes with it: the file tells it to the next one.
+  let isNew = false
+  on('state.get', { plugin: 'dforge', key: 'plan' }, async (_: unknown, e: any, next: any) => (isNew ? { value: { value: undefined, version: 0 } } : next(e)))
+  const pane = await opened($)
+  await pane.press({ key: 'plan-next' })
+  isNew = true
+  await startsAs($, w, 'p2', {})
+  expect(await shownTitle(pane)).toBe('Other plan')
+})
+
+test('project: a phase built in a worktree is told to the planner in the main checkout, and the other way round (A3.56, G3.156)', async ($, on) => {
+  const w = await closedSession($, on, { shellAnswer: DONE, window: 1_000_000 })
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  await sessionStart($, START)
+  const marks = async (tokens: number, mark: string) => {
+    w.tokens = tokens
+    await mainStep($)
+    await edits($, w, `${WORKTREE}/${D1}`, IN_WORKTREE(UNMARKED).replace('Parse the order query', `Parse the order query (${mark})`), { tool: 'Edit', file_path: `${WORKTREE}/${D1}` })
+  }
+  await marks(40_000, 'building from 1a2b3c4')
+  await marks(160_000, 'done')
+  const said = 'dforge: the one phase built in this repository took 120k tokens in the middle and 120k at most'
+  expect(await planner($)).toBe(said)
+  stands(w, '/repo')
+  await sessionStart($, START)
+  await mainStep($)
+  expect([await planner($), w.files[`${WORKTREE}/.dforge/cockpit.json`]]).toEqual([said, undefined])
+})
+
+test('project: each checkout has a pick of its own, all in the main checkout\'s file', async ($, on) => {
+  const w = world(on, { files: { ...TWO_PLANS, [`${WORKTREE}/${D1}`]: PLAN_TEXT, [`${WORKTREE}/${SECOND}`]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  linked(w, WORKTREE)
+  setPicked(w, { '/repo': D1 })
+  stands(w, WORKTREE)
+  const pane = await opened($)
+  await pane.press({ key: 'plan-next' })
+  expect([await shownTitle(pane), pickedOf(w)]).toEqual(['Other plan', { '/repo': D1, [WORKTREE]: SECOND }])
+  stands(w, '/repo')
+  await startsAs($, w, 's2', {})
+  // The session's own pick was the worktree's: here the file's counts once that is forgotten.
+  expect(keptIn(w, COCKPIT).picked.main).toBe(D1)
+})
+
+test('project: one that does not use dforge gets no folder, and its fetch time lasts as long as the session (D4)', LONG, async ($, on) => {
+  const w = world(on, { ...BEHIND_MAIN, files: {}, options: { fetch: true } })
+  w.onFetch = fetchesNoRefs(w)
+  const pane = await opened($)
+  await w.clock.advance(2 * MINUTE)
+  expect([w.fetches.length, inState(w)]).toEqual([1, []])
+  expect(await repoRows(pane)).toContain('◷ fetched 2m ago')
+})
+
+test('project: in a worktree whose main checkout Git does not name nothing is kept, and it is asked again at the next look (R8)', async ($, on) => {
+  const w = world(on, { files: { ...TWO_PLANS, [`${WORKTREE}/${D1}`]: PLAN_TEXT, [`${WORKTREE}/${SECOND}`]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  linked(w, WORKTREE)
+  w.sessionRoot = WORKTREE
+  w.failVcs = true
+  const pane = await opened($)
+  await pane.press({ key: 'plan-next' })
+  expect([await shownTitle(pane), w.calls.filter(call => call.startsWith('write '))]).toEqual(['Other plan', []])
+  // Git answers, and names no main checkout: the same.
+  w.failVcs = false
+  w.detect = detect({ root: WORKTREE, mainRoot: null })
+  await pane.press({ key: 'plan-next' })
+  expect(w.calls.filter(call => call.startsWith('write '))).toEqual([])
+  stands(w, WORKTREE)
+  await pane.press({ key: 'plan-next' })
+  expect(pickedOf(w)).toEqual({ [WORKTREE]: SECOND })
+})
+
+test('project: a worktree reached through a link is one with itself (R13)', async ($, on) => {
+  const outside = '/work/shop-csv'
+  const w = world(on, { files: { ...TWO_PLANS, [`/linked/${D1}`]: PLAN_TEXT, [`/linked/${SECOND}`]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }, real: { '/linked': outside } })
+  for (const root of ['/linked', outside]) linked(w, root)
+  for (const path of [D1, SECOND]) put(w, `${outside}/${path}`, w.files[`/linked/${path}`]!.text, w.files[`/linked/${path}`]!.mtimeMs)
+  w.sessionRoot = '/linked'
+  w.detect = (path: string) => detect({ root: path, mainRoot: '/repo' })
+  const pane = await opened($)
+  await pane.press({ key: 'plan-next' })
+  expect(Object.keys(keptIn(w, COCKPIT).picked)).toEqual([checkoutName('/repo', outside)])
+})
+
+for (const folder of [STATE, `${STATE}/runs`]) {
+  test(`project: nothing is written where ${folder} is a link, and one line says so (D7a)`, async ($, on) => {
+    const w = world(on, { files: TWO_PLANS, real: { [folder]: '/elsewhere/state' } })
+    const pane = await opened($)
+    for (let n = 0; n < 2; n += 1) await pane.press({ key: 'plan-next' })
+    await pane.press({ key: 'plan-next' })
+    await w.clock.advance(MINUTE)
+    expect(await shownTitle(pane)).toBe('Other plan')
+    expect([w.calls.filter(call => call.startsWith('write ')), w.logs]).toEqual([[], [`${folder} is a link, and the cockpit keeps nothing behind one.`]])
+  })
+}
+
+test('project: zeros in place of the file: told once, no size and no fetch goes over it, and a step to another plan writes it anew with a copy beside (D5, R7)', async ($, on) => {
+  const w = world(on, { files: { ...TWO_PLANS, [PIECE_PLAN]: { text: PIECE_TEXT, mtimeMs: NOW - 99_000 } }, shellAnswer: DONE, window: 200_000 })
+  put(w, COCKPIT, ZEROS)
+  await startsSlowly($, w)
+  await w.clock.advance(5000)
+  const building = buildsPhase($, w, 3, 20_000, 45_000)
+  await waited(w, building)
+  await w.clock.advance(MINUTE)
+  expect([w.files[COCKPIT]!.text, w.logs]).toEqual([ZEROS, [UNREAD_PROJECT]])
+  const pane = await paneOf($)
+  await pressSlowly(pane, w, 'plan-next')
+  expect([await shownTitle(pane), pickedOf(w)]).toEqual(['Other plan', { '/repo': SECOND }])
+  expect(asides(w)).toEqual([[`${COCKPIT}.broken-<then>-s1`, ZEROS]])
+  expect(w.logs.length).toBe(2)
+})
+
+test('project: a file that goes bad while the session is open leaves what it knew, and the next step to another plan keeps the rest', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }] })
+  const pane = await opened($)
+  put(w, COCKPIT, '{"picked":')
+  await w.clock.advance(5000)
+  await pressSlowly(pane, w, 'plan-next')
+  expect([pickedOf(w), sizesOf(w)]).toEqual([{ '/repo': SECOND }, [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }]])
+})
+
+test('project: two sessions that write the file at the same moment lose nothing', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  const pane = await opened($)
+  w.onWrite = () => setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }] })
+  await pane.press({ key: 'plan-next' })
+  expect([pickedOf(w), sizesOf(w).length]).toEqual([{ '/repo': SECOND }, 1])
+})
+
+test('project: once Git has cleaned the folder away it is made anew, hidden as before', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  const pane = await opened($)
+  for (const path of inState(w)) delete w.files[path]
+  w.dirs.delete(STATE)
+  await w.clock.advance(5000)
+  await pane.press({ key: 'plan-next' })
+  expect([inState(w), pickedOf(w)]).toEqual([[`${STATE}/.gitignore`, COCKPIT], { '/repo': SECOND }])
 })
 
 // ---- What each profile's old store gives (D12) ----
@@ -413,6 +576,59 @@ test('taking over: a session that nobody sees goes by its profile\'s options and
   expect([await label(pane, 'option-limits'), optionsSet(w), 'givenAt' in w.stored, w.logs]).toEqual(['· shown in Account', { budget: 60 }, false, []])
 })
 
+const GONE_TREE = '/repo/.claude/worktrees/2026-12-01-gone'
+const OLDER = {
+  plans: { '/repo': SECOND, '/other': D1 },
+  sizes: { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }], [GONE_TREE]: [{ plan: SECOND, phases: { 1: { tokens: 90_000, done: true } } }], '/other': [] },
+  fetched: { '/repo/.git': NOW - HOUR, '/other/.git': 5 },
+}
+
+test('taking over: the pick, the sizes of every checkout of the project, a removed one\'s too, and the last fetch go into its file and out of the store (D12, R15)', async ($, on) => {
+  const w = world(on, { ...BEHIND_MAIN, files: TWO_PLANS, stored: { ...OLDER }, fetchedAt: null })
+  const pane = await opened($)
+  // It shows at the first look, whatever becomes of the file.
+  expect(await shownTitle(pane)).toBe('Other plan')
+  expect(await repoRows(pane)).toContain('◷ fetched 1h ago')
+  await w.clock.advance(1000)
+  expect([pickedOf(w), fetchedOf(w), sizesOf(w).map((one: any) => one.plan)]).toEqual([{ '/repo': SECOND }, { '/repo/.git': NOW - HOUR }, [D1, SECOND]])
+  expect(await planner($)).toContain('the last 2 phases built in this repository took 70k tokens in the middle and 90k at most')
+  // What is another project's stays for that one.
+  expect(w.stored).toEqual({ plans: { '/other': D1 }, sizes: { '/other': [] }, fetched: { '/other/.git': 5 } })
+  expect(w.logs).toEqual([])
+})
+
+test('taking over: what the project\'s file has already stands, and a second profile adds what it lacks', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  setPicked(w, { '/repo': D1 })
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 60_000, done: true } } }] })
+  await startsAs($, w, 'p2', { ...OLDER })
+  expect([pickedOf(w), sizesOf(w)]).toEqual([{ '/repo': D1 }, [{ plan: SECOND, phases: { 1: { tokens: 90_000, done: true } } }, { plan: D1, phases: { 1: { tokens: 60_000, done: true } } }]])
+  expect(Object.keys(w.stored.plans as object)).toEqual(['/other'])
+})
+
+test('taking over: a store that keeps what was taken is asked again by the next session, and nothing is doubled (R2)', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS, stored: { ...OLDER } })
+  w.failStore = always
+  await startsSlowly($, w)
+  await w.clock.advance(5000)
+  expect([pickedOf(w), Object.keys(w.stored.plans as object)]).toEqual([{ '/repo': SECOND }, ['/repo', '/other']])
+  const pane = await paneOf($)
+  await pane.press({ key: 'plan-next' })
+  const written = w.files[COCKPIT]!.text
+  w.failStore = null
+  await startsAs($, w, 's2', w.stored)
+  await w.clock.advance(1000)
+  expect([w.files[COCKPIT]!.text, w.stored]).toEqual([written, { plans: { '/other': D1 }, sizes: { '/other': [] }, fetched: { '/other/.git': 5 } }])
+})
+
+test('taking over: a project\'s file that cannot be read is left alone, what the store holds shows all the same and stays there', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS, stored: { ...OLDER } })
+  put(w, COCKPIT, ZEROS)
+  await startsSlowly($, w)
+  await w.clock.advance(5000)
+  expect([await shownTitle(await paneOf($)), w.files[COCKPIT]!.text, w.stored.plans]).toEqual(['Other plan', ZEROS, OLDER.plans])
+})
+
 // ---- A start needs none of it (D9), and says when the pane waits for room (D10) ----
 
 /** Whether the poll runs: a pane that is drawn asks for its folder each second. */
@@ -494,11 +710,13 @@ test('start: the poll begins ahead of whatever else may fail, and fills a pane t
   expect([await shownTitle(await paneOf($)), await ticks(w)]).toEqual(['Export orders to CSV', true])
 })
 
-test('start: a store that fails while the pane is open leaves the plan that was picked and the one its run shows', async ($, on) => {
-  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }, stored: { plans: { '/repo': SECOND } } })
+test('start: a store and a file that fail while the pane is open leave the plan that was picked and the one its run shows', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  setPicked(w, { '/repo': SECOND })
   const pane = await opened($)
   expect(await shownTitle(pane)).toBe('Other plan')
   w.isStoreBroken = true
+  put(w, COCKPIT, ZEROS)
   put(w, D1, PLAN_TEXT.replace('Streaming writer', 'Streaming writer (done)'))
   await w.clock.advance(1000)
   expect(await shownTitle(pane)).toBe('Other plan')

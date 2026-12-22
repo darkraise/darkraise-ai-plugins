@@ -2731,13 +2731,13 @@ test('size: a compaction inside a phase loses none of what came before it', asyn
   expect(sizesOf(w)[0].phases).toEqual({ 3: { tokens: 65_000, done: true } })
 })
 
-test('size: the planner hears the middle and the largest phase built in this checkout', async ($, on) => {
+test('size: the planner hears the middle and the largest phase built in this repository', async ($, on) => {
   const w = await onPiece($, on, { window: 1_000_000 })
   const plans = async () => (await $.skill.prompt({ skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
-  expect(await plans()).not.toContain('phases built in this checkout')
+  expect(await plans()).not.toContain('phases built in this repository')
   setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true }, 2: { tokens: 90_000, done: true }, 3: { tokens: 160_000, done: true } } }] })
   await mainStep($)
-  expect(await plans()).toContain('dforge: the last 3 phases built in this checkout took 90k tokens in the middle and 160k at most (15% of this window is 150k).')
+  expect(await plans()).toContain('dforge: the last 3 phases built in this repository took 90k tokens in the middle and 160k at most (15% of this window is 150k).')
 })
 
 test('compaction: the session is told once to read again the plan, the note and the design it was on', async ($, on) => {

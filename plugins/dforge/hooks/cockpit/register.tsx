@@ -15,38 +15,42 @@ import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lac
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
+import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, olderCockpit, withOlderCockpit } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { WRITE_TRIES, changeKept, homeOf, readKept, settingsPath, slash, versionOf } from './storage'
+import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, readKept, readyState, settingsPath, slash, versionOf } from './storage'
 import type { Values } from './storage'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
-// verification report and the repository. It reads files and asks the engine;
-// the processes it runs are a few of git's and claude's (the README names
-// them), and the only files it writes are the owner's settings, its claims on
-// handoff notes and, for each plan, its owner's answers with the uses of what
-// they approved and how its landing went. Under an answer that left a handoff
-// note and not the prompt to go on with, it shows that prompt. It acts in ten
-// cases only: for an auto run the owner started it clears the conversation and
-// submits the next prompt, and after its report the one that lands the branch
-// as they said; at their Resume it does so once; at Plan them it sends the
-// prompt that plans the items they picked of what runs left to them; before
-// its prompt cache expires it wakes an idle session that waits for work, and
-// has one whose owner has not answered hand off; it holds a shell in the
-// foreground to two minutes; while a judge reads the checkout it refuses the
-// session's changes to it, and ends a command of the judge's at its limit;
-// and at a hand-off, a stop or a report it asks once about the session's own
-// commands that still run, and stops those nobody names.
+// verification report and the repository. It reads files and asks the
+// engine; the processes it runs are a few of git's and claude's (the README
+// names them), and the only files it writes are, under the owner's home,
+// their settings, its claims on handoff notes and, for each plan, its
+// owner's answers with the uses of what they approved and how its landing
+// went; and in the project's `.dforge/`, which Git does not see, the picked
+// plans, the sizes of built phases and the time of the last fetch. Under an
+// answer that left a handoff note and not the prompt to go on with, it shows
+// that prompt. It acts in ten cases only: for an auto run the owner started
+// it clears the conversation and submits the next prompt, and after its
+// report the one that lands the branch as they said; at their Resume it does
+// so once; at Plan them it sends the prompt that plans the items they picked
+// of what runs left to them; before its prompt cache expires it wakes an
+// idle session that waits for work, and has one whose owner has not answered
+// hand off; it holds a shell in the foreground to two minutes; while a judge
+// reads the checkout it refuses the session's changes to it, and ends a
+// command of the judge's at its limit; and at a hand-off, a stop or a report
+// it asks once about the session's own commands that still run, and stops
+// those nobody names.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -246,7 +250,7 @@ async function takeOver($: any): Promise<void> {
 /** The same in the file. The store keeps what it has, for a session or a dforge that is older, and when it gave it. */
 async function giveOptions($: any, path: string, given: ReturnType<typeof givenOptions>): Promise<void> {
   let differs: ReturnType<typeof withGiven>['differs'] = []
-  const value = await changeKept($, path, now => {
+  const { value } = await changeKept($, path, now => {
     const taken = withGiven(now, given)
     differs = taken.differs
     return same(taken.value, now) ? undefined : taken.value
@@ -255,9 +259,113 @@ async function giveOptions($: any, path: string, given: ReturnType<typeof givenO
   if (differs.length > 0) say($, differWords(path, optionsFrom(value), given, differs))
 }
 
-async function storedMap($: any, key: string): Promise<Record<string, string>> {
-  const value = await $.store.get(key)
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, string>) : {}
+// ---- What the cockpit keeps with the project, under its main checkout (plan 2026-12-22-2340-where-data-lives, D2 to D5, D12) ----
+
+/** Where a checkout's data stands: its main checkout, as the disk names it, and the name that the checkout goes by there. */
+type Spot = { main: string; name: string }
+const spots = new Map<string, Spot>()
+
+/**
+ * The spot of the checkout at `at`, kept once it is known (D2). One whose .git
+ * is a folder is its own main checkout, and so is one outside Git; whose any
+ * other is the engine says. Where it does not say so, nothing is known of what
+ * is kept there, and that is never read as nothing.
+ */
+async function spotOf($: any, at: string): Promise<Spot> {
+  const known = spots.get(at)
+  if (known !== undefined) return known
+  const git = await $.fs.stat(`${at}/.git`).then(
+    (one: any) => one.kind,
+    (error: unknown) => (errnoOf(error) === 'ENOENT' ? 'none' : null),
+  )
+  const copy = git === 'dir' || git === null ? undefined : await $.vcs.detect({ path: at }).catch(() => undefined)
+  const found = git === 'dir' ? at : (copy?.mainRoot ?? (git === 'none' && copy !== undefined ? at : null))
+  if (found === null) throw new Refused(`Git does not say which repository ${at} belongs to.`)
+  const main = await realOf($, slash(found))
+  const spot = { main, name: checkoutName(main, await realOf($, at)) }
+  spots.set(at, spot)
+  return spot
+}
+
+/** What the owner was told of the project's files: each thing once, and that one cannot be read once each time it comes to that. */
+const toldOfFiles = new Set<string>()
+function tellOnce($: any, words: string): void {
+  if (!isInteractive || toldOfFiles.has(words)) return
+  toldOfFiles.add(words)
+  say($, words)
+}
+
+type Older = NonNullable<ReturnType<typeof olderCockpit>>
+/** What this profile's store holds of the project, by the checkout that it was asked for from: an older dforge wrote it (D12). Null for nothing, and once the project's file has it. */
+const olders = new Map<string, Older | null>()
+
+/** The same, read at the first look at a checkout; it then goes into the project's file by itself. A store that does not answer holds nothing. */
+async function olderOf($: any, at: string, spot: Spot): Promise<Older | null> {
+  const known = olders.get(at)
+  if (known !== undefined) return known
+  const [plans, sizes, fetched] = await Promise.all(['plans', 'sizes', 'fetched'].map(key => $.store.get(key).then(recordsFrom, () => ({}))))
+  const older = olderCockpit({ plans: plans!, sizes: sizes!, fetched: fetched! }, { ...spot, at })
+  olders.set(at, older)
+  if (older !== null) later($, () => changeCockpit($, at, value => value, PATIENT_WAITS))
+  return older
+}
+
+/** Takes out of the store what a file of the project's has now; what stays there is taken again by the next session, which then finds it in the file. */
+async function dropOlder($: any, name: string, isTaken: (key: string, value: unknown) => boolean): Promise<void> {
+  for (const wait of [0, ...BUSY_WAITS]) {
+    if (wait > 0) await $.clock.sleep(wait)
+    const kept = await $.store.get(name, { isVersioned: true }).catch(() => null)
+    if (kept === null) continue
+    const all = Object.entries(recordsFrom(kept.value))
+    const left = all.filter(([key, value]) => !isTaken(key, value))
+    if (left.length === all.length) return
+    const written = await $.store.set(name, Object.fromEntries(left), { ifVersion: kept.version }).catch(() => null)
+    if (written?.isSet) return
+  }
+}
+
+/** What stands with the project of the checkout at `at` (D3), its own pick among it. A file that cannot be read is as this session knew it, and the owner is told; one that it never could tells nothing. */
+async function cockpitAt($: any, at: string): Promise<{ plan: string | undefined; sizes: PlanSizes[]; fetchedAt: number | null }> {
+  const spot = await spotOf($, at)
+  const path = cockpitFile(spot.main)
+  const [kept, older] = [await lookKept($, path), await olderOf($, at, spot)]
+  const words = cockpitUnreadWords(path)
+  if (kept.is === 'unreadable') tellOnce($, words)
+  else toldOfFiles.delete(words)
+  const value = kept.value ?? lastKept(path) ?? (older === null ? null : {})
+  if (value === null) throw new Refused(`${path} cannot be read.`)
+  const { picked, sizes, fetchedAt } = cockpitFrom(older === null ? value : withOlderCockpit(value, older.value))
+  return { plan: picked[spot.name], sizes, fetchedAt }
+}
+
+/**
+ * Changes what stands with the project, where dforge is used (D4): `change`
+ * gets the file as it stands, with what the store of an older dforge held, and
+ * the name this checkout goes by there. Only a press writes anew a file that
+ * cannot be read (D5).
+ */
+async function changeCockpit($: any, at: string, change: (value: Values, name: string) => Values, waits: readonly number[], isPress = false): Promise<void> {
+  if (!(await $.fs.exists(`${at}/docs/dforge`).catch(() => false))) return
+  const spot = await spotOf($, at)
+  const path = cockpitFile(spot.main)
+  await readyState($, spot.main, path).catch((error: Error) => {
+    tellOnce($, error.message)
+    throw error
+  })
+  const older = await olderOf($, at, spot)
+  await changeKept(
+    $,
+    path,
+    value => {
+      const next = change(older === null ? value : withOlderCockpit(value, older.value), spot.name)
+      return same(next, value) ? undefined : next
+    },
+    waits,
+    isPress ? () => lastKept(path) ?? {} : undefined,
+  )
+  if (older === null || olders.get(at) === null) return
+  olders.set(at, null)
+  for (const [name, keys] of Object.entries(older.keys)) await dropOlder($, name, key => keys.includes(key))
 }
 
 // The repository root: the nearest folder at or above the session's root that
@@ -557,7 +665,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
     plans.splice(Math.min(Math.max(0, before!.plans.indexOf(unread.path)), plans.length), 0, unread.path)
     shownFolders.add(placeOf(unread.path).folder)
   }
-  const started = await storedMap($, 'plans').then(plans => keptAt(plans, at), () => before?.shown?.path)
+  const started = await cockpitAt($, at).then(({ plan }) => plan, () => before?.shown?.path)
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   if (path === undefined) {
     await keep(EMPTY(found.length > 0 ? 0 : await countOldPlans($, at), notes), readAs)
@@ -811,28 +919,26 @@ let fetchOwn: { isRunning: boolean; failure: { at: number; words: string } | nul
 // When this session last started a fetch, and whether one was asked for (turned on) and waits for its moment.
 let fetchTriedAt = 0
 let isFetchAsked = false
-// The newest good fetch seen, per common folder, as the store keeps it: a failed fetch empties FETCH_HEAD (D4).
-let fetchedKept: Record<string, unknown> | null = null
+// The newest good fetch seen, by common folder, kept with the project too: a failed fetch empties FETCH_HEAD (D4).
+const fetchedKept = new Map<string, number>()
 // The fetch the card showed last, and of which common folder: a failure on it stays while a fetch runs elsewhere (follow-up F2, D1).
 let fetchShown: { common: string; fetch: Fetch } | null = null
 
-const keptOf = (common: string): number | null => {
-  const at = fetchedKept?.[common]
-  return typeof at === 'number' && Number.isFinite(at) ? at : null
+/** The kept good time of the repository that the checkout at `at` is of; looked up with the project when an empty FETCH_HEAD is newer than it, as another cockpit's good fetch of a remote with no refs leaves it (follow-up F2, D2). */
+async function keptFetch($: any, at: string, common: string, emptyAt: number | null): Promise<number | null> {
+  const held = fetchedKept.get(common) ?? null
+  if (held !== null && (emptyAt === null || emptyAt <= held)) return held
+  const { fetchedAt } = await cockpitAt($, at).catch(() => ({ fetchedAt: null }))
+  if (fetchedAt === null || fetchedAt <= (held ?? 0)) return held
+  fetchedKept.set(common, fetchedAt)
+  return fetchedAt
 }
 
-/** The kept good time of a common folder; read from the store again when an empty FETCH_HEAD is newer than it, as another cockpit's good fetch of a remote with no refs leaves it (follow-up F2, D2). */
-async function keptFetch($: any, common: string, emptyAt: number | null): Promise<number | null> {
-  const held = fetchedKept === null ? null : keptOf(common)
-  if (fetchedKept === null || (emptyAt !== null && (held === null || emptyAt > held))) fetchedKept = recordsFrom(await $.store.get('fetched').catch(() => null))
-  return keptOf(common)
-}
-
-async function keepFetch($: any, common: string, at: number): Promise<void> {
-  const stored = recordsFrom(await $.store.get('fetched').catch(() => null))
-  const newest = Math.max(at, typeof stored[common] === 'number' ? (stored[common] as number) : 0)
-  fetchedKept = { ...stored, [common]: newest }
-  await $.store.set('fetched', fetchedKept).catch(() => undefined)
+/** Keeps the time of a good fetch: with the project where dforge is used, elsewhere as long as the session (plan 2026-12-22-2340-where-data-lives, D4). */
+async function keepFetch($: any, at: string, common: string, time: number): Promise<void> {
+  const newest = Math.max(time, fetchedKept.get(common) ?? 0)
+  fetchedKept.set(common, newest)
+  await changeCockpit($, at, value => ({ ...value, fetchedAt: Math.max(newest, cockpitFrom(value).fetchedAt ?? 0) }), []).catch(() => undefined)
 }
 
 // A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
@@ -872,7 +978,7 @@ async function fetchNow($: any, at: string): Promise<void> {
     const ran = await $.process.run(['git', 'fetch', '--quiet'], { cwd: at, timeoutMs: FETCH_TIMEOUT_MS, env })
     if (ran?.exitCode !== 0) failure = { at: await $.clock.now(), words: fetchWords({ stderr: String(ran?.stderr ?? ''), exitCode: ran?.exitCode ?? null }, askpass) }
     // A good fetch is kept whatever FETCH_HEAD holds: one of a remote with no refs leaves it empty (follow-up F2, D2).
-    else if (common !== null) await keepFetch($, common, await $.clock.now())
+    else if (common !== null) await keepFetch($, at, common, await $.clock.now())
   } catch {
     const now = await $.clock.now()
     failure = { at: now, words: fetchWords({ rejectedAfterMs: now - startedAt }, askpass) }
@@ -883,7 +989,7 @@ async function fetchNow($: any, at: string): Promise<void> {
   await readRepo($, true)
 }
 
-/** A new session reads the repository's layout, the upstream and the fetches anew. */
+/** A new session reads the repository's layout, the upstream and the fetches anew, and asks the store of an older dforge again. */
 function forgetRepo(): void {
   trackKept = null
   commons.clear()
@@ -891,8 +997,10 @@ function forgetRepo(): void {
   fetchOwn = { isRunning: false, failure: null, common: null }
   fetchTriedAt = 0
   isFetchAsked = false
-  fetchedKept = null
+  fetchedKept.clear()
   fetchShown = null
+  spots.clear()
+  olders.clear()
 }
 
 /** Repo's row in a linked worktree (WT3): its folder's name, the refusal of the last Leave kept while it stands there. */
@@ -954,12 +1062,12 @@ function readRepo($: any, isForced = false): Promise<void> {
       const track = trackKept.track
       const common = await commonOf($, at)
       const empties = stats.flatMap(one => (one !== null && Number.isFinite(one.mtimeMs) && !(one.size > 0) ? [one.mtimeMs] : []))
-      const kept = common === null ? null : await keptFetch($, common, empties.length === 0 ? null : Math.max(...empties))
+      const kept = common === null ? null : await keptFetch($, at, common, empties.length === 0 ? null : Math.max(...empties))
       // This session's fetch counts only in the repository it fetched (follow-up F2, D2).
       const own = common !== null && fetchOwn.common === common ? fetchOwn : null
       const shown = common !== null && fetchShown?.common === common ? fetchShown.fetch : null
       const fetch = fetchFrom(stats, kept, own, await $.clock.now(), shown)
-      if (common !== null && fetch.goodAt !== null && fetch.goodAt !== kept) await keepFetch($, common, fetch.goodAt)
+      if (common !== null && fetch.goodAt !== null && fetch.goodAt !== kept) await keepFetch($, at, common, fetch.goodAt)
       if (common !== null && root === at) fetchShown = { common, fetch }
       await keep({ ...repoFrom(session, detect, status, track, fetch), failed: false })
       if (root === at) await readRemovals($, at, detect, isForced).catch(() => undefined)
@@ -1122,10 +1230,10 @@ async function decideAtStep($: any, isTurnsFirst: boolean): Promise<void> {
 
 // ---- Which piece of work the session is on, and what its phases take (plan 2026-12-20-2304-handoff-in-time, D1, D2, D5) ----
 
-/** The kept sizes of this checkout's phases, changed; what they are then. */
+/** The kept sizes of the project's phases, whichever of its checkouts they were built in, changed; what they are then. */
 async function keepSizes($: any, at: string, change: (sizes: PlanSizes[]) => PlanSizes[]): Promise<PlanSizes[]> {
   let sizes: PlanSizes[] = []
-  await changeStored($, 'sizes', kept => ({ ...kept, [at]: (sizes = change(sizesFrom(kept[at]))) }), BUSY_WAITS)
+  await changeCockpit($, at, value => ({ ...value, sizes: (sizes = change(cockpitFrom(value).sizes)) }), BUSY_WAITS)
   return sizes
 }
 
@@ -1929,7 +2037,7 @@ async function stepped($: any, e: { model: string; effort?: unknown }, isTurnsFi
 /** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), and this conversation's transcript, for a handoff note (D9). */
 async function knownFor($: any, skill: string): Promise<string[]> {
   if (skill === 'planning') {
-    const sizes = recordsFrom(await $.store.get('sizes'))[await currentRoot($)]
+    const { sizes } = await cockpitAt($, await currentRoot($))
     const words = sizesWords(sizes, (await read($, contextAtom))?.window)
     return words === null ? [] : [words]
   }
@@ -2065,11 +2173,12 @@ async function stepPlan($: any, by: 1 | -1): Promise<void> {
   await pickPlan($, list[(index + by + list.length) % list.length]!)
 }
 
-/** Shows the plan at `path`, and keeps it as the repository's own; one that the store does not take is this session's. */
+/** Shows the plan at `path`, and keeps it as the checkout's own; one that the disk does not take is this session's. */
 async function pickPlan($: any, path: string): Promise<void> {
+  const at = root
   await update($, planAtom, () => path)
-  await storedMap($, 'plans').then(plans => $.store.set('plans', withKept(plans, root, path))).catch(() => undefined)
   await readFiles($, true)
+  await changeCockpit($, at, (value, name) => ({ ...value, picked: { ...recordsFrom(value.picked), [name]: path } }), [], true).catch(() => undefined)
 }
 
 /** The cards of `list` with or without this one, in their fixed order. */
@@ -2105,7 +2214,7 @@ async function changeSettings($: any, change: (value: Values) => Values | undefi
   const path = await settingsPath($)
   const held: Values = settings.value ?? (path === null ? await read($, optionsAtom) : {})
   try {
-    settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : await changeKept($, path, change, BUSY_WAITS, () => held) }
+    settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : (await changeKept($, path, change, BUSY_WAITS, () => held)).value }
   } catch (error) {
     say($, `nothing was changed: ${(error as Error).message} Ask again.`)
     throw error
@@ -2629,7 +2738,7 @@ const changeRuns = ($: any, change: (runs: Record<string, unknown>, now: number)
  * compare-and-set: `change` answers the new value, or undefined to leave it.
  * Whether it was written; a store that rejects throws, as changeRun does.
  */
-async function changeStored($: any, key: 'runs' | 'sizes', change: (kept: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[]): Promise<boolean> {
+async function changeStored($: any, key: 'runs', change: (kept: Record<string, unknown>, now: number) => Record<string, unknown> | undefined, waits: readonly number[]): Promise<boolean> {
   let misses = 0
   for (let failures = 0; misses < WRITE_TRIES; ) {
     const kept = await $.store.get(key, { isVersioned: true }).catch(() => null)
