@@ -2038,6 +2038,8 @@ async function refreshNow($: any): Promise<string> {
   return changed.length === 0 ? 'Reread: no change' : `Reread: ${changed.join(', ')} changed`
 }
 
+const WAITS_FOR_ROOM = 'The cockpit waits for a wider terminal. /dforge:cockpit opens it now.'
+
 async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; reason?: string }> {
   const opened = await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, ...(isAsked ? { focus: true } : {}) })
   if (opened.isPlaced) {
@@ -6367,7 +6369,9 @@ export const register: Register = on => {
     // The one reading made while the pane is closed: is there a plan to show?
     if (openAtStart === 'with-plan') await readFiles($, true).catch(() => undefined)
     const isDue = openAtStart === 'always' || (openAtStart === 'with-plan' && ((await read($, snapshotAtom))?.plans.length ?? 0) > 0)
-    if (isDue) await openPane($, false).catch(() => undefined)
+    const opened = isDue ? await openPane($, false).catch(() => null) : null
+    // A session with no surface has no terminal to widen (D10).
+    if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
     return started
   })
 
