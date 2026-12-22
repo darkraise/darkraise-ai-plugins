@@ -13,8 +13,8 @@ test('dagents\' hook suite passes, run alone, under a host config that enables e
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'plugins'), { recursive: true });
   const install = name => ({ [`${name}@darkraise`]: [{ scope: 'user', installPath: '/x', version: '1' }] });
-  writeFileSync(join(dir, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { ...install('dforge'), ...install('dagents'), ...install('dflow') } }));
-  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'dforge@darkraise': true, 'dagents@darkraise': true, 'dflow@darkraise': true } }));
+  writeFileSync(join(dir, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { ...install('dforge'), ...install('dagents') } }));
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'dforge@darkraise': true, 'dagents@darkraise': true } }));
   const host = { ...process.env, CLAUDE_CONFIG_DIR: dir };
   for (const key of ['WORKFLOW_GUARD_CLAUDE_DIR', 'WORKFLOW_GUARD_MANAGED_DIR', 'WORKFLOW_GUARD_PROJECT_DIR']) delete host[key];
   const suite = 'tests/dagents/hook.test.sh';

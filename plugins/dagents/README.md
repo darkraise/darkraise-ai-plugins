@@ -442,9 +442,8 @@ message instead.
 
 dagents and dforge each own a whole workflow: their hooks, skills and state
 collide in one session. `scripts/workflow-guard.mjs` decides which of them are
-active and stands dagents down when both are. It counts an installed copy of a
-workflow plugin that has left the marketplace as well: `dflow`,
-`dr-superpowers` or `dr-forge`.
+active and stands dagents down when both are. An installed copy of
+`dr-superpowers` or `dr-forge`, dforge's former names, counts as one too.
 
 - **On Claude Code**, the SessionStart hook runs the guard first. The guard
   reads the managed settings (`managed-settings.json` and the
@@ -470,12 +469,6 @@ workflow plugin that has left the marketplace as well: `dflow`,
   asked for by name; the hook's instruction to the model is the only check.
 - **dforge does not stand down.** Only its 5.x releases ship the guard: beside
   any other, dagents stands down and dforge keeps running its own hooks.
-- **An installed dflow counts until you uninstall it.** With an up-to-date copy
-  of the marketplace, Claude Code drops dflow's key from your settings and loads
-  it no longer. The guard counts an installed plugin that has no key as enabled,
-  and the disable command in its block then fails for dflow: run
-  `claude plugin uninstall dflow@darkraise` (see
-  [dflow is retired](../../docs/migration.md#dflow-is-retired)).
 - **Blind spots.** The guard reads files only, so it misses a plugin enabled
   through `--settings` or `--plugin-dir`, settings a server delivers,
   MDM, registry or plist policy, and, on Codex, a project `config.toml` Codex
