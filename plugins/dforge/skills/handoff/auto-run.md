@@ -6,8 +6,8 @@ session ends" below is Claude Code's. On Claude Code the start line
 `/dforge:cockpit run <the plan's path>`, alone in backticks, for the owner to
 type, and nothing more; a plan's `**Run:**` line says nothing there.
 
-An auto run is a chain of fresh sessions with nobody at the prompt. Your prompt
-says that this is one; without it none of this applies.
+An auto run is a chain of fresh sessions with nobody at the prompt. Your prompt says
+so; without it none of this applies.
 
 ## How a session ends
 
@@ -22,15 +22,15 @@ The last line of your last message is one of these two, alone on its line:
 
 Never both: the second ends the run, whatever stands under it.
 
-Write the note before either line and after the last commit: its `**Where:**`
-line ends in the head's sha7, never in other words, since the cockpit reads it
-to tell a clean stop from a session that ended early; and leave no agent or
-shell running. A command that has to run on gets a line above the last one:
-`Stays: <its id> — <why>`. A note never says that the work is an auto run: the
-prompt of each session says so. A session that started from a
-`questions.handoff.md` deletes it as away.md says. After the last phase, hand off;
-the next session runs dforge:verifying. The session that writes the report ends the
-run by that alone: it needs neither a note nor one of these lines.
+Write the note before either line and after the last commit: its `**Where:**` line
+ends in the head's sha7, never in other words, since the cockpit reads it to tell a
+clean stop from a session that ended early; and leave no agent or shell running. A
+command that has to run on gets a line above the last one: `Stays: <its id> —
+<why>`. A note never says that the work is an auto run: the prompt of each session
+says so. A session that started from a `questions.handoff.md` deletes it as away.md
+says. After the last phase hand off; a session that finds none left runs
+dforge:verifying. The session that writes the report ends the run by that alone: it
+needs neither a note nor one of these lines.
 
 When the cockpit says what the note lacks, put that in and end with the same line
 again: a second note that lacks something stops the run.
@@ -40,14 +40,14 @@ in the background: its end starts the next turn.
 
 ## What to defer
 
-Ask nothing: nobody is there to answer. What only the owner can settle becomes an
+Ask nothing: nobody is there. What only the owner can settle becomes an
 item, as [deferred.md](deferred.md) says, and the run goes on:
 
 - a step that deletes, overwrites for good, pays or sends something out, unless a
   line of the plan's `## Approvals` approves exactly that one;
 - what only the owner has: a key, an account, a device, the answer to a tool with
   a prompt of its own;
-- a change to a file listed as the owner's (below);
+- a change to a file listed as the owner's below;
 - a push, a merge or a release. Never push, merge or release in a run: after the
   report the cockpit lands the branch as the plan's `**Lands by:**` line says.
   Merging a parallel phase's `dforge-phase/…` branch is part of the build, and so

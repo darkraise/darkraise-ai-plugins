@@ -1173,6 +1173,15 @@ test('DF2: finished with deferred items, the branch kept', () => {
   assertState('DF2b', width => ({ cards: [dfHere(width, kept)] }));
 });
 
+test('while the run still works, with its report written, nothing says that it finished and nothing offers to land it', () => {
+  const over = { run: running(), report: DF_GAP, landing: NOT_DONE, land: LAND, deferred: { own: 2, items: 2, plans: 1 } };
+  const said = cardText(dfHere(52, over));
+  assert.doesNotMatch(said, /finished|branch kept|Land it|\[ Merge \]/);
+  assert.match(said, /✓ verification report/);
+  assert.match(said, /2 deferred items in 1 plan/);
+  assert.doesNotMatch(cardText(dfHere(52, { run: running(), land: LAND })), /Land it/);
+});
+
 test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a gate that failed', () => {
   const says = (key, landing, over = {}) => assertState(key, width => ({ cards: [dfHere(width, { landing, ...over })] }));
   says('DF3', { state: 'landing', by: 'merge', into: 'main' });

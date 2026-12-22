@@ -840,8 +840,10 @@ function reportRows(report, reportPath, path, plan, choices, width) {
  * those of other plans, and `deferred`, the items a run left to the owner,
  * `own` of them this plan's (plan 2026-12-22-0422-runs-to-the-end, D11, D14).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land = null, landing = null, landings = [], deferred = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land: offered = null, landing: known = null, landings = [], deferred = null }, width) {
   const shown = error ? last : plan;
+  // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
+  const [land, landing] = autoRun?.record?.state === 'running' ? [null, null] : [offered, known];
   const rows = [];
   const told = toldRows(landing, deferred?.own ?? 0, width);
   // Where its landing has rows, Land it stands with them; a pull request open here is told there too.

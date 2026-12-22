@@ -1,21 +1,21 @@
 ---
 name: planning
-description: Use before building anything that is more than a small, obvious change - reads the code, writes one short plan of numbered asks, has a reviewer and a judge read it, and gets one approval.
+description: Use before building anything more than a small, obvious change - writes one short plan of numbered asks, has a reviewer and a judge read it, and gets one approval.
 ---
 
 # Planning
 
 Write one short plan with [plan-template.md](plan-template.md) as
 `plan.md` in the work's folder, `docs/dforge/work/<date-time>-<short-name>/`:
-its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)).
+its design's, or a new one ([work-folder.md](../using-dforge/work-folder.md)). Claude
+Code's note on a `plan-for-review.md` is for other plans: none of it holds.
 
 ## 1. Read first
 
 If the work has a `design.md`, look first for a `plan.md` in the same folder of the
-other worktrees (`git worktree list`). One there means it is planned: say where and
-stop. A design with a `## Roadmap` is planned one part at a time, as
-[parts.md](parts.md) says. Deferred items take
-[deferred.md](../handoff/deferred.md), "Planning the items".
+other worktrees (`git worktree list`). One there: say where and stop. A design with
+a `## Roadmap` is planned one part at a time, as [parts.md](parts.md) says. Deferred
+items take [deferred.md](../handoff/deferred.md), "Planning the items".
 
 Read the code and docs the work touches. When the work is on a game, read
 dforge:game-development-studio before the acceptance lines.
@@ -50,12 +50,12 @@ Dispatch one reviewer (`dforge:judge-fable`) with the plan's path and
 [panel.md](panel.md), naming its lenses: `requirements`, `design`, `feasibility`,
 `verification`, plus `risk` when the work touches security, data, money or a
 migration, and `ui` when it has a UI. Then one judge (`dforge:judge-opus`), as
-panel.md's "The judge" says. A host with no such agent: [no-agents.md](no-agents.md).
+panel.md's "The judge" says. With no such agent: [no-agents.md](no-agents.md).
 
 Until each has answered, change no file of the checkout but in `evidence/`,
 not through a shell either.
 
-Fix each confirmed finding; a fix of more than a few lines goes to the judge once
+Fix each confirmed finding; a fix of over a few lines goes to the judge once
 more. A further round, of one reviewer, is only for the lenses the judge
 named or a fix that reshaped the plan. Under the title goes `**Panel:** <lenses>;
 judge <seat>; <n> confirmed and fixed, <m> refuted`.
@@ -63,12 +63,12 @@ judge <seat>; <n> confirmed and fixed, <m> refuted`.
 ## 4. One approval
 
 Give the owner the plan's path and, in short, the asks, the main decisions and the
-fixes, with each line of the Approvals whole. Ask the questions in the same message,
-how the branch lands among them, and end it with the question "Do you approve the
-plan?" A plain yes takes every recommendation and approves every line but those they
-name: write it on `**Approved:**`, `**Lands by:**` and at the end of each line. A
-rejected step changes the plan before the build. Never fill in an answer they did not
-give.
+fixes, with each line of the Approvals whole. Ask the questions there too, how the
+branch lands among them, and end it with the question "Do you approve the plan?" A
+plain yes takes every recommendation and approves every line but those they name:
+write it on `**Approved:**`, `**Lands by:**` and at the end of each line. A rejected
+step changes the plan before the build. Never fill in an answer they did
+not give.
 
 ## 5. How to build it
 
@@ -100,10 +100,10 @@ Offer `Auto run` with a phase half built too.
 Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`. The text says nothing of the handoff limit.
 
-The cockpit carries out `Auto run` and `New session`, as its line under this
-skill says. Ask a dialog it sends back again at once, as its words say.
-After either answer, say in one line what its note says, then end the turn.
-Without the cockpit's line, leave `Auto run` out, but in Codex: there
-[codex-run.md](../handoff/codex-run.md) gives its description and what follows.
-On `New session` give the owner `Build <the plan's path> (dforge:using-dforge).`
-On `This session`, and where nothing can be asked, build under dforge:using-dforge.
+The cockpit carries out `Auto run` and `New session`, as its line here says. Ask a
+dialog it sends back again at once, as its words say. After either answer, say in
+one line what its note says, then end the turn. Without the cockpit's line, leave
+`Auto run` out, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives
+its description and what follows. On `New session` give the owner `Build <the plan's
+path> (dforge:using-dforge).` On `This session`, and where nothing can be asked,
+build under dforge:using-dforge.
