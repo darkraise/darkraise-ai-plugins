@@ -15,7 +15,8 @@ files, each only when it is needed:
 - `design.md` (dforge:brainstorming), `plan.md` (dforge:planning), `mockups/`
   (dforge:ui), `handoff.md` (dforge:handoff), `deferred.md` (an auto run,
   dforge:handoff's deferred.md), `verify.md` (dforge:verifying);
-- `evidence/`: the panel's findings, drive scripts, screenshots.
+- `evidence/`: the findings of panel and review as they come, the gates' output,
+  drive scripts, screenshots.
 
 Work that has a folder keeps it: what comes later goes in beside what is there. A
 design that gives several plans keeps its own folder, and each part gets one, named
@@ -45,6 +46,10 @@ plan without the line is free. A `**Worktree:**` line beside it names the folder
 of a worktree dforge made, under the main checkout, the first line of `git
 worktree list`; alone, as dforge 6.7 wrote it, it means that folder. Outside Git
 there is no line, and what follows does not apply.
+
+A line to paste that starts `claude` sets this session's profile where it has one of
+its own, or another account answers: `CLAUDE_CONFIG_DIR='<it>' command claude '…'`,
+in PowerShell `$env:CLAUDE_CONFIG_DIR='<it>'; claude.exe '…'`.
 
 ## Before you build
 
@@ -94,6 +99,7 @@ them, name the files and ask. Stash and commit nothing of theirs.
 
 Then write the line, and under it `**From:** <branch> at <sha7>`, what you made the
 branch from: only a branch made from the default branch lands by itself. A build on
-a branch of the owner's gets no such line: nothing of it lands. Write the
-`**Where:**` line of a note that is there anew. A build in hand is never moved:
-it stays on the branch it is on, `main` too, and its line names that one.
+a branch of the owner's gets no such line: nothing of it lands. Its plan's Log gets
+`Built from <sha7>` instead, for Verify's diff begins there. Write the `**Where:**`
+line of a note that is there anew. A build in hand is never moved: it stays on the
+branch it is on, `main` too, and its line names that one.
