@@ -214,6 +214,10 @@ test('a check passes by its own exit code, a commit holds its own files alone, a
   assert.match(rules, /`Noticed: …`/);
 });
 
+test('asked what is left, a session looks where Git and a search from the root show nothing (C3.77)', () => {
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /What is left is those, each plan there with no `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
+});
+
 test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /can pass a minute \(a gate, an install, a CI run\) starts in the background/);
@@ -1229,10 +1233,7 @@ test('D20, D21: the design file, and its five statuses where they are explained'
 });
 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
-  const router = flatText('skills/using-dforge/SKILL.md');
-  assert.match(router, /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
-  // Asked what is left, a session that goes by Git, or searches from the root, sees none of it (C3.77).
-  assert.match(router, /What is left is those, each plan there without a `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
   assert.match(flatText('skills/brainstorming/SKILL.md'), /the same folder of the other worktrees[^.]*`plan\.md`/);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /set its `\*\*Status:\*\*`/);
