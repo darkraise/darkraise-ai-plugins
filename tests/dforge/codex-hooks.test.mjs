@@ -571,6 +571,32 @@ test('report: one that cannot be read does not finish a Codex run', () => {
   assert.match(ctx(decideStart({ ...args, input: input({ source: 'compact' }) }).answer), /Do not end your turn/);
 });
 
+// ---- phases left out (plan 2026-12-22-0422-runs-to-the-end, D3) ----
+
+const LEFT_OUT = planText({ done: 1, phases: 4 }).replace('Phase 2: Step 2', 'Phase 2: Step 2 (deferred 1)');
+const LIST = affects => `# Deferred: Toy plan\n\n## 1. delete the old rows\n\nKind: approval\nWhy: no line covers it\nAffects: ${affects}\nClosing it takes: your word\n`;
+
+test('a phase left out is progress, never the next one, and only the phases its item affects wait', () => {
+  const stop = (over = {}) => decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ done: 1 }), owner: { session: 'S1' }, plan: LEFT_OUT, note: null, reportExists: false, now: NOW, ...over });
+  const free = stop({ items: LIST('nothing') });
+  assert.match(free.answer.reason, /: 2 phases left\. .*: Phase 3: Step 3\. End your turn/);
+  assert.deepEqual([free.run.done, free.run.counted], [2, 0]);
+  assert.match(stop({ items: LIST('phase 3') }).answer.reason, /phases 3 and 4 need item 1/, '4 needs all before it');
+  const start = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: LEFT_OUT, note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
+  assert.equal(start.run.done, 2);
+  const built = stop({ plan: planText({ done: 2 }).replace('Step 3', 'Step 3 (deferred 1)'), items: LIST('nothing') });
+  assert.match(built.answer.reason, /every phase built, the report not written.*run dforge:verifying/);
+});
+
+test('with phases left that all wait for an item the run is told to stop, and stops at its line', () => {
+  const args = { run: bound({ done: 2 }), owner: { session: 'S1' }, plan: LEFT_OUT, note: NOTE, items: LIST('phases 3, 4'), reportExists: false, now: NOW };
+  const told = decideStop({ ...args, input: input({ last_assistant_message: 'Phase 2 left out.' }) });
+  assert.equal(told.answer.reason, `dforge auto run of ${PLAN_PATH}: phases 3 and 4 need item 1 of its deferred.md, and no other phase is left to build. Write the note and end with \`Auto run stopped: phases 3 and 4 need item 1\`.`);
+  assert.equal(told.run.state, 'on');
+  const stopped = decideStop({ ...args, run: told.run, input: input({ last_assistant_message: 'Auto run stopped: phases 3 and 4 need item 1' }) });
+  assert.deepEqual([stopped.answer, stopped.run.state], [null, 'stopped']);
+});
+
 // End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.
 
 function toy() {
@@ -618,6 +644,16 @@ test('hook.mjs end to end: start, stop, compact, interrupt and an unbound sessio
   assert.match(log, /S1 Stop block: 2 phases left/);
   assert.match(log, /S1 Interrupt waiting/);
   assert.doesNotMatch(log, /S9/);
+});
+
+test("hook.mjs reads the plan's deferred.md", t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.writeFileSync(toyDir.plan, LEFT_OUT);
+  fs.writeFileSync(path.join(toyDir.folder, 'deferred.md'), LIST('phases 3, 4'));
+  const base = { session_id: 'S1', turn_id: 'T1', transcript_path: path.join(toyDir.dir, 'rollout.jsonl'), cwd: toyDir.dir };
+  hook(toyDir, 'UserPromptSubmit', { ...base, prompt: 'Auto run docs/dforge/work/2026-12-19-0900-toy/plan.md (dforge:handoff).' });
+  assert.match(hook(toyDir, 'Stop', { ...base, last_assistant_message: 'x' }).reason, /phases 3 and 4 need item 1/);
 });
 
 test('hook.mjs: a refused start is a line in runs.log and writes no session file', t => {

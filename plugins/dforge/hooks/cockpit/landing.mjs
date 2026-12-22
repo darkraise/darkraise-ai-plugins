@@ -1,0 +1,249 @@
+// How a plan's branch lands, and the destructive or paid steps its owner
+// approved: the answers as they stood in a session of the owner's own, kept in
+// one small file a plan that the cockpit alone writes, and what the end of a
+// report does with the branch (plan 2026-12-22-0422-runs-to-the-end, D5-D10).
+// Pure: the mod reads and writes the file.
+import { keyName } from './claims.mjs';
+import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, linesOf, parsePlan, section } from './model.mjs';
+
+/** Where those files stand, under the owner's home: every profile sees them. */
+export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
+
+/** The file of the plan `piece` of the main checkout at `mainRoot`, its real path. */
+export const landingName = (mainRoot, piece) => `${keyName(`${folderKey(mainRoot)}\n${piece}`)}.json`;
+
+export const landingText = record => `${JSON.stringify(record, null, 2)}\n`;
+
+const isText = value => typeof value === 'string';
+const isApproval = one => typeof one === 'object' && one !== null && Number.isFinite(one.used) && (one.times === null || Number.isFinite(one.times)) && (isText(one.command) || isText(one.tool)) && Array.isArray(one.words) && isText(one.limit);
+
+/** A landing's file as read; null for one that is empty, half written or something else. */
+export function landingFrom(text) {
+  try {
+    const record = JSON.parse(text);
+    return isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval) ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- The plan's Approvals ----
+
+const COUNTS = { once: 1, twice: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const HOW_OFTEN = /\b(?:(as often as needed)|(once|twice)|(\d{1,4}|three|four|five|six|seven|eight|nine|ten) times)\b/i;
+
+// How often an approved step may run: once unless its line says otherwise; null for as often as needed.
+function timesOf(text) {
+  const match = HOW_OFTEN.exec(text);
+  if (match === null) return 1;
+  if (match[1] !== undefined) return null;
+  const said = (match[2] ?? match[3]).toLowerCase();
+  return COUNTS[said] ?? Number(said);
+}
+
+const oneLine = text => text.replace(/\s+/g, ' ').trim();
+
+// A code span's words: a span of two backticks keeps a space beside a backtick of its own.
+function wordsOf(text, { from, to }) {
+  const span = text.slice(from, to);
+  const mark = /^`+/.exec(span)[0].length;
+  const inner = span.slice(mark, span.length - mark);
+  return inner.length > 2 && inner.startsWith(' ') && inner.endsWith(' ') ? inner.slice(1, -1) : inner;
+}
+
+const ANSWER = /^\s*\**(approved|rejected)\**\.?\s*$/i;
+const DASH = /\s[—–-]+(?=\s)/g;
+
+// The answer a line ends with after its last dash, and the text before it.
+function answerOf(text) {
+  const at = [...text.matchAll(DASH)].at(-1);
+  const answer = at === undefined ? null : ANSWER.exec(text.slice(at.index + at[0].length));
+  return answer === null ? { text, answer: null } : { text: text.slice(0, at.index), answer: answer[1].toLowerCase() };
+}
+
+// One line: the command, or the tool with the words its input must hold; how often; the most it may cost or delete, all that is said of it when no `at most` stands there; the answer.
+function approvalFrom({ at, n, text: whole }) {
+  const { text, answer } = answerOf(whole);
+  const spans = codeSpans(text);
+  const none = { at, n, command: null, tool: null, words: [], times: 1, limit: oneLine(text), answer };
+  if (spans.length === 0) return none;
+  const isTool = /\btool\s*$/i.test(text.slice(Math.max(0, spans[0].from - 20), spans[0].from));
+  let last = 0;
+  if (isTool) while (last + 1 < spans.length && (last === 0 ? /^,?\s+with\s+$/i : /^\s*(?:,|,?\s*and)\s*$/i).test(text.slice(spans[last].to, spans[last + 1].from))) last += 1;
+  const rest = text.slice(spans[last].to);
+  const colon = rest.search(/:(?=\s|$)/);
+  const most = rest.search(/\bat most\b/i);
+  const first = wordsOf(text, spans[0]);
+  return {
+    ...none,
+    command: isTool ? null : first.trim(),
+    tool: isTool ? first.trim() : null,
+    words: spans.slice(1, last + 1).map(span => wordsOf(text, span)),
+    times: timesOf(colon < 0 ? rest : rest.slice(0, colon)),
+    limit: oneLine((most < 0 ? rest : rest.slice(most)).replace(/^[\s,:]+|[\s.;]+$/g, '')),
+  };
+}
+
+const LINE = /^ {0,2}(\d{1,6})\.\s+([^]*)$/;
+
+/** The numbered lines of a plan's `## Approvals`, `at` counted from 0. */
+export function approvalsOf(text) {
+  const rows = linesOf(text);
+  const start = headingAt(rows, 'Approvals');
+  const found = [];
+  let last = null;
+  (section(rows, 'Approvals') ?? []).forEach((row, i) => {
+    const match = LINE.exec(row);
+    if (match !== null) {
+      last = { at: start + 1 + i, n: Number(match[1]), parts: [match[2]] };
+      found.push(last);
+    } else if (last !== null && /^\s+\S/.test(row)) last.parts.push(row.trim());
+    else last = null;
+  });
+  return found.map(({ parts, ...line }) => approvalFrom({ ...line, text: parts.join(' ') }));
+}
+
+const keyOf = one => JSON.stringify([one.command, one.tool, one.words]);
+// What counts of a line: the command or tool, how often, the limit and the answer (D7). Its number and other words do not.
+const isSame = (a, b) => keyOf(a) === keyOf(b) && a.times === b.times && a.limit === b.limit && a.answer === b.answer;
+
+/**
+ * The plan's file with the answers its text gives now, which the mod takes in
+ * a session of the owner's own and never in a run's (D7). The uses made and
+ * how the landing went stay.
+ */
+export function answersTaken(before, text, { root, piece, path, title }) {
+  const used = new Map((before?.approvals ?? []).map(one => [keyOf(one), one.used]));
+  const approvals = approvalsOf(text)
+    .filter(one => one.command !== null || one.tool !== null)
+    .map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
+  return { ...before, root, piece, path, title, landsBy: parsePlan(text).landsBy, approvals };
+}
+
+/** The file with one more use of the approval at `index`. */
+export const withUse = (record, index) => ({ ...record, approvals: record.approvals.map((one, i) => (i === index ? { ...one, used: one.used + 1 } : one)) });
+
+const leftIn = one => (one.times === null ? null : Math.max(0, one.times - one.used));
+
+/** The approved lines that stand as they were approved and are not used up, each with the uses `left`, null for no end. */
+export function approvalsLeft(record, text) {
+  return approvalsOf(text).flatMap(line => {
+    const kept = record?.approvals.find(one => isSame(one, line));
+    return kept === undefined || line.answer !== 'approved' || leftIn(kept) === 0 ? [] : [{ ...line, left: leftIn(kept) }];
+  });
+}
+
+// What may stand before a command that begins there: the text's start, a separator or a shell's own word, then words that only start another.
+const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
+const BEFORE = 200;
+
+// Whether a shell line runs `command` among others, or with more words: where a command begins, not inside a quoted text or a longer word.
+function isWithin(line, command) {
+  for (let at = line.indexOf(command); at >= 0; at = line.indexOf(command, at + 1)) {
+    if (!/^(?:$|[\s;&|)<>}"'])/.test(line.slice(at + command.length, at + command.length + 1))) continue;
+    // A line cut short does not begin where it was cut.
+    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at))) return true;
+  }
+  return false;
+}
+
+// Every text of a tool's input, whatever holds it.
+const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
+
+const DEFER = "Do not run it in another way: defer the step as dforge:handoff's deferred.md says, and go on.";
+const refused = (line, words) => ({ refuse: `dforge: line ${line.n} of the plan's Approvals ${words} ${DEFER}` });
+
+/**
+ * What the plan's Approvals say to a call before it starts (D5): the index in
+ * `record` of the line whose use it is, why it is refused, or null when no line
+ * speaks of it. `text` is the plan as it stands: a line that differs from the
+ * record is not approved. `call`: its tool and its input's fields.
+ */
+export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...input }) {
+  const now = approvalsOf(text);
+  const kept = record?.approvals ?? [];
+  const lines = [...now, ...kept.filter(one => !now.some(line => keyOf(line) === keyOf(one)))].filter(one => one.command !== null || one.tool !== null);
+  if (lines.length === 0) return null;
+  const command = isText(input.command) ? input.command.trim() : null;
+  const said = textsIn(input);
+  const isIt = line => (line.command !== null ? line.command === command : line.tool === tool && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
+  const its = lines.filter(isIt);
+  if (its.length === 0) return besideLine(lines, command, tool);
+  const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
+  if (rejected !== undefined) return refused(rejected, 'was rejected.');
+  const approved = its.flatMap(line => {
+    const index = line.answer === 'approved' && now.includes(line) ? kept.findIndex(one => isSame(one, line)) : -1;
+    return index < 0 ? [] : [{ line, index }];
+  });
+  if (approved.length === 0) return refused(its[0], 'is not approved as it stands.');
+  const free = approved.find(({ index }) => leftIn(kept[index]) !== 0);
+  if (free !== undefined) return { use: free.index };
+  return refused(approved[0].line, `is used up, ${kept[approved[0].index].used} of ${approved[0].line.times}: a use that was cut off counts too, so look at what it did and never repeat it.`);
+}
+
+// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
+function besideLine(lines, command, tool) {
+  const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
+  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`.`);
+  const named = lines.find(line => line.tool === tool);
+  if (named === undefined) return null;
+  return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
+}
+
+// ---- What the end of a report does ----
+
+const list = numbers => `ask${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')}`;
+
+// Why the asks keep the branch, null when they do not. `isLanding`: a row that only waits for the owner's own check does not hold it (decision 1).
+function askWhy(plan, report, items, isLanding) {
+  const isOwnCheck = n => items.some(one => one.n === n && one.dropped === null && one.kind === 'your check');
+  const isMet = row => {
+    if (report.unread.includes(row.label)) return false;
+    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isOwnCheck));
+  };
+  const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
+  if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
+  const missing = asksWithoutRow(plan.askNumbers, report);
+  return missing.length === 0 ? null : `no row for ${list(missing)}`;
+}
+
+const quoted = name => `the gate "${name}"`;
+
+// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here.
+function gateWhy(plan, report) {
+  if (!hasGates(report)) return 'no gate read';
+  const { rows, missing } = gatesHeld(plan, report);
+  const failed = rows.find(row => row.result === 'fail');
+  if (failed !== undefined) return `${quoted(failed.name)} failed`;
+  if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
+  const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
+  return left === undefined ? null : `${quoted(left.name)} was left to CI, and the plan does not leave it there`;
+}
+
+/**
+ * What the end of a report does with the plan's branch (D8, D10): 'land' as its
+ * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
+ * and nothing lands; 'kept' when an ask is not done; 'open' when a gate is not
+ * passed. `why` says what kept it. Null for no report, or one that cannot be
+ * read: it ends nothing.
+ */
+export function outcomeOf(plan, report, items) {
+  if (report === null || 'error' in report) return null;
+  const by = plan.landsBy;
+  const isLanding = by === 'merge' || by === 'pull request';
+  const end = (kind, why = null, isOnCi = false) => ({ kind, by, isOnCi, why });
+  const gate = gateWhy(plan, report);
+  if (gate !== null) return end('open', gate);
+  const ask = askWhy(plan, report, items, isLanding);
+  if (ask !== null) return end('kept', ask);
+  const onCi = report.gateRows.find(row => row.result === 'ci');
+  if (onCi === undefined) return end(isLanding ? 'land' : 'closed');
+  if (by === 'pull request') return end('land', null, true);
+  return end(isLanding ? 'kept' : 'open', `${quoted(onCi.name)} is still on CI`);
+}
+
+/** Whether a report written for the commit `head` covers the branch's last one, `tip`: the same, or every file changed since is in the plan's `folder`. `files` null when git could not say. */
+export function coversTip(head, tip, files, folder) {
+  if (head === null || !isText(tip)) return false;
+  return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
+}

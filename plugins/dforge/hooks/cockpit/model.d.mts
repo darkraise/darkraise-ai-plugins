@@ -1,5 +1,18 @@
+import type { Item } from './deferred.mjs'
+
 /** `building` is the commit the phase's work started from, or true when its mark names none. */
-export type Phase = { n: number; name: string; done: boolean; building: string | true | null }
+export type Phase = {
+  n: number
+  name: string
+  done: boolean
+  building: string | true | null
+  /** Left out: the items its mark names. */
+  deferred?: number[]
+  /** The phases it needs, none for []; absent, all before it. */
+  needs?: number[]
+  /** It cannot be built yet: the items it waits for. */
+  waits?: number[]
+}
 /** `verify`: a session that builds its phases and then verifies. */
 export type Session = { k: number; phases: number[] | 'verify'; verify?: true }
 export type Plan = {
@@ -17,17 +30,29 @@ export type Plan = {
   branch: string | null
   /** Its Landed line's words: where a plan built in a worktree landed. */
   landed: string | null
+  /** What dforge made its branch from; null for a build on a branch of the owner's. */
+  from: { branch: string; commit: string } | null
+  landsBy: LandsBy | null
+  /** The link of its open pull request. */
+  pullRequest: string | null
+  /** Its Takes line's words: takesOf reads them (deferred.mjs). */
+  takes: string | null
+  gates: Gate[]
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
   problems: string[]
 }
+export type LandsBy = 'merge' | 'pull request' | 'keep'
+/** `isCi`: the plan leaves it to CI. */
+export type Gate = { name: string; isCi: boolean }
 export type Current = number | 'built' | null
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
-/** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2. */
-export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap' }
-/** `unread`: the labels of the rows that do not read. `gates.none`: the rows that say there is no gate. */
-export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number } }
+/** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2; `items`: those of deferred.md its evidence names. */
+export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }
+export type GateRow = { name: string; result: 'pass' | 'fail' | 'ci' }
+/** `unread`: the labels of the rows that do not read. `gates.none`: the rows that say there is no gate. `head`: the commit it was written for. */
+export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number }; gateRows: GateRow[]; head: string | null }
 export type Report = GoodReport | { error: string }
 export type ReportSummary = { done: number; notVerified: number; gap: number; total: number; gatesPass: number; gatesOnCi: number; gatesTotal: number; finished: boolean }
 export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; report?: object | null }
@@ -47,6 +72,15 @@ export const SESSIONS_NOT_READ: string
 export function buildingPhases(phases: Phase[] | null): number[]
 export function currentPhases(phases: Phase[] | null): number[]
 export function currentPhase(phases: Phase[] | null): Current
+export function settledPhases(phases: Phase[] | null): Phase[]
+export type Stuck = { phases: number[]; items: number[] }
+export function stuckOf(phases: Phase[] | null): Stuck | null
+export function stuckWords(stuck: Stuck): string
+export function withItems(plan: Plan, items: readonly Item[] | null): Plan
+export function needsIn(line: string): { said: string; phases: number[] | null } | null
+export function numbersOf(text: string): number[]
+export function linesOf(text: string): string[]
+export function codeSpans(row: string): { from: number; to: number }[]
 export type Stands = 'here' | 'elsewhere' | 'gone'
 export function worktreeFolder(plan: { worktree: string }, mainRoot: string): string
 /** `branch`: the checkout's; null on a detached head, undefined outside Git. */
@@ -71,9 +105,12 @@ export function readReport(text: string): { report: Report; at: number; items: {
 export function asksWithoutRow(askNumbers: readonly number[], report: GoodReport): number[]
 export function reportProblems(report: GoodReport, askNumbers: readonly number[]): string[]
 export function hasGates(report: GoodReport): boolean
+export function gatesHeld(plan: Plan, report: GoodReport): { rows: (GateRow & { gate: Gate | null })[]; missing: Gate[] }
+export function gatesWithoutRow(plan: Plan, report: GoodReport): string[]
 export function reportSummary(report: GoodReport): ReportSummary
 export function isClosed(plan: Plan, report: Report | null): boolean
 export function isOver(plan: Plan, report: Report | null): boolean
+export function isToLand(plan: Plan): boolean
 export type Track = { upstream: string | null; ahead: number; behind: number; isGone: boolean }
 export function landingState(main: Plan | null, live: Plan | null, report: Report | null, track: Track | null): 'land' | 'pull request' | null
 export type Removable = { piece: string; folder: string; branch: string }

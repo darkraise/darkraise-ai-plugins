@@ -1,13 +1,14 @@
 // dforge's Codex hook: `node hook.mjs <event>`, the event's input on stdin, its
 // answer on stdout. It reads the session's file, the plan's owner record, the
-// plan, the note and the report, by absolute path, and starts no process. Each
-// decision of a bound session is a line in ${PLUGIN_DATA}/runs.log; an error of
-// its own is a line there too, and then it prints nothing and exits 0.
+// plan, the note, the deferred items and the report, by absolute path, and
+// starts no process. Each decision of a bound session is a line in
+// ${PLUGIN_DATA}/runs.log; an error of its own is a line there too, and then it
+// prints nothing and exits 0.
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { parseReport } from '../cockpit/model.mjs';
-import { decideInterrupt, decidePrompt, decideStart, decideStop, ownerKey, parseStart, placeOfPlan, resolveStart } from './run.mjs';
+import { decideInterrupt, decidePrompt, decideStart, decideStop, itemsOfPlan, ownerKey, parseStart, placeOfPlan, resolveStart } from './run.mjs';
 
 const DECIDE = { UserPromptSubmit: decidePrompt, Stop: decideStop, SessionStart: decideStart, Interrupt: decideInterrupt };
 
@@ -50,7 +51,7 @@ function main() {
   const place = placeOfPlan(planPath);
   const report = readText(place.report);
   const out = decide({
-    input, run, owner: readJson(ownerPath), plan: readText(planPath), note: readText(place.note),
+    input, run, owner: readJson(ownerPath), plan: readText(planPath), note: readText(place.note), items: readText(itemsOfPlan(planPath)),
     reportExists: report !== null, reportError: report === null ? null : (parseReport(report).error ?? null),
     now: new Date().toISOString(), planPath: started === null ? null : planPath,
   });

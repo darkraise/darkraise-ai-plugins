@@ -22,10 +22,12 @@ function hash(text, seed) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16).padStart(14, '0');
 }
 
+/** A file name's part that tells one text from another: 28 hex digits. */
+export const keyName = text => `${hash(text, 0)}${hash(text, 1)}`;
+
 /** The claim's file name for the note at `path`, its real one, with this `content`: a note written anew has a new one. */
 export function claimName(path, content) {
-  const text = `${folderKey(path)}\n${content}`;
-  return `note-${hash(text, 0)}${hash(text, 1)}.json`;
+  return `note-${keyName(`${folderKey(path)}\n${content}`)}.json`;
 }
 
 /** The claim of `session`, made at `at`. */
@@ -45,7 +47,7 @@ const two = n => String(n).padStart(2, '0');
 const DAY = { month: 'short', day: 'numeric' };
 
 /** The merge claim's file name for the main checkout at `mainRoot`, its real path (plan 2026-12-21-2012-worktrees, D6). */
-export const mergeClaimName = mainRoot => `merge-${hash(folderKey(mainRoot), 0)}${hash(folderKey(mainRoot), 1)}.json`;
+export const mergeClaimName = mainRoot => `merge-${keyName(folderKey(mainRoot))}.json`;
 /** A merge claim stamped longer ago than this is taken over: no session list decides it. */
 export const MERGE_STALE_MS = 10 * 60_000;
 /** Whether a merge claim may be taken over: unreadable, or stamped over ten minutes ago. */

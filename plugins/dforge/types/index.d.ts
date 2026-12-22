@@ -17,8 +17,20 @@ export type Plan = {
   branch: string | null
   /** Its Landed line's words: where a plan built in a worktree landed. */
   landed: string | null
-  /** `building`: the commit the phase's work started from, or true when its mark names none. */
-  phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
+  /** What dforge made its branch from; null for a build on a branch of the owner's. */
+  from: { branch: string; commit: string } | null
+  landsBy: 'merge' | 'pull request' | 'keep' | null
+  /** The link of its open pull request. */
+  pullRequest: string | null
+  /** Its Takes line's words: the deferred items it takes up. */
+  takes: string | null
+  gates: { name: string; isCi: boolean }[]
+  /**
+   * `building`: the commit the phase's work started from, or true when its mark names none.
+   * `deferred`: left out, the items its mark names; `needs`: the phases it needs, all before it
+   * when absent; `waits`: it cannot be built yet, the items it waits for.
+   */
+  phases: { n: number; name: string; done: boolean; building: string | true | null; deferred?: number[]; needs?: number[]; waits?: number[] }[] | null
   marked: boolean
   sessions: { k: number; phases: number[] | 'verify'; verify?: true }[]
   problems: string[]
@@ -56,7 +68,14 @@ export type CockpitNext = {
 }
 
 export type Report =
-  | { rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number } }
+  | {
+      rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }[]
+      unread: string[]
+      gates: { pass: number; fail: number; ci: number; none: number }
+      gateRows: { name: string; result: 'pass' | 'fail' | 'ci' }[]
+      /** The commit it was written for. */
+      head: string | null
+    }
   | { error: string }
 
 /** The cards, the settings, the settings' Reset question, or the auto run's question. */

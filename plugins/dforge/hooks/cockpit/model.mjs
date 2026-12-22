@@ -53,11 +53,11 @@ function unfenced(rows) {
   return out;
 }
 
-// A file's lines as its fields, headings and phases are read from them.
-const linesOf = text => unfenced(lines(text));
+/** A file's lines as its fields, headings and phases are read from them. */
+export const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `.
-const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'Worktree', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
 const FIELD_PATTERNS = [...FIELDS.values()];
 // Every label begins its line with - or *: any other line is read no further.
 const mayBeField = line => line[0] === '-' || line[0] === '*';
@@ -215,6 +215,23 @@ function parseLanded(value) {
   return isPlaceholder(text) ? null : text;
 }
 
+const LANDINGS = ['merge', 'pull request', 'keep'];
+
+/** How a plan's branch lands, its Lands by line's first words before a dash; null for none of the three (plan 2026-12-22-0422-runs-to-the-end, D6). */
+function parseLandsBy(value) {
+  const said = (value ?? '').split(/\s[—–-]/, 1)[0].replace(/[`*_.]/g, '').trim().toLowerCase();
+  return LANDINGS.includes(said) ? said : null;
+}
+
+// What dforge made the plan's branch from: `<branch> at <commit>`; null for a build on a branch of the owner's (D8).
+function parseFrom(value) {
+  const [branch, at, commit, ...rest] = (value ?? '').replace(/`/g, '').trim().split(/\s+/, 5);
+  return at === 'at' && rest.length === 0 && /^[0-9a-f]{7,40}$/.test(commit ?? '') ? { branch, commit } : null;
+}
+
+// A line's words as they stand; null for one nobody has filled.
+const parseWords = value => (value === null || isPlaceholder(bare(value).trim()) ? null : bare(value).trim());
+
 const DONE = '(done)';
 
 // A heading's name and its `(building …)` mark; the mark is null when there is none.
@@ -224,20 +241,81 @@ function buildingMark(heading) {
   return mark === null ? { name: heading, mark } : { name: heading.slice(0, at).trimEnd(), mark };
 }
 
-// A phase's heading carries its state after its name: building, with the commit it started from, then done.
+// A heading's name and the items its `(deferred …)` mark names, none for a mark without a number; null for no such mark (D3).
+function deferredMark(heading) {
+  const at = heading.endsWith(')') ? heading.lastIndexOf('(') : -1;
+  const mark = at < 0 ? null : /^deferred(?:\s+items?)?((?:[\d\s,]|and)*)$/.exec(heading.slice(at + 1, -1));
+  return mark === null ? null : { name: heading.slice(0, at).trimEnd(), items: numbersOf(mark[1]) };
+}
+
+// A phase's heading carries its state after its name: building, with the commit it started from, then done, or left out for an item.
+function phaseFrom(n, heading) {
+  const left = deferredMark(heading);
+  const done = left === null && heading.endsWith(DONE);
+  const { name, mark } = buildingMark(left?.name ?? (done ? heading.slice(0, -DONE.length).trimEnd() : heading));
+  const from = /^[0-9a-f]{7,40}$/.exec(mark?.[1] ?? '')?.[0] ?? true;
+  return { n, name, done, building: done || left !== null || mark === null ? null : from, ...(left === null ? {} : { deferred: left.items }) };
+}
+
+/**
+ * What a line of a phase says that it needs: `Needs: phases 1, 3`, alone or
+ * between ` · `. Its phases, none for `none`; null `phases` when it names no
+ * phase, and null for a line without it (D2).
+ */
+export function needsIn(line) {
+  if (!line.includes('Needs:')) return null;
+  const said = line.split(' · ').map(part => part.replace(/^\s*[-*]\s/, '').trim()).find(part => part.startsWith('Needs:'))?.slice('Needs:'.length).trim();
+  if (said === undefined) return null;
+  if (/^none\b/i.test(said)) return { said, phases: [] };
+  const found = /^(?:phases?\s+)?(?=\d)/i.test(said) ? numbersOf(said) : [];
+  return { said, phases: found.length === 0 ? null : found };
+}
+
 function parsePhases(rows) {
   const body = section(rows, 'Phases');
   if (body === null) return null;
-  return body.flatMap(line => {
+  const phases = [];
+  for (const line of body) {
     const match = /^### Phase (\d+):(.*)$/.exec(line);
-    if (!match) return [];
-    const heading = match[2].trim();
-    const done = heading.endsWith(DONE);
-    const { name, mark } = buildingMark(done ? heading.slice(0, -DONE.length).trimEnd() : heading);
-    const from = /^[0-9a-f]{7,40}$/.exec(mark?.[1] ?? '')?.[0] ?? true;
-    return [{ n: Number(match[1]), name, done, building: done || mark === null ? null : from }];
+    if (match) phases.push(phaseFrom(Number(match[1]), match[2].trim()));
+    const needs = match || phases.length === 0 ? null : needsIn(line);
+    if (needs !== null && needs.phases !== null) phases.at(-1).needs ??= needs.phases;
+  }
+  return withWaits(phases, null);
+}
+
+const union = (...lists) => [...new Set(lists.flat())];
+
+/**
+ * The phases, each that cannot be built yet with `waits`, the items it waits
+ * for (D2). An item's Affects line names the phases that wait for it; for an
+ * item that is not known, or whose line names none, each phase that needs the
+ * one left out waits. A phase that says nothing needs all before it, and one
+ * that needs a waiting phase waits too.
+ */
+function withWaits(phases, items) {
+  const bare = phases.map(({ waits: _, ...phase }) => phase);
+  const open = (items ?? []).filter(one => one.dropped === null);
+  if (open.length === 0 && !bare.some(phase => phase.deferred !== undefined)) return bare;
+  const known = new Map((items ?? []).map(one => [one.n, one]));
+  const affected = new Map();
+  for (const { n, affects } of open) for (const phase of affects?.phases ?? []) affected.set(phase, [...(affected.get(phase) ?? []), n]);
+  // What each phase lays on those that need it, and all of them so far; 0 stands for an item with no number.
+  const holds = new Map();
+  let before = [];
+  return bare.map(phase => {
+    const isOut = phase.deferred !== undefined;
+    let held = [];
+    if (isOut) held = phase.deferred.length === 0 ? [0] : phase.deferred.filter(n => !known.has(n) || (known.get(n).dropped === null && known.get(n).affects === null));
+    else if (!phase.done && phase.building === null) held = union(affected.get(phase.n) ?? [], phase.needs === undefined ? before : phase.needs.flatMap(n => holds.get(n) ?? []));
+    holds.set(phase.n, held);
+    if (held.some(n => !before.includes(n))) before = union(before, held);
+    return isOut || held.length === 0 ? phase : { ...phase, waits: held.filter(n => n > 0).sort((a, b) => a - b) };
   });
 }
+
+/** The plan with its phases held against the items of its deferred.md; null for no such file. */
+export const withItems = (plan, items) => (plan.phases === null ? plan : { ...plan, phases: withWaits(plan.phases, items) });
 
 /** How many phase numbers a Sessions line gives in all: `1-100000000` is nobody's plan. */
 const PHASES_READ = 500;
@@ -265,6 +343,9 @@ function phaseNumbers(text, room) {
   }
   return out;
 }
+
+/** The numbers in a list a hand writes: `1, 3`, `1 and 3`, `4 to 7`, `4-7`; 500 at most. */
+export const numbersOf = text => phaseNumbers(text.replace(/\band\b|&/g, ',').replace(/\bto\b/g, '-'), PHASES_READ);
 
 // Whether a digit stands next to `at`, spaces passed over, before it (`step` -1) or after it (1).
 function isDigitBeside(line, at, step) {
@@ -378,6 +459,11 @@ export function readPlan(text) {
     worktree: parseWorktree(fieldOf('Worktree')),
     branch: parseBranch(fieldOf('Branch')),
     landed: parseLanded(fieldOf('Landed')),
+    from: parseFrom(fieldOf('From')),
+    landsBy: parseLandsBy(fieldOf('Lands by')),
+    pullRequest: parseWords(fieldOf('Pull request')),
+    takes: parseWords(fieldOf('Takes')),
+    gates: parseGates(rows),
     phases,
     marked: isMarked(phases),
     sessions,
@@ -390,21 +476,41 @@ export function readPlan(text) {
 export const parsePlan = text => readPlan(text).plan;
 
 // Whether the build has said anything of the phases yet.
-const isMarked = phases => (phases ?? []).some(phase => phase.done || phase.building !== null);
+const isMarked = phases => (phases ?? []).some(phase => phase.done || phase.building !== null || phase.deferred !== undefined);
+
+const isSettled = phase => phase.done || phase.deferred !== undefined;
+/** The phases nobody builds any more: done, or left out for an item (D3). */
+export const settledPhases = phases => (phases ?? []).filter(isSettled);
 
 /** The phases marked building. */
 export const buildingPhases = phases => (phases ?? []).filter(phase => phase.building !== null).map(phase => phase.n);
 
-/** The phases in hand: those marked building, else the first not done; none when all are done or none is marked. */
+/** The phases in hand: those marked building, else the first that can be built; none when all are done or left out, the rest wait for an item, or none is marked. */
 export function currentPhases(phases) {
   if (!isMarked(phases)) return [];
   const building = buildingPhases(phases);
-  return building.length > 0 ? building : phases.filter(phase => !phase.done).slice(0, 1).map(phase => phase.n);
+  return building.length > 0 ? building : phases.filter(phase => !isSettled(phase) && phase.waits === undefined).slice(0, 1).map(phase => phase.n);
 }
 
-/** The first phase in hand, 'built' when all are done, null when none is marked or there are none. */
+/** The first phase in hand, 'built' when all are done or left out, null when none is marked, there are none, or those left wait for an item. */
 export function currentPhase(phases) {
-  return isMarked(phases) ? (currentPhases(phases)[0] ?? 'built') : null;
+  if (!isMarked(phases)) return null;
+  return currentPhases(phases)[0] ?? (phases.every(isSettled) ? 'built' : null);
+}
+
+/** The phases left and the items they wait for, when none of them can be built: a run stops there (D2). Null else. */
+export function stuckOf(phases) {
+  const left = (phases ?? []).filter(phase => !isSettled(phase));
+  if (left.length === 0 || left.some(phase => phase.waits === undefined)) return null;
+  return { phases: left.map(phase => phase.n), items: union(...left.map(phase => phase.waits)).sort((a, b) => a - b) };
+}
+
+const inWords = numbers => (numbers.length < 2 ? numbers.join('') : `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
+
+/** Why a stuck run stops: "phases 5 and 6 need item 1". */
+export function stuckWords({ phases, items }) {
+  const wanted = items.length === 0 ? 'what was left out' : `item${items.length === 1 ? '' : 's'} ${inWords(items)}`;
+  return phases.length === 1 ? `phase ${phases[0]} needs ${wanted}` : `phases ${inWords(phases)} need ${wanted}`;
 }
 
 /** Phases as words: "phase 3", "phases 2-4", "phases 2, 4". */
@@ -677,8 +783,8 @@ function namesFile(text, name) {
   return false;
 }
 
-// Where each code span of a row begins and ends: a run of backticks, to the next of the same length.
-function codeSpans(row) {
+/** Where each code span of a row begins and ends: a run of backticks, to the next of the same length. */
+export function codeSpans(row) {
   const runs = [...row.matchAll(/`+/g)].map(({ 0: run, index }) => ({ at: index, length: run.length }));
   const next = new Map();
   const closes = runs.map(() => null);
@@ -752,8 +858,50 @@ function askedRow({ at, cells }, seen) {
   const exact = RESULTS.find(one => one === said);
   const unread = number === undefined ? 'number' : isTwice ? 'twice' : exact === undefined ? 'result' : null;
   const result = exact !== undefined && unread === null ? exact : /^gap\b/.test(said) ? 'gap' : 'not verified';
-  return { at, unread, said: plain(cells[2]), row: { n: number === undefined ? null : Number(number), label, asked: cells[1] ?? '', result } };
+  const items = itemsIn(cells[3] ?? '');
+  return { at, unread, said: plain(cells[2]), row: { n: number === undefined ? null : Number(number), label, asked: cells[1] ?? '', result, ...(items.length === 0 ? {} : { items }) } };
 }
+
+// The items of deferred.md that a row's evidence names, `item 2` or `items 1 and 3` (D4).
+const itemsIn = text => union(...[...text.matchAll(/\bitems?\s+(\d(?:[\d\s,&]|and)*)/gi)].map(match => numbersOf(match[1])));
+
+// A gate's name as a plan and its report are compared by it.
+const gateKey = name => name.replace(/[`*_"']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const ON_CI = /^[`*_]*on CI\b/i;
+
+/**
+ * The gates a plan names, `isCi` for one it leaves to CI: `- <name>: …` or
+ * `- <name> — …`, and `On CI` for `- On CI, …`. A line with neither, the known
+ * failures and `none` are no gates.
+ */
+function parseGates(rows) {
+  return (section(rows, 'Gates') ?? []).flatMap(line => {
+    const text = item(line)?.trim();
+    if (text === undefined || /^[`*_]*(?:known|none|n\/a)\b/i.test(text)) return [];
+    if (ON_CI.test(text)) return [{ name: 'On CI', isCi: true }];
+    const spans = codeSpans(text);
+    const colon = [...text.matchAll(/:(?=\s|$)/g)].find(({ index }) => !spans.some(span => span.from < index && index < span.to))?.index ?? -1;
+    const end = colon >= 0 ? colon : text.indexOf(' — ');
+    return end <= 0 ? [] : [{ name: text.slice(0, end).replace(/\*\*/g, '').trim(), isCi: ON_CI.test(text.slice(end + 1).trim()) }];
+  });
+}
+
+/** Each gate row of a report with the plan's gate it answers, null for one the plan does not name, and the plan's gates with no row. */
+export function gatesHeld(plan, report) {
+  const rows = (report.gateRows ?? []).map(row => ({ ...row, gate: null }));
+  const take = (gate, fits) => {
+    const row = rows.find(one => one.gate === null && fits(one));
+    if (row !== undefined) row.gate = gate;
+    return row !== undefined;
+  };
+  const byName = plan.gates.map(gate => take(gate, row => gateKey(row.name) === gateKey(gate.name)));
+  // What the push runs may have any name in the report: the row left to CI, else the one that speaks of it.
+  const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, row => row.result === 'ci') || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
+  return { rows, missing };
+}
+
+/** The names of the plan's gates that a report has no row for. */
+export const gatesWithoutRow = (plan, report) => gatesHeld(plan, report).missing.map(gate => gate.name);
 
 // A gate's result, out of the code or bold it may be in: passed, left to CI,
 // or anything else, which is no pass; 'none' for a row that says there is none.
@@ -761,6 +909,12 @@ function gateResult([name = '', , result = '']) {
   const said = result.replace(/^[`*_]+/, '');
   if (/^(none|n\/a)\b/i.test(said) || (said === '' && /^[`*_]*(none|n\/a)\b/i.test(name))) return 'none';
   return /^pass/i.test(said) ? 'pass' : /^on CI\b/i.test(said) ? 'ci' : 'fail';
+}
+
+// The commit a report was written for, on a line above its first section; null when none stands there.
+function headOf(rows) {
+  const line = topOf(rows).find(one => one.includes('**Head:**'));
+  return /\*\*Head:\*\*\s*`?([0-9a-f]{7,40})(?![\w])/.exec(line ?? '')?.[1] ?? null;
 }
 
 /** A report's reading with its asked rows by line, for the cockpit's check (check.mjs). */
@@ -773,8 +927,9 @@ export function readReport(text) {
   const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
   if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0 };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
-  for (const { cells } of tablesIn(section(rows, 'Gates') ?? []).flat()) gates[gateResult(cells)] += 1;
-  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates };
+  const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => ({ name: plain(cells[0]), result: gateResult(cells) }));
+  for (const { result } of gateRows) gates[result] += 1;
+  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: headOf(rows) };
   return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')) };
 }
 
@@ -820,8 +975,12 @@ export function reportSummary(report) {
 export function isClosed(plan, report) {
   if (plan.closed !== null) return true;
   // A plan in a worktree stays open until it lands: Close takes its Worktree line out (plan 2026-12-21-2012-worktrees, D3).
-  return plan.worktree === null && isClean(plan, report);
+  if (plan.worktree !== null) return false;
+  return isToLand(plan) ? plan.landed !== null : isClean(plan, report);
 }
+
+/** Whether a plan's branch has to land before the plan is over: dforge made the branch, and its line says a merge or a pull request (plan 2026-12-22-0422-runs-to-the-end, D11). */
+export const isToLand = plan => (plan.from ?? null) !== null && (plan.landsBy === 'merge' || plan.landsBy === 'pull request');
 
 function isClean(plan, report) {
   if (report === null || 'error' in report) return false;
