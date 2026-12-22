@@ -20,7 +20,7 @@ work on a game, dforge:handoff to end before the work is done or to go on from t
 
 Before you plan or talk an idea through, look for its design: a
 `docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned. What is
-left is those, each plan there without a `verify.md`, and each `deferred.md`. Look in
+left is those, each plan there with no `verify.md`, and each `deferred.md`. Look in
 the folder itself: a search from the root skips what Git ignores.
 
 A small, obvious change (no open decision, no risk) needs no plan: build it under
