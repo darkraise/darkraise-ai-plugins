@@ -19,6 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, removable, REMOVED, told, lands, set_builtNo,
+  setRuns,
 } from './register.fixture'
 
 
@@ -34,7 +35,7 @@ for (const [what, over] of [
       ['run-theirs', []],
       ['run-mine', ['src/half.ts', 'src/notes.ts']],
     ] as const) {
-      w.stored.runs = { '/repo': { ...DEAD, ...over } }
+      setRuns(w, { '/repo': { ...DEAD, ...over } })
       w.status = changed('src/a.ts', 'src/half.ts', 'src/notes.ts')
       const pane = await asked($, w)
       expect(await named(pane)).toEqual(['src/half.ts', 'src/notes.ts'])
@@ -53,7 +54,7 @@ for (const [what, over] of [
 
 test('U1: at 56 and at 40 columns, and Cancel or Escape changes nothing', async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts', 'src/notes.ts') })
-  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } }
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } })
   for (const columns of WIDTHS) {
     await answered($, 'run')
     const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
@@ -85,7 +86,7 @@ test("U1: a session whose end was cut off before its files were listed is asked 
 
 test("U1: The run's work after a hand-off is said to be the run's, which its note does not know", async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts') })
-  w.stored.runs = { '/repo': { ...DEAD, ownerFiles: [], state: 'stopped', kind: 'cap', cap: 1 } }
+  setRuns(w, { '/repo': { ...DEAD, ownerFiles: [], state: 'stopped', kind: 'cap', cap: 1 } })
   const pane = await asked($, w)
   await pane.press({ key: 'run-theirs' })
   await w.clock.advance(SETTLE)
@@ -101,12 +102,12 @@ for (const [key, theirs, left] of [
     const w = await runSession($, on, { status: changed('src/half.ts', 'src/notes.ts') })
     const stopped = { ...DEAD, state: 'stopped', kind: 'owner', ownerFiles: [] }
     for (const failClears of [2, 0]) {
-      w.stored.runs = { '/repo': stopped }
+      setRuns(w, { '/repo': stopped })
       w.status = changed('src/half.ts', 'src/notes.ts')
       const pane = await asked($, w)
       expect(await named(pane)).toEqual(['src/half.ts', 'src/notes.ts'])
       // Its terminal lists everything as it finds the run stopped by another one.
-      w.stored.runs = { '/repo': { ...stopped, leftFiles: ['src/half.ts', 'src/notes.ts'] } }
+      setRuns(w, { '/repo': { ...stopped, leftFiles: ['src/half.ts', 'src/notes.ts'] } })
       w.status = changed('src/half.ts', 'src/notes.ts', 'src/late.ts')
       w.failClears = failClears
       await pane.press({ key })
@@ -122,10 +123,10 @@ for (const [key, theirs, left] of [
 test('U1: an answer about a session that another one has followed is asked for again', async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts') })
   const stopped = { ...DEAD, state: 'stopped', kind: 'owner', ownerFiles: [] }
-  w.stored.runs = { '/repo': stopped }
+  setRuns(w, { '/repo': stopped })
   const pane = await asked($, w)
   const later = { ...stopped, owner: 'later', sessions: [{ id: 'gone' }, { id: 'later' }], leftFiles: ['src/half.ts'] }
-  w.stored.runs = { '/repo': later }
+  setRuns(w, { '/repo': later })
   await pane.press({ key: 'run-mine' })
   await w.clock.advance(SETTLE)
   expect([w.logs.at(-1), w.clears, record(w)]).toEqual(['Auto run not started: the run is no longer the one you were asked about. Ask again.', 0, later])
@@ -133,7 +134,7 @@ test('U1: an answer about a session that another one has followed is asked for a
 
 test('U1: refused clear: the run stays stopped and asks again', async ($, on) => {
   const w = await runSession($, on, { status: changed('src/half.ts') })
-  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } }
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed' } })
   w.failClears = 2
   const pane = await asked($, w)
   await pane.press({ key: 'run-mine' })
@@ -150,7 +151,7 @@ for (const [what, untracked] of [
   test(`U1: an untracked folder is named by its files, ${what}`, async ($, on) => {
     const files = { [D1]: UNMARKED, 'web/app.ts': 'x', 'web/new/mine.ts': 'x' }
     const w = await runSession($, on, { files, untracked: untracked === null ? null : [...untracked], status: { changes: [{ path: 'web/', state: 'untracked' }], unpublished: 0 } })
-    w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['web/app.ts'] } }
+    setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['web/app.ts'] } })
     const pane = await asked($, w)
     expect(await named(pane)).toEqual(['web/new/mine.ts'])
     await pane.press({ key: 'run-mine' })
@@ -164,7 +165,7 @@ test('U1: a folder of more than 200 files is named with their number, and so is 
   const files = { [D1]: UNMARKED, ...big, 'nested/.git/HEAD': 'x', 'nested/a.ts': 'x' }
   const status = { changes: [{ path: 'web/', state: 'untracked' }, { path: 'nested/', state: 'untracked' }], unpublished: 0 }
   const w = await runSession($, on, { files, status })
-  w.stored.runs = { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } }
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } })
   const pane = await asked($, w)
   expect(await named(pane)).toEqual(['web/ (201 files)', 'nested/'])
   await pane.press({ key: 'run-mine' })
@@ -190,7 +191,7 @@ test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; c
 test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-off, and the model is not reminded of it', async ($, on) => {
   const w = world(on, { tokens: 560_000 })
   makesWorktree(w, PLAN_TEXT)
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else' }, [WORKTREE]: { ...RUN, owner: 'else' } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else' }, [WORKTREE]: { ...RUN, owner: 'else' } })
   await sessionStart($, START)
   await w.clock.advance(1000)
   const pane = await paneOf($)
@@ -225,14 +226,14 @@ test('worktree: Where first: Build and Where together go back as Where alone; a 
     for (const sent of [first, second]) expect([isSentBack(sent, 'Ask "Build" only after "This checkout".'), sent.deny.includes(`- Header "Where", the question "${WHERE}"`), sent.deny.includes('Header "Build"')]).toEqual([true, true, false])
     expect([third.deny, third.context]).toEqual([undefined, [ELSEWHERE_SAID]])
     await turn($, w, `cd '${WORKTREE}'; claude 'Ask how ${D1} is built (dforge:planning §5).'`)
-    expect([w.logs, w.toasts, w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([[], [], 0, [], {}])
+    expect([w.logs, w.toasts, w.clears, w.prompts, runsOf(w)]).toEqual([[], [], 0, [], {}])
   }
   // Made, and this session moved there all the same: still nothing starts from the pick.
   await picksWhere($, w, 'Auto run', 'New worktree')
   makesWorktree(w)
   stands(w, WORKTREE)
   await turn($, w, 'The worktree is made.')
-  expect([w.clears, w.prompts, w.stored.runs ?? {}]).toEqual([0, [], {}])
+  expect([w.clears, w.prompts, runsOf(w)]).toEqual([0, [], {}])
 })
 
 test('worktree: Where first: Where alone passes and starts nothing; Build alone after This checkout starts here, New session in the worktree builds there', async ($, on) => {
@@ -244,7 +245,7 @@ test('worktree: Where first: Where alone passes and starts nothing; Build alone 
   }
   await turn($, w, 'Asked.')
   expect(w.enters).toEqual([])
-  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  expect([w.clears, runsOf(w)]).toEqual([0, {}])
   // An answer of the owner's own for where, in the third dialog, starts nothing and says so.
   await picksWhere($, w, 'Auto run', 'in ../orders-2, please')
   await turn($, w, 'Done.')
@@ -271,7 +272,7 @@ test('background: Where and run <plan> — a Background pick sets no wish and ha
     expect([mode, called.deny, called.context ?? []]).toEqual([mode, undefined, [BG_CONTEXT]])
     expect(await stopsWith($, [], 'Not made.')).toBe(undefined)
     await turn($, w, 'Not made.')
-    expect([w.clears, w.prompts, w.logs, w.toasts, w.stored.runs ?? {}, w.bgCalls]).toEqual([0, [], [], [], {}, []])
+    expect([w.clears, w.prompts, w.logs, w.toasts, runsOf(w), w.bgCalls]).toEqual([0, [], [], [], {}, []])
   }
   // Asked with Build at the third dialog, which passes as it is: Background still starts nothing.
   w.mode = 'bypassPermissions'
@@ -282,7 +283,7 @@ test('background: Where and run <plan> — a Background pick sets no wish and ha
   for (let n = 0; n < 3; n += 1) calls.push(await $.tool.call({ tool: 'AskUserQuestion', questions }))
   expect([typeof calls[0].deny, calls[2].deny, (calls[2].context ?? []).map(undriven)[0]?.startsWith(BG_HEAD)]).toEqual(['string', undefined, true])
   await turn($, w, 'The line.')
-  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  expect([w.clears, runsOf(w)]).toEqual([0, {}])
   // A Where without Background, or with other words for it, goes back with the cockpit's.
   for (const options of [['This checkout', 'New worktree'].map(optionOf), BG_PLACES.map(label => ({ label, description: 'x' }))]) {
     w.dialog = { questions: [{ ...WHERE_ASKED, options }], answers: { [WHERE]: 'This checkout' } }
@@ -352,20 +353,20 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
   expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
   await w.clock.advance(SETTLE)
-  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  expect([w.clears, runsOf(w)]).toEqual([0, {}])
 })
 
 test('background: Where and run <plan> — two sessions in two checkouts write their run records in turn, and both stand (D7)', async ($, on) => {
   const other = '/repo/.claude/worktrees/2026-12-19-1400-other'
   const theirs = { ...RUN, plan: `${WORK}/2026-12-19-1400-other/plan.md`, owner: 'other', sessions: [{ id: 'other' }] }
   const w = await runSession($, on)
-  w.stored.runs = { [other]: theirs }
+  setRuns(w, { [other]: theirs })
   // The other session writes its record between this one's read and its write: this write is lost, read again and made.
   let isWritten = false
-  w.failStore = (value: any, isRead: boolean) => {
+  w.failProject = (value: any, isRead: boolean) => {
     if (!isRead && !isWritten && value?.['/repo'] !== undefined) {
       isWritten = true
-      w.stored.runs = { ...(w.stored.runs as any), [other]: { ...theirs, phasesDone: 3 } }
+      setRuns(w, { ...runsOf(w), [other]: { ...theirs, phasesDone: 3 } })
       w.versions.runs = (w.versions.runs ?? 0) + 1
     }
     return false
@@ -440,9 +441,9 @@ test('D16: from another checkout the stop command still reaches the run this ses
   const w = await startedThere($, on)
   stands(w, '/repo')
   // A stopped run of this checkout is not offered while this session builds another.
-  w.stored.runs = { ...(w.stored.runs as any), '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } }
+  setRuns(w, { ...runsOf(w), '/repo': { ...RUN, owner: 'gone', state: 'stopped', kind: 'closed' } })
   expect(await answered($, 'run')).toBe('The auto run is on: session 1 of 3.')
-  w.stored.runs = { [WORKTREE]: recordAt(w, WORKTREE) }
+  setRuns(w, { [WORKTREE]: recordAt(w, WORKTREE) })
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect([recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).kind]).toEqual(['stopped', 'owner'])
   expect(await answered($, 'stop')).toBe('Auto run dismissed.')
@@ -517,7 +518,7 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
 
 test('D12: a stopped run whose checkout is on another branch now is not gone on with', async ($, on) => {
   const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(ON(HERE, PLAN_TEXT)), [PIECE_NOTE]: NOTE_TEXT } })
-  w.stored.runs = { '/repo': { ...RUN, plan: PIECE_PLAN, owner: 'gone', state: 'stopped', kind: 'closed', leftFiles: [] } }
+  setRuns(w, { '/repo': { ...RUN, plan: PIECE_PLAN, owner: 'gone', state: 'stopped', kind: 'closed', leftFiles: [] } })
   const pane = await asked($, w)
   w.detect = detect({ branch: 'main' })
   const why = `Built on ${HERE}: start it there.`
@@ -580,7 +581,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
     const called = await picks($, w, answer, {}, 'Where', where, ['Background', 'New worktree', 'Not now'])
     expect(called.deny).toBeUndefined()
     await turn($, w, 'Nothing starts here.')
-    expect([w.clears, w.toasts, w.stored.runs ?? {}]).toEqual([0, [], {}])
+    expect([w.clears, w.toasts, runsOf(w)]).toEqual([0, [], {}])
   }
   // The worktree has the docs that Git tracks, the first plan with its line among them.
   put(w, `${tree}/${D1}`, ON(HERE, PLAN_TEXT))
@@ -763,15 +764,15 @@ test('worktrees: the main checkout shows the run a background session builds, it
   const w = await runSession($, on)
   inWorktree(w)
   w.agentsList = [BG_SESSION]
-  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000' } }
+  setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000' } })
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
   expect(await wtRows(pane)).toEqual(['  …/export-csv', '▶ auto run · session 2 of 3 · in the background', '  session 5f3a9c1e · claude attach 5f3a9c1e'])
-  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'waiting', waitingFor: 'permission prompt' } }
+  setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'waiting', waitingFor: 'permission prompt' } })
   await w.clock.advance(5000)
   expect(await wtRows(pane)).toEqual(['  …/export-csv', '■ auto run waits for you: a permission prompt', '  answer it in claude attach 5f3a9c1e'])
-  w.stored.runs = {}
+  setRuns(w, {})
   await w.clock.advance(5000)
   expect(await wtRows(pane)).toEqual(['  …/export-csv', '◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
   // The session went away: listed again only after 30 s.
@@ -781,7 +782,7 @@ test('worktrees: the main checkout shows the run a background session builds, it
   await w.clock.advance(30_000)
   expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ no session builds it', '  '])
   // A record whose session is gone reads as none.
-  w.stored.runs = { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'stopped', kind: 'closed' } }
+  setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'stopped', kind: 'closed' } })
   await w.clock.advance(5000)
   expect((await wtRows(pane))[1]).toBe('▲ no session builds it')
   w.files[`${WORKTREE}/docs/dforge/plans/2026-12-10-export-csv.verify.md`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }

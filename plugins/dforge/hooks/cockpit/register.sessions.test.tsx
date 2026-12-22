@@ -22,7 +22,7 @@ import {
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
-  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet,
+  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes,
 } from './register.fixture'
 
 
@@ -635,7 +635,7 @@ test('away: nothing in an auto run of this session', LONG, async ($, on) => {
 
 test('away: nothing while another session runs one in the checkout; once that session is gone, the handoff', LONG, async ($, on) => {
   const w = await working($, on)
-  const lives = () => (w.stored.runs = { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
+  const lives = () => setRuns(w, { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
   await endsWith($, 'Comma or semicolon?')
   for (let minute = 0; minute < 8; minute += 1) {
     lives()
@@ -1125,7 +1125,7 @@ test('work: a plan of the older layout and one in a folder of its own stand side
   await pane.press({ key: 'plan-next' })
   expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Export orders to CSV', D1])
   await pane.press({ key: 'plan-next' })
-  expect(w.stored.plans).toEqual({ '/repo': PIECE_PLAN })
+  expect(pickedOf(w)).toEqual({ '/repo': PIECE_PLAN })
   // The folder of the older layout may go: the other one is read on.
   delete w.files[`/repo/${D1}`]
   w.dirs.delete(`/repo/${FOLDER}`)
@@ -1370,11 +1370,11 @@ test('resume: refused, a prompt on its way between the two tries of a clear', as
 
 test('resume: goes on from a note of a checkout in another spelling, of one worktree with no Where line, of a stopped run and beside a comment watch', async ($, on) => {
   const w = await resumable($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('d:\\REPO', 'feat/export-csv') }, sessionRoot: 'D:/repo', detect: SPELLED })
-  w.stored.runs = { '/repo': { ...OLD_RUN, plan: D1 } }
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
   await leaves($, w, [WATCH])
   await w.clock.advance(MINUTE)
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
-  expect([w.clears, w.logs, w.stored.runs]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
+  expect([w.clears, w.logs, runsOf(w)]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
   // The command is answered while the engine says that the session is busy with it.
   put(w, NOTE, NOTE_TEXT)
   w.doing = { status: 'busy' }
@@ -1595,10 +1595,10 @@ test('resume: the list: not by itself after a turn, with a run on record or one 
   const { w, pane } = await panedWith($, on, { files: TWO })
   const first = async () => (await rowText(pane, 'plans'))[0]
   expect(await first()).toBe('2 handoffs here')
-  w.stored.runs = { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } }
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
   expect(await first()).toBe(CSV)
-  w.stored.runs = {}
+  setRuns(w, {})
   await w.clock.advance(1000)
   expect(await first()).toBe('2 handoffs here')
   w.usage = { input_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 5 }
@@ -1647,11 +1647,11 @@ test("notes: in use by the run while that plan's run is on, waits or goes on by 
   const isUsed = async () => (await rowText(pane, 'plans')).some(row => row.includes('in use by the run'))
   const USED: [Record<string, unknown>, boolean][] = [[{}, true], [{ owner: 'else' }, true], [{ state: 'waiting', waitingFor: 'you' }, true], [{ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + HOUR, auto: true, waitsIn: 's1' }, true], [{ state: 'stopped', kind: 'owner' }, false]]
   for (const [over, used] of USED) {
-    w.stored.runs = { '/repo': { ...RUN, ...over, stampedAt: w.clock.now() } }
+    setRuns(w, { '/repo': { ...RUN, ...over, stampedAt: w.clock.now() } })
     await w.clock.advance(1000)
     expect({ over, used: await isUsed(), button: await hasKey(pane, 'resume') }).toEqual({ over, used, button: !used })
   }
-  w.stored.runs = { '/repo': { ...RUN, stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, stampedAt: w.clock.now() } })
   await w.clock.advance(1000)
   // The list says the same of that note, and the other keeps its button.
   await pane.press({ key: 'handoffs' })
@@ -1672,10 +1672,10 @@ test('resume: after a finish: Plans shows the next step with its Resume, the ope
   await turn($, w, VERIFIED(PLAN_NEXT))
   expect((await tail())!.some(row => row.includes('still open'))).toBe(false)
   // A run that is on goes its own way.
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } })
   await w.clock.advance(1000)
   expect(await tail()).toBe(null)
-  w.stored.runs = {}
+  setRuns(w, {})
   await w.clock.advance(1000)
   // Beside another plan's note each has its own button, and the key is the next step's.
   put(w, NOTE, NOTE_TEXT)
@@ -1778,7 +1778,7 @@ test('path: a whole path keeps its folder: another checkout\'s plan is refused w
     expect(bare(await answered($, `run ${path}`))).toBe(`Auto run not started: ${path!.replaceAll('\\', '/')} belongs to ${folder}: start it there.`)
   }
   await w.clock.advance(SETTLE)
-  expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
+  expect([w.clears, runsOf(w)]).toEqual([0, {}])
   expect(await answered($, `run /repo/${D1}`)).toBe(`Auto run starting: ${D1}.`)
   await w.clock.advance(SETTLE)
   expect([w.clears, record(w)?.plan]).toEqual([1, D1])
@@ -1798,7 +1798,7 @@ test("path: a start dialog that names another checkout's plan goes back, and a p
   const third = await picks($, w, 'Auto run', {}, 'Build', `How should ${path} be built?`)
   expect([third.deny, third.context?.length]).toEqual([undefined, 1])
   await turn($, w, 'It belongs elsewhere.')
-  expect([w.clears, w.stored.runs ?? {}, w.logs]).toEqual([0, {}, [`Auto run not started: ${why}`]])
+  expect([w.clears, runsOf(w), w.logs]).toEqual([0, {}, [`Auto run not started: ${why}`]])
   // This checkout's own, by its whole path, is the plan here.
   const own = await picks($, w, 'Auto run', {}, 'Build', `How should /repo/${D1} be built?`)
   expect([own.deny, own.context]).toEqual([undefined, [PICKED_AUTO]])
@@ -1834,7 +1834,7 @@ test('finding: Stop drops a start that waits for plan mode, and leaves the stopp
   }
   await waits()
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
-  expect([w.stored.runs, w.logs.at(-1)]).toEqual([{ '/repo': OLD_RUN }, DROPPED('you stopped it')])
+  expect([runsOf(w), w.logs.at(-1)]).toEqual([{ '/repo': OLD_RUN }, DROPPED('you stopped it')])
   await waits()
   // The plan shown is the one changed last.
   put(w, SECOND, OTHER('Other plan'), NOW + DAY)
@@ -1843,7 +1843,7 @@ test('finding: Stop drops a start that waits for plan mode, and leaves the stopp
   await w.clock.advance(1000)
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(0)
-  expect([w.stored.runs, w.line]).toEqual([{}, 'dforge auto run starts once plan mode is off · type to cancel'])
+  expect([runsOf(w), w.line]).toEqual([{}, 'dforge auto run starts once plan mode is off · type to cancel'])
   w.mode = 'default'
   await w.clock.advance(5000 + SETTLE)
   expect([w.clears, record(w)?.plan, record(w)?.state]).toEqual([1, D1, 'running'])
@@ -1858,9 +1858,9 @@ test("finding: an answer to Go on is for the run that was asked about, not for a
     { ...asking, owner: 'else', sessions: [{ id: 'else' }] },
   ]
   for (const other of others) {
-    w.stored.runs = { '/repo': asking }
+    setRuns(w, { '/repo': asking })
     const pane = await asked($, w)
-    w.stored.runs = { '/repo': other }
+    setRuns(w, { '/repo': other })
     await pane.press({ key: 'run-fresh' })
     await w.clock.advance(SETTLE)
     expect([w.logs.at(-1), w.clears, record(w)]).toEqual(['Auto run not started: the run is no longer the one you were asked about. Ask again.', 0, other])
@@ -1887,7 +1887,7 @@ for (const [why, ends] of [
 test('finding: Go on starts no session once the plan is gone, pressed, asked for or by itself', async ($, on) => {
   const w = await runSession($, on)
   const stopped = { ...DEAD, state: 'stopped', kind: 'owner', leftFiles: [] }
-  w.stored.runs = { '/repo': stopped }
+  setRuns(w, { '/repo': stopped })
   const pane = await asked($, w)
   delete w.files[`/repo/${D1}`]
   await pane.press({ key: 'run-fresh' })
@@ -1897,7 +1897,7 @@ test('finding: Go on starts no session once the plan is gone, pressed, asked for
 
   // The cockpit's own Go on at a limit's reset says it once, and leaves a plain stop.
   put(w, D1, UNMARKED)
-  w.stored.runs = {}
+  setRuns(w, {})
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   fullAt(w, 'five_hour', 4 * MINUTE)
@@ -1914,10 +1914,10 @@ test('finding: your Stop, pressed elsewhere while the conversation is cleared fo
   // What Stop in another terminal makes of the record: that session cannot tell whether a turn runs here.
   const stopsElsewhere = () => {
     const { reason, then, ...live } = record(w)
-    w.stored.runs = { '/repo': { ...live, state: 'stopped', kind: 'owner', isTurnOn: true, stampedAt: w.clock.now() } }
+    setRuns(w, { '/repo': { ...live, state: 'stopped', kind: 'owner', isTurnOn: true, stampedAt: w.clock.now() } })
   }
   for (const failClears of [0, 2]) {
-    w.stored.runs = { '/repo': before }
+    setRuns(w, { '/repo': before })
     w.failClears = failClears
     const pane = await asked($, w)
     if (failClears === 0) w.onClear = async () => stopsElsewhere()
@@ -1936,7 +1936,7 @@ test('finding: your Stop, pressed elsewhere while the conversation is cleared fo
 test('finding: a plan kept to follow a run goes on with its own run set aside', async ($, on) => {
   const w = await oldRunSession($, on)
   const mine = { ...OLD_RUN, plan: D1, leftFiles: [], sessions: [{ id: 'm1', startedAt: 1 }] }
-  w.stored.runs = { '/repo': OLD_RUN, [`/repo#aside:${D1}`]: mine }
+  setRuns(w, { '/repo': OLD_RUN, [`/repo#aside:${D1}`]: mine })
   w.cockpitSays = 'Go on with it first'
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
@@ -1955,7 +1955,7 @@ test('finding: a stopped run picked here drops no live run that this session hol
   put(w, SECOND, OTHER('Other plan'))
   const on1 = 'Auto run not started: The auto run is on: session 1 of 3.'
   for (const runs of [{ '/repo': OLD_RUN }, { [ASIDE]: OLD_RUN }]) {
-    w.stored.runs = { [WORKTREE]: live, ...runs }
+    setRuns(w, { [WORKTREE]: live, ...runs })
     await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
     await says($, w, 'idle')
     await turnEnd($, { ...TURN, answer: '', reason: 'answer' })
@@ -1969,7 +1969,7 @@ test('finding: a stopped run picked here drops no live run that this session hol
 test('finding: a second Stop, or a Dismiss, leaves a run whose last turn still writes in another session', async ($, on) => {
   const w = await runSession($, on)
   const stopsIt = async () => {
-    w.stored.runs = { '/repo': { ...DEAD, owner: 'else', stampedAt: w.clock.now(), state: 'running', kind: undefined, sessions: [{ id: 'else' }] } }
+    setRuns(w, { '/repo': { ...DEAD, owner: 'else', stampedAt: w.clock.now(), state: 'running', kind: undefined, sessions: [{ id: 'else' }] } })
     expect(await answered($, 'stop')).toBe('Auto run stopped.')
     expect([record(w).state, record(w).isTurnOn]).toEqual(['stopped', true])
   }
@@ -1983,7 +1983,7 @@ test('finding: a second Stop, or a Dismiss, leaves a run whose last turn still w
   expect([w.logs.at(-1), record(w)?.state]).toEqual([STILL_ON, 'stopped'])
   // Its session says that the turn is over.
   const { isTurnOn: _, ...over } = record(w)
-  w.stored.runs = { '/repo': over }
+  setRuns(w, { '/repo': over })
   expect([await answered($, 'stop'), record(w)]).toEqual(['Auto run dismissed.', null])
   // One that is dead says nothing: three minutes after its last word the run can go.
   await stopsIt()
@@ -2046,16 +2046,16 @@ test('finding: Stop and Dismiss say that nothing was done when the run moved sin
   const live = record(w)
   for (const [state, why] of [['stopped', 'it has stopped already'], ['finished', 'it has finished']] as const) {
     const over = { ...live, state, ...(state === 'stopped' ? { kind: 'session', reason: 'it needs the key', leftFiles: [] } : {}) }
-    w.stored.runs = { '/repo': over }
+    setRuns(w, { '/repo': over })
     await pane.press({ key: 'run-stop' })
     await w.clock.advance(0)
     expect([w.logs.at(-1), record(w)]).toEqual([`Not stopped: ${why}.`, over])
-    w.stored.runs = { '/repo': live }
+    setRuns(w, { '/repo': live })
     await w.clock.advance(1000)
   }
-  w.stored.runs = { '/repo': { ...live, state: 'stopped', kind: 'session', reason: 'it needs the key', leftFiles: [] } }
+  setRuns(w, { '/repo': { ...live, state: 'stopped', kind: 'session', reason: 'it needs the key', leftFiles: [] } })
   await w.clock.advance(1000)
-  w.stored.runs = { '/repo': live }
+  setRuns(w, { '/repo': live })
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(0)
   expect([w.logs.at(-1), record(w).state]).toEqual(['Not dismissed: the auto run is on.', 'running'])
@@ -2081,10 +2081,10 @@ test('finding: run <plan> starts nothing outside the terminal, with the run of t
   await sessionStart($, { ...START, surface: 'desktop' })
   const stopped = { ...DEAD, state: 'stopped', kind: 'owner', leftFiles: [] }
   for (const runs of [{ '/repo': stopped }, { [`/repo#aside:${D1}`]: stopped }]) {
-    w.stored.runs = runs
+    setRuns(w, runs)
     expect(await answered($, `run ${D1}`)).toBe('Auto run not started: Only in the terminal.')
     await w.clock.advance(SETTLE)
-    expect([w.clears, w.stored.runs]).toEqual([0, runs])
+    expect([w.clears, runsOf(w)]).toEqual([0, runs])
   }
 })
 
@@ -2117,7 +2117,7 @@ test('finding: after a Resume from the list Plans shows the plan that goes on', 
   await w.clock.advance(SETTLE)
   expect([w.clears, await first()]).toEqual([1, 'Studio roadmap'])
   // Kept for the checkout, as a plan that you pick is.
-  expect(w.stored.plans).toEqual({ '/repo': PIECE_PLAN })
+  expect(pickedOf(w)).toEqual({ '/repo': PIECE_PLAN })
 })
 
 test('judge: the files stay while one reads, in the whole checkout but for evidence/', async ($, on) => {
@@ -2735,7 +2735,7 @@ test('size: the planner hears the middle and the largest phase built in this che
   const w = await onPiece($, on, { window: 1_000_000 })
   const plans = async () => (await $.skill.prompt({ skill: 'dforge:planning', text: 'Plan.', frontmatter: {}, source: 'plugin', pluginName: 'dforge' } as any)).text
   expect(await plans()).not.toContain('phases built in this checkout')
-  w.stored.sizes = { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true }, 2: { tokens: 90_000, done: true }, 3: { tokens: 160_000, done: true } } }] }
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 50_000, done: true }, 2: { tokens: 90_000, done: true }, 3: { tokens: 160_000, done: true } } }] })
   await mainStep($)
   expect(await plans()).toContain('dforge: the last 3 phases built in this checkout took 90k tokens in the middle and 160k at most (15% of this window is 150k).')
 })
@@ -2807,9 +2807,9 @@ test('hand off: under the budget by the command alone, with no button', async ($
 
 test('hand off: with Context hidden the command works; on the desktop there is no button and no command, and beside an auto run it says why', async ($, on) => {
   const { w, pane } = await attended($, on, { options: { hidden: ['context'] } })
-  w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
+  setRuns(w, { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } })
   expect(await answered($, 'handoff')).toBe(`Not handed off: the auto run of "${CSV}" is on. Stop it first.`)
-  w.stored.runs = {}
+  setRuns(w, {})
   expect(await presses($, w)).toBe(HAND_SAID)
   await sessionStart($, { ...START, surface: 'desktop' })
   await w.clock.advance(1000)
@@ -2941,7 +2941,7 @@ for (const [name, why, act] of [
     await spawns($, w, 'a1', 'Map the code')
   }],
   ['a dialog', 'a dialog is open: answer it first.', (_: any, w: World) => void (w.doing = { status: 'waiting', waitingFor: 'dialog' })],
-  ['an auto run', `the auto run of "${CSV}" is on. Stop it first.`, (_: any, w: World) => void (w.stored.runs = { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() + DAY } })],
+  ['an auto run', `the auto run of "${CSV}" is on. Stop it first.`, (_: any, w: World) => setRuns(w, { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() + DAY } })],
 ] as [string, string, ($: any, w: World) => unknown][]) {
   test(`hand off: refused, ${name} once the note is written`, async ($, on) => {
     const { w, pane } = await attended($, on)

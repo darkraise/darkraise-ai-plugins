@@ -11,7 +11,7 @@ import {
   norm, NOW, FOLDER, PLAN_TEXT, D1, ACCOUNT_FILE, LIMITS, detect, status, DIRTY, CLEAN, world, TURN, STEP, stepTurn, turnEnd, run, PANE, SURFACES, WIDTHS,
   words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
-  inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet,
+  inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
 } from './register.fixture'
 
 
@@ -200,7 +200,7 @@ test('Fetch remote: one at a time; none on a reading that is not whole, with no 
   expect({ step: 'turn end', fetches: w.fetches.length }).toEqual({ step: 'turn end', fetches: 2 })
   // The run starts before the next fetch is due, and stays live past it.
   await w.clock.advance(14 * 60_000)
-  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  setRuns(w, { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
   due()
   await w.clock.advance(2 * 60_000)
   expect({ step: 'auto run', fetches: w.fetches.length }).toEqual({ step: 'auto run', fetches: 2 })
@@ -299,8 +299,8 @@ test("Repo: a good fetch of one repository counts in no other; nothing is kept u
   finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
   await w.clock.advance(5000)
   expect(await repoRows(pane)).toContain('◷ never fetched')
-  expect(Object.keys(w.stored.fetched as object)).toEqual(['/repo/.git'])
-  expect((w.stored.fetched as any)['/repo/.git']).toBe(NOW + 1000)
+  expect(Object.keys(fetchedOf(w))).toEqual(['/repo/.git'])
+  expect(fetchedOf(w)['/repo/.git']).toBe(NOW + 1000)
 })
 
 test("Repo: a fetch of one repository that fails after the session moved shows nowhere else, and holds the other's fetch back only while it runs (F2, D2)", HALF_HOUR, async ($, on) => {
@@ -341,10 +341,10 @@ test("Repo: this session's own failure stays its own, with git's words, in a lin
 test("Repo: another session's good fetch of a remote with no refs, kept after this one read the store, reads as good here (F2, D2)", async ($, on) => {
   const w = world(on, BEHIND_MAIN)
   const pane = await opened($)
-  const [common] = Object.keys(w.stored.fetched as object)
+  const [common] = Object.keys(fetchedOf(w))
   expect(common).toBe('/repo/.git')
   emptied(w)
-  w.stored.fetched = { ...(w.stored.fetched as object), [common!]: w.clock.now() }
+  setFetched(w, { ...fetchedOf(w), [common!]: w.clock.now() })
   for (const wait of [5000, 70_000]) {
     await w.clock.advance(wait)
     expect(await repoRows(pane)).not.toContain('×')
@@ -509,7 +509,7 @@ test('D10: a live run of any session keeps the full pace', async ($, on) => {
   const w = world(on, { status: CLEAN })
   await opened($)
   await w.clock.advance(70_000)
-  w.stored.runs = { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } }
+  setRuns(w, { '/repo': { plan: D1, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 3, cap: 6, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
   await w.clock.advance(5000)
   expect((await readsOver(w, 10_000)).lists >= 9).toBe(true)
 })

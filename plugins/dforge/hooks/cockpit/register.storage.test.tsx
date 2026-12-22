@@ -319,7 +319,7 @@ test('settings: a press that the disk does not take says so, and leaves what is 
 test('plans: a pick that the store does not take shows its plan at once all the same (G3.49)', async ($, on) => {
   const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
   const pane = await opened($)
-  w.failStore = always
+  w.failProject = always
   await pane.press({ key: 'plan-next' })
   expect([await shownTitle(pane), w.logs]).toEqual(['Other plan', []])
 })
