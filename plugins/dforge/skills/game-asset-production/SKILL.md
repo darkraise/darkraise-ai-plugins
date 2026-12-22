@@ -5,8 +5,8 @@ description: Use when a game needs an asset made, checked or prepared - a 3D mod
 
 # Game asset production
 
-Work through the `game-dev` CLI and end with a verified package whenever the
-result will be used again or go into a game.
+Work through the `game-dev` CLI and end with a verified package when the result
+is used again or goes into a game.
 
 - [references/commands.md](references/commands.md): providers and jobs,
   inspect, normalize, package.
@@ -38,7 +38,9 @@ result will be used again or go into a game.
   2. **The task or the approved plan has to call for it.** A file written
      anywhere else, such as a support report. Run the plan or dry run first and
      say in a line what will be written or started. Never as a side step.
-  3. **The owner's own word for that one call**, and an auto run stops for it:
+  3. **The owner's own word for that one call**, given here or by an approved line
+     of the plan's `## Approvals` that has that call whole. An auto run defers what
+     has neither ([deferred.md](../handoff/deferred.md)):
      - what bills, by every route: `provider`, a `tool call` whose description
        begins SPENDS, `job resume`, a paid recipe step. The word names the
        spend ceiling;
@@ -46,7 +48,7 @@ result will be used again or go into a game.
        owner nor the source of the asset gives;
      - a person's judgement: `workflow review`, `decide_asset_review`,
        `approve_family_sample`. You render and describe; they decide, under
-       their name;
+       their name. No line approves that: an auto run defers it as `your check`;
      - the workspace's records: `job cancel`, `workflow recover`,
        `reconcile_production_step`, quarantine;
      - the user's settings: `tool configure`, `tool clear`.
@@ -57,13 +59,12 @@ result will be used again or go into a game.
 
 ## Workflow
 
-1. Run `doctor`. Look in the catalog and at the files there are before
-   anything is generated: the asset may exist.
+1. Run `doctor`. Look in the catalog and at the files first: it may exist.
 2. Settle the asset: use in the engine, size, triangle and texture budgets,
    licence, a stable name. Without a known licence build the package with none.
 3. A paid job: write the request file first, keep the exact prompt and negative
    prompt, and ask for the word and the ceiling.
-4. Follow the job to its end; note its id and receipt.
+4. Follow the job to its end; note id and receipt.
 5. Download to a new folder, inspect the file and validate it against the game's
    policy. Trust no extension, provider status or receipt of Blender in place
    of the file.
@@ -72,13 +73,13 @@ result will be used again or go into a game.
 7. Build the package with its provenance, and verify it before you call it
    ready. Into the game it goes by dforge:game-asset-vendoring.
 
-A picture from an image tool of the host is another source for a concept or a
-texture, when the task asks for one; keep its prompt and provenance as well.
+A picture from the host's image tool can be a concept or a texture too, when the
+task asks for one; keep its prompt and provenance.
 
 ## Stop
 
-Stop and report when one of these is missing: a credential, the provider,
-Blender, a source file, or the owner's word for a spend. Do not ask for the
+Stop and report, or in an auto run defer the step, when one is missing: a
+credential, the provider, Blender, a source file, or the owner's word for a spend. Do not ask for the
 credential, buy credits, accept a licence, weaken the validation or
 switch to another provider unasked.
 

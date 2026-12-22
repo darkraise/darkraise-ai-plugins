@@ -40,10 +40,13 @@ Commands, the kinds of picture, and what a game without an adapter needs:
      `--allow-gpu` and `--allow-performance`. Run the plan or dry run first and
      say in a line what will be written or started. Never as a side step nobody
      asked for; a run made earlier is no permission for a later task.
-  3. **The owner's own word for that one call**, and an auto run stops for it:
-     whether a change is expected or a regression
-     (`decide_visual_regression`; you describe, they decide), and deleting or
-     repairing the workspace's records.
+  3. **The owner's own word for that one call**, given here or by an approved line
+     of the plan's `## Approvals` that has that call whole. An auto run defers what
+     has neither ([deferred.md](../handoff/deferred.md)):
+     - deleting or repairing the workspace's records;
+     - whether a change is expected or a regression (`decide_visual_regression`).
+       You describe; they decide. No line approves that: an auto run defers it as
+       `your check`.
 
   A command that no level names and that `capabilities` does not call
   `readOnly` is level 3. Credentials are never asked for, read or set in a

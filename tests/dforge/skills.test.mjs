@@ -820,7 +820,7 @@ test('game D3, D4: each skill carries the rules that hold everywhere, for it can
       '1. **No question**',
       '2. **The task or the approved plan has to call for it.**',
       'say in a line what will be written or started',
-      "3. **The owner's own word for that one call**, and an auto run stops for it",
+      "3. **The owner's own word for that one call**, given here or by an approved line of the plan's `## Approvals` that has that call whole. An auto run defers what has neither ([deferred.md](../handoff/deferred.md))",
       'that no level names and that `capabilities` does not call `readOnly` is level 3',
       'Credentials are never asked for, read or set in a conversation',
     ]) assert.ok(text.includes(part), `${name}: ${part}`);
@@ -860,7 +860,7 @@ test('game performance: comparable runs, one bounded goal, and the stops', () =>
   assert.match(text, /does not prove [^.]*statistical significance or cause/);
 });
 
-// The words of level 3, which an auto run stops for.
+// The words of level 3, which an auto run defers without an approved line.
 const level = (name, number) => flatText(`skills/${name}/SKILL.md`).split(`${number}. **`)[1].split(number === 3 ? 'A command that no level names' : `${number + 1}. **`)[0];
 
 test('game asset production: the workflow, the CLI families, and what only the owner can say', () => {
@@ -872,6 +872,22 @@ test('game asset production: the workflow, the CLI families, and what only the o
   assert.match(text, /Without a known licence build the package with none/);
   assert.match(text, /`--license unknown`/);
   assert.match(flatText('skills/game-asset-production/references/prepare.md'), /inside a recipe, a family or a platform request[^#]*docs\/PRODUCTION_RECIPES\.md/);
+});
+
+test('game, C2: a judgement is never approved by a line; an auto run leaves it as the owner\'s check', () => {
+  for (const name of ['game-development-studio', 'game-asset-production', 'game-visual-debugging']) assert.match(level(name, 3), /they decide[^.;]*\. No line approves (?:that|one): an auto run defers it as `your check`/, name);
+  for (const name of Object.keys(GAME)) assert.doesNotMatch(gameText(name), /auto run stops/, name);
+});
+
+test('game, C2: a paid call is planned as a line with its whole command and its ceiling, and a missing licence is an item', () => {
+  const planning = flatText('skills/game-development-studio/SKILL.md').split('## Planning work on a game')[1];
+  assert.match(planning, /each step that needs a level 3 word as a line of its `## Approvals`: the whole command, a paid one with its ceiling/);
+  assert.match(planning, /arguments only the build knows[^.]*cannot have a line: plan it last, for an auto run defers it/);
+  const commands = flatText('skills/game-asset-production/references/commands.md');
+  assert.match(commands, /A word for one call covers neither the next nor a retry[^.]*\. An approved line has the whole command, `N` with it, and says what the request file asks for/);
+  assert.match(flatText('skills/game-asset-production/SKILL.md'), /Stop and report, or in an auto run defer the step, when one is missing/);
+  assert.match(flatText('skills/game-asset-vendoring/SKILL.md'), /ask the owner for the licence and stop, or in an auto run defer it as `only yours`/);
+  assert.match(flatText('README.md').split('## Games')[1].split('## Cockpit')[0], /in an auto run only what you \[approved with the plan\]\([^)]*\) runs, a paid call with its ceiling\. A judgement never is approved that way/);
 });
 
 test('game asset production: the source stays as it is, and normalize always names its output', () => {
@@ -889,7 +905,7 @@ test('game asset production: the source stays as it is, and normalize always nam
 
 test('game asset production: the stops and the limits of the evidence', () => {
   const text = flatText('skills/game-asset-production/SKILL.md');
-  assert.match(text, /Stop and report when one of these is missing: a credential, the provider, Blender, a source file, or the owner's word for a spend/);
+  assert.match(text, /Stop and report, or in an auto run defer the step, when one is missing: a credential, the provider, Blender, a source file, or the owner's word for a spend/);
   assert.match(text, /Do not ask for the credential, buy credits, accept a licence, weaken the validation or switch to another provider unasked/);
   assert.match(text, /accepted by the provider, downloaded, inspected, normalized, validated, packaged, imported by the engine, looked at by a person/);
   assert.match(text, /not ready for the game until the policy passes/);
@@ -931,7 +947,6 @@ test('game D1, D6: the router sends to the four workflows, and takes any work on
   for (const word of ['game', 'assets', 'pictures', 'frame time', 'Not for']) assert.ok(description.includes(word), word);
   assert.match(text, /acceptance lines/);
   assert.match(text, /without an adapter/);
-  assert.match(text, /each step that will need a level 3 word\. Approving the plan is not that word: an auto run stops at the step/);
 });
 
 test("game D2: the router's reference has the hand-offs and the workspace's upkeep", () => {
