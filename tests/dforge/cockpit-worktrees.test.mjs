@@ -6,10 +6,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
-import { claimFrom, claimText, isMergeStale, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
 import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
-import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
@@ -109,6 +109,9 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
   assert.equal(away, `${landingPrompt(path, 'pr')}\nThe plan is on its branch dforge/csv, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`);
   assert.deepEqual(closeOf(away), { plan: path, landing: 'pr' });
   assert.equal(landingPrompt(path, 'pr', true, 'dforge/csv').split('\n').length, 3);
+  // Asked once how it ended (D12): no Close of its own.
+  assert.match(landingAsk(path), new RegExp(`^The landing of ${path.replace(/[.]/g, '\\.')} ended without one of the four last lines`));
+  assert.equal(closeOf(landingAsk(path)), null);
   assert.equal(closeOf(''), null);
   assert.equal(closeOf(undefined), null);
 });
@@ -140,6 +143,7 @@ test('the merge claim: one file per main checkout, stale after ten minutes, word
   assert.equal(isMergeStale(null, at), true, 'one that cannot be read');
   assert.equal(mergeClaimWords(claim, at + 60_000), 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.');
   assert.equal(mergeTurnWords(claim, at + 60_000), 'dforge: session 7c1d0e2a is landing a plan in this checkout since 14:02: land nothing now; say so and stop.');
+  assert.equal(landingHereWords(claim), 'session 7c1d0e2a is landing here');
   assert.deepEqual(staleClaims([{ name: mergeClaimName('C:/src/orders'), kind: 'file', mtimeMs: 0 }], at), [], 'not a note claim');
 });
 

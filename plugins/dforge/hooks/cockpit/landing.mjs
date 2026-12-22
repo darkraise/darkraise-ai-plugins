@@ -3,7 +3,8 @@
 // one small file a plan that the cockpit alone writes, and what the end of a
 // report does with the branch (plan 2026-12-22-0422-runs-to-the-end, D5-D10).
 // Pure: the mod reads and writes the file.
-import { keyName } from './claims.mjs';
+import { MERGE_STALE_MS, keyName } from './claims.mjs';
+import { withoutControls } from './meter.mjs';
 import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isToLand, linesOf, parsePlan, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
@@ -131,6 +132,20 @@ export function answersTaken(before, text, { root, piece, path, title }) {
 /** The file with one more use of the approval at `index`. */
 export const withUse = (record, index) => ({ ...record, approvals: record.approvals.map((one, i) => (i === index ? { ...one, used: one.used + 1 } : one)) });
 
+/**
+ * Why nothing lands by itself for the owner's answers (D7), null when each
+ * stands in the plan's `text` as they gave it: how it lands, and every line of
+ * the Approvals, none changed, added or taken out since.
+ */
+export function answersChanged(record, text) {
+  if (record === null) return 'your answer on how it lands is not kept here';
+  if (parsePlan(text).landsBy !== record.landsBy) return 'its landing line is not as you answered it';
+  const now = approvalsOf(text).filter(one => one.command !== null || one.tool !== null);
+  const differs = (from, others) => from.find(one => !others.some(other => isSame(one, other)));
+  const line = differs(now, record.approvals) ?? differs(record.approvals, now);
+  return line === undefined ? null : `line ${line.n} of its Approvals is not as you answered it`;
+}
+
 const leftIn = one => (one.times === null ? null : Math.max(0, one.times - one.used));
 
 /** The approved lines that stand as they were approved and are not used up, each with the uses `left`, null for no end. */
@@ -256,6 +271,19 @@ export function coversTip(head, tip, files, folder) {
   return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
 }
 
+// The four last lines of a landing's message (dforge:verifying's landing.md §4).
+const ENDS = { landed: 'landed', 'pull request': 'pull request', 'brought up to date': 'moved', 'not landed': 'not landed' };
+/** How much of why it did not land is kept: a row says a few words. */
+const WHY = 200;
+const END = /^(landed|pull request|brought up to date|not landed):\s*(\S.*)$/i;
+
+/** How the message that ends a landing's turn says that it ended (D12), by its last line; null for one that says none of the four. What it says of a merge or a pull request counts only with the plan's own line. */
+export function endOfLanding(answer) {
+  const last = String(answer ?? '').trimEnd().split(/\r?\n/).at(-1);
+  const found = END.exec(last.replace(/^\s*[-*]\s+/, '').replace(/[`*]/g, '').trim());
+  return found === null ? null : { said: ENDS[found[1].toLowerCase()], what: withoutControls(found[2]).trim().replace(/\.$/, '').slice(0, WHY) };
+}
+
 // ---- Where a landing stands (D11) ----
 
 // What the landing itself leaves, told as long as the report lets the branch land.
@@ -272,10 +300,10 @@ export function landingNow(plan, report, items, before = null) {
   if (plan.landed !== null) return { state: 'landed', by: plan.pullRequest === null ? 'merge' : 'pull request', into: plan.from?.branch ?? 'the default branch' };
   if (plan.closed !== null) return null;
   if (plan.pullRequest !== null) return { state: 'pull request' };
-  // A plan with no landing line, and one built on a branch of the owner's, have nothing to land.
-  if (plan.from === null || plan.landsBy === null) return null;
   const outcome = outcomeOf(plan, report, items);
   if (outcome === null) return before;
+  // A plan with no landing line, and one built on a branch of the owner's, have nothing to land.
+  if (plan.from === null || plan.landsBy === null) return null;
   if (outcome.kind === 'open' || outcome.kind === 'kept') return { state: outcome.kind, why: outcome.why };
   if (outcome.kind === 'closed') return plan.worktree === null ? { state: 'left' } : null;
   return before !== null && OF_LANDING.includes(before.state) ? before : null;
@@ -292,18 +320,33 @@ export function landingOffer(plan, report, view, items) {
 const viewOf = ({ at: _, isDismissed: __, ...view }) => view;
 const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state === b.state && FIELDS[a.state].every(name => a[name] === b[name]));
 
-/** What a plan's file told last of its landing, null for nothing. */
-export const toldIn = record => (record?.landing ? viewOf(record.landing) : null);
+const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };
+// One under way is stamped each minute by the session that carries it out: with no stamp for a claim's ten minutes that session has died.
+const isLost = (landing, now) => isUnderWay(landing) && now - landing.at > MERGE_STALE_MS;
+
+/** What a plan's file tells of its landing at `now`, null for nothing. */
+export const toldIn = (record, now) => (record?.landing ? (isLost(record.landing, now) ? LOST : viewOf(record.landing)) : null);
 
 /** The file with what is told now of its landing, a Dismiss standing until that changes; the same one when it is told already. */
 export function withLanding(record, view, now) {
-  if (isSameView(toldIn(record), view)) return record;
+  if (isSameView(record.landing ? viewOf(record.landing) : null, view)) return record;
   return { ...record, landing: view === null ? null : { ...view, at: now } };
+}
+
+/** The file with `view`, which the landing's own session tells, and the time it is known to work at. */
+export const stamped = (record, view, now) => ({ ...record, landing: { ...view, at: now } });
+
+/** What the owner is told of a landing that ended. */
+export function landingWords(title, view) {
+  const name = `"${withoutControls(title)}"`;
+  if (view.state === 'landed') return `${name} is merged into ${withoutControls(view.into)}.`;
+  if (view.state === 'pull request') return `${name}: its pull request is open. Press "It is merged" in the cockpit once it is.`;
+  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept.`;
 }
 
 /** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */
 export function seenNow(record, plan, report, items, now) {
-  const next = withLanding(record, landingNow(plan, report, items, toldIn(record)), now);
+  const next = withLanding(record, landingNow(plan, report, items, toldIn(record, now)), now);
   const place = { title: plan.title, branch: plan.branch ?? record.branch ?? null, worktree: plan.worktree };
   return Object.keys(place).every(name => next[name] === place[name]) ? next : { ...next, ...place };
 }
@@ -315,5 +358,5 @@ export const isSpent = (record, now) => ['landed', 'left'].includes(record.landi
 /** The rows of the other plans of the main checkout at `root`: every landing there is to tell of but those dismissed and that of the plan on show, `shown`. */
 export function otherLandings(records, { root, shown, now }) {
   const isHere = one => folderKey(one.root) === folderKey(root) && one.piece !== shown;
-  return records.filter(one => isHere(one) && one.landing && one.landing.isDismissed !== true && !isSpent(one, now)).map(one => ({ piece: one.piece, title: one.title, landing: viewOf(one.landing) }));
+  return records.filter(one => isHere(one) && one.landing && one.landing.isDismissed !== true && !isSpent(one, now)).map(one => ({ piece: one.piece, title: one.title, landing: toldIn(one, now) }));
 }

@@ -56,6 +56,8 @@ export const isMergeStale = (claim, now) => claim === null || now - claim.at > M
 const clock = at => `${two(new Date(at).getHours())}:${two(new Date(at).getMinutes())}`;
 const holder = claim => `session ${claim.session.slice(0, 8)} is landing a plan in this checkout`;
 
+/** Why the cockpit's own landing waits for another (plan 2026-12-22-0422-runs-to-the-end, D8). */
+export const landingHereWords = claim => `session ${claim.session.slice(0, 8)} is landing here`;
 /** Why a press of Merge, Pull request or It is merged lands nothing (WT2c). */
 export const mergeClaimWords = claim => `${holder(claim)}, since ${clock(claim.at)}. Press again to land all the same.`;
 /** The words a typed Close gets in its turn while another session lands (D6). */

@@ -9,32 +9,33 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { itemsPath, parseItems } from './deferred.mjs'
 import type { Item } from './deferred.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, answersTaken, approvalsLeft, approvalsOf, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, otherLandings, seenNow, toldIn, verdictOf, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
-import type { AutoRun, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
+import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
 // it runs no process, and the only files it writes are its claims on handoff
 // notes and, for each plan, its owner's answers with the uses of what they
 // approved and how its landing went. Under an answer that left a handoff note and not the prompt to go on
-// with, it shows that prompt. It acts in eight cases only: for an auto run the
-// owner started it clears the conversation and submits the next prompt; at
+// with, it shows that prompt. It acts in nine cases only: for an auto run the
+// owner started it clears the conversation and submits the next prompt, and
+// after its report the one that lands the branch as they said; at
 // their Resume it does so once; before its prompt cache expires it wakes an idle
 // session that waits for work, and has one whose owner has not answered hand
 // off; it holds a shell in the foreground to two minutes; while a judge reads
@@ -3017,15 +3018,18 @@ type Ending = {
   /** The choices a finished run names. */
   choices?: number
   isOver?: () => boolean
+  /** The owner interrupted the last turn: a report it had written lands nothing by itself (plan 2026-12-22-0422-runs-to-the-end, D8). */
+  isCut?: boolean
 }
 
 /** Stops or finishes the run this process holds, unless it is over already, and tells the owner. What the store will not take is owed. */
 async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
-  const { base = {}, keep, isOver = never } = ending
+  const { base = {}, keep, isOver = never, isCut = false } = ending
   isResetTold = false
   let hasEnded = false
+  let isTheirs = isCut
   let run: CockpitRun | null
   try {
     run = await changeRun(
@@ -3035,6 +3039,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
         hasEnded = false
         if (now === null || now.owner !== owner || isOver()) return undefined
         hasEnded = isLive(now) || (why.act === 'finish' && now.state === 'stopped')
+        isTheirs = isCut || (now.state === 'stopped' && now.kind === 'owner')
         const kept = keep === undefined ? now : keep(now)
         return hasEnded ? advance(kept, why, time, base) : keep === undefined ? undefined : kept
       },
@@ -3045,9 +3050,10 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
     return
   }
   if (!hasEnded || run === null) return
-  // The plan kept to follow a finished run starts as a first auto run (D2).
+  // The plan kept to follow a finished run starts as a first auto run (D2), once the landing of the first has ended (plan 2026-12-22-0422-runs-to-the-end, D13).
   const then = dueThen(run)
-  if (then !== null) {
+  const isLanding = why.act === 'finish' && (await landAfter($, at, run, isTheirs).catch(() => false))
+  if (then !== null && !isLanding) {
     wish = { kind: 'start', plan: then, isPicked: false }
     $.ui.log(`the auto run finished; the auto run of ${then}, kept to follow it, starts.`)
   }
@@ -3335,7 +3341,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   const isHandedOff = step.act === 'relay' || (step.act === 'stop' && (step.kind === 'note' || step.kind === 'stuck' || (step.kind === 'progress' && step.why !== undefined)))
   if (isHandedOff && isInside(run, seen)) cutFiles = { cutFiles: { phase: seen.isBuilt ? null : seen.phase, ...leaves.files } }
   const base = isHandedOff ? { phasesDone: Math.max(run.phasesDone, seen.phasesDone), head: seen.head } : {}
-  failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length }
+  failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length, isCut: reason === 'aborted' }
 
   if (step.act === 'over') {
     await dropOver($, at, oversOf([plan!]), { isEnded: true })
@@ -4269,7 +4275,7 @@ const NO_LANDING: LandingShown = { land: null, landing: null }
 async function landOf($: any, mainRoot: string, main: Plan | null, live: Live, before: CockpitWorktree | null, path: string): Promise<LandingShown> {
   const record = await landingAt($, mainRoot, path)
   const { plan, report, items } = main === null ? live : withMain(main, live)
-  const view = landingNow(plan, report, items, toldIn(record))
+  const view = landingNow(plan, report, items, toldIn(record, await $.clock.now()))
   let kind = landingOffer(plan, report, view, items)
   if (main !== null && view === null) {
     const track = live.plan.worktree === null && main.branch !== null ? await readTrack($, mainRoot, main.branch) : null
@@ -4364,7 +4370,9 @@ async function counted($: any, e: any, next: (e: any) => Promise<any>): Promise<
 /** Counts the use a call makes of the plan's Approvals (D5); why it may not start, null when it may. With the owner here it is counted for the run that may follow, and nothing is refused. */
 async function countUse($: any, e: { tool: string; [field: string]: unknown }): Promise<string | null> {
   const isInRun = await isRuns($)
-  const own = isInRun ? held : null
+  // The landing after a run goes by that run's answers.
+  const lands = ownLanding?.isSent === true ? { root: ownLanding.at, plan: ownLanding.path } : null
+  const own = isInRun ? (lands ?? held) : null
   const path = own?.plan ?? (await handoffNow($)).plan
   if (path === undefined) return null
   const at = own?.root ?? (await currentRoot($))
@@ -4521,11 +4529,7 @@ async function landWorktrees($: any, mainRoot: string, worktree: string, path: s
 
 /** Lands a plan that the main checkout built itself, whatever branch is out there (D11): the landing session goes to the plan's, which no other build may be standing on. What Git then refuses for a file of the owner's ends that landing. */
 async function landHere($: any, mainRoot: string, path: string, branch: string | null, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
-  const building = async () => {
-    const title = await buildAt($, mainRoot)
-    return title === null ? null : `this checkout has a build in hand: "${title}".`
-  }
-  const why = (await leaveRefusal($, mainRoot)) ?? (await building()) ?? (await mergeRefusal($, mainRoot))
+  const why = (await leaveRefusal($, mainRoot)) ?? (await buildRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
   if (why !== null) return why
   const isAway = branch !== null && (await readBranch($, mainRoot)) !== branch
   return sendClose($, landingPrompt(`${mainRoot}/${path}`, landing, false, isAway ? branch : null))
@@ -4550,8 +4554,14 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   return sendClose($, landingPrompt(`${folder}/${path}`, landing))
 }
 
-/** Sends a Close prompt into this session, which then carries it out; why not, null once it went. */
-async function sendClose($: any, text: string): Promise<string | null> {
+/** Why a plan of the main checkout does not land while another is built there; null for none. */
+async function buildRefusal($: any, mainRoot: string): Promise<string | null> {
+  const title = await buildAt($, mainRoot)
+  return title === null ? null : `this checkout has a build in hand: "${title}".`
+}
+
+/** Sends a Close prompt into this session, which then carries it out; why not, null once it went. The cockpit's own, with `isOwn`, is never left in the input: nobody is there to send it. */
+async function sendClose($: any, text: string, isOwn = false): Promise<string | null> {
   // Cleared first only past three quarters of the handoff budget (the owner, 2026-12-21).
   if (await isPastClearLine($)) {
     const session = await clearConversation($)
@@ -4560,6 +4570,7 @@ async function sendClose($: any, text: string): Promise<string | null> {
     await leaveRun($, 'cleared').catch(() => undefined)
   }
   await heardClose($, text)
+  if (isOwn) return (await submit($, text)) ? null : 'the prompt did not go in.'
   await sendOrKeep($, text, () => false)
   return null
 }
@@ -4608,13 +4619,19 @@ let toldMerge: { file: string; session: string | null; at: number } | null = nul
 const isToldOf = (file: string, claim: { session: string } | null, now: number): boolean =>
   toldMerge !== null && toldMerge.file === file && toldMerge.session === (claim?.session ?? null) && now - toldMerge.at <= MERGE_STALE_MS
 
-/** Another session's merge claim, fresh, in the way of a press (WT2c); null when there is none or it was told of. */
-async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
-  const file = await mergeFile($, mainRoot)
+/** Another session's merge claim in `file`, fresh; null for none. */
+async function claimInWay($: any, file: string): Promise<{ session: string; at: number } | null> {
   const text = await $.fs.read(file).catch(() => null)
   const claim = text === null ? null : claimFrom(text)
+  return claim === null || isMergeStale(claim, await $.clock.now()) || ownSessions.has(claim.session) || claim.session === (await $.session.id()) ? null : claim
+}
+
+/** Another session's merge claim in the way of a press (WT2c); null when there is none or it was told of. */
+async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
+  const file = await mergeFile($, mainRoot)
+  const claim = await claimInWay($, file)
   const now = await $.clock.now()
-  if (claim === null || isMergeStale(claim, now) || ownSessions.has(claim.session) || claim.session === (await $.session.id())) {
+  if (claim === null) {
     // The claim told of has gone: a later one of the same session refuses anew.
     if (toldMerge?.file === file) toldMerge = null
     return null
@@ -4664,8 +4681,11 @@ async function takeMerge($: any): Promise<void> {
   }
   const { version } = await $.fs.stat(file)
   const claim = claimFrom(await $.fs.read(file))
-  const isTold = isToldOf(file, claim, now)
+  // The cockpit's own landing takes no claim over by itself, whatever a press was told of (plan 2026-12-22-0422-runs-to-the-end, D8).
+  const lands = ownLanding?.isSent === true ? ownLanding : null
+  const isTold = lands === null && isToldOf(file, claim, now)
   if (claim !== null && !ownSessions.has(claim.session) && !isTold && !isMergeStale(claim, now)) {
+    if (lands !== null) lands.isBeaten = true
     await tell($, mergeTurnWords(claim))
     return
   }
@@ -4696,6 +4716,299 @@ async function giveMerge($: any): Promise<void> {
   mergeHeld = null
   if (kept !== null) await $.fs.remove(kept.file, { ifVersion: kept.version }).catch(() => undefined)
   if (closing !== null && (await hasLanded($, closing.main))) closing = null
+}
+
+// ---- After an auto run's report the cockpit lands the branch by itself (plan 2026-12-22-0422-runs-to-the-end, D8-D10, D12, D13) ----
+
+/** The landing this session carries out for the run it finished: from the report until it has ended, however it ended. */
+type OwnLanding = {
+  /** Where the run built its plan, the plan's path and title there, and the main checkout. */
+  at: string
+  path: string
+  title: string
+  mainRoot: string
+  /** The run's session, and the plan kept to follow that run, which starts once the landing has ended (D13). */
+  owner: string
+  then: string | null
+  by: 'merge' | 'pull request'
+  /** The default branch, which the plan's was made from. */
+  into: string
+  /** What Plans tells of it. */
+  view: LandingView
+  /** The prompt is in, and how its turn ended is not judged yet: what the session does until then is the landing's. */
+  isSent: boolean
+  /** Its last turn's end, judged from `dueAt` on: later while that turn left work running. */
+  ended: { reason: string; answer: string; dueAt: number } | null
+  /** Asked once how it ended (D12); another session's claim was there first as its turn began. */
+  isAsked: boolean
+  isBeaten: boolean
+  /** How often the branch was brought up to date (D9), since when it waits, and how many looks found the session idle with nothing to judge. */
+  moves: number
+  waitsSince: number | null
+  quiet: number
+  /** Since when a step of it is in hand. */
+  stepSince: number | null
+}
+let ownLanding: OwnLanding | null = null
+let landTimer: { cancel: () => void } | null = null
+let landBeat: { cancel: () => void } | null = null
+/** How long a landing waits for another one, or for text not sent yet; how often the prompt goes again after the default branch was merged in (D8, D9). */
+const LAND_WAIT_MS = 45 * MINUTE_MS
+const LAND_AGAIN = 2
+const notLanded = (why: string): LandingView => ({ state: 'not landed', why: why.trim().replace(/\.$/, '') })
+
+const isInMain = (own: Pick<OwnLanding, 'at' | 'mainRoot'>): boolean => folderKey(own.at) === folderKey(own.mainRoot)
+
+/** The plan of a landing read now where it was built, a worktree's with what the main copy says of it; null when it is not on the disk, as in the middle of a merge. */
+async function landingPlan($: any, own: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>): Promise<(Live & { text: string }) | null> {
+  const text = await $.fs.read(`${own.at}/${own.path}`).catch(() => null)
+  if (text === null) return null
+  const report = await $.fs.read(`${own.at}/${placeOf(own.path).report}`).then(parseReport).catch(() => null)
+  const live: Live = { plan: parsePlan(text), report, items: await itemsAt($, own.at, own.path) }
+  const main = isInMain(own) ? null : await planText($, `${own.mainRoot}/${own.path}`)
+  return { ...(main === null ? live : withMain(main, live)), text }
+}
+
+/**
+ * A run has finished with its report: its landing begins when the report lets
+ * the branch land and the plan's line says so (D8); else what keeps the branch
+ * is told (D10). `isTheirs`: the owner had stopped the run, so nothing lands by
+ * itself. Whether it began.
+ */
+async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean): Promise<boolean> {
+  const place = { at, path: run.plan, mainRoot: await mainAt($, at) }
+  const live = await landingPlan($, place)
+  if (live === null) return false
+  const { plan, report, items } = live
+  const file = await landingFile($, place.mainRoot, pieceName(run.plan))
+  const now = await $.clock.now()
+  const record = await changeLanding($, file, one => (one === null ? undefined : seenNow(one, plan, report, items, now)))
+  const isOpen = plan.landed === null && plan.closed === null && plan.pullRequest === null
+  if (isTheirs || !isOpen || !isToLand(plan) || outcomeOf(plan, report, items)?.kind !== 'land') return false
+  if (record === null) {
+    say($, `"${titleOf(plan.title)}" does not land by itself: ${answersChanged(null, live.text)}.`)
+    return false
+  }
+  const by = plan.landsBy as OwnLanding['by']
+  const into = plan.from!.branch
+  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
+  ownLanding = own
+  await showLanding($, own, own.view)
+  landBeat?.cancel()
+  landBeat = $.clock.every(MINUTE_MS, () => void beatLanding($, own).catch(() => undefined))
+  wakeLanding($)
+  return true
+}
+
+/** Tells the plan's file where the landing stands: every pane reads it there. */
+async function showLanding($: any, own: OwnLanding, view: LandingView): Promise<void> {
+  own.view = view
+  const now = await $.clock.now()
+  // One that has ended meanwhile keeps its end.
+  await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own ? undefined : withLanding(one, view, now))).catch(() => undefined)
+}
+
+function wakeLanding($: any, wait = SETTLE_MS): void {
+  landTimer?.cancel()
+  landTimer = $.clock.after(wait, () => void stepLanding($).catch(() => undefined))
+}
+
+/** Each minute of a landing: stamped, so that no other session takes it for a dead one's, with its claim and the run that another plan follows; then its next step, if one is due. */
+async function beatLanding($: any, own: OwnLanding): Promise<void> {
+  if (ownLanding !== own) return
+  const now = await $.clock.now()
+  if (own.stepSince !== null && now - own.stepSince >= STEP_MS) return endLanding($, own, notLanded('the cockpit was stopped in the middle of it'))
+  await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own ? undefined : stamped(one, own.view, now))).catch(() => undefined)
+  await stampMerge($).catch(() => undefined)
+  if (own.then !== null) await changeRun($, own.at, (run, time) => (run?.state === 'finished' && run.owner === own.owner ? { ...run, stampedAt: time } : undefined)).catch(() => undefined)
+  if (own.isSent && isTurnLive) {
+    // The session merged the default branch in: the report covers the branch's last commit no more (DF4).
+    const live = own.view.state === 'landing' ? await landingPlan($, own) : null
+    const tip = live === null ? null : await tipOf($, own, live.plan)
+    if (tip !== null && isReadable(live!.report) && ownLanding === own && !(await isCovered($, own, live!, tip))) await showLanding($, own, { state: 'moved', by: own.by, into: own.into })
+    return
+  }
+  // A prompt that went in and began no turn is a turn that ended with no word.
+  own.quiet = own.isSent && own.ended === null && own.stepSince === null ? own.quiet + 1 : 0
+  if (own.quiet > 1) own.ended = { reason: 'error', answer: '', dueAt: now }
+  await stepLanding($)
+}
+
+/** The landing's next step, while no turn runs: its prompt, or what came of its last turn. */
+async function stepLanding($: any): Promise<void> {
+  const own = ownLanding
+  if (own === null || own.stepSince !== null || isTurnLive) return
+  // The run's own end is still being carried out.
+  if (acting !== null && !acting.isStart) return wakeLanding($)
+  // Taken at once, for the clock answers later: a look and a beat may come together.
+  own.stepSince = Infinity
+  own.stepSince = await $.clock.now()
+  try {
+    await (own.isSent ? judgeLanding($, own) : sendLanding($, own))
+  } catch {
+    await endLanding($, own, notLanded('the cockpit could not carry it out'))
+  } finally {
+    own.stepSince = null
+  }
+}
+
+/** The last commit of a plan's branch; null when git cannot say. */
+async function tipOf($: any, own: OwnLanding, plan: Plan): Promise<string | null> {
+  if (plan.branch === null) return null
+  const ran = await gitAt($, own.mainRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${plan.branch}`])
+  return ran.exitCode === 0 ? ran.stdout.trim() || null : null
+}
+
+/** Whether the report was written for the branch's last commit, `tip`, or only the plan's folder changed since (D8). */
+async function isCovered($: any, own: OwnLanding, { report }: Live, tip: string): Promise<boolean> {
+  const head = isReadable(report) ? (report as { head: string | null }).head : null
+  if (head === null || tip.startsWith(head)) return head !== null
+  const ran = await gitAt($, own.mainRoot, ['diff', '--name-only', '--no-renames', '-z', head, tip])
+  return coversTip(head, tip, ran.exitCode === 0 ? ran.stdout.split('\0').filter(Boolean) : null, placeOf(own.path).folder)
+}
+
+/** What only time takes away (D8): the session is not free, or another one lands here. A claim is only read: taking one over is a second press of the owner's. */
+async function landWait($: any, mainRoot: string): Promise<string | null> {
+  if (writing !== null) return WRITING
+  if (isStarting()) return START_DUE
+  const busy = await busyRefusal($)
+  if (busy !== null) return busy
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if ((state ?? doing).status === 'busy') return WORKING
+  const claim = await claimInWay($, await mergeFile($, mainRoot))
+  return claim === null ? null : landingHereWords(claim)
+}
+
+/** Why the branch does not land now (D8), each condition read anew; null when all of them hold. */
+async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string }) | null): Promise<string | null> {
+  if (live === null) return 'its plan cannot be read'
+  const { plan, report, items, text } = live
+  const changed = answersChanged(await landingAt($, own.mainRoot, own.path), text)
+  if (changed !== null) return changed
+  const outcome = outcomeOf(plan, report, items)
+  if (outcome?.kind !== 'land') return outcome?.why ?? 'its report cannot be read'
+  const copy = await $.vcs.detect({ path: own.mainRoot }).catch(() => null)
+  // With no remote nothing names a default branch: the one the plan's was made from is it, as landing.md says.
+  const wanted = copy?.defaultBranch || (copy === null || copy.remote ? null : plan.from?.branch)
+  if (!wanted) return 'the default branch is not known here'
+  if (plan.from?.branch !== wanted) return `its branch was made from ${withoutControls(plan.from?.branch ?? 'another')}, not from ${withoutControls(wanted)}`
+  const tip = await tipOf($, own, plan)
+  if (tip === null || !(await isCovered($, own, live, tip))) return "its report does not cover the branch's last commit"
+  const run = await runRefusal($, await currentRoot($))
+  if (run !== null) return run
+  if (!isInMain(own)) return closeRefusal($, own.mainRoot)
+  const branch = await readBranch($, own.mainRoot)
+  if (branch !== plan.branch) return `this checkout is on ${withoutControls(branch ?? 'a detached head')}, not on ${withoutControls(plan.branch)}`
+  return buildRefusal($, own.mainRoot)
+}
+
+/** Whether the default branch has something the plan's lacks, as far as git here knows (D9): for a pull request the remote's alone counts. */
+async function hasMoved($: any, own: OwnLanding, plan: Plan): Promise<boolean> {
+  const refs = [...(own.by === 'merge' ? [`refs/heads/${own.into}`] : []), `refs/remotes/origin/${own.into}`]
+  const ran = await Promise.all(refs.map(ref => gitAt($, own.mainRoot, ['merge-base', '--is-ancestor', ref, `refs/heads/${plan.branch}`])))
+  return ran.some(one => one.exitCode === 1)
+}
+
+/** Sends the landing's prompt when everything holds; waits for what will pass, and ends the landing for anything else (D8). */
+async function sendLanding($: any, own: OwnLanding): Promise<void> {
+  const wait = await landWait($, own.mainRoot)
+  if (ownLanding !== own) return
+  if (wait !== null) return waitToLand($, own, wait)
+  const live = await landingPlan($, own)
+  // Another session, or the owner, landed or closed it meanwhile.
+  if (live !== null && (live.plan.landed ?? live.plan.closed ?? live.plan.pullRequest) !== null) return endLanding($, own, null)
+  const why = await landRefusal($, own, live)
+  if (ownLanding !== own) return
+  if (why !== null) return endLanding($, own, notLanded(why))
+  if (!isInMain(own) && folderKey(await currentRoot($)) !== folderKey(own.mainRoot)) {
+    const left = await leaveWorktree($, own.mainRoot)
+    if (left !== null) return endLanding($, own, notLanded(left))
+    void readRepo($, true).catch(() => undefined)
+  }
+  await showLanding($, own, { state: (await hasMoved($, own, live!.plan)) ? 'moved' : 'landing', by: own.by, into: own.into })
+  if (ownLanding !== own || isTurnLive) return
+  // From here on what the session does is the landing's: its turn may begin before the submit comes back.
+  Object.assign(own, { isSent: true, isAsked: false, isBeaten: false, ended: null, quiet: 0 })
+  const refused = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', true), true)
+  if (refused !== null) await endLanding($, own, notLanded(refused))
+}
+
+/** The landing waits, told once in the transcript, and gives up after its 45 minutes (D8). */
+async function waitToLand($: any, own: OwnLanding, words: string): Promise<void> {
+  const why = words.replace(/\.$/, '')
+  const now = await $.clock.now()
+  if (own.waitsSince === null) say($, `"${own.title}" waits to land: ${why}. The cockpit looks again each minute, for 45 minutes.`)
+  own.waitsSince ??= now
+  // What it does not use it does not hold: no claim, and none for a turn of the owner's meanwhile.
+  closing = null
+  await giveMerge($).catch(() => undefined)
+  if (now - own.waitsSince! >= LAND_WAIT_MS) return endLanding($, own, notLanded(`${why}, still after 45 minutes`))
+  await showLanding($, own, { state: 'waiting', why })
+}
+
+/** A main turn of the landing's session ended: judged a moment later, or, while it left work that will wake it, once that takes too long. A turn that failed is given a minute. */
+async function heardLanding($: any, own: OwnLanding, reason: string, answer: string): Promise<void> {
+  const isLeft = reason === 'answer' && left.length > 0 && endOfLanding(answer) === null
+  const wait = isLeft ? WORK_MS : reason === 'answer' || reason === 'aborted' ? SETTLE_MS : MINUTE_MS
+  own.ended = { reason, answer, dueAt: (await $.clock.now()) + wait }
+  wakeLanding($, wait)
+}
+
+/** What came of the landing's turn (D9, D12): the plan's own lines count first, then what the session says. */
+async function judgeLanding($: any, own: OwnLanding): Promise<void> {
+  const { ended } = own
+  if (ended === null || (await $.clock.now()) < ended.dueAt) return
+  const live = await landingPlan($, own)
+  if (isTurnLive || ownLanding !== own) return
+  own.ended = null
+  if (live !== null && (live.plan.landed !== null || live.plan.pullRequest !== null)) return endLanding($, own, null)
+  if (ended.reason === 'aborted') return endLanding($, own, notLanded('its turn was interrupted'))
+  if (own.isBeaten) {
+    own.isSent = false
+    return sendLanding($, own)
+  }
+  own.waitsSince = null
+  const said = ended.reason === 'answer' ? endOfLanding(ended.answer) : null
+  if (said?.said === 'not landed') return endLanding($, own, notLanded(said.what))
+  if (said?.said === 'moved') {
+    own.moves += 1
+    if (own.moves > LAND_AGAIN) return endLanding($, own, notLanded(`${own.into} moved again each time the branch was brought up to date`))
+    own.isSent = false
+    return sendLanding($, own)
+  }
+  if (own.isAsked) return endLanding($, own, notLanded('its session did not say how it ended'))
+  own.isAsked = true
+  await showLanding($, own, { state: 'asked', by: own.by, into: own.into })
+  if (ownLanding === own && !(await submit($, landingAsk(`${own.at}/${own.path}`)))) await endLanding($, own, notLanded('its session did not say how it ended'))
+}
+
+/** The landing is over: its claim is given back, Plans and the owner are told, and the plan kept to follow the run starts (D13), unless this session was left. */
+async function endLanding($: any, own: OwnLanding, view: LandingView | null, isLeft = false): Promise<void> {
+  if (ownLanding !== own) return
+  ownLanding = null
+  landTimer?.cancel()
+  landBeat?.cancel()
+  closing = null
+  await giveMerge($).catch(() => undefined)
+  const live = await landingPlan($, own).catch(() => null)
+  const now = await $.clock.now()
+  const record = await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => {
+    if (one === null) return undefined
+    const next = view === null ? one : withLanding(one, view, now)
+    // A gate that failed, or an ask that is open now, says more than the session does.
+    return live === null ? next : seenNow(next, live.plan, live.report, live.items, now)
+  }).catch(() => null)
+  const told = toldIn(record, now) ?? view
+  if (told !== null) await tellOwner($, landingWords(own.title, told))
+  if (own.then === null || isLeft) return
+  wish = { kind: 'start', plan: own.then, isPicked: false }
+  $.ui.log(`the landing has ended; the auto run of ${own.then}, kept to follow it, starts.`)
+  wake($)
+}
+
+/** The owner's clear, resume or rewind, or the end of the process: a landing in hand ends there. */
+async function leaveLanding($: any, why: string): Promise<void> {
+  if (ownLanding !== null) await endLanding($, ownLanding, notLanded(why), true)
 }
 
 // ---- Remove: a landed worktree goes, with what the owner saw go with it (plan 2026-12-21-2012-worktrees, D7, D8) ----
@@ -5634,6 +5947,9 @@ export const register: Register = on => {
     // A record that names this session as its builder is a process that died and was resumed, or a reload.
     modeWait?.look.cancel()
     modeWait = null
+    ownLanding = null
+    landTimer?.cancel()
+    landBeat?.cancel()
     letGo($)
     wish = null
     isTurnLive = false
@@ -5690,24 +6006,28 @@ export const register: Register = on => {
       isTurnLive = false
       isRunsTurn = false
       denials = {}
-      await giveMerge($).catch(() => undefined)
+      // Between the turns of the cockpit's own landing the claim stays: it is given back once that has ended.
+      const lands = ownLanding?.isSent === true ? ownLanding : null
+      if (lands === null) await giveMerge($).catch(() => undefined)
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (e.reason === 'answer' && saysMore(e.answer)) await passEnding($)
-      const said = sayEnd($, e.reason, e.answer, isJudged)
+      const said = sayEnd($, e.reason, e.answer, isJudged || lands !== null)
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
       const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
-      if (!isJudged && said.isNew) {
+      // Nobody is at the prompt of a landing: how its turn ended is the cockpit's to judge (plan 2026-12-22-0422-runs-to-the-end, D12).
+      if (lands !== null) await heardLanding($, lands, e.reason, said.answer)
+      else if (!isJudged && said.isNew) {
         if (asksOwner(said.answer)) questionAt = await $.clock.now()
         await handOff($, said.answer, (await awayNow($)).isTold).catch(() => undefined)
       } else if (!isJudged) await showDue($).catch(() => undefined)
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) forgetNotes()
       const away = await awayNow($)
-      if (said.isAnswer && said.isNew && away.hasSkill && away.askedAt === null && asksOwner(said.answer)) await setAway($, { askedAt: await $.clock.now() }).catch(() => undefined)
+      if (lands === null && said.isAnswer && said.isNew && away.hasSkill && away.askedAt === null && asksOwner(said.answer)) await setAway($, { askedAt: await $.clock.now() }).catch(() => undefined)
       if (held !== null) {
         const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
         // A turn that failed or was cut short is judged at once, whatever it left running; at a full context, once its failure is heard or a moment has passed (D8).
@@ -5767,7 +6087,9 @@ export const register: Register = on => {
         if (isOwnerNext && ownTurn === null) await setAway($, { askedAt: null }).catch(() => undefined)
         isOwnerNext = false
         turnsBegun += 1
-        isRunsTurn = held !== null && isRunOn
+        // So is one of the landing that follows it (D7).
+        isRunsTurn = (held !== null && isRunOn) || ownLanding?.isSent === true
+        if (ownLanding !== null) Object.assign(ownLanding, { ended: null, quiet: 0 })
         failure = null
         stepStop = null
       }
@@ -5935,12 +6257,16 @@ export const register: Register = on => {
   // The owner's /resume, /clear, /branch or /rewind: the run was the conversation's that is left.
   on('session.load', async ($, e, next) => {
     const loaded = await next(e)
-    if (!isOwnClear && loaded.id !== undefined) await leaveRun($, 'cleared').catch(() => undefined)
+    if (!isOwnClear && loaded.id !== undefined) {
+      await leaveRun($, 'cleared').catch(() => undefined)
+      await leaveLanding($, 'its conversation was left').catch(() => undefined)
+    }
     if (loaded.id !== undefined) later($, () => keepCache($))
     return loaded
   })
 
   on('session.end', async ($, e, next) => {
+    if (!isOwnClear) await leaveLanding($, e.reason === 'clear' || e.reason === 'resume' ? 'its conversation was left' : 'its session was closed').catch(() => undefined)
     closing = null
     await giveMerge($).catch(() => undefined)
     forgetWork()

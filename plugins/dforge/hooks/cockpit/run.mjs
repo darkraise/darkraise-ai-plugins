@@ -597,6 +597,10 @@ const AFTER_RUN = "The cockpit sent this after the auto run's report, and nobody
 export const landingPrompt = (planPath, landing, isAfterRun = false, branch = null) =>
   [`Close ${planPath}: ${LANDINGS[landing]}.`, ...(isAfterRun ? [AFTER_RUN] : []), ...(branch === null ? [] : [`The plan is on its branch ${withoutControls(branch)}, and this checkout stands on another: go there first, as dforge:verifying's landing.md §1 says.`])].join('\n');
 
+/** What the session of a landing is asked, once, when its message or the plan does not say how it ended (plan 2026-12-22-0422-runs-to-the-end, D12). */
+export const landingAsk = planPath =>
+  `The landing of ${planPath} ended without one of the four last lines of dforge:verifying's landing.md §4, or without the line that goes with it in the plan. Look at what was done and finish what is half done, as landing.md says; nobody is at the prompt. Then end with that line alone.`;
+
 /**
  * The plan and landing of a Close prompt that merges into the main checkout
  * (D6), by its first line; null for any other text, and for `leave the branch`.

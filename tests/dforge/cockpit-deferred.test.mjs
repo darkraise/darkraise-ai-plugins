@@ -7,19 +7,24 @@ import { checkWords, problemsOf } from '../../plugins/dforge/hooks/cockpit/check
 import { itemStates, itemsPath, parseItems, takesOf, takerOf } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import {
   LANDINGS_FOLDER,
+  answersChanged,
   answersTaken,
   approvalsLeft,
   approvalsOf,
   coversTip,
+  endOfLanding,
   isSpent,
   landingFrom,
   landingName,
   landingNow,
   landingOffer,
   landingText,
+  landingWords,
   otherLandings,
   outcomeOf,
   seenNow,
+  stamped,
+  toldIn,
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
@@ -445,6 +450,7 @@ test('D11: what a landing says comes from the plan and its report; what a landin
   assert.equal(now({}, reportFor(), { state: 'kept', why: 'ask 2 is not done' }), null, 'the ask is done since');
   // An older copy without its report, or one that cannot be read, says nothing new.
   assert.deepEqual(now({}, null, NOT), NOT);
+  assert.deepEqual(landingNow(parsePlan(planOf()), null, [], NOT), NOT, 'main\'s copy from before the branch was made, in the middle of a landing');
   assert.deepEqual(now({}, { error: 'x' }, { state: 'kept', why: 'y' }), { state: 'kept', why: 'y' });
 });
 
@@ -502,4 +508,53 @@ test("D11: other plans' rows: this checkout's, until a Dismiss, and a day for on
   assert.deepEqual(records.filter(one => isSpent(one, 1000)).map(one => one.piece), ['g']);
   assert.deepEqual(records.filter(one => isSpent(one, DAY)).map(one => one.piece), ['a', 'b', 'f', 'g']);
   assert.equal(isSpent(at('c', { state: 'kept', why: 'x', isDismissed: true }), 9 * DAY), false, 'its uses still count');
+});
+
+// ---- The cockpit lands it by itself (D7-D9, D12) ----
+
+test("D12: a landing's end is the last line of its message, one of four, and nothing else counts", () => {
+  const end = text => endOfLanding(text);
+  assert.deepEqual(end('Merged into main.\n\nLanded: 1a2b3c4'), { said: 'landed', what: '1a2b3c4' });
+  assert.deepEqual(end('Pull request: https://github.com/acme/orders/pull/7\n'), { said: 'pull request', what: 'https://github.com/acme/orders/pull/7' });
+  assert.deepEqual(end('main was merged in.\n`Brought up to date: 1a2b3c4`'), { said: 'moved', what: '1a2b3c4' });
+  assert.deepEqual(end('**Not landed:** main has a conflict in src/export.ts.'), { said: 'not landed', what: 'main has a conflict in src/export.ts' });
+  assert.deepEqual(end('- Not landed: src/a.ts has an uncommitted change in the way\r\n\r\n'), { said: 'not landed', what: 'src/a.ts has an uncommitted change in the way' });
+  assert.equal(end(`Not landed: ${'x'.repeat(5000)}`).what.length, 200, 'a row says a few words');
+  for (const text of ['', undefined, 'Landed: 1a2b3c4\nShall I remove the worktree?', 'It has landed.', 'Not landed:', 'I have not Landed: x']) assert.equal(end(text), null, String(text));
+});
+
+test("D7: nothing lands by itself once an answer differs from the owner's: the landing line, or a line of the Approvals changed, added or taken out", () => {
+  const plan = (approvals = LINES, by = 'merge') => planOf({ approvals, top: `**Lands by:** ${by}\n` });
+  const record = answersTaken(null, plan(), { root: '/repo', piece: 'csv', path: 'p', title: 't' });
+  assert.equal(answersChanged(record, plan()), null);
+  assert.equal(answersChanged(withUse(record, 0), plan()), null, 'a use is no change');
+  assert.equal(answersChanged(record, plan(LINES, 'pull request')), 'its landing line is not as you answered it');
+  assert.match(answersChanged(record, plan(LINES.replace('— rejected', '— approved'))), /^line \d of its Approvals is not as you answered it$/);
+  assert.match(answersChanged(record, plan(`${LINES}\n9. \`rm -rf dist\`: the build — approved\n`)), /^line 9 of its Approvals is not as you answered it$/);
+  assert.match(answersChanged(record, plan('')), /^line \d of its Approvals is not as you answered it$/);
+  assert.equal(answersChanged(null, plan()), 'your answer on how it lands is not kept here');
+});
+
+test('D8: a landing whose session has not stamped it for ten minutes did not end; one that is over needs no stamp', () => {
+  const under = { ...FILE, landing: { state: 'landing', by: 'merge', into: 'main', at: 0 } };
+  const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };
+  assert.deepEqual(toldIn(under, 600_000), { state: 'landing', by: 'merge', into: 'main' });
+  assert.deepEqual(toldIn(under, 600_001), LOST);
+  assert.deepEqual(toldIn(stamped(under, { state: 'landing', by: 'merge', into: 'main' }, 600_001), 600_002), { state: 'landing', by: 'merge', into: 'main' });
+  assert.deepEqual(toldIn({ ...FILE, landing: { state: 'waiting', why: 'x', at: 0 } }, 9 * DAY), LOST);
+  assert.deepEqual(toldIn({ ...FILE, landing: { state: 'not landed', why: 'x', at: 0 } }, 9 * DAY), { state: 'not landed', why: 'x' });
+  assert.equal(toldIn(null, 1), null);
+  // The next reading writes it, and offers the buttons again; other plans' rows say it without the plan on the disk.
+  const seen = seenNow(under, landingPlan(), reportFor(), [], 700_000);
+  assert.deepEqual(seen.landing, { ...LOST, at: 700_000 });
+  assert.deepEqual(otherLandings([under], { root: '/repo', shown: null, now: 700_000 })[0].landing, LOST);
+  // The landing's own state, seen by any pane meanwhile, stands.
+  assert.deepEqual(seenNow(under, landingPlan(), reportFor(), [], 1000).landing, under.landing);
+});
+
+test('D8, D12: what the owner hears of a landing that ended', () => {
+  assert.equal(landingWords('Export CSV', { state: 'landed', by: 'merge', into: 'main' }), '"Export CSV" is merged into main.');
+  assert.equal(landingWords('Export CSV', { state: 'pull request' }), '"Export CSV": its pull request is open. Press "It is merged" in the cockpit once it is.');
+  assert.equal(landingWords('Export CSV', { state: 'not landed', why: 'main has a conflict in a.ts' }), '"Export CSV" is not landed: main has a conflict in a.ts. Its branch is kept.');
+  assert.equal(landingWords('Export CSV', { state: 'open', why: 'the gate "Lint" failed' }), '"Export CSV" is not landed: the gate "Lint" failed. Its branch is kept.');
 });
