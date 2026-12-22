@@ -273,6 +273,14 @@ test('the judge of a review has an order of its own, and the skill names it', ()
   assert.match(flatText('skills/verifying/SKILL.md'), /rules on the findings, by "The judge" there/);
 });
 
+test('the screens are compared by one who drove none of them, as they stand after the last fix', () => {
+  // Four screens that lacked an approved row had passed with the driver's own "yes".
+  const three = flatText('skills/verifying/SKILL.md').split('## 3. UI')[1].split('## 4.')[0];
+  assert.match(three, /after a fix drive again the flows it can reach/);
+  assert.match(three, /`dforge:judge-sonnet-high` does so, by "The pictures" in reviewer\.md, told the paths and not what you saw/);
+  assert.match(read('skills/verifying/reviewer.md'), /^## The pictures$/m);
+});
+
 // ---- Closing, one note, reconciling ----
 
 test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {

@@ -45,11 +45,13 @@ each, by its name there.
 
 ## 3. UI
 
-For each acceptance line marked `UI`: drive the flow in the running app by the
-method the plan names, at the mockups' sizes and with their data, and save a
-screenshot of each state in `evidence/`. Compare each with its mockup and
-interaction lines. Look at every screenshot yourself. A flow you cannot drive goes
-on the owner's demo list with exact steps.
+Drive each acceptance line marked `UI` in the running app, as the plan says and by
+keyboard too, at the mockups' sizes and with their data. Save a screenshot of each
+state in `evidence/`; after a fix drive again the flows it can reach. Look at each
+yourself beside its mockup and interaction lines. Then `dforge:judge-sonnet-high`
+does so, by "The pictures" in reviewer.md, told the paths and not what you saw. What
+differs is fixed, or its row says `no`. A flow you cannot drive goes on the owner's
+demo list with exact steps.
 
 ## 4. The report
 
@@ -58,7 +60,8 @@ Write the report next to the plan as `verify.md` (`<plan>.verify.md` in
 run it and your last message open with the `## Choices made for the owner` table, one
 row per `Owner choice` line of the plan's Log. Every asked item gets exactly one row:
 
-- **Done and checked:** the evidence (test, command and result, screenshot).
+- **Done and checked:** the evidence (test, command and result, screenshot); a file
+  that the item is about has been opened.
 - **Not verified:** why not, and what the owner should try.
 - **Gap:** what the item asks and the result lacks, and what closing it takes.
 
