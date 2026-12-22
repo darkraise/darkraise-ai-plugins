@@ -1,8 +1,7 @@
 # One design, several plans
 
 A design whose asks take more than one plan has a roadmap, and each of its parts is
-a plan of its own, in a folder of its own
-([work-folder.md](../using-dforge/work-folder.md)).
+a plan in a folder of its own ([work-folder.md](../using-dforge/work-folder.md)).
 
 ## The roadmap
 
@@ -11,25 +10,23 @@ In `design.md`, under `## Roadmap`, one row a part:
 `| Part | Asks | Areas it changes | Depends on | Folder |`
 
 No state column: planned, built and landed are read from each part's `plan.md`,
-`verify.md` and `**Landed:**` line (worktree.md, "Close it"); `**Closed:**` is no
-sign that it landed. Parts whose areas overlap, or that need the same editor, port
-or build, get a `Depends on`.
+`verify.md` and `**Landed:**` line; `**Closed:**` is no sign that it landed. Parts
+whose areas overlap, or that need the same editor, port or build, get a `Depends on`.
 
 ## Planning a part
 
-**The panel reads the design first**, once, before its first part is planned: SKILL.md
-§3, through `requirements`, `design` and `risk`, a part in the place of a phase. Its
-`**Panel:**` line goes under the design's status.
+**Send the design through the panel before you plan its first part**, once: SKILL.md §3
+with the design's path in the place of a plan's, for `requirements`, `design` and
+`risk`, a part standing for a phase. A hole between two parts shows there and in no
+part's own plan. Its `**Panel:**` line goes under the design's status.
 
 A part is planned only in the main checkout, never in a worktree: planning there
-writes the roadmap, the part's Folder and the design's `**Status:**`. Read the plans
-and reports of the parts it depends on: what they decided otherwise is changed in the
-design. A part whose plan takes fewer asks than its row has first gives the rest a row
-of their own. A part's plan opens with `**Design:** <the design's path relative to the
-main checkout> · part <n> of <m>`. No session in a worktree writes to the main
-checkout: a Verify there gives the next part as `cd '<the main checkout>'; claude
-'Plan <the design's path> part <n> with dforge:planning.'`, on another host the folder
-and the prompt.
+writes the roadmap, the part's Folder and the design's status, `partly planned — 1 of
+2 parts`. Read the plans and reports of the parts it depends on: what they decided
+otherwise is changed in the design. A part whose plan takes fewer asks than its row
+has first gives the rest a row of their own. A part's plan opens with `**Design:** <the
+design's path relative to the main checkout> · part <n> of <m>; the last to land takes
+dforge:planning's parts.md`. No session in a worktree writes to the main checkout.
 
 A part that needs what an earlier one teaches is planned once that one is built. A
 part starts only once every part it `Depends on` has its report, whatever the
@@ -68,8 +65,8 @@ runs its Gates again, not the review.
 
 ## The last part to land
 
-The "Close it" of the design's last part to land, every other part `**Landed:**`,
-runs the plans' Gates once on the default branch in the main checkout. Then it holds
-each ask of the design against the parts' reports, names to the owner each one that
-no row shows done and checked, and sets the status: `done — <date>`, or `done but
-for asks 5, 8`.
+Once every other part has its `**Landed:**` line, the "Close it" of the last one runs
+the plans' Gates once on the default branch in the main checkout. Then it opens the
+`verify.md` of every part and looks up each ask of the design there. The status is
+`done — <date>` only when each has a row "done and checked", else `done but for asks
+5, 8`: name those to the owner, with what closes them.
