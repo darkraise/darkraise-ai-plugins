@@ -326,7 +326,8 @@ test('D6: an interrupted build is taken up by reconcile.md, its steps in order',
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? 0)), String(steps));
   assert.match(text, /git rev-parse --git-path index\.lock/);
   assert.match(text, /only when no git process runs/);
-  assert.match(text, /Throw away or redo nothing uncommitted without their word/);
+  // What a reset or a clean takes along of the owner's has no second copy (D3.04).
+  assert.match(text, /Throw away or redo nothing uncommitted without their word, in an auto run only the run's own \(\[auto-run\.md\]\(auto-run\.md\)\), and that file by file, never by `reset --hard`, `clean` or `stash`/);
   assert.match(text, /stop one only on their word/);
   assert.match(text, /An auto run stops none/);
   assert.match(text, /before anything is built on the work/);
@@ -1487,7 +1488,7 @@ test('skills: a build stops inside a phase only far past the budget (D4)', () =>
   assert.match(part, /Only when the cockpit says that the context is far past the budget/);
   inOrder(part, ['Commit what stands on its own', '`(building from …)` mark', 'every other uncommitted file']);
   assert.match(part, /whose it is/);
-  assert.match(flatText('skills/handoff/note.md'), /In Verify name the gates and the findings that are done, and those that are left/);
+  assert.match(flatText('skills/handoff/note.md'), /In Verify name the gates and the findings that are done, those that still run, and those that are left/);
   assert.match(flatText('skills/using-dforge/SKILL.md'), /Inside a phase only when the cockpit says that the context is far past it/);
   // D3, D5: no handoff by itself without a plan; the phase that would not fit is the cockpit's to say.
   const when = flatText('skills/handoff/SKILL.md').split('## When to hand off')[1].split('### Inside')[0];
