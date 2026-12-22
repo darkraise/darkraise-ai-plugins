@@ -22,7 +22,7 @@
 
 ## Gates
 
-<one row for each gate of the plan, by its name there: a gate without a row keeps the branch from landing, and so does a pass with anything behind it but `known failures only`: counts and runs stand beside the command>
+<one row for each gate of the plan, by its name there: a gate without a row keeps the branch from landing, and so does a pass with more behind it than its counts, `pass (12 tests, 0 fail)`: the rest stands beside the command>
 
 | Gate | Command | Result | Time |
 |---|---|---|---|

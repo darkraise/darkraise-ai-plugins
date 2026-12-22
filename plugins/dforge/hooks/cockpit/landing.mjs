@@ -270,7 +270,7 @@ function gateDoubt(plan, report) {
   const [unread] = plan.gatesUnread ?? [];
   if (unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
   const loose = report.gateRows.find(row => row.said !== undefined);
-  return loose === undefined ? null : `the result of ${quoted(loose.name)} is not "pass" alone`;
+  return loose === undefined ? null : `the result of ${quoted(loose.name)} says more than "pass"`;
 }
 
 /**

@@ -125,7 +125,7 @@ function verifyProblems(text, plan) {
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
     // Only a plan that lands is held to it.
-    ...(plan === null || !isToLand(plan) ? [] : report.gateRows.filter(row => row.said !== undefined)).map(({ name, said }) => ({ at: gatesAt, words: `"${said}" for the gate "${name}": write "pass" or "pass, known failures only" alone, the rest beside its command` })),
+    ...(plan === null || !isToLand(plan) ? [] : report.gateRows.filter(row => row.said !== undefined)).map(({ name, said }) => ({ at: gatesAt, words: `"${said}" for the gate "${name}": write "pass" or "pass, known failures only", with counts in brackets at most, and the rest beside its command` })),
     ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
   ];
 }

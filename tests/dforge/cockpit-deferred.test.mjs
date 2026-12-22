@@ -366,16 +366,16 @@ test('D8: a line of the Gates that names none is told as the plan is written, an
   assert.deepEqual(said('plan', planOf({ gates: GATES })), []);
 });
 
-test('D8: only "pass" and "pass, known failures only" let a branch land; what says more is told as the report is written', () => {
+test('D8: a pass lets a branch land with counts behind it that say all passed; what says more is told as the report is written', () => {
   const rows = cell => ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`];
-  for (const cell of ['pass', '**Pass**', 'pass.', '`pass`', 'pass, known failures only', 'Pass, known failures only.']) assert.equal(outcome({ gateRows: rows(cell) }).kind, 'land', cell);
+  for (const cell of ['pass', '**Pass**', 'pass.', '`pass`', 'pass, known failures only', 'Pass, known failures only.', 'passed', 'pass (3 tests, 0 fail)', 'pass (3 pass, 0 fail)', 'pass (3 of 3: bye, hello, words)', 'pass (2/2)', 'pass (pass 4, fail 0)', 'pass, 482/482', 'pass, 3 of 3 (no failures)', 'pass, known failures only (A10, A25)']) assert.equal(outcome({ gateRows: rows(cell) }).kind, 'land', cell);
   const plan = parsePlan(planOf({ top: `${MINE}**Lands by:** merge\n`, gates: GATES }));
   const text = cell => `# V\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n${DONE}\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n${rows(cell).join('\n')}\n`;
-  for (const cell of ['pass, 3 new failures', 'passed 40 of 42', 'passing: no', 'pass / pass, known failures only / fail (also at base: yes/no) / on CI', 'pass (2 failed)', 'pass, 482/482']) {
-    assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['kept', 'the result of the gate "The types" is not "pass" alone'], cell);
+  for (const cell of ['pass, 3 new failures', 'passed 40 of 42', 'passing: no', 'pass / pass, known failures only / fail (also at base: yes/no) / on CI', 'pass (2 failed)', 'pass (40 of 42)', 'pass (3 pass, 1 fail)', 'pass (0 fail, 2 errors)', 'pass (10 fail)', 'pass (two skipped)', 'pass, 481/482', 'pass, but for c4', 'pass (all but one)', 'pass (not run on Windows)']) {
+    assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['kept', 'the result of the gate "The types" says more than "pass"'], cell);
     const seen = REPORT({ gates: rows(cell) });
     assert.equal(landingOffer(plan, seen, landingNow(plan, seen, []), []), 'land', 'nothing by itself, and the owner has the buttons');
-    assert.match(said('verify', text(cell), { plan })[0], /"The types".*write "pass" or "pass, known failures only" alone/, cell);
+    assert.match(said('verify', text(cell), { plan })[0], /"The types".*write "pass" or "pass, known failures only", with counts in brackets at most/, cell);
     // A report that lands nothing reads as before.
     assert.equal(outcome({ by: 'keep', gateRows: rows(cell) }).kind, 'closed', cell);
   }
