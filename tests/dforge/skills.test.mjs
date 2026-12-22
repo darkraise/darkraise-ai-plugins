@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/contract.md': 3000, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -125,7 +125,7 @@ test('the panel is one reviewer over every lens, and a further round only for a 
 
 test('the plan template carries what the four steps read', () => {
   const template = read('skills/planning/plan-template.md');
-  for (const part of ['**Asked:**', '**Panel:**', '**Approved:**', '## Design decisions', '## Decisions for the owner', '## Phases', '## Sessions', '## Acceptance', '## Gates', '## UI', '## Log']) {
+  for (const part of ['## Asked', '**Panel:**', '**Approved:**', '## Design decisions', '## Decisions for the owner', '## Phases', '## Sessions', '## Acceptance', '## Gates', '## UI', '## Log']) {
     assert.ok(template.includes(part), part);
   }
 });
@@ -165,6 +165,7 @@ test('a long build hands off between fresh sessions and resumes from the note', 
 });
 
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
+const contract = () => flatText('skills/using-dforge/contract.md');
 
 // ---- Brainstorming ----
 
@@ -191,6 +192,35 @@ test('D15: the router and planning name brainstorming', () => {
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
   assert.match(planning, /start from its `design\.md`/);
+});
+
+// ---- What a talk and its plan share (plan 2026-12-22-2345-the-words, D3) ----
+
+test('contract: both skills read it before they do anything, and both files have the asks in the one shape the cockpit reads', async () => {
+  const { parsePlan, promptForm } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
+  const link = '[contract.md](../using-dforge/contract.md)';
+  inOrder(flatText('skills/brainstorming/SKILL.md'), [`First read ${link}`, '1. **Look first**']);
+  inOrder(flatText('skills/planning/SKILL.md').split('## 1. Read first')[1], [`Read ${link}`, 'look for a `plan.md`', '## 2. Write the plan']);
+  for (const text of [fenced('skills/brainstorming/SKILL.md', '# '), read('skills/planning/plan-template.md')]) assert.match(text, /\n## Asked\n\n1\. <item, in the owner's words/);
+  assert.deepEqual(parsePlan(read('skills/planning/plan-template.md')).askNumbers, [1, 2]);
+  assert.deepEqual(problemsOf('design', fenced('skills/brainstorming/SKILL.md', '# ')), []);
+  // A part's plan keeps the numbers of its design. A dropped ask in the contract's form is none: struck out behind its number it would count, and a report without a row for it keeps the branch.
+  const dropped = /`(~~2\. [^`]+)`/.exec(read('skills/using-dforge/contract.md').replace(/\s+/g, ' '))[1];
+  assert.deepEqual(parsePlan(`# a\n\n## Asked\n\n1. b\n${dropped}\n3. c\n5. d\n`).askNumbers, [1, 3, 5]);
+  assert.match(contract(), /one that was given is never given again/);
+  assert.match(contract(), /under the numbers of its design, gaps and all/);
+  // The talk's last line is one that the cockpit can send.
+  const lines = [...contract().split('## Where the talk ends')[1].matchAll(/`(Plan [^`]+)`/g)].map(match => match[1].replace("<the design's path>", 'docs/dforge/work/2026-05-02-0930-export/design.md'));
+  assert.equal(lines.length, 2);
+  for (const text of lines) assert.deepEqual(promptForm({ text, isCode: true }, 'D:/work/shop'), { kind: 'plan', path: 'docs/dforge/work/2026-05-02-0930-export/design.md' }, text);
+});
+
+test('contract: what a design settles is not asked again, and each of its asks and open lines ends somewhere', () => {
+  const part = contract().split('## From the design to the plan')[1].split('## The status')[0];
+  assert.match(part, /under Decided is settled: ask none of it again/);
+  assert.match(part, /Each line under Open gets settled/);
+  assert.match(part, /Each ask of the design ends in a phase, in the plan's "Out of scope" with the reason, or in another part/);
 });
 
 // ---- Checks and gates ----
@@ -449,7 +479,7 @@ test('asked 1: Background', async () => {
 test('asked 2: one design, several plans', () => {
   const parts = flatText('skills/planning/parts.md');
   for (const rule of [
-    'lands and is useful alone, or when later parts need what it teaches', 'size alone is no reason', 'is planned once that one is built',
+    'is planned once that one is built',
     '| Part | Asks | Areas it changes | Depends on | Folder |', 'No state column', '`**Closed:**` is no sign that it landed', 'the same editor, port or build',
     'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>`",
     "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
@@ -461,10 +491,11 @@ test('asked 2: one design, several plans', () => {
   ]) assert.ok(parts.includes(rule), rule);
   // Drive parts-land: a Verify in the part's worktree read no **Landed:** line there and took the parent for unlanded.
   assert.match(parts, /whether the parent has landed is read in the main checkout's copy of its plan[^.]*: a worktree's copy has no `\*\*Landed:\*\*` line/);
-  inOrder(parts, ['## When a part is its own plan', '## The roadmap', '## Planning a part', '## Stacked parts', '## Before its Verify', '## The last part to land']);
+  inOrder(parts, ['## The roadmap', '## Planning a part', '## Stacked parts', '## Before its Verify', '## The last part to land']);
   const roadmap = flatText('skills/brainstorming/SKILL.md').split('## Roadmap')[1];
   assert.ok(roadmap.includes('| Part | Asks | Areas it changes | Depends on | Folder |'));
-  assert.match(roadmap, /a part is its own plan when it lands and is useful alone, or later parts need what it teaches, not for its size/);
+  // When a part is a plan of its own: once, where the talk and the plan both read it.
+  assert.match(contract(), /only when one lands and is useful alone, or when later ones need what it teaches; size alone is no reason/);
   assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` is planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
   const branch = workFolder().split('## Start a build')[1];
   assert.match(branch, /a design's part stacked on that piece is made from its branch, as \[parts\.md\]\(\.\.\/planning\/parts\.md\) says/);
@@ -620,7 +651,6 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
   const skill = flatText('skills/planning/SKILL.md');
   for (const part of ['header `Build`', '`Auto run`', '`This session`', '`New session`', "the plan's path"]) assert.ok(skill.includes(part), part);
   assert.match(skill, /Without the cockpit's line, leave `Auto run` out/);
-  assert.match(skill, /says nothing of the handoff limit/);
   assert.match(skill, /each with the whole text below as its description/);
   const auto = /- `Auto run`: (.*?) - `This session`/.exec(skill)[1];
   assert.match(auto, /waits at each prompt the permission mode raises/);
@@ -628,10 +658,11 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
 });
 
 test('D1, D4: a Build dialog the cockpit sends back is asked again in its words, and the answer ends the turn on its note', () => {
-  const skill = flatText('skills/planning/SKILL.md');
-  assert.match(skill, /the question `How should <the plan's path> be built\?` and no other word/);
-  assert.match(skill, /Ask a dialog it sends back again at once, as its words say/);
-  assert.match(skill, /After either answer, say in one line what its note says, then end the turn/);
+  assert.match(flatText('skills/planning/SKILL.md'), /the question `How should <the plan's path> be built\?` and no other word/);
+  // The skill does not say it again: the refusal and the note after a pick do, at the moment they count.
+  assert.match(read('hooks/cockpit/run.mjs'), /Ask it again at once as below, with no word of it to the owner\./);
+  const mod = read('hooks/cockpit/register.tsx');
+  for (const pick of ['starts this auto run once your turn ends', 'starts the new session once your turn ends']) assert.match(mod.slice(mod.indexOf(pick)).split('\n')[0], /End the turn now, in one line/, pick);
 });
 
 test('a session of an auto run ends on one of two fixed lines, after writing the note', () => {
@@ -1199,12 +1230,12 @@ test('D5: work that ends after the handoff of an absent owner goes into the note
   assert.match(text, /say in one line what it brought, add that to the note unless the note is gone or has changed since, build nothing on it, and end with the prompt/);
 });
 
-test('D20, D21: the design file, and its five statuses where they are explained', () => {
+test('D20, D21: the design file, and its statuses where both skills read them', () => {
   const flat = flatText('skills/brainstorming/SKILL.md');
   const design = fenced('skills/brainstorming/SKILL.md', '# ');
   assert.equal(design.split('\n')[1], '**Status:** not planned');
   for (const part of ['## Asked', '## Ways', '## Decided', '## Not doing', '## Found', '## Open', '## Roadmap']) assert.ok(design.includes(`\n${part}`), part);
-  for (const status of ['not planned', 'planned — plan.md', 'partly planned — <n> of <m> parts', 'built without a plan — <commit>', 'dropped — <why>']) assert.ok(flat.includes(`\`${status}\``), status);
+  for (const status of ['not planned', 'planned — plan.md', 'partly planned — <n> of <m> parts', 'done — <date>', 'done but for asks 5, 8', 'built without a plan — <commit>', 'dropped — <why>']) assert.ok(contract().includes(`\`${status}\``), status);
   assert.match(flat, /What the owner then changes is changed in the file/);
   assert.match(flat, /found not worth building before anything was decided[^.]*gets no file/);
   assert.match(flat, /read it as the planner would/);
@@ -1212,7 +1243,9 @@ test('D20, D21: the design file, and its five statuses where they are explained'
 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
   assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
-  assert.match(flatText('skills/brainstorming/SKILL.md'), /the same folder of the other worktrees[^.]*`plan\.md`/);
+  // Claude Code's search from the root of this repository found none of its designs: Git ignores them.
+  assert.match(contract(), /Search `docs\/dforge\/work\/` for the idea and for the files and names it touches, in that folder itself: a search from the root skips what Git ignores/);
+  assert.match(contract(), /What an earlier design refused stays refused[^.]*\. What a `deferred\.md` there, or a report's Low findings, leave open/);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /set its `\*\*Status:\*\*`/);
   // A session told to plan loads this skill alone.
@@ -1329,10 +1362,9 @@ test('asked 1: a Codex auto run', async () => {
   assert.ok(handoff.includes("past the handoff budget: half the window unless the cockpit's note names another, even if the plan put the break later — none in a Codex auto run ([codex-run.md](codex-run.md));"));
   const using = flatText('skills/using-dforge/SKILL.md');
   assert.ok(using.includes("past the handoff budget: half the window unless the cockpit's note names another, run dforge:handoff and stop — none in a Codex auto run (dforge:handoff's codex-run.md)."));
-  // D11: §5's Codex clause, and its pinned sentences still there.
+  // D11: §5's Codex clause.
   const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
   assert.ok(five.includes("Without the cockpit's line, leave `Auto run` out, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives its description and what follows."));
-  assert.match(five, /The text says nothing of the handoff limit\./);
   // D12: auto-run.md's Codex line and Claude Code's answer to the start line; no-agents.md.
   const run = flatText('skills/handoff/auto-run.md');
   inOrder(run, [
@@ -1458,8 +1490,7 @@ test("finding: Verify's prompt for the next part names it", () => {
 
 test('skills: a phase is sized by what it reads (D1)', () => {
   const phases = flatText('skills/planning/SKILL.md').match(/- \*\*Phases\.\*\*.*?(?= - \*\*)/)[0];
-  assert.match(phases, /the text it has to read, 1 KB as 2k tokens/);
-  assert.match(phases, /over 15% of the window \(75 KB on 1M, 15 KB on 200k\) split it/);
+  assert.match(phases, /the text it has to read: over 15% of the window \(75 KB on 1M, 15 KB on 200k\) split it/);
   const template = read('skills/planning/plan-template.md');
   assert.match(template, /^Delivers: asked <n>, … · Needs: <phases, or none> · Changes: <files or areas> · about <n> KB to read$/m);
   assert.match(template.replace(/\s+/g, ' '), /the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens/);

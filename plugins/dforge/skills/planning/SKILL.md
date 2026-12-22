@@ -12,28 +12,28 @@ Code's note on a `plan-for-review.md` is for other plans: none of it holds.
 
 ## 1. Read first
 
-If the work has a `design.md`, look first for a `plan.md` in the same folder of the
-other worktrees (`git worktree list`). One there: say where and stop. A design with
-a `## Roadmap` is planned one part at a time, as [parts.md](parts.md) says. Deferred
-items take [deferred.md](../handoff/deferred.md), "Planning the items".
+Read [contract.md](../using-dforge/contract.md): where to look, the asks' form, what
+a `design.md` settles. If the work has one, look for a `plan.md` in the same folder of
+the other worktrees (`git worktree list`). One there: say where and stop. A design
+with a `## Roadmap` is planned one part at a time, as [parts.md](parts.md) says.
+Deferred items take [deferred.md](../handoff/deferred.md), "Planning the items".
 
 Read the code and docs the work touches. When the work is on a game, read
 dforge:game-development-studio before the acceptance lines.
 
 ## 2. Write the plan
 
-- **Asked.** The owner's items, numbered, in their words. What is not settled
-  yet goes to dforge:brainstorming first; after it, start from its `design.md`,
-  and set its `**Status:**`: `planned — plan.md`, or as "The status" there says.
-  Nothing that no item asks for.
+- **Asked.** The owner's items, and nothing that no item asks for. What is not
+  settled yet goes to dforge:brainstorming first; after it, start from its
+  `design.md`, and set its `**Status:**`: `planned — plan.md`.
 - **Decisions.** The owner's are scope, money, taste and accounts, each with your
   recommendation.
 - **Approvals.** Each step of the build or of Verify that deletes, overwrites for
   good, pays or sends something out is a line of `## Approvals`.
 - **Phases.** In build order. Each names the phases it needs, the files it changes,
-  its closing check, of a minute at most, and the text it has to read, 1 KB as 2k
-  tokens: over 15% of the window (75 KB on 1M, 15 KB on 200k) split it. A phase for
-  the owner to try the product takes [try-it.md](../using-dforge/try-it.md).
+  its closing check, of a minute at most, and the text it has to read: over 15% of
+  the window (75 KB on 1M, 15 KB on 200k) split it. A phase for the owner to try the
+  product takes [try-it.md](../using-dforge/try-it.md).
 - **Sessions.** Each ends with a handoff note; Verify often has its own. On Claude
   Code phases are built in order: propose no `in parallel` group; elsewhere `phases
   2-4 in parallel` only where dforge:using-dforge's parallel.md, "When", allows it.
@@ -47,10 +47,11 @@ When the work has a UI, run dforge:ui now.
 ## 3. The panel
 
 Dispatch one reviewer (`dforge:judge-fable`) with the plan's path and
-[panel.md](panel.md), naming its lenses: `requirements`, `design`, `feasibility`,
-`verification`, plus `risk` when the work touches security, data, money or a
-migration, and `ui` when it has a UI. Then one judge (`dforge:judge-opus`), as
-panel.md's "The judge" says. With no such agent: [no-agents.md](no-agents.md).
+[panel.md](panel.md), naming its lenses:
+`requirements`, `design`, `feasibility`, `verification`, plus `risk` when the work
+touches security, data, money or a migration, and `ui` when it has a UI. Then one
+judge (`dforge:judge-opus`), as panel.md's "The judge" says. With no such agent:
+[no-agents.md](no-agents.md).
 
 Until each has answered, change no file of the checkout but in `evidence/`,
 not through a shell either.
@@ -67,8 +68,7 @@ fixes, with each line of the Approvals whole. Ask the questions there too, how t
 branch lands among them, and end it with the question "Do you approve the plan?" A
 plain yes takes every recommendation and approves every line but those they name:
 write it on `**Approved:**`, `**Lands by:**` and at the end of each line. A rejected
-step changes the plan before the build. Never fill in an answer they did
-not give.
+step changes the plan before the build. Never fill in an answer they did not give.
 
 ## 5. How to build it
 
@@ -98,12 +98,10 @@ these options, each with the whole text below as its description:
 Offer `Auto run` with a phase half built too.
 
 Put the recommended one first: `Auto run` for a plan of more than one session,
-else `This session`. The text says nothing of the handoff limit.
+else `This session`.
 
-The cockpit carries out `Auto run` and `New session`, as its line here says. Ask a
-dialog it sends back again at once, as its words say. After either answer, say in
-one line what its note says, then end the turn. Without the cockpit's line, leave
-`Auto run` out, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives
-its description and what follows. On `New session` give the owner `Build <the plan's
-path> (dforge:using-dforge).` On `This session`, and where nothing can be asked,
-build under dforge:using-dforge.
+The cockpit carries out `Auto run` and `New session`, as its line here says. Without
+the cockpit's line, leave `Auto run` out, but in Codex: there
+[codex-run.md](../handoff/codex-run.md) gives its description and what follows. On
+`New session` give the owner `Build <the plan's path> (dforge:using-dforge).` On
+`This session`, and where nothing can be asked, build under dforge:using-dforge.
