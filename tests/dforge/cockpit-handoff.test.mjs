@@ -434,6 +434,11 @@ test('work: the marks a change made', () => {
   assert.deepEqual(marksMade(at([true, null], [false, 'abc1234'], [false, null]), at([true, null], [true, null], [false, 'abc1235'])), { begun: 3, ended: [2] });
   assert.deepEqual(marksMade(at([true, null], [false, 'abc1234']), at([true, null], [false, 'abc1234'])), { begun: null, ended: [] });
   assert.deepEqual(marksMade(null, null), { begun: null, ended: [] });
+  // A phase left out for an item ends too (plan 2026-12-22-0422-runs-to-the-end, D3).
+  const left = [{ n: 1, done: false, building: null, deferred: [1] }];
+  assert.deepEqual(marksMade(at([false, 'abc1234']), left), { begun: null, ended: [1] });
+  assert.deepEqual(marksMade(left, left), { begun: null, ended: [] });
+  assert.deepEqual(marksMade(left, at([true, null])), { begun: null, ended: [] }, 'it had ended');
 });
 
 test('compaction: no line of the cockpit starts one', () => {

@@ -2,7 +2,7 @@
 // session is told and when, what its note must hold, how big phases were, and
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, whereOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf } from './model.mjs';
 import { isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
@@ -264,12 +264,13 @@ export const planIn = piece => (piece.endsWith('.md') ? piece : `${piece}/plan.m
 /** The piece a plan is of, as workNamed gives it. */
 export const pieceOf = plan => (placeOf(plan).isOld ? plan : placeOf(plan).folder);
 
-/** What a change of a plan did to its phases' marks: the one now marked as being built that was not, and those now done. */
+/** What a change of a plan did to its phases' marks: the one now marked as being built that was not, and those now done or left out for an item. */
 export function marksMade(before, after) {
   const was = new Map((before ?? []).map(one => [one.n, one]));
   const isBuilding = one => one !== undefined && one.building !== null && one.building !== undefined;
   const begun = (after ?? []).filter(one => isBuilding(one) && !isBuilding(was.get(one.n))).map(one => one.n);
-  return { begun: begun.at(-1) ?? null, ended: (after ?? []).filter(one => one.done && was.get(one.n)?.done !== true).map(one => one.n) };
+  const had = new Set(settledPhases(before).map(one => one.n));
+  return { begun: begun.at(-1) ?? null, ended: settledPhases(after).filter(one => !had.has(one.n)).map(one => one.n) };
 }
 
 // ---- D1: how big the phases were ----

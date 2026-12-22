@@ -2,7 +2,8 @@ import type { CockpitAsk, CockpitNote, CockpitWaiting } from '../../types'
 import type { Account, RemoteClient } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { TrackMark } from './meter.mjs'
-import type { Choice, Current, Handoff, Phase, Plan, Report, Stands } from './model.mjs'
+import type { Item } from './deferred.mjs'
+import type { Choice, Current, Handoff, LandsBy, Phase, Plan, Report, Stands } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
 import type { Run as RunRecord } from './run.mjs'
 
@@ -51,12 +52,12 @@ export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string 
 export function contextCard(input: { context: ContextReading | null; budget: number; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number): Card
 export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null; landing?: LandingView | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
-export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null }, width: number): Card
+export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
 export function handoffPages(n: number): number
 export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
 export function watchingRow(text: string, width: number): Run[]
@@ -68,6 +69,20 @@ export type WorktreeView =
   | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
 /** Land it (D4), or a pull request open (D3); a refusal under it. */
 export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null }
+/** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D8-D12): under way, `asked` again how it ended, `moved` while its gates run again after the default branch was merged in; over; or its branch kept, `open` for a gate that is not passed, `left` by its own line. */
+export type LandingView =
+  | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: LandsBy; into: string }
+  | { state: 'waiting' | 'not landed' | 'kept' | 'open'; why: string }
+  | { state: 'pull request' | 'left' }
+/** Another plan's landing (D11): `items`, how many of its own are deferred; a refusal of a press under it. */
+export type OtherLanding = { piece: string; title: string; landing: LandingView; items?: number; refusal?: string | null }
+/** The items deferred here, in how many plans, and `own` of them of the plan on show (D14). */
+export type DeferredCount = { own?: number; items: number; plans: number }
+/** The open items of one plan, `isKept` when its branch has not landed. */
+export type DeferredGroup = { piece: string; title: string; isKept: boolean; items: readonly Pick<Item, 'n' | 'what' | 'kind'>[] }
+export function pickKey(piece: string, n: number): string
+export function deferredPages(groups: readonly DeferredGroup[]): number
+export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number): Card
 /** What a Remove reads in a worktree (D7). */
 export type Seen = { status: readonly { path: string; state: string }[]; ignored: readonly { name: string; bytes: number; isOver: boolean }[]; sessions: readonly string[]; branch: string; isUnseen?: boolean }
 /** Where a landed worktree's removal stands (WT4-WT4i). */

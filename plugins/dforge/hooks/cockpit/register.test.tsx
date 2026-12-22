@@ -4334,7 +4334,7 @@ test('next row: waits for a hand-off and the work', async ($, on) => {
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
 // Each fresh prompt carries the run's own rules (Verify finding F10): a session that reads no skill still has them.
-const RUN_RULES = 'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.'
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.'
 const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
 const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
 const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."

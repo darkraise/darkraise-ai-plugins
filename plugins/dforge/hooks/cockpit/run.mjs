@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, namesNote, phaseWords, pieceName, placeOf, sessionOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, namesNote, phaseWords, pieceName, placeOf, sessionOf, settledPhases, stuckOf } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -27,8 +27,9 @@ export function plannedSessions(plan) {
   const current = currentPhase(plan.phases);
   if (current === 'built') return 1;
   // No session read: one a phase still to build, then Verify; a plan with no phases, a build and a Verify.
-  if (sessions.length === 0) return (plan.phases?.length ?? 0) === 0 ? 2 : plan.phases.filter(phase => !phase.done).length + 1;
-  const at = sessionOf(sessions, current);
+  if (sessions.length === 0) return (plan.phases?.length ?? 0) === 0 ? 2 : plan.phases.length - settledPhases(plan.phases).length + 1;
+  // Phases that wait for an item are still its sessions'.
+  const at = sessionOf(sessions, current ?? stuckOf(plan.phases)?.phases[0] ?? null);
   return at === null ? sessions.length : sessions.length - sessions.findIndex(one => one.k === at.k);
 }
 
@@ -241,6 +242,8 @@ export function decide(run, seen) {
   const { stop, isHanded } = endOf(seen.answer);
   if (stop !== null) return { act: 'stop', kind: 'session', reason: cutText(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
+  // Phases are left and none can be built (plan 2026-12-22-0422-runs-to-the-end, D2): the next session would find nothing to do.
+  if (isHanded && (seen.stuck ?? null) !== null) return { act: 'stop', kind: 'stuck', reason: cutText(seen.stuck, REASON) };
   if (isHanded) {
     const isCut = isInside(run, seen);
     const isOnward = seen.isNoteFresh && (isCut || seen.phasesDone > run.phasesDone || seen.head !== run.head);
@@ -305,7 +308,7 @@ export function advance(run, step, now, at = {}) {
   return withoutUnset({ ...stamped, ...RUNNING, ...(step.act === 'here' ? { ...looked, mended: undefined } : {}) });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'note', 'closed', 'cleared', 'cockpit', 'moved'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'stuck', 'note', 'closed', 'cleared', 'cockpit', 'moved'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -389,15 +392,34 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
  * bypassPermissions, has them still.
  */
 export const RUN_RULES =
-  'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.';
+  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written.';
 
-/** The first prompt of a fresh session (D5, D13): from the note, or from the plan when there is none; `isClean`, a stop judged clean at Go on (D3). */
-export function freshPrompt(run, note, isClean = false) {
+// A command as Markdown shows it whole: one with backticks of its own in two.
+const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
+
+// The approved steps a session may still take (plan 2026-12-22-0422-runs-to-the-end, D7), none cut: a part of a command is another command.
+function approvedRow(approvals) {
+  if (approvals.length === 0) return "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated.";
+  const lines = approvals.map(({ n, command, tool, words, times, left }) => {
+    const what = command !== null ? codeOf(command) : `the tool ${codeOf(tool)}${words.length === 0 ? '' : ` with ${words.map(codeOf).join(' and ')}`}`;
+    const more = left !== null && left < times ? ' more' : '';
+    return `line ${n}, ${what}, ${left === null ? 'as often as needed' : left === 1 ? `once${more}` : `${left}${more} times`}`;
+  });
+  return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated.`;
+}
+
+/**
+ * The first prompt of a fresh session (D5, D13): from the note, or from the
+ * plan when there is none; `isClean`, a stop judged clean at Go on (D3).
+ * `approvals`: the approved lines not used up, null where they are not known.
+ */
+export function freshPrompt(run, note, isClean = false, approvals = null) {
   const rows = [
     note === null
       ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
       : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
   ];
+  if (approvals !== null) rows.push(approvedRow(approvals));
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
   }
@@ -445,7 +467,7 @@ const PLACES = { 'This checkout': false, 'New worktree': true, Background: true,
 
 /** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
 export const BACKGROUND_WHY =
-  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
 
 /** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
 export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`, and when the turn that made a worktree ends it starts \`Background\`'s session there or moves this session into a \`New worktree\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
@@ -564,15 +586,17 @@ export const backgroundArgv = ({ piece, mode, plan }) => ['claude', '--bg', '--n
 // A Close prompt's landings (worktree.md, "Close it"), by their key (D4).
 const LANDINGS = { merge: 'merge', pr: 'pull request, before the push', 'pr-merged': 'pull request, merged' };
 
-/** The prompt that lands a worktree's plan from the main checkout: `planPath` is the plan's absolute path in the worktree. */
-export const landingPrompt = (planPath, landing) => `Close ${planPath}: ${LANDINGS[landing]}.`;
+const AFTER_RUN = "The cockpit sent this after the auto run's report, and nobody is at the prompt: land the branch as dforge:verifying's landing.md says.";
+
+/** The prompt that lands a plan from the main checkout: `planPath` is the plan's absolute path where it was built. `isAfterRun`: the cockpit sends it by itself (plan 2026-12-22-0422-runs-to-the-end, D8). */
+export const landingPrompt = (planPath, landing, isAfterRun = false) => `Close ${planPath}: ${LANDINGS[landing]}.${isAfterRun ? `\n${AFTER_RUN}` : ''}`;
 
 /**
  * The plan and landing of a Close prompt that merges into the main checkout
- * (D6), its whole text; null for any other text, and for `leave the branch`.
+ * (D6), by its first line; null for any other text, and for `leave the branch`.
  */
 export function closeOf(text) {
-  const found = /^Close\s+(.+?):\s+(merge|pull request, before the push|pull request, merged)\.?$/.exec(String(text ?? '').trim());
+  const found = /^Close\s+(.+?):\s+(merge|pull request, before the push|pull request, merged)\.?$/.exec(String(text ?? '').trim().split(/\r?\n/, 1)[0].trimEnd());
   if (found === null) return null;
   const plan = found[1].trim().replace(/^(['"`])(.*)\1$/, '$2').replace(/\\/g, '/');
   const landing = Object.keys(LANDINGS).find(key => LANDINGS[key] === found[2]);
@@ -688,7 +712,7 @@ const limitName = run => LIMITS[run.limit] ?? 'usage limit';
 
 /** Why a run stopped, in one line; a limit counts down to its reset. */
 export function stopWords(run, now) {
-  if (run.kind === 'session') return run.reason;
+  if (run.kind === 'session' || run.kind === 'stuck') return run.reason;
   if (run.kind === 'note') return `its handoff note lacks ${run.reason}`;
   if (run.kind === 'progress' && run.why === 'cuts') return `phase ${run.phase} filled three sessions`;
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];

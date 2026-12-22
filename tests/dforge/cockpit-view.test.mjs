@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-21-0827-small-cockpit-fixes/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-22-0422-runs-to-the-end/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
-import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -21,6 +21,8 @@ import {
   askFocus,
   askRows,
   contextCard,
+  deferredCard,
+  deferredPages,
   dueWords,
   heatOf,
   leftWords,
@@ -28,6 +30,7 @@ import {
   handoffPages,
   handoffsCard,
   noPlansCard,
+  pickKey,
   plansCard,
   promptRows,
   RESUME_LINE,
@@ -77,7 +80,7 @@ function merged(pairs) {
   const out = [];
   for (const pair of pairs) {
     if (!Array.isArray(pair)) {
-      out.push({ button: pair.button });
+      out.push(pair.runs ? { button: pair.button, runs: merged(pair.runs) } : { button: pair.button });
       continue;
     }
     const [text, look] = pair;
@@ -90,7 +93,8 @@ function merged(pairs) {
   }
   return out;
 }
-const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run)));
+// An item of the Deferred list is a button with words of its own: they count.
+const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run.button === 'Pick' ? { button: run.button, runs: [[run.text, classOf(run)]] } : run)));
 
 function assertCard(card, mock, label) {
   assert.equal(card.key, mock.key, `${label}: key`);
@@ -997,7 +1001,7 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
 
 test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
   // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◦◉◎◆◇◈▲■⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•▶⇡◌']);
+  const inFont = new Set([...'●○◦◉◎◆◇◈▲■▪⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•▶⇡◌']);
   const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
   const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
   assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
@@ -1131,4 +1135,132 @@ test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', 
   assertState('WT4gr', one({ kind: 'removing', size: 1.2 * 1024 ** 3 }));
   assertState('WT4h', one({ kind: 'failed', words: "git worktree remove: fatal: '…/2026-12-21-0930-export-csv' is a main working tree" }));
   assertState('WT4i', one({ kind: 'kept' }));
+});
+
+// ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end): its UI section's DF1-DF12 ----
+
+const DP = '2026-12-22-0930-export-csv';
+const DF_PATH = `docs/dforge/work/${DP}/plan.md`;
+const titled = (text, title = 'Export CSV') => text.replace(/^# .*$/m, `# ${title}`).replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-22');
+const DF_TEXT = titled(D3a);
+const dfPlans = (width, over = {}, text = DF_TEXT) => plansCard({ plan: parsePlan(text), path: DF_PATH, note: null, error: null, last: null, now: NOW, ...over }, width);
+const DF_CLEAN = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |'));
+const DF_GAP = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| 2 | Keep the column order of the table | done and checked |', '| 2 | Keep the column order of the table | gap |'));
+const DF_RED = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
+const DF_CI = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
+const cardText = card => card.rows.map(text).join('\n');
+const DONE_4 = running({ state: 'finished', sessions: sessions(4) });
+// The plan on show, its run finished and its report written.
+const dfHere = (width, over) => dfPlans(width, { run: DONE_4, report: DF_CLEAN, reportPath: placeOf(DF_PATH).report, ...over });
+const none = (width, over) => noPlansCard({ oldPlans: 0, ...over }, width);
+const LAND = { kind: 'land' };
+const landedRow = (over = {}) => ({ piece: DP, title: 'Export CSV', landing: { state: 'landed', by: 'merge', into: 'main' }, items: 0, ...over });
+const other = (title, landing, over = {}) => ({ piece: `2026-12-21-${title.toLowerCase()}`, title, landing, items: 0, ...over });
+const IMPORT = other('Import', { state: 'not landed', why: 'a conflict in src/read.ts' });
+const NOT_DONE = { state: 'kept', why: 'ask 2 is not done' };
+
+test('DF1: a landed plan has a row of its own, alone or under the next plan', () => {
+  assertState('DF1', width => ({ cards: [none(width, { landings: [landedRow()] })] }));
+  assertState('DF1b', width => ({ cards: [none(width, { landings: [landedRow({ items: 1 })], deferred: { items: 1, plans: 1 } })] }));
+  assertState('DF1c', width => ({ cards: [dfPlans(width, { landings: [landedRow()] }, titled(D1, 'Import'))] }));
+  assert.match(cardText(none(52, { landings: [landedRow({ landing: { state: 'landed', by: 'pull request', into: 'main' } })] })), /✓ Export CSV · pull request merged/);
+});
+
+test('DF2: finished with deferred items, the branch kept', () => {
+  const kept = { report: DF_GAP, landing: NOT_DONE, land: LAND };
+  assertState('DF2', width => ({ cards: [dfHere(width, { ...kept, deferred: { own: 2, items: 2, plans: 1 } })] }));
+  assertState('DF2b', width => ({ cards: [dfHere(width, kept)] }));
+});
+
+test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a gate that failed', () => {
+  const says = (key, landing, over = {}) => assertState(key, width => ({ cards: [dfHere(width, { landing, ...over })] }));
+  says('DF3', { state: 'landing', by: 'merge', into: 'main' });
+  says('DF3b', { state: 'asked', by: 'merge', into: 'main' });
+  says('DF3c', { state: 'waiting', why: 'session 4bdef421 is landing here' });
+  says('DF4', { state: 'moved', by: 'merge', into: 'main' });
+  says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
+  const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts' };
+  says('DF6', conflict, { land: LAND, landings: [IMPORT] });
+  says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });
+  says('DF7', { state: 'open', why: 'the gate "Unit" failed' }, { report: DF_RED });
+  assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
+});
+
+test('a worktree plan seen from the main checkout: its landing stands under its report, with Land it once', () => {
+  const rows = wtPlans(52, { worktree: CHECKED, land: LAND, landing: { state: 'not landed', why: 'main has moved' } }).rows.map(row => row.map(one => one.text).join(''));
+  assert.deepEqual(rows.slice(-3), ['✓ verification report · 6 of 6 · gates 4 of 4', '▲ not landed: main has moved', 'Land it  [ Merge ]  [ Pull request ]']);
+});
+
+test('DF8, DF12: a branch kept by its own line; the items of every plan; five landings, those that need the owner first', () => {
+  assertState('DF8', width => ({ cards: [none(width, { landings: [landedRow({ landing: { state: 'left' } })] })] }));
+  assertState('DF12', width => ({ cards: [none(width, { deferred: { items: 3, plans: 2 } })] }));
+  const five = [landedRow(), other('Prices', { state: 'pull request' }), other('Orders', NOT_DONE), landedRow({ landing: { state: 'left' } }), IMPORT];
+  assertState('DF12b', width => ({ cards: [none(width, { landings: five, deferred: { items: 3, plans: 2 } })] }));
+  const buttons = none(52, { landings: five }).rows.flat().filter(one => one.button !== undefined);
+  assert.deepEqual(buttons.map(one => [one.button, one.at]), [
+    ['Merge', IMPORT.piece], ['Pull request', IMPORT.piece], ['Dismiss', IMPORT.piece],
+    ['Merge', five[2].piece], ['Pull request', five[2].piece], ['Dismiss', five[2].piece],
+    ['It is merged', five[1].piece], ['Dismiss', five[1].piece],
+  ]);
+});
+
+test('DF1-DF12: at most one row of a card opens the list, and a long title gives way to what happened', () => {
+  const opens = card => card.rows.flat().filter(one => one.button === 'Deferred').length;
+  assert.equal(opens(none(52, { landings: [landedRow({ items: 1 }), other('Import', { state: 'landed', by: 'merge', into: 'main' }, { items: 2 })], deferred: { items: 3, plans: 2 } })), 1);
+  assert.equal(opens(dfHere(52, { report: DF_GAP, landing: NOT_DONE, deferred: { own: 2, items: 3, plans: 2 }, landings: [landedRow({ items: 1 })] })), 1);
+  assert.equal(opens(none(52, { landings: [landedRow()] })), 0);
+  assert.equal(opens(none(52, { deferred: { items: 0, plans: 0 } })), 0);
+  const long = 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier';
+  const rows = none(52, { landings: [landedRow({ title: long })] }).rows.map(row => row.map(one => one.text).join(''));
+  assert.match(rows[1], /^✓ Rework the i[^·]*… · merged into main {1,}\[ Dismiss \]$/);
+  assert.equal(rows.length, 2);
+  assert.match(cardText(none(52, { landings: [{ ...IMPORT, title: long }] })), /… · not landed:\n  a conflict in src\/read\.ts\n/);
+  assert.match(cardText(none(52, { landings: [{ ...IMPORT, refusal: 'a turn is running.' }] })), /× Not landed: a turn is running\./);
+});
+
+test('DF9: a phase left out, and the stop when none can be built', () => {
+  const six = names => titled(D1).replace(/## Phases[^]*?(?=\n## )/, `## Phases\n\n${names.map((name, i) => `### Phase ${i + 1}: ${name}`).join('\n\n')}\n`);
+  const items = [{ n: 1, dropped: null, affects: { phases: [5, 6], asks: [] } }];
+  const stuck = withItems(parsePlan(six(['Order row type (done)', 'Column mapping (done)', 'Write the file (done)', 'Delete the old exports (deferred 1)', 'Tidy the store', 'Report the size'])), items);
+  assertState('DF9', width => ({
+    cards: [plansCard({ plan: stuck, path: DF_PATH, note: null, error: null, last: null, now: NOW, run: running({ state: 'stopped', kind: 'stuck', reason: stuckWords(stuckOf(stuck.phases)) }), deferred: { items: 1, plans: 1 } }, width)],
+  }));
+  const out = parsePlan(six(['Order row type (done)', 'Column mapping (done)', 'Write the file (done)', 'Delete the old exports (deferred 1, 2)']));
+  assertState('DF9b', width => ({ cards: [plansCard({ plan: out, path: DF_PATH, note: null, error: null, last: null, now: NOW, deferred: { items: 2, plans: 1 } }, width)] }));
+  // More than seven phases: the window goes to those that wait.
+  const names = Array.from({ length: 12 }, (_, i) => `Step ${i + 1}${i < 8 ? ' (done)' : i === 8 ? ' (deferred 1)' : ''}`);
+  const many = withItems(parsePlan(six(names)), [{ ...items[0], affects: { phases: [10, 11, 12], asks: [] } }]);
+  assert.match(cardText(plansCard({ plan: many, path: DF_PATH, note: null, error: null, last: null, now: NOW }, 52)), /▪ 9 Step 9 · deferred, item 1/);
+  assert.equal(askRows({ ...GO_ON, kind: 'stuck' }, 200)[6].map(one => one.text).join(''), 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.');
+});
+
+test('leftWords: a phase left out for an item is not still to build', () => {
+  assert.equal(leftWords(parsePlan(D1.replace(/(### Phase 3: [^\n]+)/, '$1 (deferred 1)'))), 'Phase 4, then Verify · 2 sessions');
+  assert.equal(leftWords(parsePlan(D3a.replace(/(### Phase 4: [^\n(]+) \(done\)/, '$1 (deferred 1)'))), 'Verify · 1 session');
+});
+
+const item = (n, what, kind) => ({ n, what, kind });
+const GROUPS = [
+  { piece: DP, title: 'Export CSV', isKept: false, items: [item(1, 'look at the file on a phone', 'your check'), item(2, 'delete the old exports', 'approval')] },
+  { piece: '2026-12-21-import', title: 'Import', isKept: true, items: [item(1, 'the store key', 'only yours')] },
+];
+const deferredList = (width, over = {}) => deferredCard({ groups: GROUPS, page: 0, picks: [], said: null, ...over }, width);
+
+test('DF10, DF11: the Deferred list, its picks, its pages and its messages', () => {
+  assertState('DF10', width => ({ cards: [deferredList(width, { picks: [pickKey(DP, 1)] })] }));
+  assertState('DF11', width => ({ cards: [deferredList(width, { said: 'Pick an item first.' })] }));
+  assertState('DF11b', width => ({ cards: [deferredList(width, { picks: [pickKey('2026-12-21-import', 1)], said: 'Items of a kept branch are planned by themselves.' })] }));
+  assertState('DF11c', width => ({ cards: [deferredList(width, { groups: [] })] }));
+  const seven = [
+    { ...GROUPS[0], items: [GROUPS[0].items[0]] },
+    { ...GROUPS[1], items: [...Array.from({ length: 4 }, (_, i) => item(i + 2, `item ${i}`, 'approval')), item(6, "compare the picture of the importer's settings with the mockup on a screen with 200% scaling", 'your check'), item(7, 'the store key', null)] },
+  ];
+  assertState('DF10b', width => ({ cards: [deferredList(width, { groups: seven, page: 1, picks: [pickKey(DP, 1)] })] }));
+  assert.equal(deferredPages(seven), 2);
+  assert.equal(deferredPages(GROUPS), 1);
+  assert.deepEqual(deferredList(52, { groups: seven, page: 2 }).rows, deferredList(52, { groups: seven, page: 0 }).rows, 'the last page leads to the first');
+  const picks = deferredList(52).rows.flat().filter(one => one.button === 'Pick');
+  assert.deepEqual(picks.map(one => one.at), [pickKey(DP, 1), pickKey(DP, 2), pickKey('2026-12-21-import', 1)], 'each item is a button of its own');
+  const long = 'Rework the importer so that large uploads stream to the queue in batches';
+  assert.match(cardText(deferredList(36, { groups: [{ ...GROUPS[1], title: long }] })), /\nRewo[^\n]*… · on its kept branch\n/);
 });
