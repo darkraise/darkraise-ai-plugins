@@ -11,10 +11,15 @@ import {
   approvalsLeft,
   approvalsOf,
   coversTip,
+  isSpent,
   landingFrom,
   landingName,
+  landingNow,
+  landingOffer,
   landingText,
+  otherLandings,
   outcomeOf,
+  seenNow,
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
@@ -407,4 +412,94 @@ test('check: no approval text freezes it', () => {
     verdictOf(null, planOf({ approvals: '1. `x`: y — approved' }), shell(text));
     assert.ok(performance.now() - since < 2000, `${text.slice(0, 20)}: ${performance.now() - since} ms`);
   }
+});
+
+// ---- Where a landing stands (D11): what Plans tells of it, and what stays in its file ----
+
+const MINE = '**Branch:** dforge/csv\n**From:** main at abc1234\n';
+const landingPlan = ({ by = 'merge', top = '' } = {}) => parsePlan(planOf({ top: `${MINE}${by === null ? '' : `**Lands by:** ${by}\n`}${top}`, gates: GATES }));
+const GREEN = ['| Unit tests | x | pass | |', '| The types | x | pass | |'];
+const reportFor = (rows, gates = GREEN) => REPORT({ ...(rows ? { rows } : {}), gates });
+const NOT_ASKED = [DONE, '| 2 | b | gap | item 1 |'];
+
+test('D11: what a landing says comes from the plan and its report; what a landing left stands while the branch may land', () => {
+  const now = (plan, report = reportFor(), before = null) => landingNow(landingPlan(plan), report, [], before);
+  assert.equal(now({}), null, 'nothing to tell: it only has to land');
+  assert.deepEqual(now({}, reportFor(NOT_ASKED)), { state: 'kept', why: 'ask 2 is not done' });
+  assert.deepEqual(now({}, reportFor(undefined, ['| Unit tests | x | fail | |', '| The types | x | pass | |'])), { state: 'open', why: 'the gate "Unit tests" failed' });
+  assert.deepEqual(now({ top: '**Landed:** 2026-12-22 def5678, from aaa1111\n' }), { state: 'landed', by: 'merge', into: 'main' });
+  assert.deepEqual(now({ by: 'pull request', top: '**Pull request:** https://x/1\n' }), { state: 'pull request' });
+  assert.deepEqual(now({ by: 'pull request', top: '**Pull request:** https://x/1\n**Landed:** 2026-12-22 def5678\n' }), { state: 'landed', by: 'pull request', into: 'main' });
+  assert.deepEqual(now({ by: 'keep' }), { state: 'left' });
+  // Closed by the owner, or a plan with no landing line: nothing.
+  assert.equal(now({ top: '**Closed:** 2026-12-22 — not wanted\n' }, null, { state: 'kept', why: 'x' }), null);
+  assert.equal(now({ by: null }), null);
+  assert.equal(now({ by: null }, reportFor(NOT_ASKED)), null);
+  // One in a worktree keeps its own rows; one built on the owner's branch has nothing to land.
+  assert.equal(now({ by: 'keep', top: '**Worktree:** .claude/worktrees/csv\n' }), null);
+  assert.equal(landingNow(parsePlan(planOf({ top: '**Branch:** feat/x\n**Lands by:** merge\n', gates: GATES })), reportFor(NOT_ASKED), [], null), null);
+  // What a landing left.
+  const NOT = { state: 'not landed', why: 'main has a conflict in a.ts' };
+  assert.deepEqual(now({}, reportFor(), NOT), NOT);
+  assert.deepEqual(now({}, reportFor(NOT_ASKED), NOT), { state: 'kept', why: 'ask 2 is not done' }, 'the report says more');
+  assert.equal(now({}, reportFor(), { state: 'kept', why: 'ask 2 is not done' }), null, 'the ask is done since');
+  // An older copy without its report, or one that cannot be read, says nothing new.
+  assert.deepEqual(now({}, null, NOT), NOT);
+  assert.deepEqual(now({}, { error: 'x' }, { state: 'kept', why: 'y' }), { state: 'kept', why: 'y' });
+});
+
+test('D11: the buttons a landing has', () => {
+  const offer = (plan, report, before = null) => {
+    const own = landingPlan(plan);
+    return landingOffer(own, report, landingNow(own, report, [], before), []);
+  };
+  assert.equal(offer({}, reportFor()), 'land');
+  assert.equal(offer({ by: 'pull request' }, reportFor()), 'land');
+  assert.equal(offer({}, reportFor(NOT_ASKED)), 'land');
+  assert.equal(offer({}, reportFor(), { state: 'not landed', why: 'x' }), 'land');
+  for (const state of ['landing', 'asked', 'moved', 'waiting']) assert.equal(offer({}, reportFor(), { state, why: 'x', by: 'merge', into: 'main' }), null, state);
+  assert.equal(offer({}, reportFor(undefined, ['| Unit tests | x | fail | |', '| The types | x | pass | |'])), null, 'a gate failed');
+  assert.equal(offer({ by: 'pull request', top: '**Pull request:** https://x/1\n' }, reportFor()), 'pull request');
+  assert.equal(offer({ by: 'keep' }, reportFor()), null);
+  assert.equal(offer({ by: null }, reportFor()), null);
+  assert.equal(offer({}, null), null, 'no report yet');
+  assert.equal(offer({ top: '**Landed:** 2026-12-22 def5678\n' }, reportFor()), null);
+});
+
+const DAY = 86_400_000;
+const FILE = { root: '/repo', piece: 'csv', path: 'docs/dforge/work/csv/plan.md', title: 'CSV', landsBy: 'merge', approvals: [] };
+
+test("D7, D11: a landing's file follows the plan as it is seen, its time that of the last change, and keeps the branch a landed plan has lost", () => {
+  const kept = seenNow(FILE, landingPlan(), reportFor(NOT_ASKED), [], 1000);
+  assert.deepEqual(kept, { ...FILE, title: 'Export CSV', branch: 'dforge/csv', worktree: null, landing: { state: 'kept', why: 'ask 2 is not done', at: 1000 } });
+  assert.equal(seenNow(kept, landingPlan(), reportFor(NOT_ASKED), [], 2000), kept, 'the same is not written again');
+  const dismissed = { ...kept, landing: { ...kept.landing, isDismissed: true } };
+  assert.equal(seenNow(dismissed, landingPlan(), reportFor(NOT_ASKED), [], 2000), dismissed, 'a dismissed one stays so');
+  const landed = seenNow(dismissed, parsePlan(planOf({ top: '**From:** main at abc1234\n**Lands by:** merge\n**Landed:** 2026-12-22 def5678\n', gates: GATES })), reportFor(), [], 3000);
+  assert.deepEqual([landed.landing, landed.branch], [{ state: 'landed', by: 'merge', into: 'main', at: 3000 }, 'dforge/csv'], 'until something new is to be told');
+  // The answers are never taken here (D7): a line changed in a run stays another line.
+  assert.equal(seenNow(FILE, landingPlan({ by: 'pull request' }), reportFor(), [], 1).landsBy, 'merge');
+  assert.equal(seenNow(kept, landingPlan(), reportFor(), [], 5).landing, null);
+});
+
+test('D7: the file as read: a landing that is none is left out, and the rest stays', () => {
+  const whole = { ...FILE, branch: 'dforge/csv', worktree: null, landing: { state: 'landed', by: 'merge', into: 'main', at: 5, isDismissed: true } };
+  assert.deepEqual(landingFrom(landingText(whole)), whole);
+  assert.deepEqual(landingFrom(landingText(FILE)), FILE);
+  for (const landing of [{ state: 'gone', at: 1 }, { state: 'kept', at: 1 }, { state: 'landed', by: 'merge', at: 1 }, { state: 'left' }, 'kept', 7]) assert.equal(landingFrom(JSON.stringify({ ...FILE, landing })).landing, null, JSON.stringify(landing));
+  assert.deepEqual([landingFrom(JSON.stringify({ ...FILE, branch: 7, worktree: {} }))].map(one => [one.branch, one.worktree]), [[null, null]]);
+});
+
+test("D11: other plans' rows: this checkout's, until a Dismiss, and a day for one that is over", () => {
+  const at = (piece, landing, over = {}) => ({ ...FILE, piece, title: piece, landing: landing && { at: 0, ...landing }, ...over });
+  const LANDED = { state: 'landed', by: 'merge', into: 'main' };
+  const rows = (records, now = 1000, shown = null) => otherLandings(records, { root: '/repo', shown, now }).map(one => one.piece);
+  const records = [at('a', LANDED), at('b', { state: 'left' }), at('c', { state: 'not landed', why: 'x' }), at('d', { state: 'kept', why: 'x' }), at('e', null), at('f', LANDED, { root: '/other' }), at('g', { ...LANDED, isDismissed: true }), at('h', { state: 'pull request' })];
+  assert.deepEqual(rows(records), ['a', 'b', 'c', 'd', 'h']);
+  assert.deepEqual(rows(records, 1000, 'd'), ['a', 'b', 'c', 'h'], 'the plan on show has its own rows');
+  assert.deepEqual(rows(records, DAY), ['c', 'd', 'h']);
+  assert.deepEqual(otherLandings([records[2]], { root: '/repo', shown: null, now: 1 }), [{ piece: 'c', title: 'c', landing: { state: 'not landed', why: 'x' } }]);
+  assert.deepEqual(records.filter(one => isSpent(one, 1000)).map(one => one.piece), ['g']);
+  assert.deepEqual(records.filter(one => isSpent(one, DAY)).map(one => one.piece), ['a', 'b', 'f', 'g']);
+  assert.equal(isSpent(at('c', { state: 'kept', why: 'x', isDismissed: true }), 9 * DAY), false, 'its uses still count');
 });

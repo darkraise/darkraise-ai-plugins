@@ -1191,6 +1191,14 @@ test('a worktree plan seen from the main checkout: its landing stands under its 
   assert.deepEqual(rows.slice(-3), ['✓ verification report · 6 of 6 · gates 4 of 4', '▲ not landed: main has moved', 'Land it  [ Merge ]  [ Pull request ]']);
 });
 
+test('a plan this checkout built keeps Land it while another branch is out (D11)', () => {
+  const away = (over = {}) => cardText(dfPlans(52, { report: DF_CLEAN, reportPath: placeOf(DF_PATH).report, stands: 'elsewhere', land: LAND, ...over }, DF_TEXT.replace(/(\*\*Approved:\*\* \S+)/, '$1\n**Branch:** dforge/csv')));
+  assert.equal(away().match(/Land it {2}\[ Merge \] {2}\[ Pull request \]/g)?.length, 1);
+  assert.match(away({ landing: NOT_DONE }), /branch kept: ask 2 is not done\nLand it/);
+  assert.match(away({ land: { kind: 'pull request' } }), /Merged on the remote\?/);
+  assert.doesNotMatch(away({ land: null }), /Land it/);
+});
+
 test('DF8, DF12: a branch kept by its own line; the items of every plan; five landings, those that need the owner first', () => {
   assertState('DF8', width => ({ cards: [none(width, { landings: [landedRow({ landing: { state: 'left' } })] })] }));
   assertState('DF12', width => ({ cards: [none(width, { deferred: { items: 3, plans: 2 } })] }));

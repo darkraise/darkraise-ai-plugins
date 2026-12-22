@@ -137,5 +137,5 @@ export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, 
 export function clockWords(at: number, now: number): string
 export function backgroundArgv(seen: { piece: string; mode: string | null | undefined; plan: string }): string[]
 export type Landing = 'merge' | 'pr' | 'pr-merged'
-export function landingPrompt(planPath: string, landing: Landing, isAfterRun?: boolean): string
+export function landingPrompt(planPath: string, landing: Landing, isAfterRun?: boolean, branch?: string | null): string
 export function closeOf(text: string | null | undefined): { plan: string; landing: Landing } | null

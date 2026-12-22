@@ -4,7 +4,7 @@
 // report does with the branch (plan 2026-12-22-0422-runs-to-the-end, D5-D10).
 // Pure: the mod reads and writes the file.
 import { keyName } from './claims.mjs';
-import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, linesOf, parsePlan, section } from './model.mjs';
+import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isToLand, linesOf, parsePlan, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -17,11 +17,19 @@ export const landingText = record => `${JSON.stringify(record, null, 2)}\n`;
 const isText = value => typeof value === 'string';
 const isApproval = one => typeof one === 'object' && one !== null && Number.isFinite(one.used) && (one.times === null || Number.isFinite(one.times)) && (isText(one.command) || isText(one.tool)) && Array.isArray(one.words) && isText(one.limit);
 
+// What each state says beside itself.
+const FIELDS = { landing: ['by', 'into'], asked: ['by', 'into'], moved: ['by', 'into'], landed: ['by', 'into'], waiting: ['why'], 'not landed': ['why'], kept: ['why'], open: ['why'], 'pull request': [], left: [] };
+const isLanding = value => typeof value === 'object' && value !== null && Object.hasOwn(FIELDS, value.state) && Number.isFinite(value.at) && FIELDS[value.state].every(name => isText(value[name]));
+
 /** A landing's file as read; null for one that is empty, half written or something else. */
 export function landingFrom(text) {
   try {
     const record = JSON.parse(text);
-    return isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval) ? record : null;
+    if (!(isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval))) return null;
+    const read = { ...record };
+    for (const name of ['branch', 'worktree']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
+    if (read.landing !== undefined && !isLanding(read.landing)) read.landing = null;
+    return read;
   } catch {
     return null;
   }
@@ -246,4 +254,66 @@ export function outcomeOf(plan, report, items) {
 export function coversTip(head, tip, files, folder) {
   if (head === null || !isText(tip)) return false;
   return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
+}
+
+// ---- Where a landing stands (D11) ----
+
+// What the landing itself leaves, told as long as the report lets the branch land.
+const OF_LANDING = ['landing', 'asked', 'moved', 'waiting', 'not landed'];
+const isUnderWay = view => view !== null && ['landing', 'asked', 'moved', 'waiting'].includes(view.state);
+
+/**
+ * What Plans tells of a plan's landing, from the plan and its report as they
+ * lie on the disk; null for nothing. `before` is what was told last: it stands
+ * for a copy without a report that can be read, which may be an older one, and
+ * what a landing left stands while the branch may land.
+ */
+export function landingNow(plan, report, items, before = null) {
+  if (plan.landed !== null) return { state: 'landed', by: plan.pullRequest === null ? 'merge' : 'pull request', into: plan.from?.branch ?? 'the default branch' };
+  if (plan.closed !== null) return null;
+  if (plan.pullRequest !== null) return { state: 'pull request' };
+  // A plan with no landing line, and one built on a branch of the owner's, have nothing to land.
+  if (plan.from === null || plan.landsBy === null) return null;
+  const outcome = outcomeOf(plan, report, items);
+  if (outcome === null) return before;
+  if (outcome.kind === 'open' || outcome.kind === 'kept') return { state: outcome.kind, why: outcome.why };
+  if (outcome.kind === 'closed') return plan.worktree === null ? { state: 'left' } : null;
+  return before !== null && OF_LANDING.includes(before.state) ? before : null;
+}
+
+/** What the plan offers: 'land' for Merge and Pull request, 'pull request' for It is merged, null while it lands by itself, for a gate that is not passed, and when there is nothing to land. `view` is landingNow's. */
+export function landingOffer(plan, report, view, items) {
+  if (view?.state === 'pull request') return 'pull request';
+  if (plan.landed !== null || plan.closed !== null || isUnderWay(view)) return null;
+  if (view !== null) return view.state === 'kept' || view.state === 'not landed' ? 'land' : null;
+  return isToLand(plan) && outcomeOf(plan, report, items)?.kind === 'land' ? 'land' : null;
+}
+
+const viewOf = ({ at: _, isDismissed: __, ...view }) => view;
+const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state === b.state && FIELDS[a.state].every(name => a[name] === b[name]));
+
+/** What a plan's file told last of its landing, null for nothing. */
+export const toldIn = record => (record?.landing ? viewOf(record.landing) : null);
+
+/** The file with what is told now of its landing, a Dismiss standing until that changes; the same one when it is told already. */
+export function withLanding(record, view, now) {
+  if (isSameView(toldIn(record), view)) return record;
+  return { ...record, landing: view === null ? null : { ...view, at: now } };
+}
+
+/** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */
+export function seenNow(record, plan, report, items, now) {
+  const next = withLanding(record, landingNow(plan, report, items, toldIn(record)), now);
+  const place = { title: plan.title, branch: plan.branch ?? record.branch ?? null, worktree: plan.worktree };
+  return Object.keys(place).every(name => next[name] === place[name]) ? next : { ...next, ...place };
+}
+
+const DAY_MS = 86_400_000;
+/** Whether a file has done its work: its plan landed, or kept its branch by its own line, and that was told for a day or dismissed. */
+export const isSpent = (record, now) => ['landed', 'left'].includes(record.landing?.state) && (record.landing.isDismissed === true || now - record.landing.at >= DAY_MS);
+
+/** The rows of the other plans of the main checkout at `root`: every landing there is to tell of but those dismissed and that of the plan on show, `shown`. */
+export function otherLandings(records, { root, shown, now }) {
+  const isHere = one => folderKey(one.root) === folderKey(root) && one.piece !== shown;
+  return records.filter(one => isHere(one) && one.landing && one.landing.isDismissed !== true && !isSpent(one, now)).map(one => ({ piece: one.piece, title: one.title, landing: viewOf(one.landing) }));
 }

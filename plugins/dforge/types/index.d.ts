@@ -362,7 +362,6 @@ export type CockpitAway = {
   isTold: boolean
 }
 
-/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. */
 /** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
 export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
 
@@ -382,6 +381,16 @@ export type CockpitRemoval = {
   shown: CockpitSeen | null
 }
 
+/** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
+export type CockpitLandingView =
+  | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: 'merge' | 'pull request' | 'keep'; into: string }
+  | { state: 'waiting' | 'not landed' | 'kept' | 'open'; why: string }
+  | { state: 'pull request' | 'left' }
+
+/** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */
+export type CockpitLanding = { piece: string; title: string; landing: CockpitLandingView; items?: number; refusal?: string | null }
+
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. For any plan on a branch of dforge's: what it offers for its landing. */
 export type CockpitWorktree = {
   path: string
   view:
@@ -393,6 +402,8 @@ export type CockpitWorktree = {
   said: string | null
   /** Land it (Merge, Pull request) or a pull request open (It is merged), and why the last press landed nothing (plan 2026-12-21-2012-worktrees, D3, D4). */
   land?: { kind: 'land' | 'pull request'; refusal: string | null } | null
+  /** Where that landing stands (plan 2026-12-22-0422-runs-to-the-end, D10). */
+  landing?: CockpitLandingView | null
 }
 
 declare module 'claude-code' {
@@ -429,6 +440,8 @@ declare module 'claude-code' {
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
       worktree: CockpitWorktree | null
+      /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
+      landings: CockpitLanding[]
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */

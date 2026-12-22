@@ -1,11 +1,14 @@
 import type { Item } from './deferred.mjs'
 import type { LandsBy, Plan, Report } from './model.mjs'
+import type { LandingView, OtherLanding } from './view.mjs'
 
 /** A line of a plan's Approvals. `times`: null for as often as needed. `words`: what a tool's input must hold. */
 export type Approval = { n: number; command: string | null; tool: string | null; words: string[]; times: number | null; limit: string; answer: 'approved' | 'rejected' | null }
 export type Kept = Approval & { used: number }
-/** One plan's file: the owner's answers as a session of their own last read them, with their uses. */
-export type Landing = { root: string; piece: string; path: string; title: string; landsBy: LandsBy | null; approvals: Kept[] }
+/** What was last told of a landing: since when, and whether its row was dismissed. */
+export type Told = LandingView & { at: number; isDismissed?: boolean }
+/** One plan's file: the owner's answers as a session of their own last read them, with their uses; where it is built and how its landing went, as the cockpit last saw it. */
+export type Landing = { root: string; piece: string; path: string; title: string; landsBy: LandsBy | null; approvals: Kept[]; branch?: string | null; worktree?: string | null; landing?: Told | null }
 /** `isOnCi`: a gate still runs there. `why`: what kept the branch. */
 export type Outcome = { kind: 'land' | 'closed' | 'kept' | 'open'; by: LandsBy | null; isOnCi: boolean; why: string | null }
 
@@ -21,3 +24,10 @@ export function approvalsLeft(record: Landing | null, text: string): (Approval &
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
+export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
+export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
+export function toldIn(record: Landing | null | undefined): LandingView | null
+export function withLanding<T extends Landing>(record: T, view: LandingView | null, now: number): T
+export function seenNow<T extends Landing>(record: T, plan: Plan, report: Report | null, items: readonly Item[], now: number): T
+export function isSpent(record: Landing, now: number): boolean
+export function otherLandings(records: readonly Landing[], given: { root: string; shown: string | null; now: number }): OtherLanding[]
