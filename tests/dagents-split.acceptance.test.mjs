@@ -2,8 +2,8 @@
 // workflow guard CLI, the hooks' stand-down, dagents' suite limits and the CI
 // path filter, run through the repository scripts and the shipped files. Only
 // dagents ships the guard, but the guard counts an enabled dforge as a sibling,
-// and an installed copy of dflow, which has left the marketplace, so both stay
-// in the settings these tests write.
+// and an installed copy of dr-forge, a former name of dforge, so both are in the
+// settings these tests write.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const SIBLINGS = ['dforge', 'dagents', 'dflow'];
+const SIBLINGS = ['dforge', 'dagents', 'dr-forge'];
 // The sibling that ships the guard and a SessionStart hook.
 const GUARDED = ['dagents'];
 const GUARD = name => join(ROOT, 'plugins', name, 'scripts/workflow-guard.mjs');
@@ -57,20 +57,20 @@ function world(t) {
   };
   return w;
 }
-const activeNames = out => out.split('\n').map(line => /^(dforge|dagents|dflow)(?:@darkraise)?\b/.exec(line.trim())?.[1]).filter(Boolean).sort();
+const activeNames = out => out.split('\n').map(line => /^(dforge|dagents|dr-forge)(?:@darkraise)?\b/.exec(line.trim())?.[1]).filter(Boolean).sort();
 
 // A15
 test('A15: the standalone guard exits 0 with at most one workflow plugin, 3 with two or more, and lists each with its scope', t => {
   const w = world(t);
-  w.install(w.user('dforge', 'dagents', 'dflow'));
+  w.install(w.user(...SIBLINGS));
   const cases = [
     [{}, 0, []],
     [{ dforge: true }, 0, ['dforge']],
     [{ dforge: true, dagents: true }, 3, ['dagents', 'dforge']],
-    [{ dforge: true, dagents: true, dflow: true }, 3, ['dagents', 'dflow', 'dforge']],
+    [{ dforge: true, dagents: true, 'dr-forge': true }, 3, ['dagents', 'dforge', 'dr-forge']],
   ];
   for (const [map, status, names] of cases) {
-    w.enable(w.user_settings(), { dforge: false, dagents: false, dflow: false, ...map });
+    w.enable(w.user_settings(), { dforge: false, dagents: false, 'dr-forge': false, ...map });
     for (const owner of GUARDED) {
       const result = w.run(owner, ['--host', 'claude']);
       assert.equal(result.status, status, `${owner} ${JSON.stringify(map)}: ${result.stderr}`);
@@ -82,16 +82,16 @@ test('A15: the standalone guard exits 0 with at most one workflow plugin, 3 with
 });
 test('A15: each enabling scope is named', t => {
   const w = world(t);
-  w.install(w.user('dforge', 'dagents', 'dflow'));
+  w.install(w.user(...SIBLINGS));
   w.enable(w.user_settings(), { dforge: true });
   w.enable(join(w.project, '.claude/settings.json'), { dagents: true });
-  w.enable(join(w.project, '.claude/settings.local.json'), { dflow: true });
+  w.enable(join(w.project, '.claude/settings.local.json'), { 'dr-forge': true });
   const result = w.run('dagents', ['--host', 'claude']);
   assert.equal(result.status, 3);
   const line = name => result.stdout.split('\n').find(l => l.startsWith(name));
   assert.match(line('dforge'), /user/);
   assert.match(line('dagents'), /project/);
-  assert.match(line('dflow'), /local/);
+  assert.match(line('dr-forge'), /local/);
   assert.doesNotMatch(line('dagents'), /local|user/);
 });
 
@@ -165,13 +165,13 @@ test('A14: with node missing the hooks print nothing extra', { skip: process.pla
 // A12
 test('A12: the guard never writes a settings file or the install record, under a conflict or not', t => {
   const w = world(t);
-  w.install(w.user('dforge', 'dagents', 'dflow'));
-  w.enable(w.user_settings(), { dforge: true, dagents: true, dflow: true });
+  w.install(w.user(...SIBLINGS));
+  w.enable(w.user_settings(), { dforge: true, dagents: true, 'dr-forge': true });
   w.enable(join(w.project, '.claude/settings.json'), { dforge: true });
-  w.enable(join(w.project, '.claude/settings.local.json'), { dflow: true });
+  w.enable(join(w.project, '.claude/settings.local.json'), { 'dr-forge': true });
   w.enable(join(w.managed, 'managed-settings.json'), { dagents: true });
   mkdirSync(join(w.managed, 'managed-settings.d'));
-  w.enable(join(w.managed, 'managed-settings.d/10-x.json'), { dflow: true });
+  w.enable(join(w.managed, 'managed-settings.d/10-x.json'), { 'dr-forge': true });
   const watched = () => {
     const out = {};
     for (const base of [w.claude, w.managed, w.project, w.codex]) {
@@ -190,7 +190,7 @@ test('A12: the guard never writes a settings file or the install record, under a
     w.run(owner, ['--host', 'claude', '--self', owner, '--hook', 'session-start'], event);
   }
   assert.deepEqual(watched(), before, 'conflict run');
-  for (const file of ['settings.json']) w.enable(join(w.claude, file), { dforge: false, dagents: false, dflow: false });
+  for (const file of ['settings.json']) w.enable(join(w.claude, file), { dforge: false, dagents: false, 'dr-forge': false });
   rmSync(join(w.project, '.claude/settings.json')); rmSync(join(w.project, '.claude/settings.local.json')); rmSync(join(w.managed, 'managed-settings.json')); rmSync(join(w.managed, 'managed-settings.d'), { recursive: true });
   const quiet = watched();
   for (const owner of GUARDED) {
@@ -369,7 +369,7 @@ test('A29: only dagents, its suites, the root scripts its jobs run and the workf
   assert.match(windowsDagents, /needs\.dagents-changes\.outputs\.dagents == 'true'/);
 });
 
-// A11 and A27: dagents' hooks under a conflict, dforge and dflow the siblings
+// A11 and A27: dagents' hooks under a conflict, dforge and dr-forge the siblings
 const hooksOf = name => json(`plugins/${name}/hooks/hooks.json`).hooks;
 const commandsOf = (name, event) => (hooksOf(name)[event] ?? []).flatMap(group => group.hooks.map(hook => hook.command));
 function hookWorld(t) {
@@ -394,15 +394,15 @@ function hookWorld(t) {
   };
   return { ...w, datas, fire, files };
 }
-const COMBOS = [['dforge', 'dagents'], ['dagents', 'dflow'], ['dforge', 'dagents', 'dflow']];
+const COMBOS = [['dforge', 'dagents'], ['dagents', 'dr-forge'], ['dforge', 'dagents', 'dr-forge']];
 test('A11: dagents\' SessionStart names every active plugin with the local command first, then stays quiet', t => {
   for (const active of COMBOS) {
     const w = hookWorld(t);
     w.install(w.user(...SIBLINGS));
-    const scopeFile = { dforge: w.user_settings(), dagents: join(w.project, '.claude/settings.json'), dflow: join(w.project, '.claude/settings.local.json') };
-    w.enable(w.user_settings(), { dforge: false, dagents: false, dflow: false });
+    const scopeFile = { dforge: w.user_settings(), dagents: join(w.project, '.claude/settings.json'), 'dr-forge': join(w.project, '.claude/settings.local.json') };
+    w.enable(w.user_settings(), { dforge: false, dagents: false, 'dr-forge': false });
     for (const name of active) w.enable(scopeFile[name], { [name]: true });
-    const scopeOf = { dforge: 'user', dagents: 'project', dflow: 'local' };
+    const scopeOf = { dforge: 'user', dagents: 'project', 'dr-forge': 'local' };
     for (const self of active.filter(name => GUARDED.includes(name))) {
       const result = w.fire(self, 'SessionStart');
       assert.equal(result.status, 0, `${active} ${self}: ${result.stderr}`);
@@ -440,7 +440,7 @@ test('A11: dagents\' SessionStart names every active plugin with the local comma
 test('A27: a no-conflict SessionStart deletes its session\'s marker, and a fork start runs the guard', t => {
   const w = hookWorld(t);
   w.install(w.user(...SIBLINGS));
-  w.enable(w.user_settings(), { dforge: true, dagents: true, dflow: true });
+  w.enable(w.user_settings(), { dforge: true, dagents: true, 'dr-forge': true });
   const mine = dir => Object.keys(w.files(dir)).filter(file => file.includes('sess-A27-marker'));
   for (const self of GUARDED) {
     for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
@@ -450,13 +450,13 @@ test('A27: a no-conflict SessionStart deletes its session\'s marker, and a fork 
       assert.equal(mine(w.datas[self]).length, 1, `${self} ${source}: one marker`);
       const other = w.fire(self, 'SessionStart', { session_id: 'sess-A27-other', source });
       assert.equal(other.status, 0);
-      w.enable(w.user_settings(), { dforge: false, dagents: false, dflow: false });
+      w.enable(w.user_settings(), { dforge: false, dagents: false, 'dr-forge': false });
       const clear = w.fire(self, 'SessionStart', { session_id: 'sess-A27-marker', source });
       assert.equal(clear.status, 0, `${self} ${source}: ${clear.stderr}`);
       assert.doesNotMatch(clear.stdout, /scope local/, `${self} ${source}: no conflict`);
       assert.deepEqual(mine(w.datas[self]), [], `${self} ${source}: the marker survives a conflict-free start`);
       assert.equal(Object.keys(w.files(w.datas[self])).filter(file => file.includes('sess-A27-other')).length, 1, `${self} ${source}: another session's marker is kept`);
-      w.enable(w.user_settings(), { dforge: true, dagents: true, dflow: true });
+      w.enable(w.user_settings(), { dforge: true, dagents: true, 'dr-forge': true });
       for (const file of Object.keys(w.files(w.datas[self]))) rmSync(file, { force: true });
     }
   }
@@ -470,11 +470,11 @@ test('A11: control, a conflict-free turn-start hook does write its stamp', t => 
     cwd: w.project, env: { ...w.env, CLAUDE_PLUGIN_ROOT: join(ROOT, 'plugins/dagents'), CLAUDE_PLUGIN_DATA: w.datas.dagents },
     input: JSON.stringify({ session_id: 'sess-A11-ctl', cwd: w.project, hook_event_name: 'UserPromptSubmit', prompt: 'hi' }),
   });
-  w.enable(w.user_settings(), { dforge: true, dagents: false, dflow: false });
+  w.enable(w.user_settings(), { dforge: true, dagents: false, 'dr-forge': false });
   const before = Object.keys(w.files(w.env.HOME)).length;
   const off = turn();
   assert.equal(off.status, 0, off.stderr);
-  w.enable(w.user_settings(), { dforge: false, dagents: true, dflow: false });
+  w.enable(w.user_settings(), { dforge: false, dagents: true, 'dr-forge': false });
   const on = turn();
   assert.equal(on.status, 0, on.stderr);
   assert.ok(Object.keys(w.files(w.env.HOME)).length > before, 'a plugin that is the only one active writes its turn stamp');

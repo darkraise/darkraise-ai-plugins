@@ -4,8 +4,8 @@
 // dforge and dagents each own a whole workflow: their hooks, skills and state
 // collide when both run in one session. This check reads the host's own
 // settings to find which of them are active and, as a SessionStart hook, tells
-// the user and the model when more than one is. dflow, dr-superpowers and
-// dr-forge have left the marketplace; an installed copy still counts as one.
+// the user and the model when more than one is. An installed copy of
+// dr-superpowers or dr-forge, dforge's former names, counts as one too.
 //
 // Exit: 0 at most one active (or a file could not be read: fail open), 3 two
 // or more, 2 bad usage. It never writes a settings file or the install record.
@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const SIBLINGS = ['dforge', 'dagents', 'dflow', 'dr-superpowers', 'dr-forge'];
+const SIBLINGS = ['dforge', 'dagents', 'dr-superpowers', 'dr-forge'];
 const LEGACY = ['dr-superpowers', 'dr-forge'];
 const MARKETPLACE = 'darkraise';
 const MARKER_DAYS = 7;
@@ -188,8 +188,7 @@ function codexActive(env) {
   ];
   const installed = codexInstalled(env);
   const active = [];
-  // dflow never ran on Codex.
-  for (const name of SIBLINGS.filter(name => name !== 'dflow')) {
+  for (const name of SIBLINGS) {
     const id = `${name}@${MARKETPLACE}`;
     if (installed !== null) {
       const entry = installed.find(item => item.pluginId === id);

@@ -23,11 +23,12 @@ marketplace keeps its installations.
 ## dflow is retired
 
 dflow has left the catalog. Once your copy of the marketplace is up to date,
-Claude Code tells you once that dflow was removed from it, drops
-`dflow@darkraise` from your settings and loads the plugin no longer; enabling it
-again has no effect. The installed copy stays, and dagents stands down beside it,
-until you run `claude plugin uninstall dflow@darkraise`, with `--scope project`
-or `--scope local` for a copy installed there.
+Claude Code drops the enabled `dflow@darkraise` from your settings and loads the
+plugin no longer. It may do so without a message, and enabling the plugin again
+has no effect. The installed copy stays, and `claude plugin list` shows it as
+disabled. Remove it with `claude plugin uninstall dflow@darkraise`, with
+`--scope project` or `--scope local` for a copy installed there. Until you do,
+dagents 1.11.0 and older may stand down beside it; a newer dagents does not.
 
 dforge takes its place for planning, building and verifying:
 `/plugin install dforge@darkraise`. A project's `.dflow/` folder and its records
