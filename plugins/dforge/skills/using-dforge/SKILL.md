@@ -1,6 +1,6 @@
 ---
 name: using-dforge
-description: Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, and before asking how an approved plan is built - routes it through the four steps (plan, UI mockup, build, verify) and carries the rules for the build.
+description: Use when starting, building, accepting, closing or merging any piece of work in a project that uses dforge, when asked what is left, and before asking how an approved plan is built - the four steps (plan, UI mockup, build, verify) and the rules for the build.
 ---
 
 # Using dforge
@@ -10,47 +10,50 @@ description: Use when starting, building, accepting, closing or merging any piec
 | Step | When | Skill |
 |---|---|---|
 | First, talk it through | what to build is not settled yet | dforge:brainstorming |
-| Plan | anything that is more than a small, obvious change | dforge:planning |
+| Plan | anything more than a small, obvious change | dforge:planning |
 | UI mockup | the work has a user interface | dforge:ui |
 | Build | the plan is approved | dforge:planning §5 asks how, then the rules below |
 | Verify | every phase is built | dforge:verifying |
 
-Also: dforge:debugging for a bug, a failing test or a surprise;
-dforge:game-development-studio for work on a game that touches its assets,
-pictures or frame time; dforge:handoff to end a session before the work is done,
-to start from a note, or to take up a phase left half built.
+Also: dforge:debugging for a bug or a surprise, dforge:game-development-studio for
+work on a game, dforge:handoff to end before the work is done or to go on from there.
 
 Before you plan or talk an idea through, look for its design: a
-`docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned.
+`docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned. What is
+left is those, each plan there without a `verify.md`, and each `deferred.md`. Look in
+the folder itself: a search from the root skips what Git ignores.
 
 A small, obvious change (no open decision, no risk) needs no plan: build it under
-the rules, run the project's tests, and set its design's status if it has one
-(dforge:brainstorming).
+the rules, run the project's tests, say the command and its result with the word
+done, and set its design's status if it has one (dforge:brainstorming). One that
+turns out bigger stops and gets a plan.
 
 ## Rules for the build
 
 - **Build a plan where it lives.** Its `**Branch:**` line says where. When it
   names this branch, build. Else, before the first change, take
-  [work-folder.md](work-folder.md), "Before you build".
+  [work-folder.md](work-folder.md), "Before you build" and "Start a build".
 - **Read a big file in the parts you need**, and not again what is already in the
   conversation.
 - **Mark the phase you start**, before you read for it: end its heading with
   `(building from <sha7>)`, the commit its work starts from. The mark is not
-  committed by itself. Uncommitted changes at that moment are the owner's:
-  log them as `Owner's files: <paths>`.
-- **Phases in parallel.** On Claude Code a group `in parallel` is built in
-  order, phase by phase, and the plan's Log says so; elsewhere as
-  [parallel.md](parallel.md) says.
-- **Test first where a test is cheap.** See it fail for the reason you expect,
-  then make it pass.
-- **The general behaviour.** Never hard-code a value or branch on a test's input.
-- **The simplest code that passes.** No speculative abstraction.
-- **Only what the phase needs.** Report, not fix, adjacent problems.
+  committed by itself. Uncommitted changes at that moment are the owner's: log them
+  as `Owner's files: <paths>`, ask before a phase changes one, and never stash, reset
+  or clean them away.
+- **Phases in parallel** are built in order on Claude Code, and the plan's Log says
+  so; elsewhere as [parallel.md](parallel.md) says.
+- **Test first where a test is cheap.** See it fail for the reason you expect, then
+  make it pass. One for each way the work can break: look first for one to extend.
+- **The simplest code that passes, for every input.** No speculative abstraction, no
+  value or branch made for a test.
+- **Only what the phase needs.** Log adjacent problems (`Noticed: …`), fix none.
 - **The project's rules:** its `CLAUDE.md`, `AGENTS.md` and what the plan names.
-- **Short checks, each once.** Each phase ends with the plan's check. It takes at
-  most about a minute and runs only what the change can reach. A longer one belongs
-  to the plan's Gates, which Verify runs once. The next phase starts once the check
-  has passed and the phase is committed. A passed check is not run again until
+- **Short checks, each once.** The check that ends a phase takes at most about a
+  minute and runs only what the change can reach. A longer one belongs to the plan's
+  Gates, which Verify runs once. Both pass by their own exit code, read before the
+  phase is marked: `| tail` hides it without `set -o pipefail`, and one that was cut
+  off has not passed. The next phase starts once the check has passed, but for what
+  was red before, and the phase is committed. A passed check is not run again until
   something it covers changes. After a fix, run the failing test first, then the
   check once.
 - **Delete, overwrite for good, pay or send out only what is approved.** A line of
@@ -64,19 +67,21 @@ the rules, run the project's tests, and set its design's status if it has one
   time limit. In every session one in the background has an end: what can hang carries
   a limit itself, `timeout -k 10 45m gh run watch …` ([commands.md](commands.md):
   PowerShell, macOS, what gets none, what to do when it runs out).
-- **Decide what the plan left open.** Each decision is a line of the plan's
-  `## Log`, with its reason. A change to an asked item, an acceptance line or
-  a design decision is the owner's: stop and ask (in an auto run, as
-  dforge:handoff's auto-run.md says).
+- **Decide what the plan left open**, and ask the owner only what is theirs, all at
+  once, each with your recommendation first. A decision is a line of the plan's
+  `## Log`, with its reason, and so is each rule the owner gives meanwhile, in their
+  words. A change to an asked item, an acceptance line or a design decision is
+  theirs: stop and ask (in an auto run, as dforge:handoff's auto-run.md says).
 - **`Try it` phases** stop as [try-it.md](try-it.md) says.
 - **Commit each phase**, and in the same commit put `(done)` in place of the
   mark on the phase's heading, or `(deferred <n>)` when a step is left to an item.
+  Its own files alone, by name: `git add -- <files> && git commit -- <files>`. The
+  subject has 72 characters at most, the body the why.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
   stop — none in a Codex auto run (dforge:handoff's codex-run.md). Inside a phase
-  only when the cockpit says that the context is far past it. Never lean on
-  compaction.
+  only when the cockpit says that the context is far past it.
 
 ## Closing a plan
 
@@ -86,12 +91,5 @@ handoff note if there is one. Only the owner closes a plan. One whose report is
 clean is closed without the line; with a `**From:**` line and a merge or a pull
 request in `**Lands by:**`, once it has its `**Landed:**` line. To land its branch,
 read dforge:planning's worktree.md and take the steps of "Close it" yourself: a
-bare `git merge` and `git worktree remove` lose the plan's ignored files. A
-worktree's plan is closed by a session in the main checkout, told `Close <the
-plan's absolute path in the worktree>: <landing>.` One in the worktree never moves
-or merges: the owner presses Merge, Pull request or Leave.
-
-## Questions
-
-Ask the owner only what is theirs, all at once, each with your recommendation
-first. Decide and note the rest.
+bare `git merge` and `git worktree remove` lose the plan's ignored files. In a
+worktree never move or merge: the owner presses Merge, Pull request or Leave.
