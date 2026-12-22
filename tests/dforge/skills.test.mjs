@@ -776,6 +776,20 @@ test('D6: nothing of a dead session is merged or built on before its processes a
   assert.match(text, /Merge none of them yet/);
 });
 
+// ---- User interfaces (plan 2026-12-22-2345-the-words) ----
+
+test('ui: what the last piece learned is read first, and what no mockup names nobody proves (G3.106, G3.105, G3.128)', () => {
+  const ui = flatText('skills/ui/SKILL.md');
+  for (const words of ["`## UI` part of the project's newest reports", 'the sizes and themes it has to hold at', "The platform guide's automated checks are a gate of the plan"]) assert.ok(ui.includes(words), words);
+});
+
+// Seven files came over from dforge 5 unread, and sent a planner to a profile and a contract that are gone (G3.112).
+test('ui: the skill and its references name only what this version has', () => {
+  for (const file of files(path.join(PLUGIN, 'skills/ui'))) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\bthe profile\b|\bprofile's\b|proof report|\bcontract\b|state matrix|`## Automated checks`|`unverifiable`|\bthe judge\b/i, path.basename(file));
+  }
+});
+
 // ---- The game studio skills ----
 
 const GAME_LIMIT = 5000;
