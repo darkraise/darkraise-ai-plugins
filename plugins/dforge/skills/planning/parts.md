@@ -1,7 +1,7 @@
 # One design, several plans
 
-A design whose asks take more than one plan has a roadmap, and each of its parts is
-a plan in a folder of its own ([work-folder.md](../using-dforge/work-folder.md)).
+Each part of a design is a plan in a folder of its own
+([work-folder.md](../using-dforge/work-folder.md)).
 
 ## The roadmap
 
@@ -16,9 +16,8 @@ whose areas overlap, or that need the same editor, port or build, get a `Depends
 ## Planning a part
 
 **Send the design through the panel before you plan its first part**, once: SKILL.md §3
-with the design's path in the place of a plan's, for `requirements`, `design` and
-`risk`, a part standing for a phase. A hole between two parts shows there and in no
-part's own plan. Its `**Panel:**` line goes under the design's status.
+with the design's path, for `requirements`, `design` and `risk`, and for what falls
+between two parts. Its `**Panel:**` line goes under the design's status.
 
 A part is planned only in the main checkout, never in a worktree: planning there
 writes the roadmap, the part's Folder and the design's status, `partly planned — 1 of
@@ -48,20 +47,21 @@ the default branch. Once the parent has landed, the part's first step, before an
 merge of the default branch and before Verify, drops the parent's commits:
 `git -C <worktree> rebase --onto <default> <the commit the parent's **Landed:**
 line names after "from">`. Then write its `**From:**` line anew: the default branch
-and its commit. Never after a merge of the default branch. A session in
-a worktree too: whether the parent has landed is read in the main checkout's copy of
-its plan (the first line of `git worktree list`): a worktree's copy has no
-`**Landed:**` line.
+and its commit. Never after a merge of the default branch. In a worktree too,
+whether the parent has landed is read in the main checkout's copy of its plan (the
+first line of `git worktree list`): a worktree's copy has no `**Landed:**` line.
 
 ## Before its Verify
 
 A stacked part whose parent has landed drops its commits first ("Stacked parts").
 Then it merges the default branch in: `git fetch` and `origin/<default>` where
-a remote exists, else the local one. On a conflict, `git merge --abort`, then stop,
-and the stop names the files. The review diffs against the default branch (`git
-diff <default>...HEAD`), or against the parent's branch while the parent has not
-landed. When the default branch moves after Verify, the part merges it again and
-runs its Gates again, not the review.
+a remote exists, else the local one. On a conflict, `git merge --abort`, then stop
+and name the files. The review diffs against the default branch (`git diff
+<default>...HEAD`), or against the parent's branch while that has not landed. When the
+default branch moves after Verify, the part merges it again and runs its Gates again,
+not the review. In a worktree the report gives the next part as `cd '<the main
+checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`, on
+another host the folder and the prompt.
 
 ## The last part to land
 
