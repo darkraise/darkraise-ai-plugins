@@ -1738,7 +1738,7 @@ test('runs to the end: a branch dforge makes has its From line, and only then do
   assert.deepEqual(parsePlan('# a\n\n**From:** main at a817a59\n').from, { branch: 'main', commit: 'a817a59' });
   const folder = workFolder();
   assert.match(folder, /A build on a branch of the owner's gets no such line: nothing of it lands/);
-  assert.match(folder, /`deferred\.md` \(an auto run, dforge:handoff's deferred\.md\)/);
+  assert.match(folder, /`deferred\.md` \(what is left open, dforge:handoff's deferred\.md\)/);
   assert.match(flatText('skills/planning/parts.md'), /Then write its `\*\*From:\*\*` line anew/);
   const closing = flatText('skills/using-dforge/SKILL.md').split('## Closing a plan')[1];
   assert.match(closing, /One whose report is clean is closed without the line; with a `\*\*From:\*\*` line and a merge or a pull request in `\*\*Lands by:\*\*`, once it has its `\*\*Landed:\*\*` line/);
