@@ -69,7 +69,7 @@ test('an exemption needs its reason and covers only its own line', () => {
 
 test('a git -C hit names the native-path helper of its own plugin', () => {
   const advice = file => lintText(file, 'git -C "$PWD" status\n')[0].message;
-  for (const plugin of ['dagents', 'dflow', 'dr-status']) {
+  for (const plugin of ['dagents', 'dforge', 'dr-status']) {
     for (const dir of ['scripts', 'tests']) {
       const message = advice(`plugins/${plugin}/${dir}/x.sh`);
       assert.ok(message.includes(`plugins/${plugin}/scripts/lib/native-path.sh`), message);

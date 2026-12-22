@@ -22,13 +22,13 @@ Run what the change can reach; CI runs the rest.
   on the marketplace and the changed plugins.
 - For a changed plugin: its own node tests (`tests/<plugin>/`; dforge's also
   `tests/test-shards.test.mjs`) and `claude plugin test plugins/<plugin>`
-  where it has one (`dagents`, `dflow`, `dforge`).
+  where it has one (`dagents`, `dforge`).
 - For a change in `scripts/` or `.github/`: their own tests in `tests/`.
 - Everything else is CI's: a suite of an untouched plugin is not run locally.
 
-On Windows, leave `claude plugin test` of `dflow` and `dagents` and
+On Windows, leave `claude plugin test` of `dagents` and
 `node scripts/test-all.mjs` to CI: there they fail for the machine's own
-reasons (2026-12-15: 32, 452 and 9 failures, the same without the change). The
+reasons (2026-12-15: 452 and 9 failures, the same without the change). The
 nine of `test-all.mjs` are the seven `A10: validate-repository …` tests of
 `tests/review-3c81c7d6-fixes.acceptance.test.mjs`, `A25` of
 `tests/dagents-split.acceptance.test.mjs` and the one test of

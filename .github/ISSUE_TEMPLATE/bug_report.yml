@@ -9,7 +9,6 @@ body:
       options:
         - dforge
         - dagents
-        - dflow
         - darkraise-ui
         - darkraise-win32ui
         - Marketplace or catalog

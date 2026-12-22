@@ -828,7 +828,7 @@ test('A11: no shell script sources a file that does not exist, and none that pha
 const HOOK_SUITE = /run_hook|runHook|hook_stop|hook edit|hook stop|turn-end\.sh|ui-edit-hook|ui-turn-end|STOP_ONLY_FOR_TEST|entry\.mjs" hook/;
 function hookSuites(prefix) {
   const out = spawnSync('git', ['-C', REPO, 'grep', '-l', '-E', HOOK_SUITE.source, '--', 'tests'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
-  return out.filter((f) => /\.test\.(sh|mjs)$/.test(f) && !f.includes('/fixtures/') && !f.startsWith('tests/dflow/') && !SELF.includes(f) && prefix(f)).sort();
+  return out.filter((f) => /\.test\.(sh|mjs)$/.test(f) && !f.includes('/fixtures/') && !SELF.includes(f) && prefix(f)).sort();
 }
 const SELF = ['tests/node-hooks.acceptance.test.mjs'];
 const SUITES_ALONE = process.env.DR_TEST_ALL ? 'every suite runs as its own job under test-all (DR_TEST_ALL)' : false;

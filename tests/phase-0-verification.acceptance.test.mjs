@@ -375,7 +375,7 @@ test('A19: the dagents filter is true for dagents, its suites, the five root scr
     assert.equal(decide(file), 'true', `${file} (push)`);
     assert.equal(decide(file, 'pull_request'), 'true', `${file} (pull request)`);
   }
-  for (const file of ['tests/dforge/x.test.sh', 'tests/dflow/x.test.mjs', 'tests/ci-scope.test.mjs', 'scripts/release.mjs', 'plugins/dforge/x.md', 'plugins/dflow/x.md', 'docs/a.md']) {
+  for (const file of ['tests/dforge/x.test.sh', 'tests/dforge/x.test.mjs', 'tests/ci-scope.test.mjs', 'scripts/release.mjs', 'plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md']) {
     assert.equal(decide(file), 'false', `${file} (push)`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request)`);
   }
@@ -414,8 +414,8 @@ test('A20: A29 of dagents-split fails when a tests/dagents suite runs a root scr
 });
 
 // --- the Windows slice (A18, A28) ---
-// dflow's node suites run as one job named by its first file, beside dforge 6's text checks.
-const SLICE = ['tests/dflow/board.test.mjs', 'tests/dforge/skills.test.mjs'];
+// dforge 6's text checks; dagents has Windows jobs of its own.
+const SLICE = ['tests/dforge/skills.test.mjs'];
 const listed = (cwd, ...args) => {
   const result = spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd, encoding: 'utf8', timeout: 60000, env: cleanEnv() });
   assert.equal(result.status, 0, result.stderr);
@@ -444,7 +444,7 @@ test('A18: test-all --slice lists exactly the suites windowsSlice names', async 
 
 test('A18: test-all --slice runs exactly the suites windowsSlice names', t => {
   const dir = scratchDir(t, 'p0qa-slice-');
-  for (const sub of ['scripts', 'tests/dforge', 'tests/dflow']) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ['scripts', 'tests/dforge']) mkdirSync(join(dir, sub), { recursive: true });
   cpSync(join(ROOT, 'scripts/test-all.mjs'), join(dir, 'scripts/test-all.mjs'));
   const shards = readFileSync(join(ROOT, 'scripts/test-shards.mjs'), 'utf8');
   // The scratch tree holds none of the repository's suites: four node suites

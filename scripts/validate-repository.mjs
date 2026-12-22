@@ -3,7 +3,7 @@ import { resolve, relative, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lintTree } from './lint-portability.mjs';
 
-const maintained = ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge'];
+const maintained = ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dforge'];
 const NAMESPACED = ['dforge', 'dagents'];
 // dagents is dforge 4.17.1 renamed, so it keeps dforge's rules and allowlists under its own paths.
 const WORKFLOW = ['dforge', 'dagents'];
@@ -40,7 +40,8 @@ export const DAGENTS_DFORGE_ALLOWED = new Set([
   // Builds dforge 4.x projects and homes to prove migrate and the guard's isolation.
   'tests/dagents/dagents-split.acceptance.test.sh',
 ]);
-const claudeOnly = ['dflow'];
+// The plugins Codex cannot run, none today: the Codex catalog leaves them out, and they have no Codex manifest.
+const CLAUDE_ONLY = [];
 const contained = (root, path) => { const rel = relative(root, path); return rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel); };
 // A file's lines for the name sweeps, or null for a binary file (one holding a
 // NUL character), whose bytes are not text to read names in. UTF-16 text holds
@@ -53,7 +54,7 @@ const textLines = path => {
   return text.includes('\u0000') ? null : text.split('\n');
 };
 
-export function validateRepository(root, { names = maintained } = {}) {
+export function validateRepository(root, { names = maintained, claudeOnly = CLAUDE_ONLY } = {}) {
   root = resolve(root);
   const errors = [];
   const read = path => {
@@ -109,15 +110,6 @@ export function validateRepository(root, { names = maintained } = {}) {
   }
   for (const name of claudeOnly) {
     if (existsSync(resolve(root, `plugins/${name}/.codex-plugin/plugin.json`))) errors.push(`${name}: Claude-only plugin has a Codex manifest`);
-  }
-  // dforge 6 ships no scripts: dagents' workflow guard is the one dflow copies.
-  const guardBase = 'plugins/dagents/scripts/workflow-guard.mjs';
-  const guard = existsSync(resolve(root, guardBase)) ? readFileSync(resolve(root, guardBase)) : null;
-  if (guard === null) errors.push(`${guardBase}: missing`);
-  for (const name of ['dflow']) {
-    const rel = `plugins/${name}/scripts/workflow-guard.mjs`;
-    const copy = existsSync(resolve(root, rel)) ? readFileSync(resolve(root, rel)) : null;
-    if (guard !== null && (copy === null || !copy.equals(guard))) errors.push(`${rel}: differs from ${guardBase}`);
   }
   for (const name of names) {
     const skillRoot = resolve(root, 'plugins', name, 'skills');
@@ -240,12 +232,12 @@ export function validateRepository(root, { names = maintained } = {}) {
   const unswept = new Set(['.git', '.claude', 'node_modules', '.worktrees', '.dforge', '.dagents', '.forge', '.superpowers']);
   // Maintainers' working records, ignored by .gitignore but present in their
   // checkouts; historical plans there still spell the old names.
-  const records = rel => rel === 'docs/dforge' || (rel.startsWith('docs/dflow/') && rel !== 'docs/dflow/design.md');
+  const records = 'docs/dforge';
   const sweep = dir => {
     for (const item of readdirSync(dir, { withFileTypes: true })) {
       const path = resolve(dir, item.name);
       const rel = relative(root, path).replaceAll('\\', '/');
-      if (records(rel)) continue;
+      if (rel === records) continue;
       if (item.isDirectory()) {
         if (!unswept.has(item.name)) sweep(path);
         continue;

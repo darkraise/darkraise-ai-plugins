@@ -750,7 +750,7 @@ test("D13: CLAUDE.md asks for what a change can reach, and for no suite of an un
   assert.match(rules, /Run what the change can reach; CI runs the rest\./);
   assert.match(rules, /For a changed plugin: its own node tests/);
   assert.match(rules, /Everything else is CI's: a suite of an untouched plugin is not run locally\./);
-  assert.match(rules, /leave `claude plugin test` of `dflow` and `dagents` and `node scripts\/test-all\.mjs` to CI/);
+  assert.match(rules, /leave `claude plugin test` of `dagents` and `node scripts\/test-all\.mjs` to CI/);
 });
 
 test('D16: a start that failed leaves nothing behind that stops the next one, and removes nothing it did not make', () => {

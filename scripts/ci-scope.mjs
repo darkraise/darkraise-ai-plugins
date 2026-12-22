@@ -10,7 +10,8 @@ export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validat
 
 // With the 8 dagents shards in validate.yml, 11 Windows jobs: a full run's
 // Windows jobs then all start at once under GitHub's limit of 20 running
-// jobs. dforge 6 left the main suite six jobs, so three shards hold them.
+// jobs. The main suite has four long jobs beside its short ones, so three
+// shards hold them.
 const WINDOWS_SHARDS = Array.from({ length: 3 }, (_, i) => i + 1);
 // GitHub's Linux runner has four processors, so each plugin's suites run as
 // this many jobs beside validate and validate-dagents.

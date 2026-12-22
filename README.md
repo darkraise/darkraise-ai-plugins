@@ -7,9 +7,9 @@
 
 A plugin marketplace for [Claude Code](https://github.com/anthropics/claude-code)
 and [Codex](https://github.com/openai/codex), published as `darkraise`. It
-carries development workflows (a lean plan-and-verify one, a
-subagent-driven one with a session cockpit, and a gated one with a HUD) and
-coding-agent skills for two design systems.
+carries two development workflows (a lean plan-and-verify one and a
+subagent-driven one with a session cockpit) and coding-agent skills for two
+design systems.
 
 <p align="center">
   <picture>
@@ -24,14 +24,12 @@ coding-agent skills for two design systems.
 | --- | --- | :---: | :---: |
 | [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills and agents, no scripts, plus a cockpit pane on Claude Code that can run a plan from session to session on its own. | ✓ | ✓ (no cockpit) |
 | [dagents](plugins/dagents/README.md) | The subagent-driven dforge 4.x workflow, continued: each scored task runs on an implementer agent on a model ladder with a judge review (inline execution on request), and external Antigravity and Codex executors, with the same cockpit on Claude Code. | ✓ | ✓ (no cockpit) |
-| [dflow](plugins/dflow/README.md) | Plans, builds, reviews and ships behind a task gate that only a passing command opens, with a board, living docs checked mechanically, UI proof and a HUD. | ✓ | |
 | [darkraise-ui](plugins/darkraise-ui/README.md) | Teaches agents to write idiomatic darkraise-ui code. | ✓ | ✓ |
 | [darkraise-win32ui](plugins/darkraise-win32ui/README.md) | Teaches agents to write idiomatic Darkraise.Win32UI code. | ✓ | ✓ |
 
-dforge, dagents and dflow are alternatives: enable only one of them per
-project. dagents and dflow each ship `scripts/workflow-guard.mjs`; with two or
-more enabled, the one starting a session stands down and names the commands
-that disable the others. Run the check yourself with
+dforge and dagents are alternatives: enable only one of them per project.
+With both enabled, dagents stands down at the start of a session and names the
+commands that disable either. Run its check yourself with
 `node <plugin-root>/scripts/workflow-guard.mjs --host claude` (or
 `--host codex`): it prints one line per enabled plugin and exits 3 on a
 conflict.
@@ -45,7 +43,7 @@ conflict.
 /plugin install dforge@darkraise
 ```
 
-The other plugins install the same way (`dagents@darkraise`, `dflow@darkraise`,
+The other plugins install the same way (`dagents@darkraise`,
 `darkraise-ui@darkraise`, `darkraise-win32ui@darkraise`). Start a new
 session, or run `/reload-plugins`, afterwards. An installed copy stays at the
 version it was installed at; take a new release with
@@ -67,9 +65,9 @@ codex plugin add dforge@darkraise
 Register the repository root (its Git URL or a local checkout's absolute path),
 not the catalog file: Codex's CLI rejects direct catalog-file registration,
 and root discovery selects the dedicated Codex catalog
-(`.agents/plugins/marketplace.json`). That catalog lists `dforge`, `dagents` and
-the two UI plugins; `dflow` is Claude Code only. dforge's skills are plain
-Markdown and name no host's tools, so they read the same on both clients.
+(`.agents/plugins/marketplace.json`). That catalog lists the same four plugins.
+dforge's skills are plain Markdown and name no host's tools, so they read the
+same on both clients.
 
 ### Requirements
 

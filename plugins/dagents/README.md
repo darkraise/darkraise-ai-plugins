@@ -440,17 +440,18 @@ message instead.
 
 ## One workflow plugin at a time
 
-dagents, dforge and dflow each own a whole workflow: their hooks, skills and
-state collide in one session. `scripts/workflow-guard.mjs`, shipped
-byte-identical in each of the three, decides which of them are active and
-stands dagents down when more than one is.
+dagents and dforge each own a whole workflow: their hooks, skills and state
+collide in one session. `scripts/workflow-guard.mjs` decides which of them are
+active and stands dagents down when both are. It counts an installed copy of a
+workflow plugin that has left the marketplace as well: `dflow`,
+`dr-superpowers` or `dr-forge`.
 
 - **On Claude Code**, the SessionStart hook runs the guard first. The guard
   reads the managed settings (`managed-settings.json` and the
   `managed-settings.d/` drop-ins), the project's `.claude/settings.local.json`
   and `.claude/settings.json`, your user `settings.json`, and the install
-  record `plugins/installed_plugins.json`. With two or more of the three
-  enabled, the hook prints a block naming each one with its disable commands,
+  record `plugins/installed_plugins.json`. With two or more of them enabled,
+  the hook prints a block naming each one with its disable commands,
   `claude plugin disable <name>@darkraise --scope local` first, then the
   enabling scope's command for one enabled at user or project scope. It tells
   the model to show the block and use none of the plugins. For the rest of the
@@ -467,9 +468,14 @@ stands dagents down when more than one is.
 - **Skills stay invocable.** Claude Code gives a plugin no way to hide its
   skills, so a stood-down dagents' skills, commands and scripts still run when
   asked for by name; the hook's instruction to the model is the only check.
-- **Older siblings do not stand down.** A dforge older than 5.0.0, or a dflow
-  older than its first tagged release, ships no guard: dagents still stands
-  down beside it, but the sibling keeps running its own hooks.
+- **dforge does not stand down.** Only its 5.x releases ship the guard: beside
+  any other, dagents stands down and dforge keeps running its own hooks.
+- **An installed dflow counts until you uninstall it.** With an up-to-date copy
+  of the marketplace, Claude Code drops dflow's key from your settings and loads
+  it no longer. The guard counts an installed plugin that has no key as enabled,
+  and the disable command in its block then fails for dflow: run
+  `claude plugin uninstall dflow@darkraise` (see
+  [dflow is retired](../../docs/migration.md#dflow-is-retired)).
 - **Blind spots.** The guard reads files only, so it misses a plugin enabled
   through `--settings` or `--plugin-dir`, settings a server delivers,
   MDM, registry or plist policy, and, on Codex, a project `config.toml` Codex

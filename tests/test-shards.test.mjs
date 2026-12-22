@@ -265,9 +265,9 @@ test('jobs run with the guard isolated from the host', () => {
   assert.equal(sched.guardIsolation({ WORKFLOW_GUARD_CLAUDE_DIR: '/set' }, '/empty').WORKFLOW_GUARD_CLAUDE_DIR, '/set');
 });
 
-test('the Windows slice names dflow\'s and dforge\'s node suites, and each exists', async () => {
+test('the Windows slice names dforge\'s text tests, and each suite in it exists', async () => {
   const { windowsSlice } = await import(new URL('../scripts/test-shards.mjs', import.meta.url).href);
-  assert.deepEqual([...windowsSlice].sort(), ['tests/dflow/board.test.mjs', 'tests/dforge/skills.test.mjs']);
+  assert.deepEqual(windowsSlice, ['tests/dforge/skills.test.mjs']);
   for (const suite of windowsSlice) assert.ok(existsSync(new URL(`../${suite}`, import.meta.url)), `${suite} exists`);
 });
 
@@ -338,7 +338,7 @@ test("--slice runs each suite once: the spawned pass is the full run's Linux sha
 // A scratch tree with FILES whose map lists LISTED (path → limit) and weighs
 // WEIGHTED (path → seconds); returns a --list of it under ENV.
 function nodeSuiteScratch(t, files, listed, weighted, ...args) {
-  const dir = scratch(t, { 'tests/dflow/keep.txt': '', ...files });
+  const dir = scratch(t, files);
   const shards = join(dir, 'scripts/test-shards.mjs');
   const entries = table => Object.entries(table).map(([path, seconds]) => `  '${path}': ${seconds},\n`).join('');
   let text = readFileSync(shards, 'utf8');

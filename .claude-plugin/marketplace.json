@@ -44,23 +44,6 @@
       ]
     },
     {
-      "name": "dflow",
-      "source": "./plugins/dflow",
-      "description": "Plan, build, review and ship with a task gate that only a passing command can open: lean plans tracked on a board, one evidence-bound review per branch, UI proof, living docs checked mechanically, and a HUD.",
-      "category": "workflow",
-      "keywords": [
-        "workflow",
-        "planning",
-        "verification",
-        "code-review",
-        "board",
-        "docs",
-        "hud",
-        "mod",
-        "token-efficiency"
-      ]
-    },
-    {
       "name": "darkraise-ui",
       "source": "./plugins/darkraise-ui",
       "description": "Teaches coding agents to write idiomatic darkraise-ui code: the style, preset and theme-axis system, the CSS layer override contract, kit form and layout primitives over hand-rolled markup, and exact component props read live from the installed package's type definitions.",
@@ -89,5 +72,8 @@
         "design-system"
       ]
     }
-  ]
+  ],
+  "renames": {
+    "dflow": null
+  }
 }

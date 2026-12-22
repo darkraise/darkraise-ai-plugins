@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // workflow-guard.mjs --host claude|codex [--self <name>] [--hook session-start]
 //
-// dforge, dagents and dflow each own a whole workflow: their hooks, skills and
-// state collide when two run in one session. This check reads the host's own
+// dforge and dagents each own a whole workflow: their hooks, skills and state
+// collide when both run in one session. This check reads the host's own
 // settings to find which of them are active and, as a SessionStart hook, tells
-// the user and the model when more than one is. The same file ships,
-// byte-identical, in each of the three plugins.
+// the user and the model when more than one is. dflow, dr-superpowers and
+// dr-forge have left the marketplace; an installed copy still counts as one.
 //
 // Exit: 0 at most one active (or a file could not be read: fail open), 3 two
 // or more, 2 bad usage. It never writes a settings file or the install record.
@@ -188,6 +188,7 @@ function codexActive(env) {
   ];
   const installed = codexInstalled(env);
   const active = [];
+  // dflow never ran on Codex.
   for (const name of SIBLINGS.filter(name => name !== 'dflow')) {
     const id = `${name}@${MARKETPLACE}`;
     if (installed !== null) {

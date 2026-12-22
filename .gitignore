@@ -26,11 +26,6 @@ dist/
 plugins/*/.claude-plugin/types/
 plugins/*/tsconfig.json
 
-# dflow run state (task in progress, logs, review findings, proofs)
-.dflow/
-
-# Maintainers' dforge and dflow working records (plans, specs, notes, proofs);
+# Maintainers' dforge working records (plans, specs, notes, proofs);
 # kept locally and in darkmem, not published
 docs/dforge/
-docs/dflow/*
-!docs/dflow/design.md
