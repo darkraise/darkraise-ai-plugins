@@ -516,8 +516,8 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   }
   // The listing is compared before any text is looked at: most ticks end here.
   const chosen = await read($, planAtom)
-  // A closed plan is shown only while its run goes on, or is stopped and not dismissed yet (D2).
-  const run = known === undefined ? await readRun($, at) : known
+  // A closed plan is shown only while its run goes on, or is stopped and not dismissed yet (D2). While the store does not answer, the run drawn counts.
+  const run = known === undefined ? await readRun($, at).catch(async () => (await read($, runAtom))?.run ?? null) : known
   let kept = run === null || run.state === 'finished' ? undefined : run.plan
   let branch = isBranchNamed ? await branchAt($, at) : undefined
   const sign = JSON.stringify([listings, chosen, kept, String(branch), own?.mtimeMs])
@@ -556,7 +556,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
     plans.splice(Math.min(Math.max(0, before!.plans.indexOf(unread.path)), plans.length), 0, unread.path)
     shownFolders.add(placeOf(unread.path).folder)
   }
-  const started = keptAt(await storedMap($, 'plans'), at)
+  const started = await storedMap($, 'plans').then(plans => keptAt(plans, at), () => before?.shown?.path)
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   if (path === undefined) {
     await keep(EMPTY(found.length > 0 ? 0 : await countOldPlans($, at), notes), readAs)
@@ -6322,6 +6322,9 @@ async function onHand($: any): Promise<void> {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    // Ahead of all that can fail or takes its time: the pane is drawn and kept whatever comes of the rest (plan 2026-12-22-2340-where-data-lives, D9).
+    timer?.cancel()
+    timer = $.clock.every(POLL_MS, () => tick($).catch(() => undefined))
     isInteractive = e.isInteractive
     isTerminal = e.surface === 'terminal' && isInteractive
     // A record that names this session as its builder is a process that died and was resumed, or a reload.
@@ -6356,22 +6359,15 @@ export const register: Register = on => {
     sessionId = ''
     wasPlaced = false
     settings = NOT_LOOKED
-    await checkSession($)
+    await checkSession($).catch(() => undefined)
     await takeOver($).catch(() => undefined)
     // A session starts on the cards, whatever view the last one left.
     await showView($, 'cards')
-    const options = await read($, optionsAtom)
-
-    if (options.openAtStart === 'always') {
-      await openPane($, false).catch(() => undefined)
-    } else if (options.openAtStart === 'with-plan') {
-      // The one reading made while the pane is closed: is there a plan to show?
-      await readFiles($, true).catch(() => undefined)
-      if (((await read($, snapshotAtom))?.plans.length ?? 0) > 0) await openPane($, false).catch(() => undefined)
-    }
-
-    timer?.cancel()
-    timer = $.clock.every(POLL_MS, () => tick($).catch(() => undefined))
+    const { openAtStart } = await read($, optionsAtom)
+    // The one reading made while the pane is closed: is there a plan to show?
+    if (openAtStart === 'with-plan') await readFiles($, true).catch(() => undefined)
+    const isDue = openAtStart === 'always' || (openAtStart === 'with-plan' && ((await read($, snapshotAtom))?.plans.length ?? 0) > 0)
+    if (isDue) await openPane($, false).catch(() => undefined)
     return started
   })
 
