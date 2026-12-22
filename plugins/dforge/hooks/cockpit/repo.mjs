@@ -62,6 +62,15 @@ export function trackFrom(stdout) {
   return { upstream: upstream.trim() || null, ahead: count('ahead'), behind: count('behind'), isGone: track.trim() === 'gone' };
 }
 
+/** The format of the listing that unlandedFrom reads: each branch, its last commit, and the folder it is checked out in. */
+export const UNLANDED_FORMAT = '%(refname:short)%09%(objectname)%09%(worktreepath)';
+/** What `git for-each-ref --no-merged=… --format=<that>` prints of the branches that have not landed; `folder` null for one checked out nowhere (plan 2026-12-22-0422-runs-to-the-end, D14). */
+export const unlandedFrom = stdout =>
+  String(stdout ?? '').split(/\r?\n/).filter(Boolean).map(line => {
+    const [branch, tip = '', folder = ''] = line.split('\t');
+    return { branch, tip, folder: folder === '' ? null : slashes(folder) };
+  });
+
 // A path with forward slashes, its `.` and `..` parts resolved.
 function normal(path) {
   const parts = [];

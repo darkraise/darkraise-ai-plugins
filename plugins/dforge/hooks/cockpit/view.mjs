@@ -3,6 +3,7 @@
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
+import { pickKey } from './deferred.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
@@ -1044,10 +1045,13 @@ function belowRows(landings, deferred, isListed, width) {
   return rows;
 }
 
-/** An item of the Deferred list by its piece and number: what a pick names. */
-export const pickKey = (piece, n) => `${piece} ${n}`;
-
 const itemsIn = groups => groups.flatMap(group => group.items.map(item => ({ group, item })));
+/** Whether `f` is the Deferred list's where no button has it (UX-1): with Plans folded, and with the handoffs in the plan's place. */
+export function deferredKey({ view, hidden, collapsed, isOpen, isList, items }) {
+  if (view !== 'cards' || hidden.includes('plans')) return false;
+  return collapsed.includes('plans') ? isOpen || items > 0 : !isOpen && isList && items > 0;
+}
+
 /** How many pages the Deferred list has, five items to a page (UX-4). */
 export const deferredPages = groups => Math.max(1, Math.ceil(itemsIn(groups).length / LISTED));
 

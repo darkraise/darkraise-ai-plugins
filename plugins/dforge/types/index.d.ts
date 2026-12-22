@@ -406,6 +406,20 @@ export type CockpitWorktree = {
   landing?: CockpitLandingView | null
 }
 
+/** The items a run left to the owner, open, by their plan (plan 2026-12-22-0422-runs-to-the-end, D14). `branch`, `folder`: a kept branch and where it is checked out, null for none. */
+export type CockpitDeferred = {
+  piece: string
+  title: string
+  list: string
+  isKept: boolean
+  branch: string | null
+  folder: string | null
+  isBuilt: boolean
+  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | null }[]
+}
+/** The Deferred list while it stands in Plans: the page, the picks by plan and number, and why the last press did nothing. */
+export type CockpitPicking = { page: number; picks: string[]; said: string | null }
+
 declare module 'claude-code' {
   interface PluginComponents {
     dforge: {
@@ -442,6 +456,8 @@ declare module 'claude-code' {
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]
+      deferred: CockpitDeferred[]
+      picking: CockpitPicking | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */

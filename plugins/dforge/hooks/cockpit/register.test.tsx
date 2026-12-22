@@ -915,7 +915,7 @@ async function expectCard(pane: any, surface: Surface, mock: any, where: string,
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
-  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: null })))) })
+  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
 }
 
 /** The header against the mockup's: the place, and the arrows with more than one plan. */
@@ -2554,7 +2554,7 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   const w = world(on)
   w.stored.openAtStart = 'never'
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
@@ -5409,7 +5409,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -6657,7 +6657,7 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   expect(w.bgCalls.length).toBe(1)
   w.agentsList = []
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
-  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]')
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
   await w.clock.advance(SETTLE)
   expect([w.clears, w.stored.runs ?? {}]).toEqual([0, {}])
 })
@@ -11706,4 +11706,332 @@ test('landing by itself: a session that ends while it waits says so (D8)', async
   const w = await endsRun($, on, { draft: 'and then' })
   await $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } })
   expect(told(w)).toEqual(NOT_LANDED('its session was closed'))
+})
+
+// ---- Plan 2026-12-22-0422-runs-to-the-end, phase 7: the Deferred list (D14) ----
+
+const DEFERRED = (...items: [n: number, what: string, kind: string][]) => `# Deferred\n${items.map(([n, what, kind]) => `\n## ${n}. ${what}\n\nKind: ${kind}\nWhy: x\nAffects: nothing\nClosing it takes: your word\n`).join('')}`
+const DONE_PLAN = (title: string, top: string) => BUILT(PLAN_TEXT).replace('# Export orders to CSV', `# ${title}`).replace(/(\*\*Approved:\*\* \S+)/, `$1\n${top}`)
+const FROM_MAIN = (branch: string) => `**Branch:** ${branch}\n**From:** main at abc1234`
+const IN_PIECE = (piece: string, file = 'plan.md') => `${WORK}/${piece}/${file}`
+const IMPORT = '2026-12-20-1000-import'
+const SMALL = '2026-12-21-1100-small'
+const ROADMAP: Record<string, string> = {
+  [PIECE_PLAN]: DONE_PLAN('Studio roadmap', '**Landed:** 2026-12-20 def5678'),
+  [PIECE_REPORT]: FINISHED_REPORT,
+  [IN_PIECE(PIECE, 'deferred.md')]: DEFERRED([1, 'look at the file on a phone', 'your check'], [2, 'delete the old exports', 'approval']),
+}
+/** The kept branch of the Import, checked out nowhere: its own plan, a small one of its own, and an old copy of the roadmap. */
+const IMPORTS: Record<string, string> = {
+  [IN_PIECE(IMPORT)]: DONE_PLAN('Import', FROM_MAIN(`dforge/${IMPORT}`)),
+  [IN_PIECE(IMPORT, 'verify.md')]: GAP_REPORT,
+  [IN_PIECE(IMPORT, 'deferred.md')]: DEFERRED([1, 'the store key', 'only yours']),
+  [IN_PIECE(SMALL)]: DONE_PLAN('Small fixes', FROM_MAIN(`dforge/${IMPORT}`)),
+  [IN_PIECE(SMALL, 'verify.md')]: GAP_REPORT,
+  [IN_PIECE(SMALL, 'deferred.md')]: DEFERRED([4, 'the last label', 'not done']),
+  [PIECE_PLAN]: DONE_PLAN('Studio roadmap', '**Branch:** dforge/old'),
+  [IN_PIECE(PIECE, 'deferred.md')]: DEFERRED([9, 'an old copy', 'not done']),
+}
+/** A plan that its worktree has built, its report and its item there; the main checkout's copy is from before. */
+const THERE = (text: string) => WT_MAIN(text).replace('**Branch:** dforge/export-csv', `${FROM_MAIN('dforge/export-csv')}\n**Lands by:** merge`)
+const IN_TREE = { [`${WORKTREE}/${D1}`]: THERE(BUILT(PLAN_TEXT)), [`${WORKTREE}/${REPORT}`]: GAP_REPORT, [`${WORKTREE}/${ITEM_FILE}`]: DEFERRED([1, 'the column order', 'not done']), [D1]: THERE(UNMARKED), [`${WORKTREE}/.git`]: 'gitdir: /repo/.git/worktrees/export-csv\n', '/repo/.git/worktrees/export-csv/commondir': '../..\n' }
+type KeptBranch = { tip?: string; folder?: string; files?: Record<string, string> }
+/** What git says of the branches of dforge's that have not landed; `asked`: what it was asked. */
+function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
+  const asked: string[] = []
+  for (const branch of Object.keys(branches)) put(w, `/repo/.git/refs/heads/${branch}`, 'x\n')
+  const tipOf = (branch: string) => branches[branch]!.tip ?? `${branch.replace(/\W/g, '')}0`
+  w.onProc = argv => {
+    asked.push(argv.slice(1).join(' '))
+    const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
+    if (argv[1] === 'for-each-ref') return ok(Object.entries(branches).map(([branch, { folder = '' }]) => `${branch}\t${tipOf(branch)}\t${folder}\n`).join(''))
+    if (argv[1] === 'diff') return ok(Object.keys(Object.entries(branches).find(([branch]) => argv.some(one => one.endsWith(`/${branch}`)))?.[1].files ?? {}).map(path => `${path}\0`).join(''))
+    if (argv[1] !== 'show') return undefined
+    const [tip, path] = argv.at(-1)!.split(/:(.*)/)
+    const text = Object.entries(branches).find(([branch]) => tipOf(branch) === tip)?.[1].files?.[path!]
+    return text === undefined ? { exitCode: 128, stdout: '', stderr: 'fatal: no such path' } : ok(text)
+  }
+  return { asked, branches }
+}
+const KEPT_IMPORT = { [`dforge/${IMPORT}`]: { files: IMPORTS } }
+const listRows = async (pane: any) => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => row !== '')
+/** A session in the main checkout, on main, with these plans and branches; the pane read. */
+async function defers($: any, on: any, files: Record<string, string>, branches: Record<string, KeptBranch> = {}, given: Given = {}) {
+  const w = await runSession($, on, { tokens: 100_000, detect: MAIN_COPY, ...given, files })
+  const git = gitKeeps(w, branches)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  return { w, pane, git }
+}
+const pickItem = (pane: any, w: World, piece: string, n: number) => pressKey(pane, w, `pick-${piece} ${n}`)
+
+test('deferred: the button opens the list: the main checkout, a worktree, the old file and a kept branch that is out nowhere, old copies passed over (D14, DF10, DF12)', async ($, on) => {
+  const old = '# Deferred\n\n## 1. ~~the first~~\n\nWhy it is left: x\n\n## 2. the second\n\nWhy it is left: y\n'
+  const { w, pane } = await defers($, on, { ...ROADMAP, ...IN_TREE, 'docs/dforge/deferred.md': old }, { ...KEPT_IMPORT, 'dforge/export-csv': { folder: WORKTREE } })
+  // Its own items have a row of their own, which opens the list: a card has one button for it.
+  expect(await listRows(pane)).toContain('▪ finished, with 1 deferred item')
+  expect((await buttonsOf(pane)).filter(one => one === 'Deferred')).toEqual(['Deferred'])
+  await pressKey(pane, w, 'deferred')
+  expect(await headline(pane, 'plans')).toBe('deferred')
+  expect(await listRows(pane)).toEqual([
+    '6 deferred items in 5 plans',
+    `${CSV} · on its kept branch`,
+    '[ ] 1 the column order · not done',
+    'Studio roadmap',
+    '[ ] 1 look at the file on a phone · your check',
+    '[ ] 2 delete the old exports · approval',
+    'Import · on its kept branch',
+    '[ ] 1 the store key · only yours',
+    'Small fixes · on its kept branch',
+    '[ ] 4 the last label · not done',
+  ])
+  expect((await buttonsOf(pane)).slice(-3)).toEqual(['Plan them', 'Close list', 'More'])
+  // The picks stay from page to page (UX-4).
+  await pickItem(pane, w, PIECE, 1)
+  await pressKey(pane, w, 'handoffs-more')
+  expect((await listRows(pane)).slice(0, 3)).toEqual(['6 deferred items in 5 plans · 6', 'docs/dforge/deferred.md', '[ ] 2 the second'])
+  expect((await listRows(pane)).join(' ')).toContain('1 picked')
+  await pressKey(pane, w, 'handoffs-more')
+  expect((await listRows(pane))[4]).toBe('[x] 1 look at the file on a phone · your check')
+  await pressKey(pane, w, 'deferred-close')
+  expect([(await listRows(pane))[0], await buttonsOf(pane)]).toEqual([CSV, ['Deferred', 'Merge', 'Pull request']])
+})
+
+for (const columns of WIDTHS) {
+  test(`deferred: the list is drawn as its mockup at ${columns} columns, the picked, the refused and the empty one (DF10, DF11)`, async ($, on) => {
+    const piece = '2026-12-01-0900-export'
+    const files = { [IN_PIECE(piece)]: DONE_PLAN('Export CSV', '**Landed:** 2026-12-20 def5678'), [IN_PIECE(piece, 'verify.md')]: FINISHED_REPORT, [IN_PIECE(piece, 'deferred.md')]: ROADMAP[IN_PIECE(PIECE, 'deferred.md')]! }
+    const branches = { [`dforge/${IMPORT}`]: { files: Object.fromEntries(Object.entries(IMPORTS).filter(([path]) => path.includes(IMPORT))) } }
+    const { w, pane: first } = await defers($, on, files, branches)
+    await first.unmount()
+    const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
+    const isDrawn = (state: string) => expectCard(pane, 'terminal', MOCK[state]![String(columns)]!.find((one: any) => one.kind === 'card'), state)
+    await pressKey(pane, w, 'deferred')
+    await pressKey(pane, w, 'deferred-plan')
+    await isDrawn('DF11')
+    await pickItem(pane, w, piece, 1)
+    await isDrawn('DF10')
+    await pickItem(pane, w, IMPORT, 1)
+    await isDrawn('DF11b')
+    for (const path of Object.keys(files)) delete w.files[`/repo/${path}`]
+    put(w, '/repo/.git/packed-refs', '# pack-refs\n', w.clock.now())
+    delete w.files[`/repo/.git/refs/heads/dforge/${IMPORT}`]
+    await turnEnd($, TURN)
+    await w.clock.advance(READ_AGAIN)
+    await isDrawn('DF11c')
+    expect(prompts(w)).toEqual([])
+  })
+}
+
+test("deferred: the plan on show counts its own items, and a landed one's row opens the list (DF1b, DF2)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GAP_REPORT, [ITEM_FILE]: DEFERRED([1, 'the column order', 'not done'], [2, 'the store key', 'only yours']) }, { detect: MAIN_COPY })
+  await w.clock.advance(READ_AGAIN)
+  expect((await listRows(pane)).filter(row => /deferred|kept/.test(row))).toEqual(['▪ finished, with 2 deferred items', '  branch kept: ask 2 is not done'])
+  expect(await buttonsOf(pane)).toEqual(['Deferred', 'Merge', 'Pull request'])
+  putLanding(w)
+  put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
+  await w.clock.advance(2 * READ_AGAIN)
+  expect((await listRows(pane)).slice(1)).toEqual(['✓ Export orders to C… · merged into main', '▪ finished, with 2 deferred items'])
+  expect(await buttonsOf(pane)).toEqual(['Dismiss', 'Deferred'])
+})
+
+test('deferred: git is asked of the branches only when they may have changed, and a branch is read again only once it has a new commit (D14, D24)', async ($, on) => {
+  const { w, pane, git } = await defers($, on, ROADMAP, KEPT_IMPORT)
+  const shows = () => git.asked.filter(one => one.startsWith('show ')).length
+  expect(git.asked.filter(one => one.startsWith('for-each-ref'))).toEqual(['for-each-ref --no-merged=refs/heads/main --format=%(refname:short)%09%(objectname)%09%(worktreepath) refs/heads/dforge/'])
+  const [asked, read] = [git.asked.length, shows()]
+  // The two plans of the branch whole, and of the old copy no more than its plan.
+  expect(read).toBe(7)
+  await w.clock.advance(70_000)
+  expect(git.asked.length).toBe(asked)
+  // A commit elsewhere: the branches are listed again, none of them read.
+  put(w, '/repo/.git/logs/HEAD', 'x', w.clock.now())
+  await w.clock.advance(30_000)
+  expect([git.asked.length, shows()]).toEqual([asked + 1, read])
+  git.branches[`dforge/${IMPORT}`] = { tip: 'fff0', files: { ...IMPORTS, [IN_PIECE(IMPORT, 'deferred.md')]: DEFERRED([1, 'the store key', 'only yours'], [2, 'the store itself', 'not done']) } }
+  put(w, `/repo/.git/refs/heads/dforge/${IMPORT}`, 'y\n', w.clock.now())
+  await w.clock.advance(30_000)
+  expect(shows()).toBe(2 * read)
+  expect((await listRows(pane)).at(-1)).toBe('▪ 5 deferred items in 3 plans')
+  // Git that fails says nothing new: what was read stands.
+  w.onProc = () => ({ exitCode: 128, stdout: '', stderr: 'fatal: busy' })
+  put(w, '/repo/.git/logs/HEAD', 'xx', w.clock.now())
+  const listings = () => w.procs.filter(one => one.argv[1] === 'for-each-ref').map(one => one.argv[2])
+  const before = listings().length
+  await w.clock.advance(70_000)
+  expect(await cardText(pane, 'plans')).toContain('5 deferred items in 3 plans')
+  // Nor is it asked again and again: each branch the others may be held against, once.
+  expect(listings().slice(before)).toEqual(['--no-merged=refs/heads/main', '--no-merged=refs/remotes/origin/main', '--no-merged=HEAD'])
+})
+
+test('deferred: a repository with no branch of dforge\'s runs no process for the list (D14)', async ($, on) => {
+  const { w, pane, git } = await defers($, on, ROADMAP)
+  await pressKey(pane, w, 'deferred')
+  await w.clock.advance(READ_AGAIN)
+  expect([git.asked, (await listRows(pane))[0]]).toEqual([[], '2 deferred items in 1 plan'])
+})
+
+const PLAN_THEM = (names: string, ...more: string[]) => [`Plan these deferred items as one small plan with dforge:planning, as dforge:handoff's deferred.md says under "Planning the items": ${names}.`, ...more].join('\n')
+const STAND_IN = (...pieces: string[]) => `They stand in ${pieces.map(piece => IN_PIECE(piece, 'deferred.md')).join(' and ')}.`
+const NOT_ALONE = '× Items of a kept branch are planned by themselves.'
+
+test('deferred: picks of several plans that have landed go into one prompt, sent into the conversation, and are off the list once an approved plan takes them (D14, A1)', async ($, on) => {
+  const other = { [IN_PIECE('2026-12-18-0800-prices')]: DONE_PLAN('Prices', '**Landed:** 2026-12-20 aaa1111'), [IN_PIECE('2026-12-18-0800-prices', 'verify.md')]: FINISHED_REPORT, [IN_PIECE('2026-12-18-0800-prices', 'deferred.md')]: DEFERRED([3, 'the last price', 'not done']) }
+  const { w, pane } = await defers($, on, { ...ROADMAP, ...other })
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  await pickItem(pane, w, PIECE, 2)
+  await pickItem(pane, w, '2026-12-18-0800-prices', 3)
+  await pickItem(pane, w, PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([prompts(w), w.clears, w.prompts.at(-1)!.asUser]).toEqual([[PLAN_THEM(`${PIECE} 2 · 2026-12-18-0800-prices 3`, STAND_IN(PIECE, '2026-12-18-0800-prices'))], 0, true])
+  // The list gives the plan its place again.
+  expect(await headline(pane, 'plans')).toBe('none')
+  const taker = (top: string) => DONE_PLAN('The small one', `**Takes:** ${PIECE} 2 · 2026-12-18-0800-prices 3${top}`).replace(/ \(done\)/g, '')
+  put(w, IN_PIECE('2026-12-22-0900-small'), taker('').replace(/\*\*Approved:\*\* \S+/, '**Approved:** not yet'))
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('3 deferred items in 2 plans')
+  put(w, IN_PIECE('2026-12-22-0900-small'), taker(''), w.clock.now())
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('1 deferred item in 1 plan')
+  // Given up, they are open again.
+  put(w, IN_PIECE('2026-12-22-0900-small'), taker('\n**Closed:** 2026-12-22 — given up'), w.clock.now())
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('3 deferred items in 2 plans')
+})
+
+test('deferred: past three quarters of the budget the conversation is cleared first (D14)', async ($, on) => {
+  const { w, pane } = await defers($, on, ROADMAP, {}, { tokens: 400_000 })
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([w.clears, prompts(w)]).toEqual([1, [PLAN_THEM(`${PIECE} 1`, STAND_IN(PIECE))]])
+})
+
+test("deferred: a kept branch's items are planned by themselves, on that branch: this checkout is sent there, but never from a build in hand (D14, DF11b)", async ($, on) => {
+  const { w, pane } = await defers($, on, ROADMAP, KEPT_IMPORT)
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  await pickItem(pane, w, IMPORT, 1)
+  expect((await listRows(pane)).filter(row => /^\[x\]|^×/.test(row))).toEqual(['[x] 1 the store key · only yours', NOT_ALONE])
+  // The small plan on that branch shares it.
+  await pickItem(pane, w, SMALL, 4)
+  expect((await listRows(pane)).filter(row => /^\[x\]|^×/.test(row))).toEqual(['[x] 1 the store key · only yours', '[x] 4 the last label · not done'])
+  put(w, SECOND, ON('main', BUILT_OTHER), NOW + 5)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(await cardText(pane, 'plans')).toContain('× Not planned: this checkout has a build in hand: "Other plan".')
+  delete w.files[`/repo/${SECOND}`]
+  const names = `${IMPORT} 1 · ${SMALL} 4`
+  await pressKey(pane, w, 'deferred-plan')
+  const there = `Their branch dforge/${IMPORT} was kept: the plan is written and built on it. This checkout stands on another, so go there first with \`git switch dforge/${IMPORT}\`, forcing nothing; where Git refuses, change nothing and say why.`
+  expect(prompts(w)).toEqual([PLAN_THEM(names, there, STAND_IN(IMPORT, SMALL))])
+  // Out here already, the plan is made where the session stands.
+  w.detect = detect({ mainRoot: '/repo', branch: `dforge/${IMPORT}` })
+  w.onProc = null
+  gitKeeps(w, { [`dforge/${IMPORT}`]: { folder: '/repo' } })
+  for (const [path, text] of Object.entries(IMPORTS)) if (!path.includes(PIECE)) put(w, path, text)
+  put(w, '/repo/.git/logs/HEAD', 'x', w.clock.now())
+  await turnEnd($, TURN)
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, IMPORT, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(prompts(w).at(-1)).toBe(PLAN_THEM(`${IMPORT} 1`, `Their branch dforge/${IMPORT} was kept, and this checkout stands on it: the plan is written and built here.`, STAND_IN(IMPORT)))
+})
+
+const HERE_IT_IS = 'Their branch dforge/export-csv was kept, and this checkout stands on it: the plan is written and built here.'
+const IN_TREE_PROMPT = PLAN_THEM(`${CSV_PIECE} 1`, HERE_IT_IS, `They stand in ${ITEM_FILE}.`)
+for (const [name, answer, cds] of [
+  ['by EnterWorktree', { result: {} }, []],
+  ['by /cd where that is refused', { isError: true, result: 'not a worktree of this session' }, [WORKTREE]],
+] as [string, unknown, string[]][]) {
+  test(`deferred: for the items of a branch kept in its worktree the session goes there first, ${name} (D14)`, async ($, on) => {
+    const { w, pane } = await defers($, on, IN_TREE, { 'dforge/export-csv': { folder: WORKTREE } })
+    placedAt(w, '/repo')
+    w.enterAnswer = answer
+    await pressKey(pane, w, 'deferred')
+    await pickItem(pane, w, CSV_PIECE, 1)
+    await pressKey(pane, w, 'deferred-plan')
+    expect([w.enters, w.cds, prompts(w)]).toEqual([[WORKTREE], cds, [IN_TREE_PROMPT]])
+  })
+}
+
+test('deferred: a session in a worktree sees the same list, plans its own items there, and goes to the main checkout for those that have landed (D14)', async ($, on) => {
+  const w = await runSession($, on, { tokens: 100_000, files: { ...IN_TREE, ...ROADMAP } })
+  gitKeeps(w, { 'dforge/export-csv': { folder: WORKTREE } })
+  placedAt(w, WORKTREE)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  await pressKey(pane, w, 'deferred')
+  expect((await listRows(pane)).slice(0, 5)).toEqual(['3 deferred items in 2 plans', `${CSV} · on its kept branch`, '[ ] 1 the column order · not done', 'Studio roadmap', '[ ] 1 look at the file on a phone · your check'])
+  await pickItem(pane, w, CSV_PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([w.exits, w.enters, w.cds, prompts(w)]).toEqual([[], [], [], [IN_TREE_PROMPT]])
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 2)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([w.exits, w.sessionRoot, prompts(w).at(-1)]).toEqual([['keep'], '/repo', PLAN_THEM(`${PIECE} 2`, STAND_IN(PIECE))])
+})
+
+test('deferred: nothing is sent while a turn or a run is on, with text not sent yet, or for a plan that is not finished; the picks stay (D14)', async ($, on) => {
+  const { w, pane } = await defers($, on, { ...ROADMAP, [D1]: LEFT_OUT(LANDS('merge', UNMARKED)), [ITEM_FILE]: ITEMS })
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  const refused = async (why: string) => {
+    await pressKey(pane, w, 'deferred-plan')
+    expect(await cardText(pane, 'plans')).toContain(`× Not planned: ${why}`)
+    expect(await cardText(pane, 'plans')).toContain('[x] 1 look at the file on a phone')
+  }
+  await says($, w, 'busy')
+  await mainStep($)
+  await refused('this session is still working.')
+  await turnEnd($, TURN)
+  await says($, w, 'idle')
+  w.draft = 'half a thought'
+  await refused('the input holds text you have not sent.')
+  w.draft = ''
+  w.stored.runs = { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } }
+  await refused('the auto run of')
+  w.stored.runs = {}
+  await pickItem(pane, w, CSV_PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
+  expect([prompts(w), w.clears]).toEqual([[], 0])
+})
+
+test('deferred: the command opens the list, empty or not, and unfolds its card; the arrows and the handoffs take its place (D14, UX-1)', async ($, on) => {
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [SECOND]: OTHER('Other'), [SECOND.replace('.md', '.handoff.md')]: NOTE_TEXT } })
+  w.stored.collapsed = ['plans']
+  expect(await answered($, 'deferred')).toBe('Cockpit opened.')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect([await headline(pane, 'plans'), await listRows(pane), await buttonsOf(pane), await place(pane)]).toEqual(['deferred', ['Nothing deferred.'], ['Close list'], '2 plans'])
+  await pressKey(pane, w, 'plan-next')
+  expect(await headline(pane, 'plans')).not.toBe('deferred')
+  await answered($, 'deferred')
+  await w.clock.advance(SETTLE)
+  expect(await headline(pane, 'plans')).toBe('deferred')
+  await pressKey(pane, w, 'deferred-close')
+  expect(await headline(pane, 'plans')).not.toBe('deferred')
+  w.stored.hidden = ['plans']
+  await pressKey(pane, w, 'pane-settings')
+  expect((await $.command.run(run('nonsense')) as any).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
+})
+
+test('deferred: with the Plans card hidden the command says where to show it (D14)', async ($, on) => {
+  const w = await runSession($, on, { files: ROADMAP })
+  w.stored.hidden = ['plans']
+  await sessionStart($, START)
+  expect(await answered($, 'deferred')).toBe('The Deferred list stands in the Plans card: show that card in the settings.')
+})
+
+test('deferred: a Takes line that names no item there is told as it is written (D15)', async ($, on) => {
+  const { w } = await defers($, on, ROADMAP, KEPT_IMPORT)
+  const path = IN_PIECE('2026-12-22-0900-small')
+  const writes = async (takes: string) => ((await edits($, w, path, DONE_PLAN('Small', `**Takes:** ${takes}\n**Lands by:** keep`), { tool: 'Write', file_path: `/repo/${path}` })).context ?? []).join('\n')
+  expect(await writes(`${PIECE} 1, 7 · ${IMPORT} 1 · nobody 1`)).toContain(`"**Takes:**" names no item with "${PIECE} 7"`)
+  expect(await writes(`${PIECE} 1, 8`)).not.toContain('nobody')
+  expect(await writes(`${PIECE} 1 · ${SMALL} 4`)).not.toContain('Takes')
 })

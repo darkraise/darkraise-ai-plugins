@@ -1362,7 +1362,7 @@ test('asked 1, 2: the README says how a Codex auto run starts, keeps going, wait
 test('the README, the command and the hooks file tell of Resume (plan 2026-12-20-1505-resume-button)', () => {
   const readme = flatText('README.md');
   for (const part of ['`/dforge:cockpit resume`', '`Resume`', 'or `e`', '`l` opens and closes the list', '`in use by the run`', '`dforge: not resumed:`', '`~/.darkraise/dforge/claims`', 'Claude Code 2.1.345 or newer']) assert.ok(readme.includes(part), part);
-  assert.match(read('commands/cockpit.md'), /argument-hint: \[settings \| run \[<plan>\] \| stop \| resume \| handoff\]/);
+  assert.match(read('commands/cockpit.md'), /argument-hint: \[settings \| run \[<plan>\] \| stop \| resume \| handoff \| deferred\]/);
   assert.match(JSON.parse(read('hooks/hooks.json')).description, /At the owner's Resume it clears the conversation/);
 });
 
@@ -1735,4 +1735,13 @@ test("runs to the end: every skill file the hooks' words name is there", () => {
   }
   assert.ok(named.has('skills/handoff/deferred.md') && named.has('skills/verifying/landing.md'), [...named].join(', '));
   for (const rel of named) assert.ok(fs.existsSync(path.join(PLUGIN, rel)), rel);
+});
+
+test('the README and the command tell of the Deferred list and of the landing after a run (plan 2026-12-22-0422-runs-to-the-end)', () => {
+  const readme = flatText('README.md');
+  for (const part of ['### What a run leaves to you', "### After a run's report", '`/dforge:cockpit deferred`', '`Plan them`', '`## Approvals`', '`**Lands by:**`', '`~/.darkraise/dforge/landings`']) assert.ok(readme.includes(part), part);
+  // Only Codex's part still says it whole: elsewhere the cockpit lands the branch after the report.
+  assert.deepEqual([...readme.matchAll(/never pushes(?:,| or) merges/g)].length, 1);
+  assert.match(readme, /A run never pushes, merges or releases, and in Codex nothing lands its branch afterwards either/);
+  assert.match(read('commands/cockpit.md'), /description: .*list what runs left to you/);
 });

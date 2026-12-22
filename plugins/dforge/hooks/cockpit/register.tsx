@@ -1,14 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
-import { itemsPath, parseItems } from './deferred.mjs'
-import type { Item } from './deferred.mjs'
+import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
+import type { Group, Item, Place } from './deferred.mjs'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
@@ -19,29 +19,32 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, keptAt, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownRecords, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, refusalWords, relayed, resetWords, runFrom, runKey, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withKept, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, effectiveBudget, escapeStep, handoffLines, optionsFrom, stepBudget } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
 // verification report and the repository. It reads files and asks the engine;
-// it runs no process, and the only files it writes are its claims on handoff
-// notes and, for each plan, its owner's answers with the uses of what they
-// approved and how its landing went. Under an answer that left a handoff note and not the prompt to go on
-// with, it shows that prompt. It acts in nine cases only: for an auto run the
-// owner started it clears the conversation and submits the next prompt, and
-// after its report the one that lands the branch as they said; at
-// their Resume it does so once; before its prompt cache expires it wakes an idle
-// session that waits for work, and has one whose owner has not answered hand
-// off; it holds a shell in the foreground to two minutes; while a judge reads
-// the checkout it refuses the session's changes to it, and ends a command of the
-// judge's at its limit; and at a hand-off, a stop or a report it asks once about
-// the session's own commands that still run, and stops those nobody names.
+// the processes it runs are a few of git's and claude's (the README names
+// them), and the only files it writes are its claims on handoff notes and,
+// for each plan, its owner's answers with the uses of what they approved and
+// how its landing went. Under an answer that left a handoff note and not the
+// prompt to go on with, it shows that prompt. It acts in ten cases only: for
+// an auto run the owner started it clears the conversation and submits the
+// next prompt, and after its report the one that lands the branch as they
+// said; at their Resume it does so once; at Plan them it sends the prompt
+// that plans the items they picked of what runs left to them; before its
+// prompt cache expires it wakes an idle session that waits for work, and has
+// one whose owner has not answered hand off; it holds a shell in the
+// foreground to two minutes; while a judge reads the checkout it refuses the
+// session's changes to it, and ends a command of the judge's at its limit;
+// and at a hand-off, a stop or a report it asks once about the session's own
+// commands that still run, and stops those nobody names.
 
 type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
 type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
@@ -130,6 +133,9 @@ const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { pi
 const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[])
 // How the branches of the other plans here landed, or why they did not (plan 2026-12-22-0422-runs-to-the-end, D11).
 const landingsAtom = atom({ plugin: 'dforge', key: 'landings' } as const, [] as OtherLanding[])
+// What the runs left to the owner here, by plan, and the list of it while that stands in Plans: its page and the picks (plan 2026-12-22-0422-runs-to-the-end, D14).
+const deferredAtom = atom({ plugin: 'dforge', key: 'deferred' } as const, [] as CockpitDeferred[])
+const pickingAtom = atom({ plugin: 'dforge', key: 'picking' } as const, null as CockpitPicking | null)
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 
 let timer: { cancel: () => void } | null = null
@@ -238,6 +244,7 @@ async function currentRoot($: any): Promise<string> {
     stir()
     signature = ''
     lastRepoAt = 0
+    deferredReadAt = 0
     texts.clear()
     listed.clear()
     await update($, snapshotAtom, () => null)
@@ -381,7 +388,12 @@ async function plansIn($: any, at: string, listings: Listing[]): Promise<{ found
       return { ...listing, heads }
     }),
   )
-  const found = piecesIn(withHeads).flatMap(({ plan: file, note, report: reportFile }): Found[] => {
+  return { found: foundIn(withHeads, read, failed), failed }
+}
+
+/** The plans in folders already read: `read`, the texts by their path, `failed` those that could not be. */
+function foundIn(listings: (Listing & { heads: Record<string, string> })[], read: Map<string, string>, failed = new Set<string>()): Found[] {
+  return piecesIn(listings).flatMap(({ plan: file, note, report: reportFile }): Found[] => {
     if (file === null) return []
     const text = read.get(file.path)!
     const left = itemsPath(file.path)
@@ -392,7 +404,6 @@ async function plansIn($: any, at: string, listings: Listing[]): Promise<{ found
     const report = reportPath === null ? null : failed.has(reportPath) ? { error: 'could not read' } : parseReport(read.get(reportPath)!)
     return [{ ...file, text, plan, items, note, reportPath, report, isClosed: isClosed(plan, report) }]
   })
-  return { found, failed }
 }
 
 // The plans left in dforge 6.0's folder, which dforge no longer reads (C11).
@@ -465,7 +476,10 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   if (!isForced && filesReading?.sign === sign) return
   filesReading = { no, sign }
   const { found, failed } = await plansIn($, at, listings)
-  if (root === at) overs = { root: at, plans: oversOf(found) }
+  if (root === at) {
+    overs = { root: at, plans: oversOf(found) }
+    foundHere = { root: at, found }
+  }
   if (await dropOver($, at, oversOf(found)).catch(() => false)) kept = undefined
   const notes = await readNotes($, at, listings, found, own, failed)
   // A file or a folder that could not be read is tried again at the next tick.
@@ -509,6 +523,9 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
 type Over = { title: string; why: string; isClosed: boolean }
 /** The plans that were over when the folders were last read. */
 let overs: { root: string; plans: Map<string, Over> } | null = null
+
+/** All the plans of the checkout when its folders were last read. */
+let foundHere: { root: string; found: Found[] } | null = null
 
 /** The plans among these that are over, by path. A report that cannot be read ends nothing: Verify is owed. */
 const oversOf = (plans: readonly Pick<Found, 'path' | 'plan' | 'report' | 'isClosed'>[]): Map<string, Over> =>
@@ -1256,8 +1273,10 @@ async function problemsAt($: any, file: string): Promise<string | null> {
   if (kind === null) return null
   const text = await $.fs.read(file)
   const beside = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/plan.md`).catch(() => null) : null
-  // What only the owner answers is told while they are here, and in no run (plan 2026-12-22-0422-runs-to-the-end, D15).
-  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), isOwnerHere: isInteractive && !(await isRuns($)) })
+  // The items a Takes line may name; none is said to be missing when they cannot be read (plan 2026-12-22-0422-runs-to-the-end, D15).
+  const known = kind === 'plan' && parsePlan(text).takes !== null ? await readItems($, true).then(({ plans, old }) => itemNumbers(plans, old)).catch(() => null) : null
+  // What only the owner answers is told while they are here, and in no run (D15).
+  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, isOwnerHere: isInteractive && !(await isRuns($)) })
   const words = problems.map(one => one.words)
   const told = toldProblems.get(whole) ?? []
   toldProblems.set(whole, words)
@@ -1862,6 +1881,7 @@ async function knownFor($: any, skill: string): Promise<string[]> {
 /** Every reading at once: on open, on a session switch, and on Refresh. */
 async function readAll($: any): Promise<void> {
   stir()
+  forgetBranches()
   const reading = [readFiles($, true), readContext($, true).then(() => showHand($)), readAccount($), readEngine($), readRemote($), readVersion($), readRepo($, true), redrawMinute($), showRunRow($)]
   await Promise.all(reading.map(one => one.catch(() => undefined)))
 }
@@ -1932,6 +1952,7 @@ async function tick($: any): Promise<void> {
   }
   await readWorktree($).catch(() => undefined)
   await readLandings($, isIdle ? IDLE_REPO_MS : REPO_MS).catch(() => undefined)
+  await readDeferred($, isIdle ? IDLE_REPO_MS : REPO_MS).catch(() => undefined)
   await showHand($).catch(() => undefined)
   if (Math.floor(now / MINUTE_MS) !== lastMinute) await redrawMinute($)
 }
@@ -2119,7 +2140,12 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   'Keep it': { key: 'remove-keep' },
   Retry: { key: 'remove-retry' },
   OK: { key: 'remove-ok' },
+  Deferred: { key: 'deferred', hotkey: 'f' },
+  Pick: { key: 'pick' },
+  'Plan them': { key: 'deferred-plan' },
+  'Close list': { key: 'deferred-close', hotkey: 'f' },
 }
+const DEFERRED_BUTTONS = ['Deferred', 'Pick', 'Plan them', 'Close list']
 
 const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
 
@@ -2139,6 +2165,14 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
         const label = one.button
         if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
         const { key: name, hotkey } = BUTTONS[label]!
+        // An item of the Deferred list is its own words: no two of them share a label.
+        if (label === 'Pick') {
+          return (
+            <Button key={`${name}-${one.at}`} label={label} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+              <Text>{one.text}</Text>
+            </Button>
+          )
+        }
         return <Button key={one.at === undefined ? name : `${name}-${one.at}`} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
       })}
     </Box>
@@ -4472,13 +4506,25 @@ async function dismissLanding($: any, piece: string): Promise<void> {
 /** Takes this session from its worktree to the main checkout (D5): ExitWorktree keep, and after its silent no-op in a session that did not enter, /cd. Why it did not; null once it went. */
 async function leaveWorktree($: any, mainRoot: string): Promise<string | null> {
   const called = await $.tool.call({ tool: 'ExitWorktree', action: 'keep' }).catch((error: unknown) => ({ isError: true, text: String((error as Error)?.message ?? error) }))
-  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) return null
+  return hasMovedBy(called) ? null : cdTo($, mainRoot)
+}
+
+/** Takes this session into a worktree: EnterWorktree, and where that is refused /cd. Why it did not; null once it went. */
+async function enterWorktree($: any, folder: string): Promise<string | null> {
+  const called = await $.tool.call({ tool: 'EnterWorktree', path: folder }).catch((error: unknown) => ({ isError: true, text: String((error as Error)?.message ?? error) }))
+  return hasMovedBy(called) ? null : cdTo($, folder)
+}
+
+const hasMovedBy = (called: any): boolean => called !== null && called !== undefined && !called.isError && called.deny === undefined
+
+/** /cd to a folder: why the session is not there; null once it is. */
+async function cdTo($: any, folder: string): Promise<string | null> {
   // A refusal may come back as words, the session left where it was, or be thrown.
-  const ran = await $.command.run({ command: 'cd', args: mainRoot }).then(
+  const ran = await $.command.run({ command: 'cd', args: folder }).then(
     (answer: any) => ({ words: firstLine(answer?.text), isThrown: false }),
     (error: unknown) => ({ words: firstLine((error as Error)?.message ?? error), isThrown: true }),
   )
-  if (!ran.isThrown && folderKey(await currentRoot($)) === folderKey(mainRoot)) return null
+  if (!ran.isThrown && folderKey(await currentRoot($)) === folderKey(folder)) return null
   return `/cd was refused: ${withoutControls(ran.words.replace(/\.$/, '') || 'the session stayed where it is')}.`
 }
 
@@ -4562,16 +4608,21 @@ async function buildRefusal($: any, mainRoot: string): Promise<string | null> {
 
 /** Sends a Close prompt into this session, which then carries it out; why not, null once it went. The cockpit's own, with `isOwn`, is never left in the input: nobody is there to send it. */
 async function sendClose($: any, text: string, isOwn = false): Promise<string | null> {
-  // Cleared first only past three quarters of the handoff budget (the owner, 2026-12-21).
-  if (await isPastClearLine($)) {
-    const session = await clearConversation($)
-    if (session === null) return NOT_CLEARED
-    ownSessions.add(session)
-    await leaveRun($, 'cleared').catch(() => undefined)
-  }
+  const uncleared = await clearPastLine($)
+  if (uncleared !== null) return uncleared
   await heardClose($, text)
   if (isOwn) return (await submit($, text)) ? null : 'the prompt did not go in.'
   await sendOrKeep($, text, () => false)
+  return null
+}
+
+/** Clears the conversation for a prompt of the cockpit's, but only past three quarters of the handoff budget (the owner, 2026-12-21); why it could not, null when the prompt may go in. */
+async function clearPastLine($: any): Promise<string | null> {
+  if (!(await isPastClearLine($))) return null
+  const session = await clearConversation($)
+  if (session === null) return NOT_CLEARED
+  ownSessions.add(session)
+  await leaveRun($, 'cleared').catch(() => undefined)
   return null
 }
 
@@ -5009,6 +5060,221 @@ async function endLanding($: any, own: OwnLanding, view: LandingView | null, isL
 /** The owner's clear, resume or rewind, or the end of the process: a landing in hand ends there. */
 async function leaveLanding($: any, why: string): Promise<void> {
   if (ownLanding !== null) await endLanding($, ownLanding, notLanded(why), true)
+}
+
+// ---- The Deferred list: what the runs left to the owner, picked and planned (plan 2026-12-22-0422-runs-to-the-end, D14) ----
+
+/** The branches of dforge's that have not landed, as git last listed them; `sign`: what told that they may have changed. */
+type Unlanded = { base: string; branches: ReturnType<typeof unlandedFrom> }
+let unlanded: (Unlanded & { sign: string }) | null = null
+/** The plans of a branch that is checked out nowhere, as they stood at its last commit. */
+const branchPlans = new Map<string, { tip: string; found: Found[] }>()
+let deferredReadAt = 0
+/** The branches and what is on them are asked of git anew at the next look. */
+function forgetBranches(): void {
+  unlanded = null
+  branchPlans.clear()
+  deferredReadAt = 0
+}
+
+/** What tells, with no process, that the branches of dforge's may have changed: their files, the packed ones, and where the checkouts stand; null when there is none. */
+async function branchSign($: any, common: string): Promise<string | null> {
+  const timeOf = (path: string): Promise<number | null> => $.fs.stat(`${common}/${path}`).then((one: any) => Number(one.mtimeMs), () => null)
+  const folder = `${common}/refs/heads/dforge`
+  const isThere = await $.fs.exists(folder).catch(() => false)
+  const loose = ((isThere ? await $.fs.list(folder).catch(() => []) : []) as { name: string; mtimeMs: number }[]).map(one => [one.name, one.mtimeMs])
+  const [packedAt, tables] = await Promise.all([timeOf('packed-refs'), timeOf('reftable/tables.list')])
+  const isPacked = packedAt !== null && (await textOf($, `${common}/packed-refs`, packedAt).catch(() => '')).includes(' refs/heads/dforge/')
+  if (loose.length === 0 && !isPacked && tables === null) return null
+  return JSON.stringify([loose, isPacked && packedAt, tables, await Promise.all(['HEAD', 'logs/HEAD', 'worktrees'].map(timeOf))])
+}
+
+/** Those branches, asked of git once they may have changed; as last listed when it fails, until they may have changed again. Against the default branch, else the one that `main`'s plans were made from. */
+async function unlandedAt($: any, mainRoot: string, main: readonly Found[], isForced: boolean): Promise<Unlanded> {
+  const common = await commonOf($, mainRoot)
+  const at = common === null ? null : await branchSign($, common)
+  if (at === null) {
+    unlanded = null
+    return { base: 'HEAD', branches: [] }
+  }
+  const sign = `${common} ${at}`
+  if (!isForced && unlanded?.sign === sign) return unlanded
+  const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
+  const name = copy?.defaultBranch || main.find(one => one.plan.from !== null)?.plan.from!.branch
+  for (const base of [...(name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`] : []), 'HEAD']) {
+    const ran = await gitAt($, mainRoot, ['for-each-ref', `--no-merged=${base}`, `--format=${UNLANDED_FORMAT}`, 'refs/heads/dforge/'])
+    if (ran.exitCode !== 0) continue
+    unlanded = { sign, base, branches: unlandedFrom(ran.stdout) }
+    return unlanded
+  }
+  unlanded = { base: 'HEAD', branches: [], ...unlanded, sign }
+  return unlanded
+}
+
+// A piece of work that a changed file is of: its own folder, or its name in plans/.
+const PIECE_FILE = new RegExp(`^((?:${WORK_FOLDER}|${PLANS_FOLDER})/[^/]+)/[^/]+$|^${PLANS_FOLDER}/([^/]+?)(?:\\.deferred|\\.verify)?\\.md$`)
+
+/** The plans that a branch checked out nowhere brought, read with git: where it tracks the plans folder, else none. */
+async function plansOnBranch($: any, mainRoot: string, base: string, { branch, tip }: { branch: string; tip: string }): Promise<Found[]> {
+  const kept = branchPlans.get(branch)
+  if (kept?.tip === tip) return kept.found
+  const ran = await gitAt($, mainRoot, ['diff', '--name-only', '--no-renames', '-z', `${base}...refs/heads/${branch}`, '--', 'docs/dforge'])
+  const paths = new Set<string>()
+  // A branch that shares nothing with the default one is not asked about again before its next commit.
+  for (const file of ran.exitCode === 0 ? String(ran.stdout).split('\0') : []) {
+    const [, folder, name] = PIECE_FILE.exec(file) ?? []
+    if (folder !== undefined) paths.add(`${folder}/plan.md`)
+    else if (name !== undefined) paths.add(`${PLANS_FOLDER}/${name}.md`)
+  }
+  const textAt = async (path: string): Promise<string | null> => {
+    const shown = await gitAt($, mainRoot, ['show', `${tip}:${path}`])
+    return shown.exitCode === 0 ? String(shown.stdout) : null
+  }
+  const pieces = await Promise.all(
+    [...paths].map(async path => {
+      const text = await textAt(path)
+      if (text === null || (branch !== `dforge/${pieceName(path)}` && parsePlan(text).branch !== branch)) return []
+      const beside = [itemsPath(path), placeOf(path).report]
+      const texts = await Promise.all(beside.map(textAt))
+      return foundBeside(new Map([[path, text], ...beside.flatMap((one, k): [string, string][] => (texts[k] === null ? [] : [[one, texts[k]!]]))]), placeOf(path).folder)
+    }),
+  )
+  const found = ran.exitCode === 0 ? pieces.flat() : (kept?.found ?? [])
+  branchPlans.set(branch, { tip, found })
+  return found
+}
+
+/** One piece's plan from its files' texts. */
+const foundBeside = (read: Map<string, string>, folder: string): Found[] => {
+  const files = [...read].map(([path, text]) => ({ name: path.slice(folder.length + 1), text }))
+  return foundIn([{ folder, files: files.map(({ name }) => ({ name, mtimeMs: 0 })), heads: Object.fromEntries(files.map(({ name, text }) => [name, text])) }], read)
+}
+
+/** The plans of the worktree at `at` that `branch` may count for: the one of its name, and those the main checkout does not hold or says are built there. */
+async function plansInTree($: any, at: string, branch: string, main: ReadonlyMap<string, Found>): Promise<Found[]> {
+  const own = branch.slice('dforge/'.length)
+  const isWanted = (name: string) => name === own || !main.has(name) || main.get(name)!.plan.branch === branch
+  const entriesIn = (folder: string): Promise<any[]> => $.fs.list(`${at}/${folder}`).catch(() => [])
+  const [work, plans] = await Promise.all([entriesIn(WORK_FOLDER), entriesIn(PLANS_FOLDER)])
+  const inside = (folder: string, entries: any[]) => entries.filter(one => one.kind === 'dir' && isWanted(one.name)).map(one => `${folder}/${one.name}`)
+  const listings = await Promise.all([...inside(WORK_FOLDER, work), ...inside(PLANS_FOLDER, plans)].map(folder => listFolder($, at, folder).catch(() => null)))
+  const older = filesOf(PLANS_FOLDER, plans.filter(one => isWanted(one.name.replace(/(?:\.deferred|\.verify|(?:\.questions)?\.handoff)?\.md$/, ''))))
+  return (await plansIn($, at, [...listings.filter(one => one !== null), older])).found
+}
+
+/** Every plan here once, the dforge/… branches that have not landed, and the old list: from the main checkout, its worktrees and git. With `isForced` nothing is taken as last read. */
+async function readItems($: any, isForced: boolean): Promise<{ mainRoot: string; plans: Found[]; places: Place<Found>[]; old: Item[] }> {
+  const here = await currentRoot($)
+  const mainRoot = await mainOf($, here)
+  const isMain = folderKey(mainRoot) === folderKey(here)
+  const main = isMain && !isForced && foundHere?.root === here ? foundHere.found : (await plansIn($, mainRoot, (await listPieces($, mainRoot, true)).listings)).found
+  const oldFile = `${mainRoot}/${OLD_LIST}`
+  const old = await $.fs.stat(oldFile).then((one: any) => textOf($, oldFile, one.mtimeMs)).then(parseItems).catch(() => [])
+  const { base, branches } = await unlandedAt($, mainRoot, main, isForced)
+  const byPiece = new Map(main.map(one => [pieceName(one.path), one]))
+  const places = await Promise.all(
+    branches.map(async (one): Promise<Place<Found>> => {
+      const { branch, folder } = one
+      const isThere = folder !== null && folderKey(folder) === folderKey(mainRoot)
+      const found = isThere ? [] : folder === null ? await plansOnBranch($, mainRoot, base, one) : await plansInTree($, folder, branch, byPiece)
+      return { branch, folder, found }
+    }),
+  )
+  return { mainRoot, plans: plansOnce(main, places), places, old }
+}
+
+/** What the Deferred list holds, read each `everyMs` at most; from a worktree, where all of the main checkout's folders are listed, less often. */
+async function readDeferred($: any, everyMs = 0, isForced = false): Promise<Group[]> {
+  const now = await $.clock.now()
+  const here = await currentRoot($)
+  const isLinked = (await commonOf($, here)) !== `${here}/.git`
+  if (!isForced && now - deferredReadAt < Math.max(everyMs, isLinked ? LIST_MS : 0)) return read($, deferredAtom)
+  deferredReadAt = now
+  const { plans, places, old } = await readItems($, isForced)
+  const groups = deferredGroups(plans, places, old)
+  if (root === here && !same(await read($, deferredAtom), groups)) await update($, deferredAtom, () => groups)
+  return groups
+}
+
+const openPicks = (groups: readonly Group[], picks: readonly string[]): string[] => picks.filter(one => pickedGroups(groups, [one]).length > 0)
+
+/** Opens the Deferred list in the plan's place, its card unfolded, what it holds read anew; the first item takes the keys (UX-1, UX-2). */
+async function openDeferred($: any): Promise<void> {
+  if ((await read($, optionsAtom)).collapsed.includes('plans')) await toggleCollapsed($, 'plans')
+  await update($, pickingAtom, () => ({ page: 0, picks: [], said: null }))
+  const [first] = await readDeferred($, 0, true).catch(() => read($, deferredAtom))
+  await focus($, first === undefined ? BUTTONS['Close list']!.key : `${BUTTONS.Pick!.key}-${pickKey(first.piece, first.items[0]!.n)}`)
+}
+
+/** `f`, Deferred and Close list: the list, or the plan again (UX-1). */
+async function turnDeferred($: any): Promise<void> {
+  const isFolded = (await read($, optionsAtom)).collapsed.includes('plans')
+  if (isFolded || (await read($, pickingAtom)) === null) return openDeferred($)
+  await update($, pickingAtom, () => null)
+  await focus($, BUTTONS.Deferred!.key)
+}
+
+/** `/dforge:cockpit deferred`. */
+async function askDeferred($: any): Promise<string> {
+  if ((await read($, optionsAtom)).hidden.includes('plans')) return 'The Deferred list stands in the Plans card: show that card in the settings.'
+  await showView($, 'cards')
+  const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+  await openDeferred($)
+  return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
+}
+
+const NOT_ALONE = 'Items of a kept branch are planned by themselves.'
+/** A press on a button of the list, or on the one that opens it. */
+async function pressDeferred($: any, label: string, at?: string): Promise<void> {
+  if (label === 'Deferred' || label === 'Close list') return turnDeferred($)
+  const groups = await read($, deferredAtom)
+  if (label === 'More') return void (await update($, pickingAtom, now => (now === null ? null : { ...now, page: (now.page + 1) % deferredPages(groups), said: null })))
+  if (label === 'Pick') {
+    return void (await update($, pickingAtom, now => {
+      if (now === null) return null
+      const { picks, hasLetGo } = pickOne(groups, openPicks(groups, now.picks), at!)
+      return { ...now, picks, said: hasLetGo ? NOT_ALONE : null }
+    }))
+  }
+  const said = await planPicked($).catch(() => `Not planned: ${STORE_BUSY}`)
+  await update($, pickingAtom, now => (now === null || said === null ? null : { ...now, said }))
+}
+
+/** Plan them: one prompt that plans the picked items, a kept branch's where that branch stands; why it was not sent, null once it was. */
+async function planPicked($: any): Promise<string | null> {
+  const groups = pickedGroups(await readDeferred($, 0, true), (await read($, pickingAtom))?.picks ?? [])
+  if (groups.length === 0) return 'Pick an item first.'
+  const why = await sendPlan($, groups)
+  return why === null ? null : `Not planned: ${why}`
+}
+
+/** The main checkout of the one at `here`: only a linked worktree asks the engine for it. */
+const mainOf = async ($: any, here: string): Promise<string> => ((await commonOf($, here)) === `${here}/.git` ? here : mainAt($, here))
+
+/** The prompt for these items, sent from where they are planned: the main checkout, or where a kept branch is out, else the main checkout again, which its session switches. Why not, null once it went. */
+async function sendPlan($: any, groups: readonly Group[]): Promise<string | null> {
+  const open = groups.find(one => !one.isBuilt)
+  if (open !== undefined) return `"${titleOf(open.title)}" is not finished. Tell its session what you decide, and it goes on.`
+  const here = await currentRoot($)
+  const mainRoot = await mainOf($, here)
+  const { branch, folder } = groups[0]!
+  const at = folder ?? mainRoot
+  const [isHere, isInMain] = [here, mainRoot].map(one => folderKey(one) === folderKey(at))
+  const why = (await leaveRefusal($, here)) ?? (await runRefusal($, at))
+  if (why !== null) return why
+  const building = branch === null ? null : await buildAt($, at)
+  if (building !== null) return `${isHere ? 'this checkout' : isInMain ? 'the main checkout' : 'its worktree'} has a build in hand: "${building}".`
+  if (!isHere) {
+    const left = folderKey(here) === folderKey(mainRoot) ? null : await leaveWorktree($, mainRoot)
+    const stays = left ?? (isInMain ? null : await enterWorktree($, at))
+    if (stays !== null) return stays
+    void readRepo($, true).catch(() => undefined)
+  }
+  const isAway = branch !== null && (await readBranch($, at)) !== branch
+  const uncleared = await clearPastLine($)
+  if (uncleared !== null) return uncleared
+  await sendOrKeep($, planItemsPrompt(groups, isAway), () => false)
+  return null
 }
 
 // ---- Remove: a landed worktree goes, with what the owner saw go with it (plan 2026-12-21-2012-worktrees, D7, D8) ----
@@ -5713,6 +5979,8 @@ async function openList($: any): Promise<string> {
 }
 
 async function showList($: any, isOpen: boolean): Promise<void> {
+  // One list stands in the plan's place at a time.
+  await update($, pickingAtom, () => null)
   await update($, pageAtom, () => 0)
   await update($, listAtom, () => isOpen)
 }
@@ -5785,7 +6053,8 @@ async function pressHandoff($: any, label: string, due: Resumed | undefined): Pr
 async function turnList($: any): Promise<void> {
   const isFolded = (await read($, optionsAtom)).collapsed.includes('plans')
   const { isList } = await shelfNow($)
-  await showList($, isFolded || !isList)
+  const isUnder = (await read($, pickingAtom)) !== null
+  await showList($, isFolded || isUnder || !isList)
   if (isFolded) await toggleCollapsed($, 'plans')
 }
 
@@ -5795,7 +6064,7 @@ async function hiddenHandoff($: any, hotkey: string): Promise<{ label: string; d
   if (view !== 'cards' || options.hidden.includes('plans') || snapshot === null) return undefined
   const isFolded = options.collapsed.includes('plans')
   const { isList, others, resumes } = await shelfNow($)
-  if (hotkey === 'l') return snapshot.notes.length > 0 && (isFolded || isList || others === 0) ? { label: 'Handoffs' } : undefined
+  if (hotkey === 'l') return snapshot.notes.length > 0 && (isFolded || isList || others === 0 || (await read($, pickingAtom)) !== null) ? { label: 'Handoffs' } : undefined
   const due = isFolded ? resumes.get('') : undefined
   return due === undefined ? undefined : { label: 'Resume', due }
 }
@@ -6373,6 +6642,7 @@ export const register: Register = on => {
     if (args === 'run') return { text: await askRun($) }
     if (args === 'stop') return { text: await stopRun($) }
     if (args === 'resume') return { text: await askResume($).catch(() => `Not resumed: ${STORE_BUSY}`) }
+    if (args === 'deferred') return { text: await askDeferred($) }
     const written = runPlanOf(args)
     // A plan a worktree of this main checkout builds, and no session there: its background session starts (D1).
     const inBackground = typeof written === 'string' ? await backgroundRun($, written).catch(() => null) : null
@@ -6380,7 +6650,7 @@ export const register: Register = on => {
     const planned = typeof written === 'string' ? await planHere($, written) : null
     if (planned !== null && planned.folder !== null) return { text: `Auto run not started: ${elsewhereWords(written!, planned.folder)}` }
     if (planned !== null) return { text: await runPlanned($, planned.plan).catch(() => `Auto run not started: ${STORE_BUSY}`) }
-    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff]' }
+    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]' }
 
     if (await isPlaced($)) {
       await $.ui.close({ id: PANE })
@@ -6396,16 +6666,19 @@ export const register: Register = on => {
   on('ui.key', { component: 'Pane', requestId: PANE }, ($, e, next) => (stir(), next(e)))
   on('ui.press', { plugin: 'dforge' }, ($, e, next) => (stir(), next(e)))
 
-  // Escape steps back: out of the Reset question, the settings, the auto run's question.
+  // Escape steps back: out of the Reset question, the settings, the auto run's question, the Deferred list.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
     const view = await read($, viewAtom)
     const back = escapeStep(view)
-    if (view === 'cards' || back === null) return next(e)
-    await showView($, back)
+    // The Deferred list gives the plan its place again.
+    const isList = view === 'cards' && (await read($, pickingAtom)) !== null
+    if (isList) await update($, pickingAtom, () => null)
+    else if (view === 'cards' || back === null) return next(e)
+    else await showView($, back)
     // Escape hands the keys back to the prompt even when taken: an open asked
     // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
-    await focus($, ESCAPE_FOCUS[view])
+    await focus($, view === 'cards' ? BUTTONS.Deferred!.key : ESCAPE_FOCUS[view])
     return {}
   })
 
@@ -6432,6 +6705,14 @@ export const register: Register = on => {
     const press = await hiddenHandoff($, e.key)
     if (press === undefined) return next(e)
     later($, () => pressHandoff($, press.label, press.due))
+    return {}
+  })
+
+  // The Deferred list's, held where no button has it, as the run's are above.
+  on('ui.key', { component: 'Pane', requestId: PANE, key: 'f' }, async ($, e, next) => {
+    const [view, { hidden, collapsed }, picking, groups, { isList }] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, pickingAtom), read($, deferredAtom), shelfNow($)])
+    if (!deferredKey({ view, hidden, collapsed, isOpen: picking !== null, isList, items: groups.length })) return next(e)
+    later($, () => turnDeferred($))
     return {}
   })
 
@@ -6469,7 +6750,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, landings] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, landings, groups, picking] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -6497,6 +6778,8 @@ export const register: Register = on => {
       read($, leaveAtom),
       read($, removalsAtom),
       read($, landingsAtom),
+      read($, deferredAtom),
+      read($, pickingAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -6509,7 +6792,11 @@ export const register: Register = on => {
 
     const canResume = isTerminal && e.surface === 'terminal'
     const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume })
-    const { isList, noteEnd, others, next } = shelf
+    const { noteEnd, others, next } = shelf
+    const isList = shelf.isList || picking !== null
+    const deferred = deferredCount(groups, shown === null ? null : pieceName(shown.path))
+    const itemsOf = (piece: string) => groups.find(one => one.piece === piece)?.items.length ?? 0
+    const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece) }))
     // From the list the arrows lead to the plans.
     const hasArrows = count > (isList ? 0 : 1)
     const turnTo = (by: 1 | -1) => (isList ? showList($, false) : stepPlan($, by))
@@ -6529,10 +6816,12 @@ export const register: Register = on => {
       plans:
         snapshot === null
           ? null
-          : isList
+          : picking !== null
+            ? deferredCard({ groups, page: picking.page, picks: openPicks(groups, picking.picks), said: groups.length === 0 ? null : picking.said }, width)
+          : shelf.isList
             ? handoffsCard({ notes: snapshot.notes, page, usedPlan: shelf.usedPlan, canResume, now: minute }, width)
             : shown === null
-              ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings }, width)
+              ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings: landed, deferred }, width)
               : plansCard(
                 {
                   plan: shown.error === null ? shown.plan : null,
@@ -6552,7 +6841,8 @@ export const register: Register = on => {
                   worktree: worktree?.path === shown.path ? worktreeShown(worktree.view, minute) : null,
                   land: worktree?.path === shown.path ? (worktree.land ?? null) : null,
                   landing: worktree?.path === shown.path ? (worktree.landing ?? null) : null,
-                  landings,
+                  landings: landed,
+                  deferred,
                   noteEnd,
                   others,
                   next,
@@ -6594,7 +6884,7 @@ export const register: Register = on => {
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressLeave($) : label in LANDINGS_OF ? pressLand($, label, at) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressRemove($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressLeave($) : label in LANDINGS_OF ? pressLand($, label, at) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressRemove($, label, at) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })
