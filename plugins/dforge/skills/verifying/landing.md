@@ -60,7 +60,8 @@ last: the cockpit looks at everything again and sends the prompt once more.
 ## 3. Land it
 
 **Another plan on this branch**, by its `**Branch:**` line, with no `**Landed:**` or
-`**Closed:**` line: look for one first. With a report, such as the one whose items
+`**Closed:**` line: look for one first, beside this plan where it was built, since a
+worktree's report is not in the main checkout yet. With a report, such as the one whose items
 this plan takes, it lands too, and gets the same `**Landed:**` or `**Pull request:**`
 line in the same step. Approved and with no report it still needs the branch: land
 nothing, and end: `Not landed: "<title>" on this branch is not built`.
