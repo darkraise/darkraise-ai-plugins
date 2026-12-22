@@ -38,7 +38,7 @@ and time and a short name, such as `2026-05-02-0930-export`:
 | `plan.md` | The plan, and the state of its build. |
 | `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
 | `verify.md` | The report. |
-| `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you). |
+| `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you), and what you put off yourself. |
 | `mockups/`, `evidence/` | The approved screens; what reviewers found, the output of long checks, drive scripts and screenshots. |
 
 A plan from before this layout stays in `docs/dforge/plans` with its files beside

@@ -13,7 +13,7 @@ When that fails on a taken name add `-2`: two sessions never share a folder. Its
 files, each only when it is needed:
 
 - `design.md` (dforge:brainstorming), `plan.md` (dforge:planning), `mockups/`
-  (dforge:ui), `handoff.md` (dforge:handoff), `deferred.md` (an auto run,
+  (dforge:ui), `handoff.md` (dforge:handoff), `deferred.md` (what is left open,
   dforge:handoff's deferred.md), `verify.md` (dforge:verifying);
 - `evidence/`: the findings of panel and review as they come, the gates' output,
   drive scripts, screenshots.
