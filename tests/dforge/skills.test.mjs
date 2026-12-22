@@ -408,7 +408,9 @@ test('D16: the worktree is made in order: the checkout, the line and the copy, t
 
 test('D16: the worktree is closed from the main checkout, and nothing in it goes without the owner\'s word', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
-  assert.match(closing, /a merge, a pull request, or leaving the branch/);
+  assert.match(closing, /The owner picks how/);
+  // A design.md that was talked on here while its plan was built there: before anything is moved, deleted or copied over it.
+  assert.match(closing, / 3\. First keep a file beside the plan that changed here meanwhile as `<name>\.main\.md`, and name it\. Move its copies/);
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
