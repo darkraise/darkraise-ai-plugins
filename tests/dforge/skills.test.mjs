@@ -235,8 +235,7 @@ test('D10: gates follow the changed files, and one that CI runs is not run here'
   assert.match(template, /On CI: /);
   assert.match(template, /failures known before the work, by name/);
   const verifying = flatText('skills/verifying/SKILL.md');
-  assert.match(verifying, /is not run here as well/);
-  assert.match(verifying, /`on CI` until its run is read/);
+  assert.match(verifying, /A gate CI runs on the push is not run here, nor a suite that cannot pass on this machine at all: its row says `on CI` until its run is read/);
   assert.match(flatText('skills/verifying/report-template.md'), /pass, known failures only \/ fail [^|]*\/ on CI/);
 });
 
@@ -247,12 +246,12 @@ test('D11: the long gates run beside the review, a timed one alone and last, and
   assert.match(verifying, /only the gates those fixes can reach/);
 });
 
-test('D12: known failures are listed by name, others run once at the base, and a suite this machine cannot pass is CI\'s', () => {
+test('D12: known failures are listed by name, others run once at the base, in a folder of its own', () => {
   const verifying = flatText('skills/verifying/SKILL.md');
   assert.match(verifying, /by name, in the project's rules or the plan's Gates/);
   assert.match(verifying, /`pass, known failures only`/);
-  assert.match(verifying, /not on that list once at the base/);
-  assert.match(verifying, /cannot pass on this machine at all is not a local gate/);
+  // Drive over of 2026-12-20: a Verify stashed the checkout for this look, and the reviewer's diff with it; the owner's changes would have gone the same way.
+  assert.match(verifying, /not on that list once at the base, in a `git worktree add --detach` removed after, never by stash or checkout/);
 });
 
 // ---- Closing, one note, reconciling ----

@@ -36,13 +36,12 @@ each, by its name there.
 - A fix waits until the gates that read its files have ended. Then run again only
   the gates those fixes can reach.
 - A gate that measures time runs alone, last.
-- A gate CI runs on the push is not run here as well: its row says `on CI`
-  until its run is read. A suite that cannot pass on this machine at all is not
-  a local gate either: CI is its run.
+- A gate CI runs on the push is not run here, nor a suite that cannot pass on this
+  machine at all: its row says `on CI` until its run is read.
 - Failures known before the work are listed by name, in the project's rules or
-  the plan's Gates. A gate with no others is `pass, known failures only`. Run
-  any failure not on that list once at the base: fix what the work broke, report
-  the rest.
+  the plan's Gates. A gate with no others is `pass, known failures only`. Run any
+  failure not on that list once at the base, in a `git worktree add --detach`
+  removed after, never by stash or checkout: fix what the work broke, report the rest.
 
 ## 3. UI
 
