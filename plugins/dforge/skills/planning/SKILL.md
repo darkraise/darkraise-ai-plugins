@@ -15,8 +15,9 @@ Code's note on a `plan-for-review.md` is for other plans: none of it holds.
 Read [contract.md](../using-dforge/contract.md): where to look, the asks' form, what
 a `design.md` settles. If the work has one, look for a `plan.md` in the same folder of
 the other worktrees (`git worktree list`). One there: say where and stop. A design
-with a `## Roadmap` is planned one part at a time, as [parts.md](parts.md) says.
-Deferred items take [deferred.md](../handoff/deferred.md), "Planning the items".
+with a `## Roadmap` is read by the panel once, then planned one part at a time, as
+[parts.md](parts.md) says. Deferred items take [deferred.md](../handoff/deferred.md),
+"Planning the items".
 
 Read the code and docs the work touches. When the work is on a game, read
 dforge:game-development-studio before the acceptance lines.
