@@ -254,6 +254,25 @@ test('D12: known failures are listed by name, others run once at the base, in a 
   assert.match(verifying, /not on that list once at the base, in a `git worktree add --detach` removed after, never by stash or checkout/);
 });
 
+// ---- Judging (plan 2026-12-22-2345-the-words, phase 1) ----
+
+test('the review reads the change alone, right in every shell, and looks for what no gate shows', () => {
+  const review = flatText('skills/verifying/SKILL.md').split('## 1. Review')[1].split('## 2.')[0];
+  // `>` breaks each letter outside ASCII in Windows PowerShell 5.1, with exit 0; a tracked plan and its mockups are no changed lines.
+  assert.ok(review.includes("`git diff --output=<file> <base>..HEAD -- ':!docs/dforge'`"), review);
+  const reviewer = flatText('skills/verifying/reviewer.md');
+  // The gates run on the disk that has the file, and a loosened test is green.
+  assert.match(reviewer, /`git status --short`: a file the work needs that is not committed is a finding/);
+  assert.match(reviewer, /an old test that the diff loosens, skips, deletes or gives a longer limit/);
+  assert.match(reviewer, /End with a line for each asked item/);
+});
+
+test('the judge of a review has an order of its own, and the skill names it', () => {
+  // Two of three kept orders were made up on the spot: one had the reviewer judge itself.
+  assert.match(read('skills/verifying/reviewer.md'), /^## The judge$/m);
+  assert.match(flatText('skills/verifying/SKILL.md'), /rules on the findings, by "The judge" there/);
+});
+
 // ---- Closing, one note, reconciling ----
 
 test('D1: a plan is closed by its Closed line or by a clean report, and the owner closes it', () => {
@@ -707,7 +726,9 @@ test('a choice taken for the owner is logged, reviewed and reported with what it
   assert.match(flatText('skills/verifying/SKILL.md'), /Choices made for the owner/);
   const reviewer = flatText('skills/verifying/reviewer.md');
   assert.match(reviewer, /`Owner choice` line is not a finding/);
-  assert.match(reviewer, /no line logs is a finding/);
+  // A builder's own reason excuses nothing: only the owner's word or a logged choice does, and that one is looked at for what it breaks.
+  assert.match(reviewer, /what it breaks is one/);
+  assert.match(reviewer, /Any other departure is one, whatever reason the Log gives/);
 });
 
 test('the cockpit reads what the skills write: a built phase is marked (done), the report is verify.md in the folder', () => {
