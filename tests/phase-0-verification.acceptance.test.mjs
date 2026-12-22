@@ -36,7 +36,7 @@ const stepsOf = name => jobBlock(name).split(/\n {6}- /).slice(1).map(step => `-
 // --- ci-scope ---
 // The Windows shard counts: 16 and 17 when these statements were written,
 // 9 and 8 since each shard runs two suites at a time, and 3 and 8 since
-// dforge 6 left the main suite six jobs.
+// dforge 6 left the main suite a few long jobs.
 const MAIN_SHARDS = 3;
 const DAGENTS_SHARDS = 8;
 const SHARDS_MAIN = JSON.stringify(Array.from({ length: MAIN_SHARDS }, (_, i) => i + 1));
@@ -159,6 +159,8 @@ test(`A15: ci-scope plan gives full for a schedule and for a scope=full dispatch
     assert.equal(result.outputs.windows, SHARDS_MAIN, name);
     assert.equal(result.notices.length, 1, `${name}: one ::notice:: saying why`);
   }
+  // With a larger count there, the last shard's suites would run nowhere.
+  assert.equal(/ --shard \$\{\{ matrix\.shard \}\}\/(\d+) /.exec(jobBlock('windows'))?.[1], String(MAIN_SHARDS), 'the job splits the suites into the shards the plan lists');
 });
 
 test(`A15: ci-scope plan gives all ${DAGENTS_SHARDS} dagents Windows shards for a schedule and for a scope=full dispatch`, { skip: 'deferred: register row 11 (docs/dforge/registers/2026-11-19-phase-0-verification.md)' }, t => {
