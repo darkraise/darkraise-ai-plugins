@@ -28,7 +28,8 @@ game-dev provider leonardo image-generate --request request.json --approve-spend
   `generate_asset_reference`, `generate_reference_variations`,
   `create_game_prop`, `generate_sound_effect`.
 - `N` is the ceiling the owner named for this call, in US cents. A word for one
-  call covers neither the next nor a retry.
+  call covers neither the next nor a retry. An approved line has the whole command,
+  `N` with it, and says what the request file asks for.
 - Without the two spend flags the command stops before the provider, but it
   still records a job. To show a prompt first, use `tool call
   preview_asset_prompt` with `{"spec": {"name": "…", "description": "…"}}`,

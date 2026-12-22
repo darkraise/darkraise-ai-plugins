@@ -199,8 +199,10 @@ Blender is needed to normalize a model, and a game needs a small adapter of its
 own before it can be captured; there is no ready one for Unity or Godot.
 
 A session asks for your word before anything that bills, before it states or
-waives a licence nobody gave, and where the judgement is a person's. Only the
-skills' words hold it to that: the CLI's own gates are flags that the session
+waives a licence nobody gave, and where the judgement is a person's; in an auto run
+only what you [approved with the plan](#what-a-run-leaves-to-you) runs, a paid call
+with its ceiling. A judgement never is approved that way: it waits for you on the
+list. Only the skills' words hold it to that: the CLI's own gates are flags that the session
 types itself. Before you give the CLI a Tripo or Leonardo credential, deny the
 paid commands in Claude Code's permission rules as well.
 `Bash(game-dev provider *)` alone is not enough: `tool call`, `job resume` and

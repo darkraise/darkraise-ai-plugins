@@ -37,7 +37,9 @@ Commands: [references/commands.md](references/commands.md).
      dry run first and say in a line what will be written or started. It is no
      permission to install an adapter, change engine settings, import through
      the editor or run the game.
-  3. **The owner's own word for that one call**, and an auto run stops for it:
+  3. **The owner's own word for that one call**, given here or by an approved line
+     of the plan's `## Approvals` that has that call whole. An auto run defers what
+     has neither ([deferred.md](../handoff/deferred.md)):
      - waiving the gate with `--allow-unknown-license` or `--allow-invalid`;
      - a licence (`--license`, or a package built again with one) that neither
        the owner nor the source of the asset gives;
@@ -55,8 +57,8 @@ Commands: [references/commands.md](references/commands.md).
 3. Dry-run `vendor admit` with the project and the place. Show where it would
    go and every blocker.
 4. An unknown licence or a failed validation is a blocker. Without a licence, ask
-   the owner for the licence and stop; do not guess one, and do not offer the
-   waiver as the easy way. A failed validation goes back to
+   the owner for the licence and stop, or in an auto run defer it as `only yours`;
+   do not guess one, and do not offer the waiver as the easy way. A failed validation goes back to
    dforge:game-asset-production.
 5. With no blocker and a task that calls for it, admit. Then verify the copy in
    the project and keep the lock, `.game-dev/vendor-lock.json`, with the

@@ -5,8 +5,7 @@ description: Use when work on a game (Unity, Godot, Unreal, a custom engine) tou
 
 # Game development studio
 
-`game-dev` is a local CLI whose packages and sealed runs can be checked again
-later. Four skills use it:
+`game-dev` is a local CLI whose packages and sealed runs can be checked later. Four skills use it:
 
 | The work | Skill |
 |---|---|
@@ -15,7 +14,7 @@ later. Four skills use it:
 | A picture that is wrong or has changed | dforge:game-visual-debugging |
 | Frame time or another measured speed | dforge:game-performance-optimization |
 
-Work that crosses from one to another, baselines with a history, and the upkeep
+Work that crosses between them, baselines with a history, and the upkeep
 of the workspace: [references/routes.md](references/routes.md).
 
 ## Rules that hold everywhere
@@ -49,7 +48,9 @@ of the workspace: [references/routes.md](references/routes.md).
      anywhere else (exports, a support report). Run the plan or dry run first
      and say in a line what will be written or started. Never as a side step
      nobody asked for.
-  3. **The owner's own word for that one call**, and an auto run stops for it:
+  3. **The owner's own word for that one call**, given here or by an approved line
+     of the plan's `## Approvals` that has that call whole. An auto run defers what
+     has neither ([deferred.md](../handoff/deferred.md)):
      - what bills, by every route: `provider`, a `tool call` whose description
        begins SPENDS, `job resume`, a paid recipe step. The word names the
        spend ceiling;
@@ -58,7 +59,8 @@ of the workspace: [references/routes.md](references/routes.md).
        `--allow-invalid`;
      - a person's judgement: `workflow review`, `decide_asset_review`,
        `approve_family_sample`, `decide_visual_regression`. You render and
-       describe; they decide, under their name;
+       describe; they decide, under their name. No line approves that: an auto
+       run defers it as `your check`;
      - the workspace's records: retention, purge, lock recovery, quarantine,
        `job cancel`, `reconcile_production_step`;
      - the user's settings: `tool configure`, `tool clear`, `skill install`.
@@ -72,13 +74,15 @@ of the workspace: [references/routes.md](references/routes.md).
 - Write the acceptance lines as something the CLI can show: a verified
   package, a comparison of two sealed runs, a metric with its statistic, unit
   and target. Whether it looks or plays well is a demo for the owner.
-- A game without an adapter cannot be captured. Its adapter is then the first
-  phase, and a baseline run the second, before anything changes.
-- Name the workspace in the plan, and each step that will need a level 3 word.
-  Approving the plan is not that word: an auto run stops at the step. A fact, such
-  as the licence of an asset, the owner can give with the approval.
+- A game without an adapter cannot be captured: its adapter is the first phase, a
+  baseline run the second, before anything changes.
+- Name the workspace in the plan, and each step that needs a level 3 word as a line
+  of its `## Approvals`: the whole command, a paid one with its ceiling. One with
+  arguments only the build knows (a fingerprint) cannot have a line: plan it last,
+  for an auto run defers it. A fact, such as an asset's licence, the owner can give
+  with the approval.
 
 ## What is proved
 
-Report what the receipt proves and no more. A static inspection is not Blender,
-a GPU, speed or a person's look; a decoded picture is no judgement of it.
+Report what the receipt proves, no more. An inspection is not Blender,
+a GPU, speed or a person's look; a decoded picture is no judgement.
