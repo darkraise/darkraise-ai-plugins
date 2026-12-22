@@ -1,7 +1,7 @@
 # One design, several plans
 
-A design whose asks take more than one plan has a roadmap, and each of its parts
-is a plan of its own, in a folder of its own
+A design whose asks take more than one plan has a roadmap, and each of its parts is
+a plan of its own, in a folder of its own
 ([work-folder.md](../using-dforge/work-folder.md)).
 
 ## When a part is its own plan
@@ -40,15 +40,16 @@ checkout.
 Whether a part is stacked is decided when its branch is made, never at planning.
 work-folder.md's "Its branch" and worktree.md's "Make it" step 1 make it from its
 parent's `dforge/…` branch when the parent has a report and no `**Landed:**` line,
-and write `**Stacked on:** dforge/<piece>; lands after it, into the default branch; its Verify takes dforge:planning's parts.md first`
-under `**Approved:**` then; from the default branch, with no such line, when the
-parent has landed.
+and write `**Stacked on:** dforge/<piece>; lands after it, into the default branch;
+its Verify takes dforge:planning's parts.md first` under `**Approved:**` then; from
+the default branch, with no such line, when the parent has landed.
 
 While its parent has not landed, a stacked part merges the parent's branch, never
 the default branch. Once the parent has landed, the part's first step, before any
 merge of the default branch and before Verify, drops the parent's commits:
 `git -C <worktree> rebase --onto <default> <the commit the parent's **Landed:**
-line names after "from">`. Never after a merge of the default branch. A session in
+line names after "from">`. Then write its `**From:**` line anew: the default branch
+and its commit. Never after a merge of the default branch. A session in
 a worktree too: whether the parent has landed is read in the main checkout's copy of
 its plan (the first line of `git worktree list`): a worktree's copy has no
 `**Landed:**` line.

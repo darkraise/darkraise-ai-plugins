@@ -4,6 +4,7 @@
 **Panel:** -
 **Approved:** -
 **Closed:** -
+**Lands by:** -
 
 ## What reading the code found
 
@@ -20,14 +21,27 @@
 
 ## Decisions for the owner
 
-1. <question> — recommended: <answer>, because <reason>.
+1. How does the branch land after the report? — recommended: <answer>, because <reason>.
+   - `merge`: merged into the default branch on this machine, then deleted with `git branch -d`, which refuses when anything is unmerged; nothing is pushed. Not offered when a gate runs on CI
+   - `pull request`: pushed, and a pull request opened that you merge; recommended when a gate runs on CI. Not offered without a remote
+   - `keep`: nothing is merged or pushed
+2. <question> — recommended: <answer>, because <reason>.
+
+<the first is asked of every plan in Git. After an auto run the cockpit lands the branch by it, with no further word, once every ask is done and every gate passed>
+
+## Approvals
+
+<every step of the build or of Verify that deletes, overwrites for good, pays or sends something out, one a line, in one of the two forms below; "None." when there is none. The owner's answer ends the line, ` — approved` or ` — rejected`; nobody else writes it. A step without its line does not run in an auto run. Once unless the line says how often: `twice`, `3 times`, `as often as needed`>
+
+1. `<the exact command, as it will run>`: <what it touches>; at most <files, rows or money it may cost or delete>
+2. the tool `<its name>` with `<words its input holds>`, 3 times: <what it touches>; at most <money>
 
 ## Phases
 
-<the build ends a phase's heading with `(building from …)`, the head commit, when its work starts, and with `(done)` instead in the commit that finishes it. The KB are the size of the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens>
+<the build ends a phase's heading with `(building from …)`, the head commit, when its work starts, and with `(done)` instead in the commit that finishes it. The KB are the size of the files, or the parts of them, that the phase reads and changes: 1 KB costs a session about 2k tokens. What a phase needs is `Needs: phases 1, 3` or `Needs: none`: when a run leaves a step out, only the phases that need it wait; one that says nothing needs all before it>
 
 ### Phase 1: <name>
-Delivers: asked <n>, … · Changes: <files or areas> · about <n> KB to read
+Delivers: asked <n>, … · Needs: <phases, or none> · Changes: <files or areas> · about <n> KB to read
 - <step>
 - Check: `<the short command or screenshot that ends the phase>`
 - Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written
@@ -54,6 +68,8 @@ Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends w
 - A2 UI (asked 2): <flow and screen state, as in the mockup> — driven in the app
 
 ## Gates
+
+<the report has a row for each by this name: without one the branch does not land>
 
 - <name>: `<command>` — budget <seconds> s
 - On CI: <what the push runs, which is not run here as well>
