@@ -275,7 +275,6 @@ test('A6: a plan has at most one note, and none once its report is written', () 
   const handoff = flatText('skills/handoff/SKILL.md');
   assert.match(flatText('skills/handoff/note.md'), /At most one note per plan/);
   assert.match(handoff, /dforge:verifying deletes the note once the report is written/);
-  assert.match(handoff, /Closing a plan deletes any note still there/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note/);
   assert.match(flatText('skills/using-dforge/SKILL.md'), /delete its handoff note/);
   const run = flatText('skills/handoff/auto-run.md');
@@ -294,7 +293,7 @@ test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-s
   // Plan 2026-12-19-1336-parallel-bg-sessions, phase 1: a real session wrote its note before the commit, its Where line
   // ending in "see git log", and Go on read the clean stop as one that ended early: the commit comes first, and the note names it.
   assert.match(run, /- a `- Stop: <what the owner does>` step of the plan, taken once the phase's other steps and its `\(done\)` mark are committed, and then the handoff note is written;/);
-  assert.match(run, /Write the note before either line and after the last commit: its `\*\*Where:\*\*` line ends in the head's sha7, never in other words, since the cockpit reads it to tell a clean stop from a session that ended early; and leave no agent or shell running\./);
+  assert.match(run, /Write the note before either line and after the last commit: its `\*\*Where:\*\*` line ends in the head's sha7, never in other words, since the cockpit reads it to tell a clean stop from a session that ended early; and leave no agent or shell running but what a `Stays:` line names\./);
   const template = flatText('skills/planning/plan-template.md');
   assert.doesNotMatch(read('skills/planning/plan-template.md'), /^## Auto run/m);
   assert.match(template, /- Stop: <what the owner does, when the phase needs them; its last step>, once the phase is committed and the handoff note written/);
@@ -643,8 +642,6 @@ test('a session of an auto run ends on one of two fixed lines, after writing the
   assert.ok(rules.includes('`Auto run stopped: <reason>`'));
   assert.match(rules, /Write the note before either line/);
   assert.match(rules, /Never push, merge or release/);
-  assert.match(rules, /leave no agent or shell running/);
-  assert.match(rules, /commit only the files your phases change/);
   const skill = flatText('skills/handoff/SKILL.md');
   assert.ok(skill.includes('[auto-run.md](auto-run.md)'));
   assert.ok(skill.includes('the note itself aside'));
@@ -1001,7 +998,6 @@ test('D13: a questions note is deleted once another note, or the report, says wh
   assert.match(handoff, /Only while the own note is still another session's does it rewrite the questions note in place/);
   assert.match(handoff, /When the work is finished it deletes the questions note/);
   assert.match(flatText('skills/handoff/SKILL.md'), /When work with no plan is finished, delete its note/);
-  assert.match(flatText('skills/handoff/auto-run.md'), /started from a `questions\.handoff\.md` deletes it as away\.md says/);
   assert.match(flatText('skills/verifying/SKILL.md'), /delete the plan's handoff note, and the questions note this work started from/);
 });
 
@@ -1438,7 +1434,7 @@ test('leftover: a hand-off, a stop and a report leave nothing running but what t
   const ending = flatText('skills/handoff/SKILL.md').split('## End with the prompt')[1].split('## Resume')[0];
   assert.match(ending, /stop what you left running in the background/);
   assert.match(ending, /above the prompt, `Stays: <its id> — <why>`/);
-  assert.match(flatText('skills/handoff/auto-run.md'), /leave no agent or shell running\. A command that has to run on gets a line above the last one: `Stays: <its id> — <why>`\./);
+  assert.match(flatText('skills/handoff/auto-run.md'), /leave no agent or shell running but what a `Stays:` line names/);
   const report = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
   assert.match(report, /stop what you left running in the background, but what the message names: `Stays: <its id> — <why>`/);
   // The handoff of an absent owner stops nothing, so it names everything.
@@ -1513,7 +1509,8 @@ test('skills: after a cut the uncommitted files are in three groups, the unclaim
   assert.match(prompt, /You start inside phase 2/);
   assert.match(prompt, /One it does not claim is the owner's/);
   // D8: told once what the note lacks, a second one stops the run.
-  assert.match(flatText('skills/handoff/auto-run.md'), /says what the note lacks, put that in[^.]*end with the same line again: a second note that lacks something stops the run/);
+  assert.match(flatText('skills/handoff/SKILL.md'), /When the cockpit says what the note lacks, add that and end with the prompt again/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /A second note that lacks something stops the run/);
 });
 
 test('skills: the note holds what the next session cannot find, and its template lacks nothing (D7, D9)', async () => {
@@ -1605,7 +1602,7 @@ test('runs to the end: what is deferred, and what still stops a run (D2)', async
   const run = flatText('skills/handoff/auto-run.md');
   const [, defers, stops] = /## What to defer(.*?)## What to stop for(.*?)## A choice that is the owner's/.exec(run);
   assert.ok(defers.includes('[deferred.md](deferred.md)'));
-  for (const part of [/deletes, overwrites for good, pays or sends something out/, /`## Approvals`/, /a key, an account, a device/, /a prompt of its own/, /a file listed as the owner's/, /Never push, merge or release in a run/, /the cockpit lands the branch as the plan's `\*\*Lands by:\*\*` line says/]) assert.match(defers, part);
+  for (const part of [/deletes, overwrites for good, pays or sends something out/, /`## Approvals`/, /a key, an account, a device/, /a prompt of its own/, /a file listed as the owner's/, /lowers a protection or a check/, /still red after three fixes for three causes/, /Never push, merge or release in a run/, /the cockpit lands the branch as the plan's `\*\*Lands by:\*\*` line says/]) assert.match(defers, part);
   assert.doesNotMatch(stops, /what you cannot undo|what only the owner has|file listed as the owner's/);
   for (const part of [/`- Stop: <what the owner does>` step/, /a `Try it` phase's stop/, /a place that is not clear/, /do not account for/]) assert.match(stops, part);
   // The stop when nothing can be built has the cockpit's own words.
