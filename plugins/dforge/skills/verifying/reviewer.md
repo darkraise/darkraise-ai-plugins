@@ -55,3 +55,10 @@ each, read the lines it cites and try to refute it. Reply one line per finding, 
 
 Of a fix's diff say for each finding `gone` or `still there`; of an item of
 `deferred.md`, whether its kind holds.
+
+## The pictures
+
+You get the mockups, their `UX-n` lines and the screenshots of the finished screens,
+by path. Open each screenshot and the mockup of its state. A row, a word, an order, a
+colour or a state that is missing, other or in no mockup is a difference; spacing is
+none. Reply one line per screenshot: `<path>: the same`, or what differs.
