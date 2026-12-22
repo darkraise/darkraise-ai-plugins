@@ -47,8 +47,8 @@ When the work has a UI, run dforge:ui now.
 
 ## 3. The panel
 
-Dispatch one reviewer (`dforge:judge-fable`) with the plan's path and
-[panel.md](panel.md), naming its lenses:
+Dispatch one reviewer (`dforge:judge-fable`) with the plan's path, the owner's
+messages it comes from, word for word, and [panel.md](panel.md), naming its lenses:
 `requirements`, `design`, `feasibility`, `verification`, plus `risk` when the work
 touches security, data, money or a migration, and `ui` when it has a UI. Then one
 judge (`dforge:judge-opus`), as panel.md's "The judge" says. With no such agent:
@@ -69,7 +69,8 @@ fixes, with each line of the Approvals whole. Ask the questions there too, how t
 branch lands among them, and end it with the question "Do you approve the plan?" A
 plain yes takes every recommendation and approves every line but those they name:
 write it on `**Approved:**`, `**Lands by:**` and at the end of each line. A rejected
-step changes the plan before the build. Never fill in an answer they did not give.
+step changes the plan before the build. What they add or reshape the judge reads
+first. Never fill in an answer they did not give.
 
 ## 5. How to build it
 
@@ -102,7 +103,7 @@ Put the recommended one first: `Auto run` for a plan of more than one session,
 else `This session`.
 
 The cockpit carries out `Auto run` and `New session`, as its line here says. Without
-the cockpit's line, leave `Auto run` out, but in Codex: there
+the cockpit's line, leave `Auto run` out and say so, but in Codex: there
 [codex-run.md](../handoff/codex-run.md) gives its description and what follows. On
 `New session` give the owner `Build <the plan's path> (dforge:using-dforge).` On
 `This session`, and where nothing can be asked, build under dforge:using-dforge.
