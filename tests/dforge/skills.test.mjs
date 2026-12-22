@@ -1734,11 +1734,19 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   assert.match(landing, /\[worktree\.md\]\(\.\.\/planning\/worktree\.md\)/);
   assert.match(landing, /\[SKILL\.md\]\(SKILL\.md\)/);
   const three = landing.split('## 3. Land it')[1].split('## 4. ')[0];
-  assert.match(three, /`git merge --ff-only <branch>`/);
-  assert.match(three, /[Nn]ever .*without `--ff-only`/);
+  assert.match(three, /`git merge --ff-only <branch>`, never one without `--ff-only`/);
+  // Git holds the branch only against the local default one: the remote's is asked in the same call.
+  assert.match(three, /`git merge-base --is-ancestor origin\/<default> <branch> && git merge --ff-only <branch>`/);
+  assert.match(three, /When either says that `<branch>` lacks something, put back what you moved aside, go back to `<branch>` and to section 2/);
+  assert.match(three, /a file in the way ends the landing as section 1 says/);
   assert.match(two, /a call of its own/);
   // Two plans on one branch, the kept one and the small one that takes its item: the first kept its buttons for a branch that had gone.
-  assert.match(three, /\*\*Another plan on this branch\*\*, with the same `\*\*Branch:\*\*` line and no `\*\*Landed:\*\*` line/);
+  assert.match(three, /\*\*Another plan on this branch\*\*, by its `\*\*Branch:\*\*` line, with no `\*\*Landed:\*\*` or `\*\*Closed:\*\*` line/);
+  assert.match(three, /With a report/);
+  // One that is approved and not built needs the branch, and is never told as landed.
+  assert.match(three, /Approved and with no report it still needs the branch: land nothing, and end: `Not landed: "<title>" on this branch is not built`/);
+  // A press is no landing after a run, and takes the same rule from the steps themselves.
+  assert.match(flatText('skills/planning/worktree.md').split('## Close it')[1], /Another plan with a report that names this branch gets it too\./);
   assert.match(three, /the same `\*\*Landed:\*\*` or `\*\*Pull request:\*\*` line/);
   // The worktree goes on the owner's Remove; a branch in the main checkout by git's own refusing delete.
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);

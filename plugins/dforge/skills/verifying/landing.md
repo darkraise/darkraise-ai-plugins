@@ -59,20 +59,25 @@ last: the cockpit looks at everything again and sends the prompt once more.
 
 ## 3. Land it
 
+**Another plan on this branch**, by its `**Branch:**` line, with no `**Landed:**` or
+`**Closed:**` line: look for one first. With a report, such as the one whose items
+this plan takes, it lands too, and gets the same `**Landed:**` or `**Pull request:**`
+line in the same step. Approved and with no report it still needs the branch: land
+nothing, and end: `Not landed: "<title>" on this branch is not built`.
+
 Take the steps of "Close it" in [worktree.md](../planning/worktree.md), with these
 differences:
 
-- **The merge** is `git merge --ff-only <branch>`, never one without `--ff-only`: the
-  branch holds `<default>`, or section 2 is not done. Where Git refuses it, go back
-  to `<branch>` and to section 2.
+- **The merge** is `git merge --ff-only <branch>`, never one without `--ff-only`; with
+  a remote `git merge-base --is-ancestor origin/<default> <branch> && git merge
+  --ff-only <branch>`. When either says that `<branch>` lacks something, put back
+  what you moved aside, go back to `<branch>` and to section 2; a file in the way
+  ends the landing as section 1 says.
 - **`merge`, the plan in a worktree:** steps 1 to 3. Not step 4: its folder and its
   branch stay for the owner's Remove.
 - **`merge`, the plan in this checkout:** as its last paragraph says. When the merge
   does not go, `git switch` back to `<branch>`. When `git branch -d` refuses, the
   plan has landed all the same: say that the branch is still there.
-- **Another plan on this branch**, with the same `**Branch:**` line and no
-  `**Landed:**` line, such as the one whose items this plan takes, lands with it. It
-  gets the same `**Landed:**` or `**Pull request:**` line, in the same step.
 - **`pull request, before the push`:** after `git push -u origin <branch>` open it:
   `gh pr create --base <default> --head <branch>`, with the plan's title, and a body
   of its asks, each with its row of the report, and the gates left to CI, as the
