@@ -19,6 +19,7 @@ export function landingFrom(text: string): Landing | null
 /** `at` is counted from 0. */
 export function approvalsOf(text: string): (Approval & { at: number })[]
 export function answersTaken<T extends Landing>(before: T | null, text: string, facts: { root: string; piece: string; path: string; title: string }): T
+export function answersChanged(record: Landing | null, text: string): string | null
 export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
@@ -26,7 +27,11 @@ export function outcomeOf(plan: Plan, report: Report | null, items: readonly Ite
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
-export function toldIn(record: Landing | null | undefined): LandingView | null
+export function toldIn(record: Landing | null | undefined, now: number): LandingView | null
+export function stamped<T extends Landing>(record: T, view: LandingView, now: number): T
+export function landingWords(title: string, view: LandingView): string
+/** `what`: the commit, the link, or why it did not land. */
+export function endOfLanding(answer: string | null | undefined): { said: 'landed' | 'pull request' | 'moved' | 'not landed'; what: string } | null
 export function withLanding<T extends Landing>(record: T, view: LandingView | null, now: number): T
 export function seenNow<T extends Landing>(record: T, plan: Plan, report: Report | null, items: readonly Item[], now: number): T
 export function isSpent(record: Landing, now: number): boolean

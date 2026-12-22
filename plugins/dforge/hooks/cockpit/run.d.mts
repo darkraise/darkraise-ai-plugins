@@ -138,4 +138,5 @@ export function clockWords(at: number, now: number): string
 export function backgroundArgv(seen: { piece: string; mode: string | null | undefined; plan: string }): string[]
 export type Landing = 'merge' | 'pr' | 'pr-merged'
 export function landingPrompt(planPath: string, landing: Landing, isAfterRun?: boolean, branch?: string | null): string
+export function landingAsk(planPath: string): string
 export function closeOf(text: string | null | undefined): { plan: string; landing: Landing } | null

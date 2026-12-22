@@ -11,6 +11,7 @@ export function staleClaims(files: readonly { name: string; kind: string; mtimeM
 export function mergeClaimName(mainRoot: string): string
 export const MERGE_STALE_MS: number
 export function isMergeStale(claim: Claim | null, now: number): boolean
+export function landingHereWords(claim: Claim): string
 export function mergeClaimWords(claim: Claim, now?: number): string
 export function mergeTurnWords(claim: Claim, now?: number): string
 export function closeWhereWords(mainRoot: string): string
