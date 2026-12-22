@@ -3,8 +3,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  NOW, PLAN_TEXT, OTHER, D1, SECOND, HOME, world, START, sessionStart, run, headline, label, opened, shownTitle, inSettings, LONG, MINUTE, mainStep, noted, always, put,
-  itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet,
+  NOW, PLAN_TEXT, OTHER, D1, SECOND, HOME, world, START, sessionStart, run, headline, label, opened, shownTitle, inSettings, LONG, MINUTE, mainStep, answered, noted,
+  always, put, itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -407,4 +407,66 @@ test('taking over: a session that nobody sees goes by its profile\'s options and
   const pane = await paneOf($)
   await pane.press({ key: 'pane-settings' })
   expect([await label(pane, 'option-limits'), optionsSet(w), 'givenAt' in w.stored, w.logs]).toEqual(['· shown in Account', { budget: 60 }, false, []])
+})
+
+// ---- A start needs none of it (D9) ----
+
+/** Whether the poll runs: a pane that is drawn asks for its folder each second. */
+async function ticks(w: World): Promise<boolean> {
+  const before = w.calls.length
+  await w.clock.advance(MINUTE)
+  return w.calls.length - before > 100
+}
+
+for (const openAtStart of ['always', 'with-plan']) {
+  test(`start: with a store that answers no call the pane opens (${openAtStart}), shows its plan and goes on, and nothing is said (G3.35)`, async ($, on) => {
+    const w = world(on, { options: { openAtStart } })
+    w.isStoreBroken = true
+    await startsSlowly($, w)
+    expect([w.isPaneUp, w.logs]).toEqual([true, []])
+    const pane = await paneOf($)
+    await w.clock.advance(1000)
+    expect(await shownTitle(pane)).toBe('Export orders to CSV')
+    expect([await ticks(w), w.logs]).toEqual([true, []])
+  })
+}
+
+test('start: a store and a settings file of zeros at once: the pane opens and goes on, and one line is said', async ($, on) => {
+  const w = world(on)
+  put(w, SETTINGS, ZEROS)
+  w.isStoreBroken = true
+  await startsSlowly($, w)
+  expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, [UNREAD]])
+  await mainStep($)
+  expect(w.said()).toEqual([])
+})
+
+test('start: whatever fails in it, the poll runs, and fills the pane once that is well again (G3.35)', async ($, on) => {
+  const w = world(on)
+  Object.defineProperty(w, 'sessionId', { configurable: true, get: () => { throw new Error('not yet') } })
+  await sessionStart($, START).catch(() => undefined)
+  Object.defineProperty(w, 'sessionId', { value: 's1', writable: true })
+  w.isPaneUp = true
+  await w.clock.advance(1000)
+  expect(await shownTitle(await paneOf($))).toBe('Export orders to CSV')
+  expect(await ticks(w)).toBe(true)
+})
+
+test('start: a store that fails while the pane is open leaves the plan that was picked and the one its run shows', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }, stored: { plans: { '/repo': SECOND } } })
+  const pane = await opened($)
+  expect(await shownTitle(pane)).toBe('Other plan')
+  w.isStoreBroken = true
+  put(w, D1, PLAN_TEXT.replace('Streaming writer', 'Streaming writer (done)'))
+  await w.clock.advance(1000)
+  expect(await shownTitle(pane)).toBe('Other plan')
+})
+
+test('start: Always opens the pane at every start, also where the owner had closed it (D11)', async ($, on) => {
+  const w = world(on)
+  await sessionStart($, START)
+  expect([await answered($, ''), w.isPaneUp]).toEqual(['Cockpit closed.', false])
+  w.sessionId = 's2'
+  await sessionStart($, START)
+  expect(w.isPaneUp).toBe(true)
 })
