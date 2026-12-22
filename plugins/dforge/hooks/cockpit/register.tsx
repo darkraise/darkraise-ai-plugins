@@ -6344,7 +6344,9 @@ export const register: Register = on => {
     forgetWork()
     forgetWritten()
     // A question asked before a resume, or before this load, still stands.
-    if ((await awayNow($)).askedAt !== null) later($, () => keepCache($))
+    later($, async () => {
+      if ((await awayNow($)).askedAt !== null) await keepCache($)
+    })
     later($, async () => {
       if (Object.keys(ownRecords(recordsFrom(await $.store.get('runs')))).length === 0) return
       const id = await $.session.id()

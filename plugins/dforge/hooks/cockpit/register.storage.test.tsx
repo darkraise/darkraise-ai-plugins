@@ -73,8 +73,8 @@ test('settings: two sessions that each hide or fold a card keep both (A3.01, G3.
   await pane.press({ key: 'settings-back' })
   await pane.press({ key: 'account-title' })
   expect(optionsSet(w).collapsed).toEqual(['account', 'context', 'plans'])
-  // What the press meant holds, whatever the other session did to the same card.
-  setOptions(w, { collapsed: ['account', 'context'] })
+  // The press opens the card that is drawn folded: one that another session has just opened stays open.
+  setOptions(w, { collapsed: ['context'] })
   await pane.press({ key: 'account-title' })
   expect(optionsSet(w).collapsed).toEqual(['context'])
 })
@@ -245,7 +245,7 @@ test('settings: a file that another session has in hand is not written over: it 
   await w.clock.advance(400)
   leaves(w, { budget: 40 })
   await waited(w, pressing)
-  expect([optionsSet(w), asides(w), w.logs]).toEqual([{ budget: 40, collapsed: ['repo'] }, [], [UNREAD]])
+  expect([optionsSet(w), w.calls.filter(call => call.startsWith('copy ')), w.logs]).toEqual([{ budget: 40, collapsed: ['repo'] }, [], [UNREAD]])
 })
 
 test('settings: a file that is there and may not be read is no missing one: nothing is written over it', async ($, on) => {
@@ -451,15 +451,47 @@ test('start: with no home folder the pane opens and goes on, and nothing is said
   expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, []])
 })
 
-test('start: whatever fails in it, the poll runs, and fills the pane once that is well again (G3.35)', async ($, on) => {
+/** What a start asks for, refused until the answer is called. */
+const REFUSED: [string, (w: World, on: any) => () => void][] = [
+  [
+    "the mod's own state",
+    (_, on) => {
+      let isDown = true
+      on('state.get', { plugin: 'dforge', key: 'away' }, (_: unknown, e: any, next: any) => (isDown ? { deny: 'not yet' } : next(e)))
+      return () => (isDown = false)
+    },
+  ],
+  [
+    "the session's id",
+    w => {
+      const refuses = () => {
+        throw new Error('not yet')
+      }
+      Object.defineProperty(w, 'sessionId', { configurable: true, get: refuses })
+      return () => Object.defineProperty(w, 'sessionId', { value: 's1', writable: true })
+    },
+  ],
+]
+for (const [name, refuse] of REFUSED) {
+  test(`start: ${name} cannot be read: the pane opens, and is filled once it can (D9)`, async ($, on) => {
+    const w = world(on)
+    const answer = refuse(w, on)
+    await sessionStart($, START)
+    expect(w.isPaneUp).toBe(true)
+    answer()
+    await w.clock.advance(1000)
+    expect([await shownTitle(await paneOf($)), await ticks(w)]).toEqual(['Export orders to CSV', true])
+  })
+}
+
+test('start: the poll begins ahead of whatever else may fail, and fills a pane that is opened later (G3.35)', async ($, on) => {
   const w = world(on)
-  Object.defineProperty(w, 'sessionId', { configurable: true, get: () => { throw new Error('not yet') } })
+  on('state.set', { plugin: 'dforge', key: 'view' }, () => ({ deny: 'not now' }))
   await sessionStart($, START).catch(() => undefined)
-  Object.defineProperty(w, 'sessionId', { value: 's1', writable: true })
+  expect(w.isPaneUp).toBe(false)
   w.isPaneUp = true
   await w.clock.advance(1000)
-  expect(await shownTitle(await paneOf($))).toBe('Export orders to CSV')
-  expect(await ticks(w)).toBe(true)
+  expect([await shownTitle(await paneOf($)), await ticks(w)]).toEqual(['Export orders to CSV', true])
 })
 
 test('start: a store that fails while the pane is open leaves the plan that was picked and the one its run shows', async ($, on) => {
