@@ -59,16 +59,11 @@ the rules, run the project's tests, and set its design's status if it has one
   (dforge:handoff's deferred.md).
 - **Nobody waits for a long command.** One that can pass a minute (a gate, an
   install, a CI run) starts in the background, and you go on with work that does not
-  touch the files it reads. Give it a description of a few words: the cockpit shows
-  that. Never poll or sleep: the host wakes you when it ends. Where not, and in a
-  subagent, which nothing wakes, run it in the foreground with a time limit. And in
-  every session, not only in a build, a command in the background has an end. One
-  that can hang carries a limit of 45 minutes itself: `timeout 45m gh run watch …`,
-  in PowerShell a job and `Wait-Job -Timeout 2700`, and on macOS, which has perl and
-  no `timeout`, [work-folder.md](work-folder.md)'s `perl` line. When it runs out,
-  look, and start it again twice at most, then tell the owner what hangs. A long job
-  that a limit would throw away gets none, and neither does a server. The reason: on
-  Claude Code an hour's silence costs the session its prompt cache.
+  touch the files it reads. Never poll or sleep: the host wakes you when it ends.
+  Where not, and in a subagent, which nothing wakes, run it in the foreground with a
+  time limit. In every session one in the background has an end: what can hang carries
+  a limit itself, `timeout -k 10 45m gh run watch …` ([commands.md](commands.md):
+  PowerShell, macOS, what gets none, what to do when it runs out).
 - **Decide what the plan left open.** Each decision is a line of the plan's
   `## Log`, with its reason. A change to an asked item, an acceptance line or
   a design decision is the owner's: stop and ask (in an auto run, as
