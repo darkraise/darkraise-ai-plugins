@@ -70,6 +70,20 @@ test('repository validator rejects broken distribution contracts', async t => {
   }
 });
 
+test('renames says what became of a name that left the catalog: gone, or a plugin under its new name', async t => {
+  const { validateRepository } = await import('../scripts/validate-repository.mjs');
+  const dir = mkdtempSync(resolve(tmpdir(), 'dr-catalog-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(resolve(dir, '.claude-plugin'));
+  const found = renames => {
+    writeFileSync(resolve(dir, '.claude-plugin/marketplace.json'), JSON.stringify({ ...json('.claude-plugin/marketplace.json'), renames }));
+    return validateRepository(dir).filter(error => error.startsWith('claude: renames'));
+  };
+  assert.deepEqual(found({ gone: null, old: 'dforge', older: 'old' }), []);
+  assert.deepEqual(found({ dforge: null }), ['claude: renames lists dforge, which is in the catalog']);
+  assert.deepEqual(found({ old: 'no-such-plugin' }), ['claude: renames old to no-such-plugin, which is neither in the catalog nor renamed itself']);
+});
+
 for (const plugin of ['dagents']) {
   test(`${plugin} ships /${plugin}:cockpit as a command file that names the unloaded mod`, () => {
     const text = readFileSync(resolve(root, `plugins/${plugin}/commands/cockpit.md`), 'utf8');
