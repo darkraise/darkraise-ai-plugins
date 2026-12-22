@@ -28,14 +28,15 @@ export async function settingsPath($: any): Promise<string | null> {
   return home === '' ? null : `${home}/${SETTINGS_FILE}`
 }
 
-const wordsOf = (error: unknown): string => String((error as { message?: unknown } | null)?.message ?? error)
+/** Why the disk refused a call, as the engine ends its words: `… failed: ENOENT`; null for words of another kind. */
+const errnoOf = (error: unknown): string | null => / failed: (E[A-Z0-9]+)$/.exec(String((error as { message?: unknown } | null)?.message))?.[1] ?? null
 
 /** Where a file stands, without its text: 0 for none, null when the disk does not say. */
 export async function versionOf($: any, path: string): Promise<number | null> {
   try {
     return (await $.fs.stat(path)).version ?? null
   } catch (error) {
-    return /\bENOENT$/.test(wordsOf(error)) ? 0 : null
+    return errnoOf(error) === 'ENOENT' ? 0 : null
   }
 }
 
@@ -49,10 +50,10 @@ async function lookAt($: any, path: string): Promise<Kept> {
   return value === null ? { is: 'unreadable', value, version } : { is: 'there', value, version }
 }
 
-/** A file as it stands, looked at again while it cannot be read (D5). */
-export async function readKept($: any, path: string): Promise<Kept> {
+/** A file as it stands, looked at again after each of `waits` while it cannot be read (D5). */
+export async function readKept($: any, path: string, waits: readonly number[] = READ_WAITS): Promise<Kept> {
   let kept = await lookAt($, path)
-  for (const wait of READ_WAITS) {
+  for (const wait of waits) {
     if (kept.is !== 'unreadable') break
     await $.clock.sleep(wait)
     kept = await lookAt($, path)
@@ -63,7 +64,7 @@ export async function readKept($: any, path: string): Promise<Kept> {
 /** How a write ended: `refused`, why the disk did not take it, absent when another session was only first; `isCut`, that it left the file changed all the same. */
 type Written = { isSet: boolean; refused?: string; isCut?: boolean }
 
-const refusal = (error: unknown): string => /\bE[A-Z0-9]{2,}\b/.exec(wordsOf(error))?.[0] ?? 'the disk refused'
+const refusal = (error: unknown): string => errnoOf(error) ?? 'the disk refused'
 
 async function writeAt($: any, path: string, value: Values, version: number): Promise<Written> {
   try {
@@ -96,7 +97,7 @@ async function writeOver($: any, path: string, value: Values, version: number): 
  * answers what is to stand there, or undefined to leave it. Answers what then
  * stands. A disk that refuses is asked again after each of `waits`; then this
  * throws, in words for the owner. A file that cannot be read is written over
- * for a change that is owed alone: `instead` answers what that is made to (D5).
+ * only for a change that is owed: `instead` answers what it is made from (D5).
  */
 export async function changeKept($: any, path: string, change: (value: Values, now: number) => Values | undefined, waits: readonly number[], instead?: () => Values): Promise<Values> {
   // What stood there before a write of this change that the disk cut short: nobody else's is lost with the rest of it.

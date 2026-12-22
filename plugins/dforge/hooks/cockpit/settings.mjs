@@ -73,9 +73,9 @@ export function differWords(path, options, given, differs) {
   return `this profile's own settings gave way to ${path}, which every profile shares now: ${each.join('; ')}.`;
 }
 
-/** What the owner is told of a settings file that cannot be read, `options` being what holds until then (D9). */
+/** What the owner is told of a settings file that cannot be read, `options` being what holds meanwhile (D9). */
 export const unreadWords = (path, options) =>
-  `${path} cannot be read: the ${same(options, DEFAULT_OPTIONS) ? 'default settings hold' : 'settings stay as they were in this session'} until you change one.`;
+  `${path} cannot be read. Until it can be, or you change a setting, ${same(options, DEFAULT_OPTIONS) ? 'the defaults hold' : 'this session keeps the settings it has'}.`;
 
 /** The budget moved `by` percent, or why it stays: it never leaves 20–90%. */
 export function stepBudget(budget, by) {

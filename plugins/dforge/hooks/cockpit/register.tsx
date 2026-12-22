@@ -35,14 +35,14 @@ import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeVie
 // the processes it runs are a few of git's and claude's (the README names
 // them), and the only files it writes are the owner's settings, its claims on
 // handoff notes and, for each plan, its owner's answers with the uses of what
-// they approved and how its landing went. Under an answer that left a handoff note and not the
-// prompt to go on with, it shows that prompt. It acts in ten cases only: for
-// an auto run the owner started it clears the conversation and submits the
-// next prompt, and after its report the one that lands the branch as they
-// said; at their Resume it does so once; at Plan them it sends the prompt
-// that plans the items they picked of what runs left to them; before its
-// prompt cache expires it wakes an idle session that waits for work, and has
-// one whose owner has not answered hand off; it holds a shell in the
+// they approved and how its landing went. Under an answer that left a handoff
+// note and not the prompt to go on with, it shows that prompt. It acts in ten
+// cases only: for an auto run the owner started it clears the conversation and
+// submits the next prompt, and after its report the one that lands the branch
+// as they said; at their Resume it does so once; at Plan them it sends the
+// prompt that plans the items they picked of what runs left to them; before
+// its prompt cache expires it wakes an idle session that waits for work, and
+// has one whose owner has not answered hand off; it holds a shell in the
 // foreground to two minutes; while a judge reads the checkout it refuses the
 // session's changes to it, and ends a command of the judge's at its limit;
 // and at a hand-off, a stop or a report it asks once about the session's own
@@ -204,7 +204,8 @@ async function loadOptions($: any): Promise<CockpitOptions> {
   const path = await settingsPath($)
   const last = settings
   if (path !== null && (last.version === null || (await versionOf($, path)) !== last.version)) {
-    const kept = await readKept($, path)
+    // One that could not be read at the last look needs no patience: whoever asks will ask again.
+    const kept = await readKept($, path, last.isUnread ? [] : undefined)
     // One that a press or a later look overtook is dropped: the next look reads what stands then.
     if (settings === last) {
       settings = { value: kept.value ?? last.value, version: kept.version, isUnread: kept.is === 'unreadable' }
@@ -1076,12 +1077,13 @@ const inRun = async ($: any, words: string): Promise<string> => (held !== null &
 const budgetNow = async ($: any): Promise<number> => (await loadOptions($)).budget
 
 /**
- * At a main-loop step, placed or not: one usage call and one look at the settings file, and
- * at a turn's first one whether auto-compaction is on. The note says a budget
- * that differs from the last one noted (none counts as half). Past the budget
- * the session is told once, and once more past the second line (D3, D4); both
- * are re-armed at or under the budget. A refused append is tried again. A
- * wake-up leaves them to the next turn: nobody is there to hand off.
+ * At a main-loop step, placed or not: one usage call and one look at the
+ * settings file, and at a turn's first one whether auto-compaction is on. The
+ * note says a budget that differs from the last one noted (none counts as
+ * half). Past the budget the session is told once, and once more past the
+ * second line (D3, D4); both are re-armed at or under the budget. A refused
+ * append is tried again. A wake-up leaves them to the next turn: nobody is
+ * there to hand off.
  */
 async function decideAtStep($: any, isTurnsFirst: boolean): Promise<void> {
   const budget = await budgetNow($)
