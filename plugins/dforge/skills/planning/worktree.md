@@ -75,8 +75,7 @@ Merge, Pull request or Leave, else it gives the line. The prompt is their word:
    `**Landed:** <date> <the commit on the default branch>, from <the branch's last
    commit>` under `**Approved:**` in the plan here, and commit it where Git tracks it.
    Another plan with a report that names this branch gets it too. When every
-   other part of its design has landed, run the plans' Gates once on the default
-   branch here.
+   other part of its design has landed, take parts.md's "The last part to land".
 4. Name to the owner the other files only the worktree holds, one by one: `git
    ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the
    install made. On their word, which with the cockpit is its Remove press that

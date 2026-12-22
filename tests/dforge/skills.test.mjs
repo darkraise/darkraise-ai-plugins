@@ -480,6 +480,10 @@ test('asked 2: one design, several plans', () => {
   const parts = flatText('skills/planning/parts.md');
   for (const rule of [
     'is planned once that one is built',
+    // Plan 2026-12-22-2345-the-words: the design read once before it is built on, the asks a part leaves, and those of the whole design at its end.
+    '**The panel reads the design first**, once, before its first part is planned: SKILL.md §3',
+    'A part whose plan takes fewer asks than its row has first gives the rest a row of their own',
+    "holds each ask of the design against the parts' reports", 'sets the status: `done — <date>`, or `done but for asks 5, 8`',
     '| Part | Asks | Areas it changes | Depends on | Folder |', 'No state column', '`**Closed:**` is no sign that it landed', 'the same editor, port or build',
     'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>`",
     "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
@@ -496,7 +500,7 @@ test('asked 2: one design, several plans', () => {
   assert.ok(roadmap.includes('| Part | Asks | Areas it changes | Depends on | Folder |'));
   // When a part is a plan of its own: once, where the talk and the plan both read it.
   assert.match(contract(), /only when one lands and is useful alone, or when later ones need what it teaches; size alone is no reason/);
-  assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` is planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
+  assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` is read by the panel once, then planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
   const branch = workFolder().split('## Start a build')[1];
   assert.match(branch, /a design's part stacked on that piece is made from its branch, as \[parts\.md\]\(\.\.\/planning\/parts\.md\) says/);
   assert.match(workFolder().split('## The branch')[0], /named in the design's roadmap \(\[parts\.md\]\(\.\.\/planning\/parts\.md\)\)/);
@@ -505,7 +509,8 @@ test('asked 2: one design, several plans', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A stacked part lands after its parent: stop while the parent has no `\*\*Landed:\*\*` line/);
   assert.match(closing, /drop the parent's commits first/);
-  assert.match(closing, /When every other part of its design has landed, run the plans' Gates once on the default branch here/);
+  // A sentence of its own that says nothing else: what is done then stands in parts.md alone.
+  assert.match(closing, /\. When every other part of its design has landed, take parts\.md's "The last part to land"\./);
   const verify = flatText('skills/verifying/SKILL.md');
   // Drive parts-land: a real Verify read past the rule in a parenthetical and opened no parts.md; it is a sentence of its own, and the plan's line says it too.
   assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it drops a landed parent's commits, merges the default branch in and names the base\./);
