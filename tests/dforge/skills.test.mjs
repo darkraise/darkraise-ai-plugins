@@ -273,6 +273,16 @@ test('the judge of a review has an order of its own, and the skill names it', ()
   assert.match(flatText('skills/verifying/SKILL.md'), /rules on the findings, by "The judge" there/);
 });
 
+test('each judge knows the file of its instructions itself, and who reads in the place of one that is refused', () => {
+  // The host fills the variable in when it loads an agent (tried on Claude Code 2.1.355), so a dispatch that names no file leaves nobody without an order.
+  const named = name => [...read(`agents/${name}.md`).matchAll(/`\$\{CLAUDE_PLUGIN_ROOT\}\/([^`]+)`/g)].map(match => match[1]);
+  for (const name of ['judge-fable', 'judge-opus']) assert.deepEqual(named(name), ['skills/planning/panel.md', 'skills/verifying/reviewer.md'], name);
+  assert.deepEqual(named('judge-sonnet-high'), ['skills/verifying/reviewer.md']);
+  for (const rel of AGENTS.flatMap(named)) assert.ok(fs.existsSync(path.join(PLUGIN, rel)), rel);
+  // Met where the refusal is: the session has this line before it, and no file.
+  assert.match(frontmatter(read('agents/judge-fable.md')).description, /Refused or at its limit: dforge:judge-opus reads in its place/);
+});
+
 test('the screens are compared by one who drove none of them, as they stand after the last fix', () => {
   // Four screens that lacked an approved row had passed with the driver's own "yes".
   const three = flatText('skills/verifying/SKILL.md').split('## 3. UI')[1].split('## 4.')[0];
@@ -1449,6 +1459,8 @@ test('judge: each one searches where it is sent, ends a long command and leaves 
     assert.match(flat, /Search only in the checkout you start in and the folders your prompt names, never from a drive's root or a home folder/, AGENTS[index]);
     assert.match(flat, /Give a command that can run long a limit of a minute \(`timeout 60 …`\)/, AGENTS[index]);
     assert.match(flat, /Start nothing in the background/, AGENTS[index]);
+    // Its shell takes any command, and the owner's uncommitted files would go with a stash or a reset.
+    assert.match(flatText(`agents/${AGENTS[index]}.md`), /never a stash, a switch or a reset of the checkout/, AGENTS[index]);
   }
   assert.equal(new Set(paragraphs).size, 1, 'the three say the same');
   const elsewhere = flatText('skills/planning/no-agents.md');
