@@ -22,7 +22,7 @@ import {
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
-  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo,
+  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet,
 } from './register.fixture'
 
 
@@ -152,7 +152,7 @@ test('UX-10: a budget lowered under the context reminds at the next step; one ra
 
 test('UX-10: a refused append is told again at the next step', async ($, on) => {
   const w = await closedSession($, on, { tokens: 450_000 })
-  w.stored.budget = 40
+  setOptions(w, { budget: 40 })
   w.denyAppend = true
   await mainStep($)
   expect(w.said()).toEqual([])
@@ -196,7 +196,7 @@ test('UX-10: the note, none at 50%, one with the last value after presses, back 
 test('UX-10: a budget stored by another session is used at the next step', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
-  w.stored.budget = 40
+  setOptions(w, { budget: 40 })
   await mainStep($)
   expect(w.said()).toEqual([noted(40, '400k')])
   expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 400k  20k left')
@@ -307,7 +307,7 @@ test("waiting: a command's text is never stored", async ($, on) => {
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
   const w = await closedSession($, on, { tokens: 450_000 })
-  w.stored.budget = 40
+  setOptions(w, { budget: 40 })
   await mainStep($)
   expect(w.said()).toEqual([noted(40, '400k'), remind('450k', '400k', `"${CSV}"`)])
   w.sessionId = 's2'
@@ -467,7 +467,7 @@ test('wake-up: one after the turn that finished a run and left work, judged only
 
 test('wake-up: none in a session that is not interactive', async ($, on) => {
   const w = world(on, { ttl: '1h', life: 15 })
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, { ...START, isInteractive: false })
   await leaves($, w, [SERVER])
   await passes(w, 6 * MINUTE)
@@ -608,7 +608,7 @@ for (const [what, given, over] of [
   test(`away, dialog: stays open ${what}`, LONG, async ($, on) => {
     const { skill = true, isInteractive = true, ...rest } = given as any
     const w = world(on, { ttl: '1h', life: 15, ...rest })
-    w.stored.openAtStart = 'never'
+    setOptions(w, { openAtStart: 'never' })
     await sessionStart($, { ...START, isInteractive })
     await usesSkill($, 'dforge:planning', skill ? 'dforge' : 'other')
     const call = await opens($, w, over)
@@ -743,7 +743,7 @@ test('away, chat: what the owner typed while the turn ran answers its question o
 
 test('away, chat: none in a session that is not interactive, nor after a clear', LONG, async ($, on) => {
   const w = world(on, { ttl: '1h', life: 15 })
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   await sessionStart($, { ...START, isInteractive: false })
   await usesSkill($)
   await endsWith($, 'Comma or semicolon?')
@@ -1469,12 +1469,12 @@ test('resume: the prompt is kept: in the input after what is typed there, else a
 })
 
 test('resume: the command: the only note there is, with the pane closed; several open the list, none says so; only in the terminal', async ($, on) => {
-  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT }, stored: { collapsed: ['plans'] } })
+  const w = await resumable($, on, { files: { [D1]: PLAN_TEXT }, options: { collapsed: ['plans'] } })
   expect(await answered($, 'resume')).toBe('No handoff note here.')
   put(w, NOTE, NOTE_TEXT)
   put(w, PIECE_NOTE, NOTE_TEXT)
   expect(await answered($, 'resume')).toBe('Cockpit opened.')
-  expect([w.isPaneUp, w.clears, w.stored.collapsed]).toEqual([true, 0, []])
+  expect([w.isPaneUp, w.clears, optionsSet(w).collapsed]).toEqual([true, 0, []])
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'resume')).toBe('Only in the terminal.')
 })
@@ -2076,7 +2076,7 @@ test('finding: Stop holds a fresh session that a full context is about to get, a
 
 test('finding: run <plan> starts nothing outside the terminal, with the run of that plan stopped or set aside too', async ($, on) => {
   const w = world(on, { files: { [D1]: UNMARKED }, status: CLEAN })
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   w.engine = $
   await sessionStart($, { ...START, surface: 'desktop' })
   const stopped = { ...DEAD, state: 'stopped', kind: 'owner', leftFiles: [] }
@@ -2553,7 +2553,7 @@ test('leftover: a Monitor of the session is listed too, and a turn another hook 
 
 test('budget: a session on no plan is told once, in its own words, in the terminal, on the desktop and with nobody at the prompt', async ($, on) => {
   const w = world(on, { files: {}, tokens: 560_000 })
-  w.stored.openAtStart = 'never'
+  setOptions(w, { openAtStart: 'never' })
   for (const [over, due] of [[{}, DUE], [{ surface: 'desktop' }, OFFER], [{ surface: null, isInteractive: false }, OFFER]] as const) {
     const before = w.said().length
     await sessionStart($, { ...START, ...over })
@@ -2618,7 +2618,7 @@ test('budget: no scan at each request', async ($, on) => {
 
 test('lines: past the second one a build is told to stop inside its phase, once, and a session on no plan is reminded again', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   const at = async (tokens: number) => {
     w.tokens = tokens
     await mainStep($)
@@ -2638,7 +2638,7 @@ test('lines: past the second one a build is told to stop inside its phase, once,
 
 test('lines: no second one where auto-compaction comes first, with the pane closed too, none at 95% or over, and none on an unknown size', async ($, on) => {
   const w = await onPiece($, on, { compactAt: 88_000, tokens: undefined })
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
   await mainStep($)
   const [note] = w.said()
@@ -2659,7 +2659,7 @@ test('lines: no second one where auto-compaction comes first, with the pane clos
 
 test('lines: Verify is told its own words', async ($, on) => {
   const w = await onPiece($, on, { files: { [PIECE_PLAN]: BUILT(PIECE_TEXT) } })
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
   for (const tokens of [71_000, 91_000]) {
     w.tokens = tokens
@@ -2690,7 +2690,7 @@ test('size: a phase built over two sessions is kept with the sum of both, each f
 
 test('size: what is read between two phases is the next one\'s, marked before the reading or after it', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   const { text, context } = await buildsPhase($, w, 3, 40_000, 45_000)
   expect(context).toEqual([])
   // Its files read first, then the mark.
@@ -2701,7 +2701,7 @@ test('size: what is read between two phases is the next one\'s, marked before th
 
 test('size: a phase marked done alone, never as being built, is counted from the end of the one before it', async ($, on) => {
   const w = await onPiece($, on)
-  w.stored.budget = 35
+  setOptions(w, { budget: 35 })
   const { text } = await buildsPhase($, w, 3, 40_000, 45_000)
   w.tokens = 57_000
   await edits($, w, PIECE_PLAN, DONE_TOO(4, text))
@@ -2780,7 +2780,7 @@ test('compaction: a talk is told of its design, a session on nothing of nothing,
 
 for (const [how, press, given] of [
   ['its button', async (_: any, pane: any) => pane.press({ key: 'hand-off' }), {}],
-  ['the command, with Context folded', async ($: any) => answered($, 'handoff'), { stored: { collapsed: ['context'] } }],
+  ['the command, with Context folded', async ($: any) => answered($, 'handoff'), { options: { collapsed: ['context'] } }],
 ] as [string, ($: any, pane: any) => Promise<any>, Given][]) {
   test(`hand off: one press, by ${how}`, async ($, on) => {
     const { w, pane } = await attended($, on, given)
@@ -2806,7 +2806,7 @@ test('hand off: under the budget by the command alone, with no button', async ($
 })
 
 test('hand off: with Context hidden the command works; on the desktop there is no button and no command, and beside an auto run it says why', async ($, on) => {
-  const { w, pane } = await attended($, on, { stored: { hidden: ['context'] } })
+  const { w, pane } = await attended($, on, { options: { hidden: ['context'] } })
   w.stored.runs = { '/repo': { ...RUN, owner: 'else', stampedAt: w.clock.now() } }
   expect(await answered($, 'handoff')).toBe(`Not handed off: the auto run of "${CSV}" is on. Stop it first.`)
   w.stored.runs = {}
