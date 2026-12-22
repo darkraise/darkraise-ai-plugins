@@ -73,10 +73,10 @@ async function waitForTurn(number) {
   }
 }
 
-// The shell this was typed in: its parent's name, and where another program stands between the two, what SHELL says.
+// The shell this was typed in: its parent, and where another program stands between the two, what SHELL says.
 const nameOf = path => basename(path ?? '', '.exe').replace(/^-/, '').toLowerCase();
-function shellOf() {
-  const parent = nameOf(onWindows ? ask('tasklist', '/FI', `PID eq ${host}`, '/FO', 'CSV', '/NH').split('"')[1] : ask('ps', '-o', 'comm=', '-p', String(host)).trim());
+const nameOfHost = () => nameOf(onWindows ? ask('tasklist', '/FI', `PID eq ${host}`, '/FO', 'CSV', '/NH').split('"')[1] : ask('ps', '-o', 'comm=', '-p', String(host)).trim());
+function shellOf(parent) {
   const known = [parent, nameOf(process.env.SHELL)].find(name => /^(?:pwsh|powershell|(?:ba|z|da|k)?sh)$/.test(name));
   return known ?? (!onWindows ? 'sh' : ask('where', 'pwsh') ? 'pwsh' : 'powershell');
 }
@@ -94,43 +94,52 @@ function start(shell) {
   const text = isPowerShell ? `${command}\nexit $(if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } elseif ($?) { 0 } else { 1 })` : command;
   // Git Bash halves the double backslashes of an argument from here, but not of a variable.
   const words = isPowerShell ? ['-NoProfile', '-NonInteractive', '-Command', text] : ['-c', 'eval "$DFORGE_HEAVY_RUN"'];
+  const born = Date.now();
   child = spawn(nameOf(process.env.SHELL) === shell ? process.env.SHELL : shell, words, { env: { ...process.env, DFORGE_HEAVY_RUN: text }, stdio: 'inherit' });
+  kin.set(child.pid, { born, ended: Infinity });
   // Git Bash gives a signal's number in the second byte, which its caller would read as 0.
   child.on('exit', (code, signal) => isEnding || process.exit(signal ? 128 + constants.signals[signal] : !isPowerShell && code > 255 ? 128 + ((code >> 8) & 127) : code));
 }
 
-// Each process here with its parent. Windows keeps the number of a parent that is gone, and another program may have it by now: that one is younger than the child. Git Bash breaks the chain where one of its programs takes another's place; its own `ps` has the parent and the group.
-function parents() {
+// Every process here with its parent and its birth. Git Bash breaks the chain where one of its programs takes another's place: its own `ps` has the parent, and the group of one whose parent is gone.
+const bashPids = new Map();
+function processes() {
   const rows = (text, size) => text.split('\n').map(line => (line.match(/\d+/g) ?? []).slice(0, size).map(Number)).filter(row => row.length === size);
-  if (!onWindows) return rows(ask('ps', '-A', '-o', 'pid=', '-o', 'ppid='), 2);
-  const all = ask('powershell', '-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks) $($_.ExecutablePath)" }');
-  const native = rows(all, 3);
+  if (!onWindows) return rows(ask('ps', '-A', '-o', 'pid=', '-o', 'ppid='), 2).map(row => [...row, Date.now()]);
+  const all = ask('powershell', '-NoProfile', '-Command', 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.ExecutablePath)" }');
+  const native = rows(all, 3).map(([pid, parent, time]) => [pid, parent, time / 1e4 - 11_644_473_600_000]);
   const born = new Map(native.map(([pid, , at]) => [pid, at]));
   const bin = /\w:\\.*\\usr\\bin\\/.exec(all)?.[0];
   const bash = bin ? rows(ask(`${bin}ps`), 4) : [];
-  const pids = new Map(bash.map(([own, , , pid]) => [own, pid]));
-  return [...native.filter(([, parent, at]) => at >= born.get(parent)), ...bash.flatMap(([, parent, group, pid]) => [[pid, pids.get(parent)], [pid, pids.get(group)]])];
-}
-function family(roots) {
-  const all = [...roots];
-  const pairs = parents();
-  for (const one of all) all.push(...pairs.filter(([pid, parent]) => parent === one && !all.includes(pid)).map(([pid]) => pid));
-  return all;
+  for (const [own, , , pid] of bash) bashPids.set(own, pid);
+  return [...native, ...bash.map(([, parent, group, pid]) => [pid, bashPids.get(parent) ?? bashPids.get(group), born.get(pid)])];
 }
 
-// Ends the command with all it started, asked first and killed after five seconds, then this program, and the turn with it.
+// The command and what came from it, parents first: a script whose program ends before it goes on to its next line. Windows gives a number away at once and leaves a dead parent's with its children, so a child counts only when it was born in its parent's time.
+const kin = new Map();
+function signalKin(name) {
+  const others = processes();
+  for (const [one, { born, ended }] of kin) for (const [pid, parent, at] of others) if (parent === one && !kin.has(pid) && at >= born && at <= ended) kin.set(pid, { born: at, ended: Infinity });
+  const left = [...kin].filter(([, life]) => life.ended === Infinity);
+  for (const [pid, life] of left) {
+    quietly(() => process.kill(pid, name));
+    if (onWindows) life.ended = Date.now() + 1;
+  }
+  return left.length > 0;
+}
+
+// Ends the command with all it started, then this program, and the turn with it. Windows only kills: there it looks again until nothing is left that was born meanwhile. Elsewhere all are asked, and killed after five seconds.
 function end(code, why) {
   if (isEnding) return;
   isEnding = true;
   if (why) say(`${why}: ends, with all it started`);
   if (!child?.pid) process.exit(code);
-  const all = family([child.pid]);
-  const signal = (pids, name) => pids.forEach(pid => quietly(() => process.kill(pid, name)));
-  signal(all, 'SIGTERM');
+  signalKin('SIGTERM');
   const over = Date.now() + 5000;
   setInterval(() => {
-    if (all.some(isLive) && Date.now() < over) return;
-    if (all.some(isLive)) signal(family(all), 'SIGKILL');
+    const isLeft = onWindows ? signalKin('SIGKILL') : [...kin.keys()].some(isLive);
+    if (isLeft && Date.now() < over) return;
+    if (isLeft) signalKin('SIGKILL');
     process.exit(code);
   }, 100);
 }
@@ -140,14 +149,15 @@ process.on('exit', () => ticket && quietly(() => rmSync(ticket)));
 let beats = 0;
 setInterval(() => {
   if (onWindows ? !isLive(host) : process.ppid !== host) end(129, 'the shell it was started from is gone');
-  if (ticket && ++beats % 10 === 0) quietly(() => utimesSync(ticket, new Date(), new Date()));
+  // One that waited as the machine slept may have taken the ticket away.
+  if (ticket && ++beats % 10 === 0) quietly(() => utimesSync(ticket, new Date(), new Date()), () => quietly(write));
 }, 1000);
 
 // A heavy command inside another has its turn already.
 const isInside = process.env.DFORGE_HEAVY_RUN !== undefined;
 const number = isInside ? undefined : quietly(take, error => say(`no turn, so it runs at once: ${error.message}`));
-const shell = shellOf();
-const is51 = shell === 'powershell' && args.length > 0;
+const parent = nameOfHost();
+const is51 = parent === 'powershell' && args.length > 0;
 if (is51) command = typedIn51() ?? command;
 if ((args.length !== 1 && !is51) || command.trim() === '' || !(limit > 0)) {
   say("usage: node heavy.mjs [--limit <minutes>] '<the command, as one string>'");
@@ -156,5 +166,5 @@ if ((args.length !== 1 && !is51) || command.trim() === '' || !(limit > 0)) {
 if (number) await waitForTurn(number);
 if (ticket) quietly(write);
 say('starts');
-start(shell);
+start(shellOf(parent));
 setTimeout(() => end(124, `its ${limit} minutes are over`), Math.min(limit * MINUTE, 2 ** 31 - 1));
