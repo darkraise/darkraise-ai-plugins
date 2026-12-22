@@ -54,12 +54,10 @@ on the owner's demo list with exact steps.
 
 ## 4. The report
 
-Write the report next to the plan as `verify.md`, in `docs/dforge/plans/` as
-`<plan>.verify.md` ([work-folder.md](../using-dforge/work-folder.md)), with
-[report-template.md](report-template.md). After an auto run it opens with the
-`## Choices made for the owner` table, one row per `Owner choice` line of the
-plan's Log, its effects checked against the diff; so does your last message.
-Every asked item gets exactly one row:
+Write the report next to the plan as `verify.md` (`<plan>.verify.md` in
+`docs/dforge/plans/`), with [report-template.md](report-template.md). After an auto
+run it and your last message open with the `## Choices made for the owner` table, one
+row per `Owner choice` line of the plan's Log. Every asked item gets exactly one row:
 
 - **Done and checked:** the evidence (test, command and result, screenshot).
 - **Not verified:** why not, and what the owner should try.
@@ -78,29 +76,27 @@ End the report and the message with `## Next`: a numbered list, not bullets, of 
 most three lines, the recommended one first, each `<n>. <step> — <why> · ` and then
 the exact prompt or command that starts it, in backticks; the first step begins
 `**Recommended:**`. Draw them, in this order, from what only the owner can settle to
-close the plan (a gap or not verified row, an `Owner choice`, how a `dforge/…`
-branch lands); a fix worth making before it lands (a confirmed Low that changes what
-the owner sees or reads); the next piece (the design's next roadmap part, another
-open plan or design, a follow-up from "Not in scope, noticed"). Prompts take the
-skills' forms: `Plan <design.md> part <n> with dforge:planning.`, `Continue
-<plan.md>`, `Build <plan.md> (dforge:using-dforge).`, a `git` or `gh` command; in a
-worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path>
-part <n> with dforge:planning.'`. Verify starts none of them. `## Next` has no `?`
-outside backticks.
+close the plan (a gap or not verified row, an `Owner choice`); a fix worth making
+before it lands (a confirmed Low that changes what the owner sees or reads); the next
+piece (the design's next roadmap part, another open plan or design, a follow-up from
+"Not in scope, noticed"). Prompts take the skills' forms: `Plan <design.md> part <n>
+with dforge:planning.`, `Continue <plan.md>`, `Build <plan.md> (dforge:using-dforge).`,
+a `git` or `gh` command. Verify starts none of them. `## Next` has no `?` outside
+backticks.
 
 Once the report is written, delete the plan's handoff note, and the questions note
-this work started from, their `.gitignore` as work-folder.md says, and stop what you
-left running in the background, but what the message names: `Stays: <its id> —
-<why>`. A clean report, every asked row done and checked, no gate failed or still
-`on CI`, closes the plan by itself, or once its branch has landed
-(dforge:using-dforge, "Closing a plan"). When the plan was built on a `dforge/…`
+this work started from, their `.gitignore` as
+[work-folder.md](../using-dforge/work-folder.md) says, and stop what you left running
+in the background, but what the message names: `Stays: <its id> — <why>`. A clean
+report, every asked row done and checked, no gate failed or still `on CI`, closes the
+plan by itself, or once its branch has landed. When the plan was built on a `dforge/…`
 branch, ask in the message's text, above `## Next`, how its branch lands: a merge, a
 pull request or leaving it; never in a dialog, which takes the message's place, and
 with the one of `**Lands by:**` recommended. An auto run asks nothing and lands
-nothing: the cockpit lands the branch after the report, by that line
-([landing.md](landing.md)). On their answer, read dforge:planning's worktree.md and
-take the steps of "Close it" yourself: a bare `git merge` and `git worktree remove`
-lose the plan's ignored files. In a worktree never move or merge: with the cockpit
-have the owner press Merge, Pull request or Leave; else end with `cd '<the main
-checkout>'; claude 'Close <the plan's absolute path in the worktree>: <landing>.'`,
-on another host the folder and the `Close …` prompt.
+nothing: the cockpit lands the branch after the report, by that line. On their
+answer, read dforge:planning's worktree.md and take the steps of "Close it" yourself:
+a bare `git merge` and `git worktree remove` lose the plan's ignored files. In a
+worktree never move or merge: with the cockpit have the owner press Merge, Pull
+request or Leave; else end with `cd '<the main checkout>'; claude 'Close <the plan's
+absolute path in the worktree>: <landing>.'`, on another host the folder and the
+`Close …` prompt.
