@@ -1695,6 +1695,8 @@ test('runs to the end: a phase says what it needs, and a gate has a name of its 
   assert.equal(parsePlan(template).gatesUnread, undefined);
   assert.deepEqual(parsePlan(`# a\n\n## Gates\n\n${/With no CI: `([^`]+)`/.exec(template)[1]}\n`).gates, []);
   assert.match(flatText('skills/verifying/report-template.md'), /one row for each gate of the plan, by its name there/);
+  // The commit the gates ran on, not the last one: code committed after them would land untested.
+  assert.match(flatText('skills/verifying/report-template.md'), /\*\*Head:\*\* <sha7 the gates' results hold for, never words; the report's own commit comes after it>/);
   assert.match(flatText('skills/verifying/SKILL.md'), /The report has a row for each, by its name there/);
 });
 

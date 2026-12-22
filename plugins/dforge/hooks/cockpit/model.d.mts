@@ -104,7 +104,7 @@ export function sessionOf(sessions: Session[], current: Current): (Session & { o
 export function parseHandoff(text: string): Handoff | null
 export function findReport(planName: string, entries: string[], heads: Record<string, string>): string | null
 export function parseReport(text: string): Report
-export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number }
+export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number; headAt: number }
 export function asksWithoutRow(askNumbers: readonly number[], report: GoodReport): number[]
 export function reportProblems(report: GoodReport, askNumbers: readonly number[]): string[]
 export function hasGates(report: GoodReport): boolean

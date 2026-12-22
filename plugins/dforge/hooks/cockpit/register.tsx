@@ -4962,6 +4962,7 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   const wanted = copy?.defaultBranch || (copy === null || copy.remote ? null : plan.from?.branch)
   if (!wanted) return 'the default branch is not known here'
   if (plan.from?.branch !== wanted) return `its branch was made from ${withoutControls(plan.from?.branch ?? 'another')}, not from ${withoutControls(wanted)}`
+  if ((report as { head: string | null }).head === null) return 'its report names no commit'
   const tip = await tipOf($, own, plan)
   if (tip === null || !(await isCovered($, own, live, tip))) return "its report does not cover the branch's last commit"
   const run = await runRefusal($, await currentRoot($))

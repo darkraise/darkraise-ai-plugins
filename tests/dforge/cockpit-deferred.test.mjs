@@ -371,7 +371,7 @@ test('D8: a pass lets a branch land with counts behind it that say all passed; w
   for (const cell of ['pass', '**Pass**', 'pass.', '`pass`', 'pass, known failures only', 'Pass, known failures only.', 'passed', 'pass (3 tests, 0 fail)', 'pass (3 pass, 0 fail)', 'pass (3 of 3: bye, hello, words)', 'pass (2/2)', 'pass (pass 4, fail 0)', 'pass, 482/482', 'pass, 3 of 3 (no failures)', 'pass, known failures only (A10, A25)', 'pass, known failures only: A10',
     'pass, 3 tests, 0 fail', 'pass: 3 tests', 'pass — 3 tests, 0 fail', 'pass 3/3', 'pass, exit 0', 'pass (3/3), 0 fail', 'pass (3 tests) at 7063d61', 'pass (3 tests, none failed)', 'pass (tests 3, suites 0, pass 3, fail 0, cancelled 0, skipped 0, todo 0)', 'pass (all 3 tests pass, 0.2 s)', 'pass (3 tests passed)', 'pass (3 passing, 0 failing)', 'pass (4 pass, 0 fail, after main merged in)', 'pass, again after origin/main was merged in']) assert.equal(outcome({ gateRows: rows(cell) }).kind, 'land', cell);
   const plan = parsePlan(planOf({ top: `${MINE}**Lands by:** merge\n`, gates: GATES }));
-  const text = cell => `# V\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n${DONE}\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n${rows(cell).join('\n')}\n`;
+  const text = cell => `# V\n\n**Head:** a817a595\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n${DONE}\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n${rows(cell).join('\n')}\n`;
   for (const cell of ['pass, 3 new failures', 'passed 40 of 42', 'passing: no', 'pass / pass, known failures only / fail (also at base: yes/no) / on CI', 'pass (2 failed)', 'pass (40 of 42)', 'pass (3 pass, 1 fail)', 'pass (0 fail, 2 errors)', 'pass (10 fail)', 'pass (two skipped)', 'pass, 481/482', 'pass, but for c4', 'pass (all but one)', 'pass (not run on Windows)',
     'pass (42 tests, 40 pass)', 'pass (40 passed of 42)', 'pass (40 out of 42)', 'pass (tests: 42, passed: 40)', 'pass, known failures only (3 new)', 'pass, known failures only, but for A7', 'pass (2 cancelled)', 'pass (3 pending)', 'pass (exit 1)', 'pass (2 regressions)', 'pass (1 hung)', "pass (couldn't run here)", "pass (didn't finish)", 'pass (unverified)', 'pass (pass 0 fail 2)', 'pass (0 tests)', 'pass (0/0)', 'pass (3 of 3: bye, hello failed)']) {
     assert.deepEqual([outcome({ gateRows: rows(cell) }).kind, outcome({ gateRows: rows(cell) }).why], ['kept', 'the result of the gate "The types" says more than "pass"'], cell);
@@ -475,6 +475,22 @@ test('check: a Needs that names no phase, a Takes that names no item, a report w
   const plan = parsePlan(planOf({ gates: GATES }));
   const report = '# Verification: x\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n| 1 | a | done and checked | |\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n| Unit tests | x | pass | |\n';
   assert.match(said('verify', report, { plan })[0], /No row for the gate "The types"/);
+});
+
+// A real report said "see the last commit of the branch", and the branch that had to land was kept.
+test('check: a report that names no commit, for a plan that lands', () => {
+  const plan = by => parsePlan(planOf({ top: `**From:** main at a817a595\n**Lands by:** ${by}\n`, gates: '- Unit tests: `x`\n' }));
+  const report = head => `# Verification: x\n\n**Plan:** p · **Branch:** b${head} · **Date:** d\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n| 1 | a | done and checked | |\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n| Unit tests | x | pass | |\n`;
+  const told = (head, by = 'merge') => problemsOf('verify', report(head), { plan: plan(by) });
+  for (const head of [' · **Head:** see the last commit of the branch', ' · **Head:** <sha7>', ' · **Head:** HEAD']) {
+    const [one, ...others] = told(head);
+    assert.deepEqual([one.line, others], [3, []], head);
+    assert.match(one.words, /"\*\*Head:\*\*" names no commit.*write "\*\*Head:\*\* <sha7>"/, head);
+  }
+  assert.equal(told('').length, 1, 'with no such line at all');
+  assert.equal(told(' · **Head:** see below', 'pull request').length, 1);
+  assert.deepEqual(told(' · **Head:** a817a595 (the report comes after it)'), []);
+  assert.deepEqual(told(' · **Head:** see below', 'keep'), [], 'a plan with nothing to land');
 });
 
 test("check: the owner's lines are told only while they are there, and never to be filled in", () => {

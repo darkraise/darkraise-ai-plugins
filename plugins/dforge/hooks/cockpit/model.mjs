@@ -974,26 +974,28 @@ const gateRow = cells => {
   return { name: plain(cells[0]), result, ...(result === 'pass' && !isPassed(said) ? { said } : {}) };
 };
 
-// The commit a report was written for, on a line above its first section; null when none stands there.
+// The commit a report was written for, on a line above its first section; null when none stands there. `at`: that line, else the first.
 function headOf(rows) {
-  const line = topOf(rows).find(one => one.includes('**Head:**'));
-  return /\*\*Head:\*\*\s*`?([0-9a-f]{7,40})(?![\w])/.exec(line ?? '')?.[1] ?? null;
+  const top = topOf(rows);
+  const at = Math.max(0, top.findIndex(one => one.includes('**Head:**')));
+  return { at, commit: /\*\*Head:\*\*\s*`?([0-9a-f]{7,40})(?![\w])/.exec(top[at] ?? '')?.[1] ?? null };
 }
 
 /** A report's reading with its asked rows by line, for the cockpit's check (check.mjs). */
 export function readReport(text) {
   const rows = linesOf(text);
   const at = headingAt(rows, 'Asked items');
-  if (at < 0) return { report: { error: 'No "## Asked items" table' }, at: 0, items: [], gatesAt: 0 };
+  if (at < 0) return { report: { error: 'No "## Asked items" table' }, at: 0, items: [], gatesAt: 0, headAt: 0 };
   // Only the first table holds the asks: a report may say more in a second one.
   const seen = new Set();
   const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
-  if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0 };
+  if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0, headAt: 0 };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
   const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
   for (const { result } of gateRows) gates[result] += 1;
-  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: headOf(rows) };
-  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')) };
+  const head = headOf(rows);
+  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit };
+  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at };
 }
 
 /** A report's reading: its asked rows by result, the labels of those that do not read, its gates by what came of them. */

@@ -119,13 +119,15 @@ const ROW_WORDS = {
 };
 
 function verifyProblems(text, plan) {
-  const { report, at, items, gatesAt } = readReport(text);
+  const { report, at, items, gatesAt, headAt } = readReport(text);
+  const isLanding = plan !== null && isToLand(plan);
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
   return [
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
-    // Only a plan that lands is held to it.
-    ...(plan === null || !isToLand(plan) ? [] : report.gateRows.filter(row => row.said !== undefined)).map(({ name, said }) => ({ at: gatesAt, words: `"${said}" for the gate "${name}": write "pass" or "pass, known failures only", with counts in brackets at most, and the rest beside its command` })),
+    // Only a plan that lands is held to these two.
+    ...(isLanding && report.head === null ? [{ at: headAt, words: '"**Head:**" names no commit, and without one the branch does not land: write "**Head:** <sha7>", the commit the gates\' results hold for' }] : []),
+    ...(!isLanding ? [] : report.gateRows.filter(row => row.said !== undefined)).map(({ name, said }) => ({ at: gatesAt, words: `"${said}" for the gate "${name}": write "pass" or "pass, known failures only", with counts in brackets at most, and the rest beside its command` })),
     ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
   ];
 }
