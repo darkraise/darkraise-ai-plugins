@@ -58,8 +58,8 @@ not through a shell either.
 
 Fix each confirmed finding; a fix of over a few lines goes to the judge once
 more. A further round, of one reviewer, is only for the lenses the judge
-named or a fix that reshaped the plan. Under the title goes `**Panel:** <lenses>;
-judge <seat>; <n> confirmed and fixed, <m> refuted`.
+named or a fix that reshaped the plan. Under the title goes `**Panel:** <lenses> by
+<seat>; judge <seat>; <n> confirmed and fixed, <m> refuted`.
 
 ## 4. One approval
 
