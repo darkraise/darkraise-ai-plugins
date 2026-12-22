@@ -2,6 +2,7 @@
 export type Claim = { session: string; at: number }
 
 export const CLAIMS_FOLDER: string
+export function keyName(text: string): string
 export function claimName(path: string, content: string): string
 export function claimText(session: string, at: number): string
 export function claimFrom(text: string): Claim | null

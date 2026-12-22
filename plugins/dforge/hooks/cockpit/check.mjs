@@ -1,7 +1,9 @@
 // What the model is told after it writes a plan, a design or a report that the
 // cockpit does not read whole (plan 2026-12-20-1946-cockpit-bugs, D3): each
 // problem with its line and the right form. Pure: the mod hands it the text.
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, headingAt, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { takesOf } from './deferred.mjs';
+import { approvalsOf } from './landing.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, gatesWithoutRow, hasGates, headingAt, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
 
@@ -24,7 +26,7 @@ const withForm = words => {
   return form === undefined ? words : `${words.replace(/\.$/, '')}; ${form}`;
 };
 
-const FIELDS = ['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'Worktree'];
+const FIELDS = ['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'From', 'Worktree', 'Lands by', 'Takes'];
 const LABEL = new RegExp(`^(?:#+\\s|[-*_]|\\s)*(${FIELDS.join('|')})\\**_*\\s?:`, 'i');
 
 // The fields above the first section (`top`) whose label is not in its one right form, read or not; `fields`: those read there.
@@ -55,12 +57,46 @@ function phaseProblems(rows, phases) {
   return [{ at: headingAt(rows, 'Phases'), words: 'No phase read under "## Phases": write "### Phase 1: <name>"' }];
 }
 
-function planProblems(text) {
+// The Needs lines that name no phase of the plan (plan 2026-12-22-0422-runs-to-the-end, D15).
+function needsProblems(rows, phases) {
+  if (phases === null) return [];
+  const numbers = new Set(phases.map(phase => phase.n));
+  const start = headingAt(rows, 'Phases') + 1;
+  let isIn = false;
+  return section(rows, 'Phases').flatMap((line, i) => {
+    isIn ||= line.startsWith('### Phase ');
+    const needs = isIn ? needsIn(line) : null;
+    if (needs === null || (needs.phases !== null && needs.phases.every(n => numbers.has(n)))) return [];
+    return [{ at: start + i, words: `"Needs: ${needs.said}" names no phase of this plan: write "Needs: phases 1, 3" or "Needs: none"` }];
+  });
+}
+
+// What a Takes line names that is no item. `known`: the numbers of each list by its piece; null when they were not read.
+function takesProblems(fields, known) {
+  const line = fields.get('Takes');
+  if (line === undefined) return [];
+  const { takes, unread } = takesOf(line.value);
+  const missing = known === null ? [] : takes.flatMap(({ piece, items }) => items.filter(n => !known.get(piece)?.includes(n)).map(n => `${piece} ${n}`));
+  return [...unread, ...missing].map(said => ({ at: line.at, words: `"**Takes:**" names no item with "${said}": write "**Takes:** <the plan's folder name> 1, 3"` }));
+}
+
+const ASK = 'ask the owner, never fill it in';
+
+// The answers an approved plan lacks, which are the owner's alone: how its branch lands, unless it is built on a branch of theirs, and each step of its Approvals (D15).
+function ownerProblems(text, plan, fields) {
+  if (plan.approved === null || plan.closed !== null || plan.landed !== null) return [];
+  const steps = approvalsOf(text).filter(one => one.answer === null).map(one => ({ at: one.at, isOwners: true, words: `line ${one.n} of the Approvals ends in neither "approved" nor "rejected": ${ASK}` }));
+  if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return steps;
+  const line = fields.get('Lands by');
+  return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line' : '"**Lands by:**" names no landing'}, which is merge, pull request or keep: ${ASK}` }, ...steps];
+}
+
+function planProblems(text, { known, isOwnerHere }) {
   const { rows, top, fields, plan, problems } = readPlan(text);
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases)];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
 }
 
 function designProblems(text) {
@@ -84,6 +120,7 @@ function verifyProblems(text, plan) {
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
   return [
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
+    ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
     ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
   ];
 }
@@ -93,19 +130,29 @@ const LONGEST = 300;
 /**
  * What the cockpit does not read of a file, or reads although it is not in its
  * right form, by line from 1. `plan`: for a report, the plan it answers; null
- * when it is not known.
+ * when it is not known. For a plan, `known`: the items there are, their numbers
+ * by the piece whose list holds them; `isOwnerHere`: also the answers it lacks,
+ * marked `isOwners`, which nobody is told in a run (D15).
  */
-export function problemsOf(kind, text, { plan = null } = {}) {
-  const found = kind === 'plan' ? planProblems(text) : kind === 'design' ? designProblems(text) : verifyProblems(text, plan);
-  return found.sort((a, b) => a.at - b.at).map(({ at, words }) => ({ line: at + 1, words: words.length > LONGEST ? `${words.slice(0, LONGEST)}…` : words }));
+export function problemsOf(kind, text, { plan = null, known = null, isOwnerHere = false } = {}) {
+  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : verifyProblems(text, plan);
+  return found.sort((a, b) => a.at - b.at).map(({ at, words, ...of }) => ({ line: at + 1, words: words.length > LONGEST ? `${words.slice(0, LONGEST)}…` : words, ...of }));
 }
 
 const SHOWN = 12;
 
+// The first rows of a list of problems under their opening, and how many more there are.
+function told(opening, problems) {
+  if (problems.length === 0) return [];
+  const left = problems.length - SHOWN;
+  return [opening, ...problems.slice(0, SHOWN).map(({ line, words }) => `- line ${line}: ${words}`), ...(left > 0 ? [`- and ${left} more`] : [])];
+}
+
 /** The note that goes with a Write's result; null when there is nothing to say. */
 export function checkWords(path, problems) {
   if (problems.length === 0) return null;
-  const left = problems.length - SHOWN;
-  const rows = problems.slice(0, SHOWN).map(({ line, words }) => `- line ${line}: ${words}`);
-  return [`dforge: the cockpit does not read these lines of ${path} as they stand. Put them right when the file is otherwise done; this is said once.`, ...rows, ...(left > 0 ? [`- and ${left} more`] : [])].join('\n');
+  return [
+    ...told(`dforge: the cockpit does not read these lines of ${path} as they stand. Put them right when the file is otherwise done; this is said once.`, problems.filter(one => !one.isOwners)),
+    ...told(`dforge: these lines of ${path} wait for the owner's own answer. Ask for them in your next message to the owner; this is said once.`, problems.filter(one => one.isOwners)),
+  ].join('\n');
 }

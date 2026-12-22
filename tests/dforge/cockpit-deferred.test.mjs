@@ -1,0 +1,410 @@
+// Runs to the end (plan 2026-12-22-0422-runs-to-the-end): phases left out, the items a run defers, the approvals and
+// the landing's answers, and what a report's end does with the branch.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { checkWords, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
+import { itemStates, itemsPath, parseItems, takesOf, takerOf } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
+import {
+  LANDINGS_FOLDER,
+  answersTaken,
+  approvalsLeft,
+  approvalsOf,
+  coversTip,
+  landingFrom,
+  landingName,
+  landingText,
+  outcomeOf,
+  verdictOf,
+  withUse,
+} from '../../plugins/dforge/hooks/cockpit/landing.mjs';
+import { currentPhase, currentPhases, gatesWithoutRow, isClosed, parsePlan, parseReport, sessionOf, settledPhases, stuckOf, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+
+const planOf = ({ top = '', phases = '### Phase 1: a\n', gates = '', approvals = '', asks = 2 } = {}) =>
+  `# Export CSV\n\n**Asked:** ${Array.from({ length: asks }, (_, i) => `${i + 1}. ask ${i + 1}`).join(' ')}\n**Approved:** 2026-12-22\n${top}\n## Approvals\n\n${approvals}\n## Phases\n\n${phases}\n## Gates\n\n${gates}\n`;
+const phasesOf = (phases, items) => withItems(parsePlan(planOf({ phases })), items === undefined ? null : parseItems(items)).phases;
+const numbers = phases => phases.filter(phase => phase.waits !== undefined).map(phase => phase.n);
+const item = (n, { what = `item ${n}`, kind = 'approval', affects = 'nothing', state = '' } = {}) =>
+  `## ${n}. ${what}\n\nKind: ${kind}\nWhy: no line covers it\nAffects: ${affects}\nClosing it takes: your word\n${state}\n`;
+
+// ---- phases left out ----
+
+test('a phase left out names its item, is neither done nor next, and lets the run be built to its end', () => {
+  const phases = phasesOf('### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n\n### Phase 3: c\n', item(1));
+  assert.deepEqual(phases.map(one => [one.name, one.done, one.deferred]), [['a', true, undefined], ['b', false, [1]], ['c', false, undefined]]);
+  assert.equal(currentPhase(phases), 3);
+  assert.equal(settledPhases(phases).length, 2);
+  const over = phasesOf('### Phase 1: a (done)\n\n### Phase 2: b (deferred 1, 3)\n');
+  assert.deepEqual(over[1].deferred, [1, 3]);
+  assert.equal(currentPhase(over), 'built', 'all built allows it');
+  assert.equal(parsePlan(planOf({ phases: '### Phase 1: a (deferred item 2)\n' })).marked, true);
+  assert.deepEqual(phasesOf('### Phase 1: a (building from a817a595) (deferred 1)\n').map(one => [one.name, one.building, one.deferred]), [['a', null, [1]]], 'its mark takes the place of the building one');
+  assert.equal(phasesOf('### Phase 1: the (deferred) maintenance\n')[0].deferred, undefined, 'only at the end of the heading');
+});
+
+test('Needs: which phases a phase waits for, none, or all before it when it says nothing', () => {
+  const needs = line => parsePlan(planOf({ phases: `### Phase 1: a\n\n### Phase 2: b\n\n### Phase 3: c\n\n### Phase 4: d\n${line}\n` })).phases[3].needs;
+  assert.deepEqual(needs('Delivers: asked 1 · Needs: phases 1, 3 · Changes: src/'), [1, 3]);
+  assert.deepEqual(needs('Needs: phases 1 to 3 · Changes: src/'), [1, 2, 3]);
+  assert.deepEqual(needs('Needs: phase 2 and 3'), [2, 3]);
+  assert.deepEqual(needs('Delivers: asked 1 · Needs: none · Changes: x'), []);
+  assert.equal(needs('Delivers: asked 1 · Changes: what the owner Needs: 3'), undefined, 'a part of its own alone');
+  assert.equal(needs('Needs: the parser'), undefined);
+});
+
+test('only the phases an item affects wait, and those that need one of them', () => {
+  const phases = '### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n\n### Phase 3: c\nNeeds: phase 1\n\n### Phase 4: d\nNeeds: phase 2\n\n### Phase 5: e\nNeeds: phase 4\n\n### Phase 6: f\n';
+  assert.deepEqual(numbers(phasesOf(phases, item(1, { affects: 'phase 4' }))), [4, 5, 6], '6 names none, so it needs all before it');
+  assert.deepEqual(numbers(phasesOf(phases, item(1, { affects: 'nothing' }))), [], 'the half they need was built');
+  assert.deepEqual(numbers(phasesOf(phases, item(1, { affects: 'phases 4 to 5, asked 2' }))), [4, 5, 6]);
+  assert.deepEqual(numbers(phasesOf(phases)), [4, 5, 6], 'with no list the needs alone say it');
+  assert.deepEqual(numbers(phasesOf(phases, item(1, { affects: 'the import' }))), [4, 5, 6], 'an Affects line that names no phase counts as none');
+  assert.deepEqual(numbers(phasesOf(phases, item(1, { affects: 'phase 4', state: '**State:** dropped — not wanted' }))), [], 'a dropped item holds nothing');
+  assert.deepEqual(phasesOf(phases, item(1, { affects: 'phase 4' }))[3].waits, [1]);
+});
+
+test('a run is stuck when phases are left and none can be built; one building or one free is not', () => {
+  const list = item(1, { affects: 'phases 3, 4' });
+  const stuck = phasesOf('### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n\n### Phase 3: c\n\n### Phase 4: d\n', list);
+  assert.deepEqual(stuckOf(stuck), { phases: [3, 4], items: [1] });
+  assert.deepEqual(currentPhases(stuck), []);
+  assert.equal(currentPhase(stuck), null, 'nothing is next, and it is not built');
+  assert.equal(sessionOf([{ k: 1, phases: 'verify' }], currentPhase(stuck)), null);
+  assert.equal(stuckOf(phasesOf('### Phase 1: a (deferred 1)\n\n### Phase 2: b\nNeeds: none\n\n### Phase 3: c\n', list)), null);
+  assert.equal(stuckOf(phasesOf('### Phase 1: a (deferred 1)\n\n### Phase 3: c (building from a817a595)\n', list)), null);
+  assert.equal(stuckOf(phasesOf('### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n', list)), null, 'built');
+  assert.equal(stuckOf(null), null);
+});
+
+// ---- the items ----
+
+test('deferred.md: an item a heading, its lines in any of the ways a hand writes them', () => {
+  const [one, two, three] = parseItems(
+    `# Deferred: Export CSV\n\n## 1. look at the file on a phone\n\nKind: your check\nWhy: no phone here,\n  and no emulator\nAffects: asked 2\nClosing it takes: open it, look\n\n## 2. delete the old exports\n\n- **Kind:** approval\n- **Affects:** phases 5, 6 and asked 1\n\n## 3. the store key\n**Kind:** Only yours.\n**State:** dropped — the store is gone\n\n## Not an item\n`,
+  );
+  assert.deepEqual(one, { n: 1, what: 'look at the file on a phone', kind: 'your check', why: 'no phone here, and no emulator', affects: { phases: [], asks: [2] }, closing: 'open it, look', dropped: null });
+  assert.deepEqual([two.kind, two.affects, two.closing], ['approval', { phases: [5, 6], asks: [1] }, null]);
+  assert.deepEqual([three.kind, three.dropped, three.affects], ['only yours', 'the store is gone', null]);
+  assert.equal(parseItems('# Deferred\n\nNone.\n').length, 0);
+  assert.equal(parseItems(item(4, { kind: 'whatever' }))[0].kind, null, 'a kind that is none of the six');
+  for (const kind of ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done']) assert.equal(parseItems(item(1, { kind }))[0].kind, kind);
+  assert.equal(parseItems(`\`\`\`\n${item(1)}\`\`\`\n${item(2)}`).length, 1, 'a fenced example is none');
+});
+
+test("the old docs/dforge/deferred.md reads too: no kind, a struck heading over", () => {
+  const items = parseItems('# dforge: deferred work\n\n## 1. The waiting timer\n\n- **From:** plan `x`\n- **Why it is left:** no event\n- **Closing it takes:** one of: a, b\n\n## ~~2. A real limit~~\n\n- **From:** the same\n\n## 3. ~~A third~~\n');
+  assert.deepEqual(items.map(one => [one.n, one.what, one.kind, one.why, one.closing, one.dropped]), [
+    [1, 'The waiting timer', null, 'no event', 'one of: a, b', null],
+    [2, 'A real limit', null, null, null, 'struck out'],
+    [3, 'A third', null, null, null, 'struck out'],
+  ]);
+  assert.equal(itemsPath('docs/dforge/work/2026-12-22-1000-hello/plan.md'), 'docs/dforge/work/2026-12-22-1000-hello/deferred.md');
+  assert.equal(itemsPath('docs/dforge/plans/2026-12-10-export.md'), 'docs/dforge/plans/2026-12-10-export.deferred.md');
+});
+
+test('Takes: the items a plan takes, by the piece and the numbers', () => {
+  assert.deepEqual(takesOf('2026-12-21-1000-export 1, 3 · 2026-12-21-1100-import 2').takes, [{ piece: '2026-12-21-1000-export', items: [1, 3] }, { piece: '2026-12-21-1100-import', items: [2] }]);
+  assert.deepEqual(takesOf('`docs/dforge/work/2026-12-21-1000-export/deferred.md` items 1 and 2; docs/dforge/deferred.md 2').takes, [{ piece: '2026-12-21-1000-export', items: [1, 2] }, { piece: 'deferred.md', items: [2] }]);
+  assert.deepEqual(takesOf('the phone check'), { takes: [], unread: ['the phone check'] });
+  assert.deepEqual(takesOf('-'), { takes: [], unread: [] });
+  assert.deepEqual(takesOf(null), { takes: [], unread: [] });
+});
+
+test('an item is open until an approved plan takes it, over when that plan is, open again when it is given up', () => {
+  const sources = [{ piece: 'export', items: parseItems(item(1) + item(2) + item(3, { state: 'State: dropped - no' })) }, { piece: 'deferred.md', items: parseItems(item(1)) }];
+  const taker = (top, report = null) => takerOf('small', parsePlan(planOf({ asks: 1, top: `**Takes:** export 1 · docs/dforge/deferred.md 1\n${top}` })), report);
+  const states = one => itemStates(sources, [one]).map(source => source.items.map(each => each.state));
+  const clean = parseReport('## Asked items\n\n| # | Asked | Result |\n|---|---|---|\n| 1 | a | done and checked |\n\n## Gates\n\n| Gate | C | R |\n|---|---|---|\n| None | | |\n');
+  assert.deepEqual(states(taker('')), [['taken', 'open', 'dropped'], ['taken']]);
+  assert.deepEqual(states(taker('**Landed:** 2026-12-23 abc1234, from def5678\n')), [['over', 'open', 'dropped'], ['over']]);
+  assert.deepEqual(states(taker('**Closed:** 2026-12-23 — accepted\n', clean)), [['over', 'open', 'dropped'], ['over']]);
+  assert.deepEqual(states(taker('', clean)), [['over', 'open', 'dropped'], ['over']], 'closed by its clean report');
+  assert.deepEqual(states(taker('**Closed:** 2026-12-23 — not wanted\n')), [['open', 'open', 'dropped'], ['open']], 'given up');
+  const draft = takerOf('small', { ...parsePlan(planOf({ top: '**Takes:** export 1\n' })), approved: null }, null);
+  assert.deepEqual(states(draft)[0], ['open', 'open', 'dropped']);
+});
+
+// ---- the approvals ----
+
+const LINES = [
+  '1. `rm -rf build/old`: deletes the old exports; at most the 40 files in it — approved',
+  '2. `node pay.mjs`, twice: one picture each; at most 2 USD — approved',
+  '3. `git push --force` : rewrites the branch — rejected',
+  '4. the tool `mcp__pay__charge` with `invoice 7` and `5 USD`: charges the card; at most 5 USD — approved',
+  '5. `bash drive.sh`, as often as needed: real sessions;\n   at most 90 minutes in all — approved',
+  '6. `npm publish`: publishes the package — approved or rejected',
+].join('\n');
+
+test('Approvals: the exact command or tool, how often, its limit and the answer', () => {
+  const lines = approvalsOf(planOf({ approvals: LINES }));
+  assert.deepEqual(lines.map(one => [one.n, one.command, one.times, one.answer]), [
+    [1, 'rm -rf build/old', 1, 'approved'],
+    [2, 'node pay.mjs', 2, 'approved'],
+    [3, 'git push --force', 1, 'rejected'],
+    [4, null, 1, 'approved'],
+    [5, 'bash drive.sh', null, 'approved'],
+    [6, 'npm publish', 1, null],
+  ]);
+  assert.deepEqual([lines[3].tool, lines[3].words], ['mcp__pay__charge', ['invoice 7', '5 USD']]);
+  assert.equal(lines[4].limit, 'at most 90 minutes in all');
+  const only = line => approvalsOf(planOf({ approvals: line }))[0];
+  assert.equal(only('1. `x`: deletes it 3 times over; at most 1 file — approved').times, 1, 'how often stands before the colon');
+  assert.equal(only('1. `x`, 3 times: y — approved').times, 3);
+  assert.equal(only('1. `x`, three times: y — approved').times, 3);
+  assert.equal(only('1. `x`: y — approved, I think').answer, null);
+  assert.equal(only('1. `x`: y — **approved**.').answer, 'approved');
+  assert.equal(only('1. ``echo `date` ``: y — approved').command, 'echo `date`');
+  assert.equal(only('1. delete the exports — approved').command, null, 'no command is no approval of one');
+  assert.deepEqual(approvalsOf(planOf({ approvals: 'None.\n' })), []);
+});
+
+const FACTS = { root: 'D:/work/shop', piece: '2026-12-22-1000-hello', path: 'docs/dforge/work/2026-12-22-1000-hello/plan.md', title: 'Hello' };
+const planText = (approvals = LINES, landsBy = 'merge') => planOf({ approvals, top: `**Lands by:** ${landsBy}\n` });
+const shell = (command, tool = 'Bash') => ({ tool, command });
+
+test("an approved command is counted and refused past its count, whichever shell runs it, and only as its line has it", () => {
+  let kept = answersTaken(null, planText(), FACTS);
+  const ask = (call, text = planText()) => verdictOf(kept, text, call);
+  assert.deepEqual(ask(shell('rm -rf build/old')), { use: 0 });
+  kept = withUse(kept, 0);
+  assert.match(ask(shell('rm -rf build/old')).refuse, /line 1 .*used/);
+  assert.match(ask(shell(' rm -rf build/old ', 'PowerShell')).refuse, /used/);
+  assert.deepEqual(ask(shell('node pay.mjs')), { use: 1 });
+  kept = withUse(withUse(kept, 1), 1);
+  assert.match(ask(shell('node pay.mjs')).refuse, /used/);
+  assert.match(ask(shell('git push --force')).refuse, /line 3 .*rejected/);
+  assert.match(ask(shell('npm publish')).refuse, /line 6 .*not approved/);
+  for (let i = 0; i < 30; i += 1) kept = withUse(kept, 4);
+  assert.deepEqual(ask(shell('bash drive.sh')), { use: 4 }, 'as often as needed');
+  for (const command of ['cd x && bash drive.sh', 'bash drive.sh --all', 'timeout 45m bash drive.sh', 'A=1 bash drive.sh', 'ls; bash drive.sh; ls', '(bash drive.sh)', 'ls\nbash drive.sh > out.txt']) {
+    assert.match(ask(shell(command)).refuse, /line 5 .*alone, exactly/, command);
+  }
+  for (const command of ['ls', 'bash drive.shx', 'grep "bash drive.sh" plan.md', 'git commit -m "after rm -rf build/old"', 'npm test']) assert.equal(ask(shell(command)), null, command);
+  assert.equal(verdictOf(null, planOf(), shell('ls')), null);
+  assert.match(verdictOf(null, planText(), shell('rm -rf build/old')).refuse, /not approved/, 'with no file of answers nothing is');
+});
+
+test('an approved tool is counted by the words its input holds', () => {
+  const kept = answersTaken(null, planText(), FACTS);
+  const charge = input => verdictOf(kept, planText(), { tool: 'mcp__pay__charge', ...input });
+  assert.deepEqual(charge({ note: 'invoice 7, 5 USD' }), { use: 3 });
+  assert.deepEqual(charge({ to: ['invoice 7'], sum: { text: '5 USD' } }), { use: 3 });
+  assert.match(charge({ note: 'invoice 8, 5 USD' }).refuse, /line 4 .*differs/);
+  assert.match(verdictOf(withUse(kept, 3), planText(), { tool: 'mcp__pay__charge', note: 'invoice 7, 5 USD' }).refuse, /used/);
+  assert.equal(verdictOf(kept, planText(), { tool: 'mcp__pay__list' }), null);
+  const bare = '1. the tool `mcp__pay__charge`: charges the card; at most 5 USD — approved';
+  assert.match(verdictOf(answersTaken(null, planText(bare), FACTS), planText(bare), { tool: 'mcp__pay__charge' }).refuse, /words/, 'a line that names no words approves no call');
+});
+
+test('what counts is the command or tool, the limit and the answer: a line changed in one of them since is not approved', () => {
+  const kept = answersTaken(null, planText(), FACTS);
+  const after = (from, to, call = shell('rm -rf build/old')) => verdictOf(kept, planText(LINES.replace(from, to)), call);
+  assert.deepEqual(after('deletes the old exports', 'clears what is left of the old exports'), { use: 0 }, 'its other words may change');
+  assert.deepEqual(after('1. `rm', '9. `rm'), { use: 0 }, 'and its number');
+  assert.match(after('at most the 40 files in it', 'at most the 400 files in it').refuse, /not approved/);
+  assert.match(after('`rm -rf build/old`', '`rm -rf build/old`, twice').refuse, /not approved/);
+  assert.match(after('rewrites the branch — rejected', 'rewrites the branch — approved', shell('git push --force')).refuse, /rejected/);
+  assert.match(after('— approved or rejected', '— approved', shell('npm publish')).refuse, /not approved/);
+  assert.match(verdictOf(kept, planText(LINES.replace('build/old', 'build')), shell('rm -rf build')).refuse, /not approved/);
+  assert.match(verdictOf(kept, planOf(), shell('rm -rf build/old')).refuse, /not approved/, 'a line taken out');
+  // Taken anew by the owner's own session, the uses made stay.
+  const again = answersTaken(withUse(kept, 0), planText(LINES.replace('`rm -rf build/old`:', '`rm -rf build/old`, twice:')), FACTS);
+  assert.deepEqual([again.approvals[0].times, again.approvals[0].used], [2, 1]);
+});
+
+test('the approved lines not used up, for a session\'s first prompt', () => {
+  let kept = answersTaken(null, planText(), FACTS);
+  assert.deepEqual(approvalsLeft(kept, planText()).map(one => one.n), [1, 2, 4, 5]);
+  kept = withUse(withUse(kept, 0), 1);
+  assert.deepEqual(approvalsLeft(kept, planText()).map(one => [one.n, one.left]), [[2, 1], [4, 1], [5, null]]);
+  assert.deepEqual(approvalsLeft(kept, planText(LINES.replace('at most 2 USD', 'at most 20 USD'))).map(one => one.n), [4, 5]);
+  assert.deepEqual(approvalsLeft(null, planText()), []);
+});
+
+test("the landing's file: one name a plan and checkout, read back as written, null for what is no such file", () => {
+  assert.equal(LANDINGS_FOLDER, '.darkraise/dforge/landings');
+  assert.match(landingName('D:/work/shop', 'a'), /^[0-9a-f]{28}\.json$/);
+  assert.equal(landingName('D:\\Work\\shop\\', 'a'), landingName('d:/work/shop', 'a'));
+  assert.notEqual(landingName('D:/work/shop', 'a'), landingName('D:/work/shop', 'b'));
+  const kept = answersTaken(null, planText(), FACTS);
+  assert.equal(kept.landsBy, 'merge');
+  assert.deepEqual(landingFrom(landingText(kept)), kept);
+  assert.deepEqual([kept.piece, kept.path, kept.root, kept.title], [FACTS.piece, FACTS.path, FACTS.root, FACTS.title]);
+  for (const text of ['', '{', '{}', 'null', '{"piece":"a"}', '[]']) assert.equal(landingFrom(text), null, text);
+  const how = { ...kept, how: { state: 'landed', at: 5 } };
+  assert.deepEqual(answersTaken(how, planText(LINES, 'keep'), FACTS), { ...how, landsBy: 'keep' }, 'how it went stays');
+});
+
+// ---- the plan's own lines ----
+
+test('Lands by, From, Pull request and Takes are read from the top of a plan', () => {
+  const of = top => parsePlan(planOf({ top }));
+  assert.equal(of('**Lands by:** merge\n').landsBy, 'merge');
+  assert.equal(of('**Lands by:** Pull request — its suites run on CI\n').landsBy, 'pull request');
+  assert.equal(of('**Lands by:** `keep`\n').landsBy, 'keep');
+  assert.equal(of('**Lands by:** merge or pull request\n').landsBy, null);
+  assert.equal(of('**Lands by:** <merge, pull request or keep>\n').landsBy, null);
+  assert.equal(of('').landsBy, null);
+  assert.deepEqual(of('**From:** main at a817a595\n').from, { branch: 'main', commit: 'a817a595' });
+  assert.deepEqual(of('**From:** `feat/x y` at a817a595\n').from, null);
+  assert.deepEqual(of('**From:** `feat/x` at `a817a595`\n').from, { branch: 'feat/x', commit: 'a817a595' });
+  assert.equal(of('**From:** main\n').from, null);
+  assert.equal(of('**Pull request:** https://github.com/a/b/pull/7\n').pullRequest, 'https://github.com/a/b/pull/7');
+  assert.equal(of('').pullRequest, null);
+  assert.equal(of('**Takes:** x 1\n').takes, 'x 1');
+});
+
+const REPORT = ({ head = 'a817a595', rows = ['| 1 | a | done and checked | t |', '| 2 | b | done and checked | t |'], gates = ['| Unit tests | x | pass | |'] } = {}) =>
+  parseReport(`# Verification: x\n\n**Plan:** p · **Branch:** b · **Head:** ${head} · **Date:** d\n\n## Asked items\n\n| # | Asked | Result | Evidence |\n|---|---|---|---|\n${rows.join('\n')}\n\n## Gates\n\n| Gate | Command | Result | Time |\n|---|---|---|---|\n${gates.join('\n')}\n`);
+
+test('a plan in the main checkout stays open until it lands, when a From line and a landing line say so; any other closes as before', () => {
+  const closed = (top, report = REPORT()) => isClosed(parsePlan(planOf({ top })), report);
+  const from = '**From:** main at a817a595\n';
+  for (const by of ['merge', 'pull request']) {
+    assert.equal(closed(`${from}**Lands by:** ${by}\n`), false, by);
+    assert.equal(closed(`${from}**Lands by:** ${by}\n**Landed:** 2026-12-22 abc1234, from def5678\n`), true, by);
+    assert.equal(closed(`${from}**Lands by:** ${by}\n**Closed:** 2026-12-22 — given up\n`), true, by);
+    assert.equal(closed(`**Lands by:** ${by}\n`), true, 'built on the owner\'s own branch: nothing to land');
+  }
+  assert.equal(closed(`${from}**Lands by:** keep\n`), true);
+  assert.equal(closed(from), true, 'a plan without the landing line');
+  assert.equal(closed(''), true);
+  assert.equal(closed(`${from}**Lands by:** merge\n**Landed:** 2026-12-22 abc1234, from def5678\n`, REPORT({ rows: ['| 1 | a | done and checked | t |', '| 2 | b | not verified | item 1 |'] })), true, 'landed with the owner\'s check left');
+  assert.equal(closed('**Worktree:** .claude/worktrees/x\n**Lands by:** keep\n'), false, 'one in a worktree waits for its Close, as before');
+});
+
+// ---- gates by name, and what a report's end does ----
+
+const GATES = '- Unit tests: `npm test` — budget 60 s\n- The types: `tsc` — budget 60 s\n- Known: none\n';
+
+test('the gates a plan names are held against the rows of its report, by name', () => {
+  const missing = (gates, rows) => gatesWithoutRow(parsePlan(planOf({ gates })), REPORT({ gates: rows }));
+  assert.deepEqual(parsePlan(planOf({ gates: `${GATES}- On CI: the Linux suites, after the push\n- Windows tests: on CI\n- Real session, driven: in a toy — budget 5 min\n- The last two run beside each other\n` })).gates, [
+    { name: 'Unit tests', isCi: false },
+    { name: 'The types', isCi: false },
+    { name: 'On CI', isCi: true },
+    { name: 'Windows tests', isCi: true },
+    { name: 'Real session, driven', isCi: false },
+  ]);
+  assert.deepEqual(missing(GATES, ['| Unit tests | x | pass | |', '| **the types** | x | fail | |']), []);
+  assert.deepEqual(missing(GATES, ['| Unit tests | x | pass | |']), ['The types']);
+  assert.deepEqual(missing(GATES, ['| Unit | x | pass | |', '| The types | x | pass | |']), ['Unit tests']);
+  assert.deepEqual(missing('- On CI, after a push on your word: the Linux suites\n', ['| CI | x | on CI | |']), []);
+  assert.deepEqual(missing('- On CI: the Linux suites\n', ['| The Linux suites | x | on CI | |']), []);
+  assert.deepEqual(missing('- none\n', ['| None | | | |']), []);
+  assert.deepEqual(parsePlan(D_NO_GATES).gates, []);
+});
+const D_NO_GATES = '# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n';
+
+const outcome = ({ by = 'merge', gates = GATES, rows, gateRows = ['| Unit tests | x | pass | |', '| The types | x | pass, known failures only | |'], items = '' } = {}) =>
+  outcomeOf(parsePlan(planOf({ top: by === null ? '' : `**Lands by:** ${by}\n`, gates })), REPORT({ ...(rows ? { rows } : {}), gates: gateRows }), parseItems(items));
+const DONE = '| 1 | a | done and checked | t |';
+
+test('D10: each ending', () => {
+  assert.deepEqual(outcome(), { kind: 'land', by: 'merge', isOnCi: false, why: null });
+  assert.deepEqual(outcome({ by: 'pull request' }), { kind: 'land', by: 'pull request', isOnCi: false, why: null });
+  assert.deepEqual(outcome({ by: 'keep' }), { kind: 'closed', by: 'keep', isOnCi: false, why: null });
+  assert.deepEqual(outcome({ by: null }), { kind: 'closed', by: null, isOnCi: false, why: null });
+  // An ask not done: the branch is kept.
+  const gap = { rows: [DONE, '| 2 | b | gap | no export; item 1 |'], items: item(1, { kind: 'your check' }) };
+  for (const by of ['merge', 'pull request', 'keep', null]) assert.deepEqual([outcome({ by, ...gap }).kind, outcome({ by, ...gap }).why], ['kept', 'ask 2 is not done'], `${by}: a gap always keeps it, whatever its item says`);
+  assert.equal(outcome({ rows: ['| 1 | a | gap | item 1 |', '| 2 | b | not verified | item 2 |'] }).why, 'asks 1, 2 are not done');
+  assert.deepEqual([outcome({ rows: [DONE] }).kind, outcome({ rows: [DONE] }).why], ['kept', 'no row for ask 2']);
+  assert.equal(outcome({ rows: [DONE, '| 2 | b | half met | |'] }).kind, 'kept', 'a row that does not read');
+  // A failed gate: the plan stays open.
+  const failed = { gateRows: ['| Unit tests | x | fail | |', '| The types | x | pass | |'] };
+  for (const by of ['merge', 'pull request', 'keep', null]) assert.deepEqual([outcome({ by, ...failed }).kind, outcome({ by, ...failed }).why], ['open', 'the gate "Unit tests" failed']);
+  assert.equal(outcome({ ...failed, ...gap }).kind, 'open', 'a failed gate before an ask not done');
+  assert.deepEqual([outcome({ gateRows: ['| Unit tests | x | pass | |'] }).kind, outcome({ gateRows: ['| Unit tests | x | pass | |'] }).why], ['open', 'no row for the gate "The types"']);
+  assert.equal(outcome({ gateRows: ['| Unit tests | x | pass | |', '| The types | x | pass | |', '| Lint | x | fail | |'] }).why, 'the gate "Lint" failed', 'one the plan does not name');
+  assert.equal(outcome({ gates: '', gateRows: [] }).why, 'no gate read');
+  // A report that cannot be read, or none, is no ending.
+  assert.equal(outcomeOf(parsePlan(planOf()), null, []), null);
+  assert.equal(outcomeOf(parsePlan(planOf()), { error: 'x' }, []), null);
+});
+
+test("D8, D10: on CI counts only for a gate the plan leaves to CI, and only with pull request", () => {
+  const withCi = { gates: `${GATES}- On CI: the Linux suites, after the push\n`, gateRows: ['| Unit tests | x | pass | |', '| The types | x | pass | |', '| CI | the Linux suites | on CI | |'] };
+  assert.deepEqual(outcome({ by: 'pull request', ...withCi }), { kind: 'land', by: 'pull request', isOnCi: true, why: null });
+  assert.deepEqual([outcome(withCi).kind, outcome(withCi).why], ['kept', 'the gate "CI" is still on CI']);
+  assert.deepEqual([outcome({ by: 'keep', ...withCi }).kind, outcome({ by: null, ...withCi }).kind], ['open', 'open'], 'as before: not clean');
+  const wrong = { by: 'pull request', gateRows: ['| Unit tests | x | on CI | |', '| The types | x | pass | |'] };
+  assert.deepEqual([outcome(wrong).kind, outcome(wrong).why], ['open', 'the gate "Unit tests" was left to CI, and the plan does not leave it there']);
+  assert.equal(outcome({ ...wrong, gates: `${GATES}- On CI: the Linux suites\n`, gateRows: [...wrong.gateRows, '| On CI | x | on CI | |'] }).kind, 'open');
+});
+
+test("decision 1: only the owner's own check missing lets the branch land; the kind says so, never a gap", () => {
+  const check = { rows: [DONE, '| 2 | b | not verified | no phone here; item 1 |'] };
+  assert.equal(outcome({ ...check, items: item(1, { kind: 'your check' }) }).kind, 'land');
+  for (const kind of ['approval', 'only yours', 'not done', 'whatever']) assert.equal(outcome({ ...check, items: item(1, { kind }) }).kind, 'kept', kind);
+  assert.equal(outcome({ ...check, items: '' }).kind, 'kept', 'an item that is not on the list');
+  assert.equal(outcome({ rows: [DONE, '| 2 | b | not verified | no phone here |'], items: item(1, { kind: 'your check' }) }).kind, 'kept', 'a row that names no item');
+  assert.equal(outcome({ rows: [DONE, '| 2 | b | not verified | items 1 and 2 |'], items: item(1, { kind: 'your check' }) + item(2) }).kind, 'kept', 'each item it names');
+  assert.equal(outcome({ by: 'keep', ...check, items: item(1, { kind: 'your check' }) }).kind, 'kept');
+});
+
+test("the report covers the branch's last commit, or later ones that touch only the plan's folder", () => {
+  const folder = 'docs/dforge/work/x';
+  assert.equal(coversTip('a817a595', 'a817a595aa11', [], folder), true);
+  assert.equal(coversTip('a817a595', 'bbbbbbbb', [`${folder}/verify.md`, `${folder}/evidence/a.txt`], folder), true);
+  assert.equal(coversTip('a817a595', 'bbbbbbbb', [`${folder}/verify.md`, 'src/a.ts'], folder), false);
+  assert.equal(coversTip('a817a595', 'bbbbbbbb', ['docs/dforge/work/xy/plan.md'], folder), false);
+  assert.equal(coversTip('a817a595', 'bbbbbbbb', null, folder), false, 'files that could not be read');
+  assert.equal(coversTip(null, 'bbbbbbbb', [], folder), false, 'a report that names no commit');
+  assert.equal(REPORT().head, 'a817a595');
+  assert.equal(REPORT({ head: '`a817a595`' }).head, 'a817a595');
+  assert.equal(REPORT({ head: '<sha>' }).head, null);
+});
+
+// ---- what the check says (D15) ----
+
+const said = (kind, text, given) => problemsOf(kind, text, given).map(one => one.words);
+
+test('check: a Needs that names no phase, a Takes that names no item, a report with no row for a gate', () => {
+  const needs = line => said('plan', planOf({ phases: `### Phase 1: a\n${line}\n` }));
+  assert.match(needs('Needs: phase 7 · Changes: x')[0], /names no phase.*"Needs: phases 1, 3" or "Needs: none"/);
+  assert.match(needs('Delivers: asked 1 · Needs: the parser')[0], /names no phase/);
+  assert.deepEqual(needs('Needs: none'), []);
+  const known = new Map([['export', [1, 2]]]);
+  const takes = (line, given = { known }) => said('plan', planOf({ top: `**Takes:** ${line}\n` }), given);
+  assert.deepEqual(takes('export 1, 2'), []);
+  assert.match(takes('export 3')[0], /names no item.*export 3/);
+  assert.match(takes('import 1')[0], /names no item/);
+  assert.match(takes('the phone check')[0], /names no item/);
+  assert.deepEqual(takes('import 1', {}), [], 'with no list known only the form is checked');
+  const plan = parsePlan(planOf({ gates: GATES }));
+  const report = '# Verification: x\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n| 1 | a | done and checked | |\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n| Unit tests | x | pass | |\n';
+  assert.match(said('verify', report, { plan })[0], /No row for the gate "The types"/);
+});
+
+test("check: the owner's lines are told only while they are there, and never to be filled in", () => {
+  const open = planOf({ approvals: LINES, top: '**Branch:** dforge/x\n**From:** main at a817a595\n' });
+  const told = said('plan', open, { isOwnerHere: true });
+  assert.equal(told.length, 2);
+  assert.match(told[0], /No "\*\*Lands by:\*\*" line.*merge, pull request or keep: ask the owner, never fill it in/);
+  assert.match(told[1], /line 6 of the Approvals.*ask the owner, never fill it in/);
+  assert.deepEqual(said('plan', open, { isOwnerHere: false }), []);
+  assert.deepEqual(said('plan', open), [], 'and not when nobody says that the owner is there');
+  const quiet = top => said('plan', planOf({ top }), { isOwnerHere: true });
+  assert.equal(quiet('').length, 1, 'approved, and not begun');
+  assert.deepEqual(quiet('**Branch:** feat/mine\n'), [], 'on a branch of the owner\'s nothing lands');
+  assert.deepEqual(quiet('**Lands by:** keep\n'), []);
+  assert.deepEqual(quiet('**Closed:** 2026-12-22 — over\n'), []);
+  assert.deepEqual(said('plan', open.replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is not asked for answers yet');
+  const words = checkWords('docs/dforge/work/x/plan.md', [...problemsOf('plan', open.replace('**Branch:**', '**Branch**'), { isOwnerHere: true })]);
+  assert.match(words, /Put them right[^]*\*\*Branch:\*\*[^]*ask the owner/);
+  assert.doesNotMatch(checkWords('p', problemsOf('plan', open, { isOwnerHere: true })), /Put them right/);
+});
+
+test('check: no approval text freezes it', () => {
+  const MB = 1_000_000;
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`]) {
+    const since = performance.now();
+    approvalsOf(planOf({ approvals: text }));
+    parseItems(text);
+    parsePlan(planOf({ phases: `### Phase 1: a\n${text}\n` }));
+    takesOf(text);
+    verdictOf(null, planOf({ approvals: '1. `x`: y — approved' }), shell(text));
+    assert.ok(performance.now() - since < 2000, `${text.slice(0, 20)}: ${performance.now() - since} ms`);
+  }
+});

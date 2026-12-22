@@ -1,15 +1,16 @@
 // What dforge's Codex hooks decide for an auto run in one long Codex session
 // (dforge:handoff's codex-run.md). Pure: hook.mjs reads the files and writes
-// what comes back. Every decision takes ({ input, run, owner, plan, note,
+// what comes back. Every decision takes ({ input, run, owner, plan, note, items,
 // reportExists, reportError, now }) and gives { answer, run, owner, log }:
-// `reportError` is why the report that is there cannot be read (null when it
+// `items` is the text of the plan's deferred.md, null for none, `reportError` is why the report that is there cannot be read (null when it
 // can), `answer` what the hook prints (null for nothing), `run` the session's
 // file, `owner` the plan's owner record and `log` the line for runs.log (null
 // for none).
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
-import { parseHandoff, parsePlan, placeOf } from '../cockpit/model.mjs';
+import { itemsPath, parseItems } from '../cockpit/deferred.mjs';
+import { currentPhases, parseHandoff, parsePlan, placeOf, settledPhases, stuckOf, stuckWords, withItems } from '../cockpit/model.mjs';
 
 /**
  * The plan's path in the owner's start line, `Auto run <plan> (dforge:handoff).`, the prompt's first line, also
@@ -32,6 +33,12 @@ export function placeOfPlan(planPath) {
   const at = Math.max(0, planPath.lastIndexOf('docs/dforge/'));
   const { note, report } = placeOf(planPath.slice(at));
   return { note: planPath.slice(0, at) + note, report: planPath.slice(0, at) + report };
+}
+
+/** Where the items a run left for the owner stand, beside the plan's other files. */
+export function itemsOfPlan(planPath) {
+  const at = Math.max(0, planPath.lastIndexOf('docs/dforge/'));
+  return planPath.slice(0, at) + itemsPath(planPath.slice(at));
 }
 
 // A path as plans are compared: forward slashes, lower-cased on Windows.
@@ -58,7 +65,8 @@ export function refuseStart(planText, planPath, reportExists = false) {
 
 const NOTHING = run => ({ answer: null, run, owner: null, log: null });
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
-const doneCount = plan => (plan.phases ?? []).filter(phase => phase.done).length;
+// A phase left out for an item is settled: a run made progress with it (plan 2026-12-22-0422-runs-to-the-end, D3).
+const doneCount = plan => settledPhases(plan.phases).length;
 
 // Whether this event is the bound session's own: its transcript, and no sub-agent's. Codex may give no transcript's
 // path, at the start or later: then the missing agent_id alone says so.
@@ -158,20 +166,23 @@ function endingStopReason(message, isStart) {
 }
 
 // What the bound session's plan, one that is not over, leaves to do.
-function leftOf(plan, note) {
-  const parsed = parsePlan(plan);
+function leftOf(plan, note, items) {
+  const parsed = withItems(parsePlan(plan), items === null ? null : parseItems(items));
   const phases = parsed.phases ?? [];
-  const left = phases.filter(phase => !phase.done);
-  const first = left[0];
+  const settled = settledPhases(phases);
+  const left = phases.filter(phase => !settled.includes(phase));
+  // The one that can be built: none is marked before the first.
+  const n = currentPhases(phases)[0] ?? left.find(phase => phase.waits === undefined)?.n;
+  const first = left.find(phase => phase.n === n);
   const next = (note === null ? null : parseHandoff(note)?.next) ?? (first ? `Phase ${first.n}: ${first.name}` : 'run dforge:verifying');
-  return { parsed, left: left.length, next: next.replace(/\.$/, '') };
+  return { parsed, left: left.length, next: next.replace(/\.$/, ''), stuck: stuckOf(phases) };
 }
 
 /**
  * Stop: an `on` run with a phase or the report left is sent on, with D7's cap; a stop line or the report ends it.
  * A `waiting` run is never sent on, but its stop line (the owner asked for the stop) and its report end it too.
  */
-export function decideStop({ input, run, owner, plan, note, reportExists, reportError = null }) {
+export function decideStop({ input, run, owner, plan, note, items = null, reportExists, reportError = null }) {
   if (!isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
@@ -186,7 +197,7 @@ export function decideStop({ input, run, owner, plan, note, reportExists, report
   const over = letGo(run, { plan, reportExists, reportError });
   if (over !== null) return over;
   if (waiting) return NOTHING(run);
-  const left = leftOf(plan, note);
+  const left = leftOf(plan, note, items);
   if (run.lastReason === 'no progress') return { answer: null, run: { ...run, state: 'stopped' }, owner: null, log: 'stopped: no progress' };
   const done = doneCount(left.parsed);
   const progress = done > run.done || note !== run.noteText;
@@ -195,6 +206,11 @@ export function decideStop({ input, run, owner, plan, note, reportExists, report
   if (counted > MAX_COUNTED) {
     const words = `dforge auto run of ${run.plan}: ${MAX_COUNTED} turns ended in a row with no phase done and no note rewritten. Now set the Run line stopped, write the note, and end with \`Auto run stopped: no progress\`.`;
     return { answer: { decision: 'block', reason: words }, run: { ...next, lastReason: 'no progress' }, owner: null, log: 'block: no progress, the last reason' };
+  }
+  if (left.stuck !== null) {
+    const why = stuckWords(left.stuck);
+    const words = `dforge auto run of ${run.plan}: ${why} of its deferred.md, and no other phase is left to build. Write the note and end with \`Auto run stopped: ${why}\`.`;
+    return { answer: { decision: 'block', reason: words }, run: { ...next, lastReason: null }, owner: null, log: `block: ${why}` };
   }
   const what = left.left === 0 ? `every phase built, the report not ${reportError === null ? 'written' : `read: ${reportError}`}` : `${left.left} phase${left.left === 1 ? '' : 's'} left`;
   const read = note === null ? `Read ${run.plan} again and go on (there is no note yet)` : `Read ${run.note} and ${run.plan} again and go on from the note's \`## Next\``;
