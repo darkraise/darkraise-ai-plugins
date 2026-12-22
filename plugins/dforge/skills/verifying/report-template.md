@@ -1,6 +1,6 @@
 # Verification: <plan title>
 
-**Plan:** <path> · **Branch:** <branch> · **Head:** <sha> · **Date:** <date>
+**Plan:** <path> · **Branch:** <branch> · **Head:** <sha7 the gates' results hold for, never words; the report's own commit comes after it> · **Date:** <date>
 
 ## Choices made for the owner
 
