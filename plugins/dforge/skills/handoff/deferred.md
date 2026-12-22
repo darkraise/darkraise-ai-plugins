@@ -23,7 +23,8 @@ used twice.
   or a device of the owner's is missing), `approval` (a step to approve),
   `only yours` (a key, an account, a choice nobody else can make), `push or
   release`, `your file` (a change to a file of theirs), `not done` (an ask or a
-  part of one that is not built), `later` (put off with the owner; it affects nothing).
+  part of one that is not built), `later` (put off with the owner, or found on the
+  way and worth mending: it affects nothing).
 - **Affects** names the later phases that cannot be built without it, and the
   asks it leaves open; `nothing` when there are none.
 - A later session plans it from these lines alone: exact commands and paths, and
