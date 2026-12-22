@@ -2061,10 +2061,10 @@ async function stepPlan($: any, by: 1 | -1): Promise<void> {
   await pickPlan($, list[(index + by + list.length) % list.length]!)
 }
 
-/** Shows the plan at `path`, and keeps it as the repository's own. */
+/** Shows the plan at `path`, and keeps it as the repository's own; one that the store does not take is this session's. */
 async function pickPlan($: any, path: string): Promise<void> {
   await update($, planAtom, () => path)
-  await $.store.set('plans', withKept(await storedMap($, 'plans'), root, path))
+  await storedMap($, 'plans').then(plans => $.store.set('plans', withKept(plans, root, path))).catch(() => undefined)
   await readFiles($, true)
 }
 
@@ -2091,11 +2091,21 @@ async function changeOption<K extends keyof CockpitOptions>($: any, key: K, chan
 
 const setOption = <K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> => changeOption($, key, () => value)
 
-/** A press of the owner's on the settings: a file that cannot be read is written anew from what this session knew of it (D5). With no home folder they are kept here alone. */
+/**
+ * A press of the owner's on the settings: a file that cannot be read is written
+ * anew from what this session knew of it (D5). With no home folder they are
+ * kept here alone. One that the disk does not take changes nothing drawn, and
+ * says so, wherever it was pressed.
+ */
 async function changeSettings($: any, change: (value: Values) => Values | undefined): Promise<void> {
   const path = await settingsPath($)
   const held: Values = settings.value ?? (path === null ? await read($, optionsAtom) : {})
-  settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : await changeKept($, path, change, BUSY_WAITS, () => held) }
+  try {
+    settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : await changeKept($, path, change, BUSY_WAITS, () => held) }
+  } catch (error) {
+    say($, `nothing was changed: ${(error as Error).message} Ask again.`)
+    throw error
+  }
   await showOptions($)
 }
 
@@ -6787,10 +6797,10 @@ export const register: Register = on => {
     return {}
   })
 
-  // "=" raises the budget too, for keyboards where "+" needs Shift (UX-7).
+  // "=" raises the budget too, for keyboards where "+" needs Shift (UX-7). A file is written for it: the key is taken first, as those below are.
   on('ui.key', { component: 'Pane', requestId: PANE, key: '=' }, async ($, e, next) => {
     if ((await read($, viewAtom)) !== 'settings') return next(e)
-    await stepBudgetBy($, BUDGET.step, 'budget-raise')
+    later($, () => stepBudgetBy($, BUDGET.step, 'budget-raise'))
     return {}
   })
 
