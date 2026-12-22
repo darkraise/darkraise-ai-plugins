@@ -201,7 +201,7 @@ test('contract: both skills read it before they do anything, and both files have
   const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
   const link = '[contract.md](../using-dforge/contract.md)';
   inOrder(flatText('skills/brainstorming/SKILL.md'), [`First read ${link}`, '1. **Look first**']);
-  inOrder(flatText('skills/planning/SKILL.md').split('## 1. Read first')[1], [`Read ${link}`, 'look for a `plan.md`', '## 2. Write the plan']);
+  inOrder(flatText('skills/planning/SKILL.md').split('## 1. Read first')[1], [`First ${link}`, 'look for a `plan.md`', '## 2. Write the plan']);
   for (const text of [fenced('skills/brainstorming/SKILL.md', '# '), read('skills/planning/plan-template.md')]) assert.match(text, /\n## Asked\n\n1\. <item, in the owner's words/);
   assert.deepEqual(parsePlan(read('skills/planning/plan-template.md')).askNumbers, [1, 2]);
   assert.deepEqual(problemsOf('design', fenced('skills/brainstorming/SKILL.md', '# ')), []);
@@ -224,15 +224,18 @@ test('contract: what a design settles is not asked again, and each of its asks a
 });
 
 test('planning: what a plan has to say before the owner leaves it to a run', async () => {
-  const { KINDS } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const { KINDS, parseItems } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
   const template = read('skills/planning/plan-template.md');
   const partOf = heading => template.split(`\n## ${heading}\n`)[1].split('\n## ')[0];
   assert.match(partOf('What reading the code found'), /^- Taken out or replaced[^\n]*: lives on in <place>, or dropped/m);
   assert.match(partOf('Decisions for the owner'), /^3\. Needed from you before the build/m);
   assert.match(partOf('Approvals'), /a key as its variable: \$NAME/);
   assert.match(partOf('Acceptance'), /where the owner's words leave two, is a question under Decisions for the owner/);
-  // What is put off goes where the next planning looks, as a kind that the cockpit lists.
-  assert.ok(KINDS.includes(/only put off[^\n]*an item `([^`]+)` of the plan's `deferred\.md`/.exec(partOf('Design decisions'))[1]));
+  // What is put off goes where the next planning looks. A real session read the name of the kind, opened no deferred.md, and wrote an item that the cockpit cannot read: the form stands here whole.
+  const later = /only put off[^\n]*`deferred\.md` beside the plan too: `(## 1\. [^`]+)`, under it `([^`]+)`, `([^`]+)` and `([^`]+)`/.exec(partOf('Design decisions')).slice(1);
+  const [item] = parseItems(later.join('\n'));
+  assert.ok(KINDS.includes(item.kind));
+  assert.deepEqual([item.kind, item.affects, item.why], ['later', { phases: [], asks: [] }, '<why>']);
   // Three of 27 plans were changed at their approval, and three defects of one such ask were found only at Verify.
   assert.match(flatText('skills/planning/SKILL.md').split('## 4. One approval')[1], /What they add or reshape the judge reads first/);
 });
@@ -410,7 +413,8 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /The owner picks how/);
   // A design.md that was talked on here while its plan was built there: before anything is moved, deleted or copied over it.
-  assert.match(closing, / 3\. First keep a file beside the plan that changed here meanwhile as `<name>\.main\.md`, and name it\. Move its copies/);
+  // One real session skipped it as the first sentence of a long step: it is the first of a list, and a command.
+  assert.match(closing, / 3\. In order: - `diff -r` the plan's folder here with the worktree's: what changed here beside the plan stays, as `<name>\.main\.md`\. Name it\. - Move the plan's files here aside/);
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
@@ -506,12 +510,13 @@ test('asked 2: one design, several plans', () => {
   for (const rule of [
     'is planned once that one is built',
     // Plan 2026-12-22-2345-the-words: the design read once before it is built on, the asks a part leaves, and those of the whole design at its end.
-    '**The panel reads the design first**, once, before its first part is planned: SKILL.md §3',
+    '**Send the design through the panel before you plan its first part**, once: SKILL.md §3',
     'A part whose plan takes fewer asks than its row has first gives the rest a row of their own',
-    "holds each ask of the design against the parts' reports", 'sets the status: `done — <date>`, or `done but for asks 5, 8`',
+    // Told of "the parts' reports", a real session read a part's plan, and wrote `done` over an open ask.
+    'opens the `verify.md` of every part and looks up each ask of the design there', '`done — <date>` only when each has a row "done and checked", else `done but for asks 5, 8`',
     '| Part | Asks | Areas it changes | Depends on | Folder |', 'No state column', '`**Closed:**` is no sign that it landed', 'the same editor, port or build',
-    'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>`",
-    "No session in a worktree writes to the main checkout", "`cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`",
+    'planned only in the main checkout, never in a worktree', "`**Design:** <the design's path relative to the main checkout> · part <n> of <m>; the last to land takes dforge:planning's parts.md`",
+    "No session in a worktree writes to the main checkout",
     'has its report, whatever the dependency is for',
     'decided when its branch is made, never at planning', '`**Stacked on:** dforge/<piece>; lands after it, into the default branch; its Verify takes dforge:planning\'s parts.md first`',
     "merges the parent's branch, never the default branch", 'rebase --onto <default>', 'Never after a merge of the default branch',
@@ -525,7 +530,7 @@ test('asked 2: one design, several plans', () => {
   assert.ok(roadmap.includes('| Part | Asks | Areas it changes | Depends on | Folder |'));
   // When a part is a plan of its own: once, where the talk and the plan both read it.
   assert.match(contract(), /only when one lands and is useful alone, or when later ones need what it teaches; size alone is no reason/);
-  assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` is read by the panel once, then planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
+  assert.match(flatText('skills/planning/SKILL.md').split('## 2. Write the plan')[0], /A design with a `## Roadmap` goes through the panel once, by itself, and then is planned one part at a time[^.]*\[parts\.md\]\(parts\.md\)/);
   const branch = workFolder().split('## Start a build')[1];
   assert.match(branch, /a design's part stacked on that piece is made from its branch, as \[parts\.md\]\(\.\.\/planning\/parts\.md\) says/);
   assert.match(workFolder().split('## The branch')[0], /named in the design's roadmap \(\[parts\.md\]\(\.\.\/planning\/parts\.md\)\)/);
@@ -534,8 +539,8 @@ test('asked 2: one design, several plans', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A stacked part lands after its parent: stop while the parent has no `\*\*Landed:\*\*` line/);
   assert.match(closing, /drop the parent's commits first/);
-  // A sentence of its own that says nothing else: what is done then stands in parts.md alone.
-  assert.match(closing, /\. When every other part of its design has landed, take parts\.md's "The last part to land"\./);
+  // Two real sessions read past "When every other part of its design has landed", and an open ask of the design was told to nobody. What sends them there is a line of the plan in their hands, and that line says it too.
+  assert.match(closing, / - A plan with a `\*\*Design:\*\*` line: now do parts\.md's "The last part to land"\. 4\. /);
   const verify = flatText('skills/verifying/SKILL.md');
   // Drive parts-land: a real Verify read past the rule in a parenthetical and opened no parts.md; it is a sentence of its own, and the plan's line says it too.
   assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it drops a landed parent's commits, merges the default branch in and names the base\./);

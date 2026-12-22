@@ -12,12 +12,12 @@ Code's note on a `plan-for-review.md` is for other plans: none of it holds.
 
 ## 1. Read first
 
-Read [contract.md](../using-dforge/contract.md): where to look, the asks' form, what
-a `design.md` settles. If the work has one, look for a `plan.md` in the same folder of
-the other worktrees (`git worktree list`). One there: say where and stop. A design
-with a `## Roadmap` is read by the panel once, then planned one part at a time, as
-[parts.md](parts.md) says. Deferred items take [deferred.md](../handoff/deferred.md),
-"Planning the items".
+**First [contract.md](../using-dforge/contract.md)**: where to look, the asks' form,
+what a `design.md` settles. If the work has one, look for a `plan.md` in the same
+folder of the other worktrees (`git worktree list`). One there: say where and stop. A
+design with a `## Roadmap` goes through the panel once, by itself, and then is planned
+one part at a time, as [parts.md](parts.md) says. Deferred items take
+[deferred.md](../handoff/deferred.md), "Planning the items".
 
 Read the code and docs the work touches. When the work is on a game, read
 dforge:game-development-studio before the acceptance lines.
@@ -35,9 +35,9 @@ dforge:game-development-studio before the acceptance lines.
   its closing check, of a minute at most, and the text it has to read: over 15% of
   the window (75 KB on 1M, 15 KB on 200k) split it. A phase for the owner to try the
   product takes [try-it.md](../using-dforge/try-it.md).
-- **Sessions.** Each ends with a handoff note; Verify often has its own. On Claude
-  Code phases are built in order: propose no `in parallel` group; elsewhere `phases
-  2-4 in parallel` only where dforge:using-dforge's parallel.md, "When", allows it.
+- **Sessions.** Each ends with a handoff note. On Claude Code phases are built in
+  order: propose no `in parallel` group; elsewhere `phases 2-4 in parallel` only where
+  dforge:using-dforge's parallel.md, "When", allows it.
 - **Acceptance.** A line per asked item, marked `UI` where it is seen.
 - **Gates.** The long checks Verify runs once, each with a time budget: those
   the files the work changes and the project's rules call for. One CI runs on

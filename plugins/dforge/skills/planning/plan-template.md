@@ -12,17 +12,18 @@
 
 ## What reading the code found
 
-- <the design this comes from: `design.md` beside it, or the folder that holds it>
+- <its `design.md`, when there is one>
+- Left from before: <what a search in `docs/dforge/work/` itself finds on these files: a way refused, an open item, a report's Low finding>
 - <what exists and can be reused, with its place>
 - <what blocks or limits the ask>
-- Not tried, if anything is: <what the plan rests on and no reading can show>: phase <n> finds out, before what rests on it
-- Taken out or replaced, if anything is: <each thing it did that somebody relied on>: lives on in <place>, or dropped, which is a question to the owner
+- Not tried: <what the plan rests on and no reading can show>: phase <n> tries it, before what rests on it
+- Taken out or replaced: <each thing it did that somebody relied on>: lives on in <place>, or dropped, which is a question to the owner
 
 ## Design decisions
 
 - D1: <decision> — <why; the alternative and why not>
 - Interfaces: <the signatures, data shapes or file formats other parts depend on>
-- Out of scope: <what this plan will not do; what is only put off, here or in the design, is an item `later` of the plan's `deferred.md` too (dforge:handoff's deferred.md)>
+- Out of scope: <what this plan will not do. What is only put off, here or in the design, goes into `deferred.md` beside the plan too: `## 1. <what>`, under it `- Kind: later`, `- Why: <why>` and `- Affects: nothing`>
 - Rules: <the project's rule files the build follows>
 
 ## Decisions for the owner
@@ -32,7 +33,7 @@
    - `pull request`: pushed, and a pull request opened that you merge; recommended when a gate runs on CI. Not offered without a remote
    - `keep`: nothing is merged or pushed
 2. <question, also one on a public name or a stored format: once out, nobody takes it back> — recommended: <answer>, because <reason>.
-3. Needed from you before the build, if anything is: <a key, a login, a device, an install>, for phase <n>; tried with `<a command that only reads>`
+3. Needed from you before the build: <a key, a login, a device, an install>, for phase <n>; tried with `<a command that only reads>`
 
 <the first is asked of every plan in Git. After an auto run the cockpit lands the branch by it, with no further word, once every ask is done and every gate passed. The answer stands on `**Lands by:**` as that word alone, and `**Approved:**` begins with the date: `2026-05-02, as recommended`>
 
@@ -82,7 +83,7 @@ Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends w
 <the report has a row for each by this name: without one the branch does not land. Each line names a gate before its colon; a note stands under its gate, with spaces before it. A gate is one command with all it needs, its build and its variables, and it ends by itself. With no CI: `- On CI: none`>
 
 - <name>: `<command>` — budget <seconds> s
-- On CI: <what the push runs, which is not run here as well, and what it has that this machine has not: its systems, its versions, its speed>
+- On CI: <what the push runs, which is not run here as well, and where its systems, versions or speed are not this machine's>
 - Known: <the failures known before the work, by name, or where the project's rules list them>
 
 ## UI
