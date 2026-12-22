@@ -25,25 +25,24 @@ dforge:game-development-studio before the acceptance lines.
 ## 2. Write the plan
 
 - **Asked.** The owner's items, and nothing that no item asks for. What is not
-  settled yet goes to dforge:brainstorming first; after it, start from its
-  `design.md`, and set its `**Status:**`: `planned — plan.md`.
+  settled yet goes to dforge:brainstorming first.
 - **Decisions.** The owner's are scope, money, taste and accounts, each with your
   recommendation.
-- **Approvals.** Each step of the build or of Verify that deletes, overwrites for
-  good, pays or sends something out is a line of `## Approvals`.
-- **Phases.** In build order. Each names the phases it needs, the files it changes,
-  its closing check, of a minute at most, and the text it has to read: over 15% of
-  the window (75 KB on 1M, 15 KB on 200k) split it. A phase for the owner to try the
-  product takes [try-it.md](../using-dforge/try-it.md).
+- **Phases.** In build order. Each names the phases it needs, its closing check, of a
+  minute at most, and the text it has to read: over 15% of the window (75 KB on 1M,
+  15 KB on 200k) split it. A phase for the owner to try the product takes
+  [try-it.md](../using-dforge/try-it.md).
 - **Sessions.** Each ends with a handoff note. On Claude Code phases are built in
   order: propose no `in parallel` group; elsewhere `phases 2-4 in parallel` only where
   dforge:using-dforge's parallel.md, "When", allows it.
-- **Acceptance.** A line per asked item, marked `UI` where it is seen.
 - **Gates.** The long checks Verify runs once, each with a time budget: those
   the files the work changes and the project's rules call for. One CI runs on
   the push is `on CI`.
 
-When the work has a UI, run dforge:ui now.
+Then set its design's `**Status:**`, `planned — plan.md`, and write what only waits,
+here or in the design (once, with its first part), into a `deferred.md` beside the
+plan: `## 1. <what>`, under it `- Kind: later`, `- Why: <why>` and
+`- Affects: nothing`. When the work has a UI, run dforge:ui now.
 
 ## 3. The panel
 

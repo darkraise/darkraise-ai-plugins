@@ -6,11 +6,15 @@ second knows what the file says, and no more. Both go by this page.
 
 ## Look first
 
-Search `docs/dforge/work/` for the idea and for the files and names it touches, in
-that folder itself: a search from the root skips what Git ignores. When the idea has
-a design that is not or only partly planned, go on with that one. What an earlier
-design refused stays refused until there is a new reason. What a `deferred.md` there,
-or a report's Low findings, leave open about these files you offer to the owner.
+Run this with the idea's words and the files it touches; a search from the root skips
+what Git ignores:
+
+`grep -rnE '<them>' docs/dforge/work --include={design,verify,deferred}.md`
+
+When the idea has a design that is not planned, or only in part, or `done but for` an
+ask, go on with that one. What an earlier design refused stays refused until there is
+a new reason. What a `deferred.md` there, or a report's Low findings, leave open about
+these files you offer to the owner.
 
 ## The asks
 
@@ -33,7 +37,8 @@ a row. A plan has the asks it takes under the numbers of its design, gaps and al
   alone, or when later ones need what it teaches; size alone is no reason. They
   stand in its `## Roadmap` ([parts.md](../planning/parts.md)).
 
-Beside that planning writes only the roadmap and the status into a design.
+Beside that planning writes into a design only the roadmap, the status and what the
+panel found.
 
 ## The status
 

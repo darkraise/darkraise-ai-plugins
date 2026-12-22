@@ -17,7 +17,9 @@ Is every asked item carried into a phase and an acceptance line, in the
 owner's sense of the words? Is an ask of the owner's messages, or of the design this
 comes from, missing: no item here, not out of scope with a reason, in no other part?
 Is anything planned that no item asks for? Does an acceptance line prove less than
-its item asks (a "can open" where the item asks for "can do")?
+its item asks (a "can open" where the item asks for "can do")? Run the search of
+[contract.md](../using-dforge/contract.md) yourself: does "Left from before" tell what
+it prints? Is what only waits an item of `deferred.md`?
 
 ## design
 

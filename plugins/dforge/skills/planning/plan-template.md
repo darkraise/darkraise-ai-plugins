@@ -13,7 +13,7 @@
 ## What reading the code found
 
 - <its `design.md`, when there is one>
-- Left from before: <what a search in `docs/dforge/work/` itself finds on these files: a way refused, an open item, a report's Low finding>
+- Left from before: <what the contract's search printed on these files: a Low finding, a way refused, an open item>
 - <what exists and can be reused, with its place>
 - <what blocks or limits the ask>
 - Not tried: <what the plan rests on and no reading can show>: phase <n> tries it, before what rests on it
@@ -23,7 +23,7 @@
 
 - D1: <decision> — <why; the alternative and why not>
 - Interfaces: <the signatures, data shapes or file formats other parts depend on>
-- Out of scope: <what this plan will not do. What is only put off, here or in the design, goes into `deferred.md` beside the plan too: `## 1. <what>`, under it `- Kind: later`, `- Why: <why>` and `- Affects: nothing`>
+- Out of scope: <what this plan will not do; what only waits is in `deferred.md`>
 - Rules: <the project's rule files the build follows>
 
 ## Decisions for the owner
