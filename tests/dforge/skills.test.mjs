@@ -20,7 +20,7 @@ const SKILLS = ['using-dforge', 'brainstorming', 'planning', 'ui', 'verifying', 
 const AGENTS = ['judge-opus', 'judge-fable', 'judge-sonnet-high'];
 const LIMIT = 6000;
 // The reference files are short as well (D18b), in bytes: the two that hold the rules of the folder, the branch and the worktree get more.
-const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
+const REFERENCE_LIMITS = { 'handoff/away.md': 3000, 'handoff/auto-run.md': LIMIT, 'handoff/codex-run.md': 3500, 'handoff/deferred.md': LIMIT, 'handoff/note.md': 4000, 'handoff/reconcile.md': 3000, 'planning/background.md': 3000, 'planning/no-agents.md': 3000, 'planning/parts.md': 4000, 'planning/worktree.md': LIMIT, 'using-dforge/commands.md': 3000, 'using-dforge/parallel.md': 3000, 'using-dforge/try-it.md': 3000, 'using-dforge/work-folder.md': LIMIT, 'verifying/landing.md': LIMIT };
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8');
 function files(dir) {
@@ -212,19 +212,12 @@ test('D9: nobody waits for a long command, and a subagent waits in the foregroun
   assert.match(rules, /in a subagent, which nothing wakes, run it in the foreground with a time limit/);
 });
 
-test('a command in the background has an end, in every session, and the reason is the prompt cache', () => {
+// The rule itself stands where every session reads it; its forms and what follows are behind the link (plan 2026-12-22-2345-the-words, D2).
+test('a command in the background has an end, in every session, and commands.md says how', () => {
   const rule = flatText('skills/using-dforge/SKILL.md').match(/- \*\*Nobody waits for a long command\.\*\*.*?(?= - \*\*)/)[0];
-  for (const words of [
-    'in every session, not only in a build',
-    'a command in the background has an end',
-    'a limit of 45 minutes',
-    '`timeout 45m gh run watch …`',
-    '`Wait-Job -Timeout 2700`',
-    'start it again twice at most, then tell the owner what hangs',
-    'A long job that a limit would throw away gets none, and neither does a server',
-    'Never poll or sleep',
-  ]) assert.ok(rule.includes(words), `${words}: ${rule}`);
-  assert.match(rule, /on Claude Code an hour's silence costs the session its prompt cache/);
+  for (const words of ['Never poll or sleep', 'In every session one in the background has an end', '`timeout -k 10 45m gh run watch …`', '[commands.md](commands.md)']) assert.ok(rule.includes(words), `${words}: ${rule}`);
+  const how = flatText('skills/using-dforge/commands.md');
+  for (const words of ["an hour's silence costs the session its prompt cache", 'A server gets none, nor does a long job that a limit would throw away', '`timeout -k 10 45m gh run watch …`', 'Wait-Job $j -Timeout 2700', 'start it again twice at most. Then tell the owner what hangs', '`<command> > <file> 2>&1`']) assert.ok(how.includes(words), words);
 });
 
 test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
@@ -1007,25 +1000,26 @@ test('D13: a questions note is deleted once another note, or the report, says wh
 const PERL = /`(perl -e '[^'`]+') 2700 gh run watch …`/;
 
 test('D14: the limit of a background command has a form for macOS beside timeout', () => {
-  const text = read('skills/using-dforge/SKILL.md');
-  assert.match(text, /`timeout 45m gh run watch …`/);
-  // The perl line lives at the end of work-folder.md, to give the skill room (plan 2026-12-19-1044, D6).
-  assert.match(text.replace(/\s+/g, ' '), /on macOS, which has perl and no `timeout`, \[work-folder\.md\]\(work-folder\.md\)'s `perl` line/);
-  assert.match(read('skills/using-dforge/work-folder.md'), PERL);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /\(\[commands\.md\]\(commands\.md\): PowerShell, macOS,/);
+  assert.match(read('skills/using-dforge/commands.md'), PERL);
 });
 
 // A native Windows perl only imitates fork and signals: the line is for macOS, and runs under Git's perl as well.
 const perlOn = spawnSync('perl', ['-e', 'print $^O'], { timeout: 10_000, encoding: 'utf8' }).stdout;
 const hasPerl = Boolean(perlOn) && perlOn !== 'MSWin32';
 
-test('D14: the perl line ends a child that ignores the alarm, and passes an exit code on', { skip: !hasPerl && 'no perl with fork and signals here' }, () => {
-  const program = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/work-folder.md'))[1])[1];
+test('D14: the perl line ends a child that listens to no signal, with what it started, and passes an exit code on', { skip: !hasPerl && 'no perl with fork and signals here' }, () => {
+  const line = /^perl -e '(.+)'$/.exec(PERL.exec(read('skills/using-dforge/commands.md'))[1])[1];
+  // The time it gives them to end by themselves, cut short here.
+  assert.match(line, /kill TERM=>-\$p; sleep 5; kill KILL=>-\$p/);
+  const program = line.replace('sleep 5', 'sleep 1');
   const limited = (seconds, child) => {
     const since = Date.now();
     const { status } = spawnSync('perl', ['-e', program, String(seconds), 'perl', '-e', child], { timeout: 20_000 });
     return { status, ms: Date.now() - since };
   };
-  const cut = limited(1, '$SIG{ALRM} = "IGNORE"; sleep 1 for 1..15');
+  // One of the two left alive holds the pipe, and the call waits for it.
+  const cut = limited(1, '$SIG{ALRM} = $SIG{TERM} = "IGNORE"; fork; sleep 1 for 1..15');
   assert.equal(cut.status, 124);
   assert.ok(cut.ms < 10_000, `${cut.ms} ms`);
   assert.equal(limited(10, 'exit 0').status, 0);
@@ -1442,8 +1436,7 @@ test('leftover: a hand-off, a stop and a report leave nothing running but what t
 });
 
 test('name: a command in the background gets a description, which is its name in the cockpit (D8)', () => {
-  const rule = flatText('skills/using-dforge/SKILL.md').match(/- \*\*Nobody waits for a long command\.\*\*.*?(?= - \*\*)/)[0];
-  assert.match(rule, /Give it a description of a few words: the cockpit shows that/);
+  assert.match(flatText('skills/using-dforge/commands.md'), /Give each call a description of a few words: the cockpit shows that/);
 });
 
 // Plan 2026-12-20-1946-cockpit-bugs, decision 1: the next step's prompt, and so the button after a finish, names the part.
