@@ -1587,6 +1587,9 @@ test('runs to the end: an item has the form the cockpit reads, with one of its k
   assert.ok(items[0].why !== null && items[0].closing !== null && items[0].dropped === null);
   const text = deferredText();
   for (const kind of KINDS) assert.ok(text.includes(`\`${kind}\``), kind);
+  // The forms of an Affects line, as a session copies them: an ask with no phase says so, and is still read as an ask (C3.43).
+  const forms = [.../\*\*Affects\*\*(.*?) - A later session/.exec(text)[1].matchAll(/`([^`]+)`/g)].map(match => match[1]);
+  assert.deepEqual(forms.map(form => parseItems(`## 1. a\n\n- Affects: ${form}\n`)[0].affects), [{ phases: [5, 6], asks: [2] }, { phases: [], asks: [2] }, { phases: [], asks: [] }]);
   assert.match(text, /`deferred\.md` beside the plan/);
   assert.equal(itemsPath('docs/dforge/plans/x.md'), 'docs/dforge/plans/x.deferred.md');
   assert.ok(text.includes('`<plan>.deferred.md`'));
@@ -1609,7 +1612,7 @@ test('runs to the end: what is deferred, and what still stops a run (D2)', async
   const words = stuckWords({ phases: [5, 6], items: [1] });
   assert.ok(stops.includes(`\`Auto run stopped: ${words}\``), words);
   const text = deferredText();
-  assert.match(text, /With the owner there, ask them instead/);
+  assert.match(text, /With the owner there, ask them instead: what they leave for later is an item too/);
   assert.match(text, /Build and commit the rest of the phase/);
   const mark = /`(\(deferred \d+\))`/.exec(text)[1];
   assert.deepEqual(parsePlan(`# a\n\n## Phases\n\n### Phase 1: b ${mark}\n`).phases[0].deferred, [1]);
@@ -1782,7 +1785,8 @@ test('runs to the end: the items picked become a plan, on their kept branch wher
   assert.match(text, /with its `\*\*Branch:\*\*` and `\*\*From:\*\*` lines/);
   assert.match(text, /how the whole branch lands, both plans in it/);
   assert.match(text, /Both plans get the `\*\*Landed:\*\*` line/);
-  assert.match(text, /what it leaves undone is an item of its own/i);
+  // Both items left the list when their plan was accepted with one of them a gap (E3.184).
+  assert.match(text, /what it leaves undone is an item of its own, with the owner there too: write that under the plan's `## Acceptance`/i);
   assert.match(flatText('skills/planning/SKILL.md').split('## 2.')[0], /Deferred items take \[deferred\.md\]\(\.\.\/handoff\/deferred\.md\), "Planning the items"/);
 });
 
