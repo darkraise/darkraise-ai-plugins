@@ -2,9 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOW, NOTE_TEXT, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
-  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun,
+  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
+  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -330,3 +330,41 @@ test('stopped: the card says why a run did not go on by itself at the reset, unt
   await turn($, w, 'Auto run stopped: the export needs a key')
   expect([record(w).state, (await cardText(pane, 'plans')).includes('did not go on')]).toEqual(['stopped', false])
 })
+
+// ---- What waits here, with the pane closed (D7) ----
+
+const OTHER_NOTE = 'docs/dforge/work/2026-12-14-0900-nursery/handoff.md'
+/** What a session says in its first two minutes that starts with the pane set to stay closed. */
+async function wakesTo($: any, on: any, given: object, { open = 'never', start = START, act = (_: World): unknown => undefined } = {}) {
+  const w = world(on, given)
+  setOptions(w, { openAtStart: open as any })
+  act(w)
+  await sessionStart($, start)
+  await w.clock.advance(2 * MINUTE)
+  return w.logs
+}
+
+for (const [what, files, line] of [
+  ['one handoff', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, '1 handoff waits here · /dforge:cockpit resume'],
+  ['two, one with no plan', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [OTHER_NOTE]: NOTE_TEXT }, '2 handoffs wait here · /dforge:cockpit resume'],
+  ['a phase that a crash left half built', { [D1]: HALF_BUILT }, 'phase 3 of "Export orders to CSV" is marked as being built here · say Continue 2026-12-10-export-csv'],
+] as [string, Record<string, string>, string][])
+  test(`pane closed: a session that starts says once that ${what} waits here (B3.58)`, async ($, on) => {
+    expect(await wakesTo($, on, { files })).toEqual([line])
+  })
+
+test('pane closed: where the cockpit cannot resume, on the desktop, the line names the pane (B3.58)', async ($, on) => {
+  expect(await wakesTo($, on, { files: MIDWAY }, { start: { ...START, surface: 'desktop' } as any })).toEqual(['1 handoff waits here · /dforge:cockpit shows it'])
+})
+
+for (const [what, files, over] of [
+  ['nothing waits', { [D1]: UNMARKED }, {}],
+  ['a phase is marked in a plan of another branch', { [D1]: ON('dforge/other', HALF_BUILT) }, {}],
+  ['the pane shows it', MIDWAY, { open: 'always' }],
+  ['the run of its plan is on in another session', MIDWAY, { act: (w: World) => setRuns(w, { '/repo': { ...RUN, owner: 'else' } }) }],
+  ['the session is at work by then', MIDWAY, { act: (w: World) => void (w.doing = { status: 'busy' }) }],
+  ['nobody is at the prompt', MIDWAY, { start: { ...START, surface: null, isInteractive: false } }],
+] as [string, Record<string, string>, object][])
+  test(`pane closed: a session that starts says nothing where ${what} (B3.58)`, async ($, on) => {
+    expect(await wakesTo($, on, { files }, over)).toEqual([])
+  })
