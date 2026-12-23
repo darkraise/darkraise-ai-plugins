@@ -100,14 +100,14 @@ export const lastKept = (path: string): Values | null => stood.get(path) ?? null
 const ready = new Set<string>()
 
 /**
- * Makes the folder of a project's data ready for a write of the file at `path`:
- * no link stands on the way to it (D7a), for a repository can ship one, and Git
- * sees nothing of what is in it (D2). Looked at anew once that file has gone, as
- * `git clean -fdx` takes the whole folder.
+ * Makes the folder of a project's data ready for a write: no link stands on the
+ * way to it (D7a), for a repository can ship one, and Git sees nothing of what
+ * is in it (D2). Made ready anew once it was taken away, as `git clean -fdx`
+ * takes the whole folder.
  */
-export async function readyState($: any, main: string, path: string): Promise<void> {
-  if (ready.has(main) && found.get(path)?.is !== 'none') return
+export async function readyState($: any, main: string): Promise<void> {
   const state = `${main}/${STATE_FOLDER}`
+  if (ready.has(main) && (await $.fs.exists(`${state}/.gitignore`).catch(() => false))) return
   for (const folder of [state, `${state}/runs`]) {
     const real = await $.fs.stat(folder, { resolve: true }).then(
       (one: any) => one.realPath,

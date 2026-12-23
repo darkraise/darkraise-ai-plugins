@@ -664,6 +664,21 @@ test('runs: a turn that cleans the record away is judged all the same, and the n
   expect([w.clears, record(w).owner, record(w).state, w.logs]).toEqual([2, 'n2', 'running', [WENT]])
 })
 
+test('runs: Git takes the record away in the middle of a change: the run goes on from what stood there, hidden as before (D7, R4)', async ($, on) => {
+  const w = await started($, on)
+  setRuns(w, { ...runsOf(w), [`/repo#aside:${SECOND}`]: OLD_RUN })
+  await w.clock.advance(1000)
+  w.onWrite = () => cleans(w)
+  await w.clock.advance(MINUTE)
+  const both = [[D1, 'running'], [SECOND, 'stopped']]
+  expect([inFile(w), inFile(w, COPY), w.logs]).toEqual([both, both, []])
+  // The next write, a minute later at most, finds that Git sees the folder.
+  await w.clock.advance(MINUTE)
+  expect(inState(w)).toEqual([`${STATE}/.gitignore`, RUNS, COPY])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, record(w).owner]).toEqual([2, 'n2'])
+})
+
 test('runs: only a run that is on comes back: none that was stopped or dismissed, and none into a checkout that is gone (D7, R4)', async ($, on) => {
   const w = await started($, on)
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
