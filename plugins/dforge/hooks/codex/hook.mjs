@@ -34,17 +34,9 @@ function tried(act, waits) {
   return act();
 }
 
-/** What is no JSON: a power cut leaves a file so, and for a moment a write that is not one step. */
-class CutShort extends Error {}
-
 // Null for what is not there, and for a folder: a start line may name one.
 const readAs = (path, read) => tried(() => (statSync(path, { throwIfNoEntry: false })?.isFile() ? read(readFileSync(path, 'utf8')) : null), READ_WAITS);
 const readText = path => readAs(path, text => text);
-const readJson = path => readAs(path, text => {
-  const value = parseKept(text);
-  if (value === null) throw new CutShort('it is cut short');
-  return value;
-});
 
 function log(line) {
   const who = typeof input.session_id === 'string' ? input.session_id : '-';
@@ -57,13 +49,18 @@ function log(line) {
   }
 }
 
-/** One of its own files: `value` null for none, and for one that cannot be read, which the log tells; `isBroken` where that is for good. */
+/** One of its own files: `value` null for none, and for one that cannot be read, which the log tells. `isBroken`: a power cut left it cut short, and it stays so, since they are put in place in one step. */
 function readOwn(path) {
+  const unread = (why, isBroken) => {
+    log(`error: ${path} cannot be read and counts as none: ${why}`);
+    return { value: null, isBroken };
+  };
   try {
-    return { value: readJson(path), isBroken: false };
+    const text = readText(path);
+    const value = text === null ? null : parseKept(text);
+    return text === null || value !== null ? { value, isBroken: false } : unread('it is cut short', true);
   } catch (error) {
-    log(`error: ${path} cannot be read and counts as none: ${error.message}`);
-    return { value: null, isBroken: error instanceof CutShort };
+    return unread(error.message, false);
   }
 }
 
@@ -107,7 +104,8 @@ function besideAt(planPath) {
   let writtenAt = Date.now();
   try {
     writtenAt = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? writtenAt;
-    return { record: readJson(path)?.run ?? null };
+    // One that does not parse may be in the middle of its writing: that throws, and it is asked for again.
+    return { record: readAs(path, text => parseKept(text).run) ?? null };
   } catch {
     return { path, writtenAt };
   }
@@ -155,11 +153,11 @@ function main() {
   }
   const ownerPath = join(data, 'plans', `${ownerKey(planPath)}.json`);
   const place = placeOfPlan(planPath);
-  const report = readText(place.report);
+  const [plan, report] = [readText(planPath), readText(place.report)];
   let out = decide({
-    input, run, owner: readOwn(ownerPath).value, plan: readText(planPath), note: readText(place.note), items: readText(itemsOfPlan(planPath)),
+    input, run, owner: readOwn(ownerPath).value, plan, note: readText(place.note), items: readText(itemsOfPlan(planPath)),
     reportExists: report !== null, reportError: report === null ? null : (parseReport(report).error ?? null),
-    now: new Date().toISOString(), ...(started === null ? {} : { planPath, beside: besideAt(planPath) }),
+    now: new Date().toISOString(), ...(started === null ? {} : { planPath, beside: plan === null ? {} : besideAt(planPath) }),
   });
   // A run is held once it is written down, and only then is the session told so. Any other answer goes out first: a record that cannot be written costs a record, and not the answer that keeps the run going.
   if (out.owner !== null) out = keep(ownerPath, out.owner) && keep(runPath, out.run) ? { ...out, run } : notStarted(run, 'its record could not be written. Send the line again.');

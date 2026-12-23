@@ -957,7 +957,7 @@ test('hook.mjs: a record in the middle of its writing is read once it is whole (
   fs.mkdirSync(path.join(toyDir.dir, '.git'));
   const whole = JSON.stringify({ run: claudeRun(Date.now(), { state: 'stopped', kind: 'owner' }), aside: {} });
   const file = keepsRuns(toyDir.dir, whole.slice(0, 200));
-  const { isOver } = await holder(process.execPath, ['-e', "console.log('half'); setTimeout(() => require('node:fs').writeFileSync(process.argv[1], process.argv[2]), 300)", file, whole]);
+  const { isOver } = await holder(process.execPath, ['-e', "console.log('half'); setTimeout(() => require('node:fs').writeFileSync(process.argv[1], process.argv[2]), 200)", file, whole]);
   assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
   await isOver;
 });
@@ -965,13 +965,18 @@ test('hook.mjs: a record in the middle of its writing is read once it is whole (
 test('hook.mjs: each checkout is asked for its own runs, wherever its main one keeps them (D2, D13)', async t => {
   const starts = (name, make) => t.test(name, () => {
     const toyDir = toy();
+    const link = `${toyDir.dir}-link`;
     try {
       const { root = toyDir.dir, main = root, others = [] } = make(toyDir);
       for (const other of others) keepsRuns(other, live(), main);
       assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/, 'beside a run of another checkout');
       keepsRuns(root, live(), main);
       assert.match(startsRun(toyDir, 'S2') ?? '', HELD_BACK, 'beside one of its own');
+      // Named by a path that leads there through a link, it is the same checkout.
+      fs.symlinkSync(toyDir.dir, link, 'junction');
+      assert.match(startsRun({ ...toyDir, plan: path.join(link, TOY_PLAN) }, 'S3') ?? '', HELD_BACK, 'through a link');
     } finally {
+      if (fs.existsSync(link)) fs.unlinkSync(link);
       fs.rmSync(toyDir.dir, { recursive: true, force: true });
     }
   });
