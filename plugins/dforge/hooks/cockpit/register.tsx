@@ -248,11 +248,15 @@ async function showOptions($: any): Promise<CockpitOptions> {
  * session that nobody sees leaves the rest to the next one that is seen, for
  * what gives way is told. A store or a file that cannot be read is asked again
  * at the next start; with no home folder no file takes them, and each session
- * goes by them anew.
+ * goes by them anew, until a press of its own.
  */
 async function takeOver($: any): Promise<void> {
   const path = await settingsPath($)
-  if (path !== null && (settings.value === null || (await olderValue($, 'givenAt')) !== undefined)) return
+  if (path === null) {
+    // What is drawn already has come through a fresh load of this plugin, with what was pressed: it stays, and is kept here too, for a clear empties what is drawn.
+    const drawn = await read($, optionsAtom)
+    if (!same(drawn, DEFAULT_OPTIONS)) return void (settings = { ...settings, value: drawn })
+  } else if (settings.value === null || (await olderValue($, 'givenAt')) !== undefined) return
   const stored: Values = {}
   for (const key of OPTION_KEYS) stored[key] = await olderValue($, key)
   const given = givenOptions(stored)
