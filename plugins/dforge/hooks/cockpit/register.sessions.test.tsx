@@ -1095,7 +1095,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   expect(await answered($, 'run')).toBe('It has a report.')
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
-  expect(await answered($, 'stop')).toBe('No auto run here.')
+  expect(await answered($, 'stop')).toBe('No auto run and no landing is on here.')
   expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
 })
 
@@ -1381,14 +1381,16 @@ test('resume: goes on from a note of a checkout in another spelling, of one work
   expect(w.logs.splice(0)).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
   expect([w.clears, w.logs, runsOf(w)]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
-  // The command is answered while the engine says that the session is busy with it.
-  put(w, NOTE, NOTE_TEXT)
-  w.doing = { status: 'busy' }
-  w.draft = '/dforge:cockpit resume'
-  await answered($, 'resume')
-  w.doing = { status: 'idle' }
-  await w.clock.advance(SETTLE)
-  expect([w.clears, w.logs]).toEqual([2, []])
+  // The command is answered while the engine says that the session is busy with it, and may still stand in the box, in either form.
+  for (const command of ['dforge:cockpit', 'cockpit']) {
+    put(w, NOTE, NOTE_TEXT)
+    w.doing = { status: 'busy' }
+    w.draft = `/${command} resume`
+    await answered($, 'resume', command === 'cockpit')
+    w.doing = { status: 'idle' }
+    await w.clock.advance(SETTLE)
+  }
+  expect([w.clears, w.logs]).toEqual([3, []])
 })
 
 test('resume: taken once: another session is told who and when, its second press goes on; a note written anew is free; your own second Resume asks nothing', async ($, on) => {
