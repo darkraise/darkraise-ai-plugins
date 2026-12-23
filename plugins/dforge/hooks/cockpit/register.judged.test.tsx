@@ -127,6 +127,29 @@ test('stood: ended so while the reset is being taken up, it is not taken up eith
   expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
 })
 
+for (const [what, ends] of [
+  ['going on with it elsewhere', goesOnElsewhere],
+  ['a Stop pressed elsewhere', w => setRuns(w, { '/repo': { ...record(w), kind: 'owner', limit: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, resetsAt: undefined } })],
+] as [string, (w: World) => void][])
+  test(`stood: nor one that ${what} ended between the look at the reset and the take-up (B3.60)`, async ($, on) => {
+    const w = await waits($, on)
+    const { resetsAt } = record(w)
+    let isEnded = false
+    // The draft is the last thing that is read before the take-up begins.
+    Object.defineProperty(w, 'draft', {
+      get: () => {
+        if (!isEnded && w.clock.now() >= resetsAt) {
+          isEnded = true
+          ends(w)
+        }
+        return ''
+      },
+    })
+    await passes(w, 5 * MINUTE)
+    expect([isEnded, record(w).state, record(w).auto, w.clears, w.prompts.length]).toEqual([true, 'stopped', undefined, 1, 1])
+    expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+  })
+
 for (const [what, act] of [
   ['an editor that saves the plan with other line ends and blanks', w => put(w, D1, `${PLAN_TEXT.replaceAll('\n', '  \r\n')}\r\n`, w.clock.now())],
   ['a commit of the owner\'s', w => void (w.detect = detect({ revision: 'feedbeef00112233' }))],
