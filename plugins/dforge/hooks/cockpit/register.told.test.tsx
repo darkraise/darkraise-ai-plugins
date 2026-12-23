@@ -1,8 +1,9 @@
 // What a session and its owner are told (plan 2026-12-22-2351-runs-and-sessions, Phase 2): of who else is at work here, of a run's rules and its start, and of what runs on.
 import { expect, test } from 'claude-code/testing'
+import { claimName, claimText } from './claims.mjs'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
   stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, resumable, resumes,
 } from './register.fixture'
@@ -185,6 +186,23 @@ test('another session: a handoff that its owner goes on with by its line is clai
   await resumes($, w)
   expect([w.clears, w.logs.filter(line => line.startsWith('not resumed'))]).toEqual([1, []])
 })
+
+const TOOK = 'session bbbb2222 took this handoff'
+for (const [what, agentsList, said] of [
+  ['and is at work here, before it has marked a phase, is told of', [BUSY], ASKS_FIRST(`${TOOK} and works in this checkout`)],
+  ['and is idle by now is no reason to ask', [{ ...BUSY, status: 'idle' }], NOTHING],
+  ['and was closed is none, though another one is at work here', [{ ...BUSY, sessionId: 'cccc3333-0000' }], NOTHING],
+  ['with a list that cannot be read is said as well', 'no list', ASKS_FIRST(`${TOOK}, and whether another session works here could not be seen`)],
+] as [string, any, unknown[]][])
+  test(`another session: one that took the handoff ${what} (A3.13)`, async ($, on) => {
+    const claim = { text: claimText(BUSY.sessionId, NOW), mtimeMs: NOW }
+    const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`]: claim }, agentsList })
+    expect(await hears($, w, ROW)).toEqual(said)
+    // Whoever has it now, a press elsewhere is told of this session.
+    await w.clock.advance(0)
+    expect(claims(w)).toEqual(['s1'])
+    expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+  })
 
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })

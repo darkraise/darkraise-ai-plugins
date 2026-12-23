@@ -1356,8 +1356,9 @@ async function heardPrompt($: any, text: string): Promise<void> {
  * Who else is on the piece of work that a prompt of the owner's starts here
  * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
  * session, or one in the middle of a turn in this checkout, at a dialog too,
- * while a phase is marked that this session did not begin. Null for nobody, and
- * where this session holds the run. What cannot be read is said as well.
+ * while a phase is marked that this session did not begin, or that took the
+ * handoff and has marked none yet. Null for nobody, and where this session
+ * holds the run. What cannot be read is said as well.
  */
 async function elseOn($: any, text: string): Promise<string | null> {
   const at = await currentRoot($)
@@ -1371,11 +1372,15 @@ async function elseOn($: any, text: string): Promise<string | null> {
   }
   const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
   const { plan, phase } = await handoffNow($)
-  if (n === undefined || (plan === planIn(piece) && phase?.n === n)) return null
+  if (n !== undefined && plan === planIn(piece) && phase?.n === n) return null
+  const taker = n === undefined ? await takerOf($, at, piece).catch(() => null) : null
+  if (n === undefined && taker === null) return null
   const [list, own] = await Promise.all([agentsListed($, 0), $.session.id()])
-  if (list === null) return `phase ${n} is marked as being built, and whether another session works here could not be seen`
-  const other = sessionsIn(list, at).find(one => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId))
-  return other === undefined ? null : `session ${other.id} works in this checkout, and phase ${n} is marked as being built`
+  if (list === null) return `${taker === null ? `phase ${n} is marked as being built` : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
+  const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
+  const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
+  if (other === undefined) return null
+  return `session ${other.id} ${taker === null ? `works in this checkout, and phase ${n} is marked as being built` : 'took this handoff and works in this checkout'}`
 }
 
 /** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10), a run's with the rules that bind it (plan 2026-12-22-2351-runs-and-sessions, D6). */
@@ -6497,7 +6502,7 @@ let toldOf: { file: string; session: string | null } | null = null
 /** A claim made: its file, the version it stands at, and the text it took the place of. */
 type Taken = { file: string; version: number; before: string | null }
 
-/** This session's claim of the note at the whole `path`: the file for it, and its text. */
+/** The claim of the note at the whole `path`: its file, and the text of one by this session. */
 async function claimOf($: any, path: string): Promise<{ file: string; own: string; now: number }> {
   const home = await homeOf($)
   if (home === '') throw new Error('no home folder is known')
@@ -6513,6 +6518,13 @@ async function claimTyped($: any, text: string): Promise<void> {
   if (piece === null) return
   const { file, own } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
   await $.fs.write(file, own)
+}
+
+/** The session of another process that took the piece's handoff at `at` as it stands, by a press or by its line. */
+async function takerOf($: any, at: string, piece: string): Promise<string | null> {
+  const { file } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
+  const claim = claimFrom(await $.fs.read(file))
+  return claim === null || ownSessions.has(claim.session) ? null : claim.session
 }
 
 /** Claims the note for this session (D4), so that one alone goes on from it; or why it did not. */
