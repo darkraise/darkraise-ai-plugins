@@ -29,6 +29,7 @@ import {
   otherLandings,
   outcomeOf,
   seenNow,
+  sendWhy,
   stamped,
   toldIn,
   verdictOf,
@@ -213,6 +214,15 @@ test('a refused call that only names the command in a text hears where such a te
   const WAY = /exactly as it stands: `bash drive\.sh`\. A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`\. Do not run it in another way/;
   for (const command of ["cat > verify.md <<'EOF'\nThe drive:\nbash drive.sh\nEOF", 'git commit -m "docs: the drives\n\nbash drive.sh ran once"', 'echo "step 1; bash drive.sh"', 'cd x && bash drive.sh']) assert.match(refuse(command), WAY, command);
   for (const command of ['git push --force', 'npm publish']) assert.doesNotMatch(refuse(command), /Write tool/, 'one that is the step itself');
+});
+
+test('a run pushes, merges, releases and publishes nothing by habit: known in a line of any shell; a trial, a look and a text are none (F3.01)', () => {
+  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"']) {
+    assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands\./, command);
+  }
+  for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
+  // No step of the plan is told to be deferred for a push out of habit, and a text that names one hears where it goes.
+  assert.match(sendWhy('git push'), /Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred\.md says\. A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`\.$/);
 });
 
 test('an approved tool is counted by the words its input holds', () => {
@@ -871,7 +881,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n')]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `${'then git push --x '.repeat(MB / 18)}"`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
@@ -880,6 +890,7 @@ test('check: no approval text freezes it', () => {
     parsePlan(planOf({ phases: `### Phase 1: a\n${text}\n` }));
     takesOf(text);
     verdictOf(null, planOf({ approvals: '1. `x`: y — approved' }), shell(text));
+    sendWhy(text);
     assert.ok(performance.now() - since < 2000, `${text.slice(0, 20)}: ${performance.now() - since} ms`);
   }
 });
