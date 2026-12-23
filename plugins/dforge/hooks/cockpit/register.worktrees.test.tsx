@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
-import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
+import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -1095,6 +1095,63 @@ test('worktrees: who takes over a claim that lapsed is told to look for a landin
   await mainStep($)
   expect(claimOf(w)?.session).toBe('s1')
   expect(w.said().filter((one: string) => one.includes('never said that it ended')).length).toBe(1)
+})
+
+/** The owner adds an ask to the plan's copy in the main checkout, `after` its worktree was made. */
+const ownerWrites = (w: World, words = '7. Leave out the test orders.', after = 10 * MINUTE) => put(w, `/repo/${D1}`, w.files[`/repo/${D1}`]!.text.replace('## Phases', `${words}\n\n## Phases`), NOW + after)
+
+test("worktrees: words that the owner wrote into the main checkout's copy while the worktree built refuse a landing once, by name; pressed again it lands (D6, A3.48)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  ownerWrites(w)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: your copy of the plan in the main checkout says more: "7. Leave out the test orders.". Press again to land all the same.')
+  // More words are news again, and other buttons ask the same.
+  ownerWrites(w, 'P.S. bold header please', 11 * MINUTE)
+  await pressKey(pane, w, 'land-pr')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('says more: "7. Leave out the test orders.", "P.S. bold header please". Press again')
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+})
+
+test("worktrees: what the build and a landing do to a plan's two copies refuses nothing, nor does a copy that nobody wrote into since the worktree was made (D6, R7)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const copy = w.files[`/repo/${D1}`]!.text
+  // The build marked a phase, reworded a step and dropped a line; the copy here is as the worktree's making left it.
+  put(w, `/repo/${D1}`, copy.replace('## Phases', '- Order by date\n\n## Phases'), NOW + 2 * MINUTE)
+  put(w, `${WORKTREE}/${D1}`, copy.replace(/(### Phase 3: [^\n]+)/, '$1 (done)').replace('- 2026-12-11 phase 1: the query keeps', '- 2026-12-11 phase 1: the query still keeps'), NOW + 9 * MINUTE)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  // The landing wrote the pull request's line here, an hour later, and took its own lines out of the live plan.
+  put(w, `/repo/${D1}`, copy.replace('**Branch:**', '**Pull request:** https://github.com/acme/orders/pull/7\n**Branch:**'), NOW + 60 * MINUTE)
+  put(w, `${WORKTREE}/${D1}`, w.files[`${WORKTREE}/${D1}`]!.text.replace(/\*\*(?:Branch|Worktree):\*\* [^\n]*\n/g, ''), NOW + 60 * MINUTE)
+  await w.clock.advance(5000)
+  await pressKey(pane, w, 'land-merged')
+  expect(prompts(w)).toEqual([LAND('merge'), LAND('pull request, merged')])
+})
+
+test("worktrees: a Close that was typed is told once what the main checkout's copy says more, and to ask; one that was pressed again is not (D6, R7)", async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  placedAt(w, '/repo')
+  ownerWrites(w)
+  await ownerTypes($, LAND('merge'))
+  await turn($, w, 'Your copy says one thing more: what becomes of it?')
+  await ownerTypes($, 'drop it')
+  await turn($, w, 'Merged.')
+  const said = () => w.said().filter((one: string) => one.includes('says more than the one that lands'))
+  expect(said()).toEqual([moreTurnWords(['7. Leave out the test orders.'], `/repo/${D1}`)])
+})
+
+test('worktrees: pressed again over those words, the closing session is not sent back to the owner with them (D6)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  ownerWrites(w)
+  await pressKey(pane, w, 'land-merge')
+  await pressKey(pane, w, 'land-merge')
+  await turn($, w, 'Merged.')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  expect(w.said().filter((one: string) => one.includes('says more'))).toEqual([])
 })
 
 test('worktrees: a Close is told once that it stands in the main checkout, whatever folder its shell was left in (phase 5, pr drive)', async ($, on) => {
