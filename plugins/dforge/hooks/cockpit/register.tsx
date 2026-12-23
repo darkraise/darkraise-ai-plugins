@@ -27,7 +27,7 @@ import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, a
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
-import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf } from './storage'
+import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
 import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
@@ -4781,7 +4781,8 @@ async function changeLanding($: any, file: string, change: (record: Landing | nu
     const before = kept.value === null ? null : landingFrom(kept.value)
     const next = change(before, kept.is !== 'none' && before === null)
     if (next === undefined || same(next, before)) return before
-    const isSet = await putKept($, file, next, kept.version)
+    // What cannot be read stays beside it: it may still show a person what was used.
+    const isSet = kept.is === 'unreadable' ? (await writeOver($, file, next, kept.version)).isSet : await putKept($, file, next, kept.version)
     landingsSeen.delete(file)
     if (isSet) return next
   }
