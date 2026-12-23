@@ -161,6 +161,7 @@ export function endingOf(first, second) {
 
 // The next session, or a retried or nudged one, would build in a checkout that is not the run's (D16).
 const MOVED = { act: 'stop', kind: 'moved' };
+const UNREAD = { act: 'stop', kind: 'cockpit', reason: 'its plan could not be read.' };
 /** Hand-offs in a row that finish no phase, and Verify's hand-offs without its report, after which a run stops (D5). */
 const STILL_SESSIONS = 2;
 const VERIFY_SESSIONS = 3;
@@ -269,6 +270,8 @@ export function decide(run, seen) {
   if (stop !== null && stuck !== null && itemsIn(stop).some(n => itemsIn(stuck).includes(n))) return isStuck;
   if (stop !== null) return { act: 'stop', kind: 'session', reason: cutText(withoutControls(stop) || 'it gave no reason', REASON) };
   if (seen.isMoved) return MOVED;
+  // What a hand-off is judged by is its plan and what stands beside it.
+  if (isHanded && seen.isPlanRead === false) return UNREAD;
   if (isHanded && stuck !== null) return isStuck;
   if (isHanded) {
     const isCut = isInside(run, seen);

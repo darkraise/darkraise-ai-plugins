@@ -7,6 +7,8 @@ export type Run = CockpitRun
 export type Seen = {
   reason: string
   answer: string
+  /** False: the plan stayed out of reach, however often it was asked for. */
+  isPlanRead?: boolean
   /** Its report is there and can be read. */
   hasReport: boolean
   /** The plan has its Closed line (plan 2026-12-20-1946-cockpit-bugs, D4). */
