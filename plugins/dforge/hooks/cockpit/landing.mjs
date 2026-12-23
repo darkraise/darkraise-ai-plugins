@@ -500,6 +500,15 @@ export function baseWhy(plan, copy, on) {
   return plan.branch === null || plan.branch === wanted ? null : 'its plan has no "From" line';
 }
 
+/** What a pull request would take along of the default branch `into`, by its `commits` that the remote lacks, each its number and its subject; null for none. `commits` null: git could not say. */
+export function alongWords(into, commits) {
+  const branch = withoutControls(into);
+  if (commits === null) return `git does not know ${branch} of the remote here, so what else would be pushed with it cannot be told`;
+  if (commits.length === 0) return null;
+  const named = commits.slice(0, 3).map(one => withoutControls(cutTo(one, SAID))).join(', ');
+  return `${commits.length} ${commits.length === 1 ? 'commit' : 'commits'} of ${branch} that the remote does not have would be pushed with it: ${named}${commits.length > 3 ? `, and ${commits.length - 3} more` : ''}`;
+}
+
 /** Why a plan's own lines never land its branch by themselves, whatever its report says; null when they do. */
 export function neverLands(plan) {
   if (plan.landsBy === null) return 'its plan has no "Lands by" line';
@@ -555,6 +564,7 @@ export function closeLookWords({ landing, skills, branch = null, into = null, do
     ? loose
     : [
         `Read \`${skills}/planning/worktree.md\`, "Close it", first, and look before each step: a Close that broke off may have done a part.`,
+        ...(landing === 'pr' ? [`Its pull request is the step of that name in §3 of \`${skills}/verifying/landing.md\`: push, open it, write its line into the plan.`] : []),
         ...(landing === 'pr-merged' ? [`Write its Landed line only when, after the pull, ${isIn}\`gh pr view${branch === null ? '' : ` ${branch}`}\` says that it is merged; else write nothing and say so.`] : []),
         ...(isLate && landing !== 'pr-merged' ? [`The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, ${bringUp}`] : []),
         ...(doubts.length === 0 ? [] : [`The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`]),
@@ -574,6 +584,11 @@ export const isLandingOn = view => view !== null && ['landing', 'asked', 'moved'
 export const YOU_STOPPED = 'you stopped it';
 export const isStopped = record => record?.landing?.state === 'not landed' && record.landing.why === YOU_STOPPED;
 
+// The page that opens a request, whose link the push prints, is none that is open: GitHub's and GitLab's `/new`, Gitea's compare, Azure's form.
+const TO_OPEN = /\/(?:pulls?|merge_requests|pull-requests)\/new(?![\w-])|\/compare\/\S*\.\.\.|pullrequestcreate/i;
+/** Whether a plan's Pull request line says that one is open: it has the link of one. Else the branch is pushed, and its owner opens it. */
+export const isOpened = line => isText(line) && /https?:\/\/\S/i.test(line) && !TO_OPEN.test(line);
+
 /**
  * What Plans tells of a plan's landing, from the plan and its report as they
  * lie on the disk; null for nothing. `before` is what was told last: it stands
@@ -584,7 +599,7 @@ export const isStopped = record => record?.landing?.state === 'not landed' && re
 export function landingNow(plan, report, items, before = null, answered = plan.landsBy) {
   if (plan.landed !== null) return { state: 'landed', by: plan.pullRequest === null ? 'merge' : 'pull request', into: plan.from?.branch ?? 'the default branch' };
   if (plan.closed !== null) return null;
-  if (plan.pullRequest !== null) return { state: 'pull request' };
+  if (plan.pullRequest !== null) return { state: 'pull request', ...(isOpened(plan.pullRequest) ? {} : { isUnopened: true }) };
   const outcome = outcomeOf(plan, report, items);
   if (outcome === null) return before;
   // A plan with no landing line, and one built on a branch of the owner's, have nothing to land.
@@ -605,7 +620,7 @@ export function landingOffer(plan, report, view, items) {
 }
 
 const viewOf = ({ at: _, isDismissed: __, ...view }) => view;
-const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state === b.state && FIELDS[a.state].every(name => a[name] === b[name]));
+const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state === b.state && a.isUnopened === b.isUnopened && FIELDS[a.state].every(name => a[name] === b[name]));
 
 const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };
 // One under way is stamped each minute by the session that carries it out: with no stamp for a claim's ten minutes that session has died.
@@ -638,6 +653,7 @@ export function goOnPrompt(view, path) {
 export function landingWords(title, view, path) {
   const name = `"${withoutControls(title)}"`;
   if (view.state === 'landed') return view.by === 'merge' ? `${name} is merged into ${withoutControls(view.into)} on this machine; nothing is pushed.` : `${name}: its pull request is merged into ${withoutControls(view.into)}.`;
+  if (view.isUnopened) return `${name}: its branch is pushed, and its pull request is yours to open. Press "It is merged" in the cockpit once it is.`;
   if (view.state === 'pull request') return `${name}: its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`;
   const prompt = goOnPrompt(view, path);
   return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept. ${prompt === null ? 'To land it press Merge or Pull request in the cockpit.' : `To go on, say: ${prompt}`}`;
