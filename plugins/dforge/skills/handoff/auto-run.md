@@ -98,13 +98,13 @@ as `Owner's files: <paths>` and leave them alone. A file on an older such line t
 your prompt does not name and `git status` shows clean is theirs no longer: a phase
 may change it.
 
-When it says that you start inside a phase, it sorts the uncommitted files:
+When it says that you start inside a phase, or sorts the uncommitted files:
 
 - The owner's: as above.
 - The run's, left by the last session: take them up as
   [reconcile.md](reconcile.md) says.
-- Not known whose: one the note does not claim for the run is the owner's: list
-  it there too and leave it alone.
+- Not known whose: your prompt says which is the run's. Any other is the owner's:
+  list it there too and leave it alone.
 
 When it says the last session ended early, the commits after the head it names and
 every other uncommitted change are that session's: take them up the same way,

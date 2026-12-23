@@ -601,6 +601,8 @@ function elsewhereRows(plan, path, stands, width, wt, land) {
 function leftRows(plan, path, width) {
   const building = buildingPhases(plan.phases);
   const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
+  // One that Codex builds is no plan to go on with here while its run is on.
+  if (plan.codexRun) return [[run(`▲ ${words}`, loud('yellow'))], ...wrap(`Its Run line says "${withoutControls(plan.codexRun)}". Go on here only once that run is over.`, width - 2).map(text => [run(`  ${text}`)])];
   return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
 }
 
@@ -1106,11 +1108,13 @@ function worktreeRows(wt, land, width) {
 // In place of a landing's buttons while a press on one of them is at work.
 const SENDING = dim('sending…');
 
+const requestWords = isUnopened => (isUnopened ? 'branch pushed: open its pull request' : 'pull request opened, not merged yet');
+
 // Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); the last press's refusal under them, until the next.
-function landRows({ kind, refusal = null, isSending = false }, width, isRuled = true) {
+function landRows({ kind, isUnopened = false, refusal = null, isSending = false }, width, isRuled = true) {
   const refused = refusal === null || isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
   if (kind === 'pull request') {
-    const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
+    const said = wrap(requestWords(isUnopened), width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
     const ask = [run('  Merged on the remote?'), run('  '), isSending ? SENDING : button('It is merged')];
     return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
   }
@@ -1127,7 +1131,7 @@ const LANDING_SAID = {
   moved: ({ into }) => ['●', 'green', 'landing', `${into} has moved, the gates run again`],
   waiting: ({ why }) => ['◷', 'yellow', 'waits to land', why],
   landed: ({ by, into }) => ['✓', 'green', by === 'merge' ? `merged into ${into}` : 'pull request merged'],
-  'pull request': () => ['⇡', 'cyan', 'pull request opened, not merged yet'],
+  'pull request': ({ isUnopened }) => ['⇡', 'cyan', requestWords(isUnopened)],
   'not landed': ({ why }) => ['▲', 'yellow', 'not landed', why],
   kept: ({ why }) => ['▪', 'yellow', 'branch kept', why],
   open: ({ why }) => ['▲', 'yellow', 'branch kept', why],
@@ -1382,9 +1386,13 @@ function removalRows(removals, width, ic) {
       rows.push(head, ...saidRows('▲ ', loud('yellow'), words, width), endKeys(['Retry', 'Keep it'], width));
     } else if (step.kind === 'failed') rows.push(head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), endKeys(['Retry', 'Keep it'], width));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed:`, width));
-      // On rows of its own, to be copied in one piece wherever it fits (RM-9).
-      for (const one of wrapWhole(`git branch -D ${branch}`, width - 2)) rows.push([run('  '), run(one, tone('cyan'))]);
+      const gone = step.left ? saidRows('▲ ', loud('yellow'), `${piece} is half removed: ${step.left}`, width) : saidRows('✓ ', loud('green'), `${piece} removed`, width);
+      rows.push(...gone);
+      if (step.why !== null) {
+        rows.push(...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed:`, width));
+        // On rows of its own, to be copied in one piece wherever it fits (RM-9).
+        for (const one of wrapWhole(`git branch -D ${branch}`, width - 2)) rows.push([run('  '), run(one, tone('cyan'))]);
+      }
       rows.push(spread([], [own('OK', piece)], width));
     }
   }

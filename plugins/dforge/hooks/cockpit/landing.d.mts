@@ -41,6 +41,7 @@ type Copy = { defaultBranch?: string | null; remote?: string | null }
 export function isOnOwners(plan: Plan, copy: Copy | null, on: string | null): boolean
 export const NO_REMOTE: string
 export function baseWhy(plan: Plan, copy: Copy | null, on: string | null): string | null
+export function alongWords(into: string, commits: readonly string[] | null): string | null
 export function neverLands(plan: Plan): string | null
 /** What the cockpit sees of a branch as a Close begins. */
 export type CloseLooks = { branch?: string | null; into?: string | null; doubts?: readonly string[]; hasMoved?: boolean; others?: readonly string[]; isPart?: boolean; isAfterRun?: boolean; isLate?: boolean }
@@ -48,6 +49,7 @@ export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | '
 export function isLandingStep(line: unknown): boolean
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
+export function isOpened(line: string | null): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null, answered?: LandsBy | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
 export const YOU_STOPPED: string

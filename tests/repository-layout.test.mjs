@@ -114,17 +114,20 @@ for (const plugin of ['dagents']) {
 }
 
 // A mod cannot register a name with a colon, so a command it registered would
-// be unnamespaced: every command ships as a file and the mod answers it.
-test('no plugin mod registers a command of its own', () => {
-  const offenders = readdirSync(resolve(root, 'plugins')).flatMap(plugin => {
+// be unnamespaced: every command ships as a file and the mod answers it. One
+// stands beside its file, dforge's /cockpit: Claude Code holds a command that
+// ships as a file back until the turn is over, and a stop has to be heard in
+// the turn that it is to stop (F3.70 in docs/constraints/dforge.md).
+const REGISTERED = ['plugins/dforge/hooks/cockpit/register.tsx'];
+test('no plugin mod registers a command of its own, but for the one that a stop in the middle of a turn needs', () => {
+  const found = readdirSync(resolve(root, 'plugins')).flatMap(plugin => {
     const hooks = resolve(root, 'plugins', plugin, 'hooks');
     if (!existsSync(hooks)) return [];
     return readdirSync(hooks, { recursive: true })
       .filter(file => /\.(?:ts|tsx|mjs)$/.test(file) && !/\.test\./.test(file))
-      .filter(file => readFileSync(join(hooks, file), 'utf8').includes('command.register('))
-      .map(file => `plugins/${plugin}/hooks/${file}`);
+      .flatMap(file => [...readFileSync(join(hooks, file), 'utf8').matchAll(/\bcommand\s*\??\.\s*register\(/g)].map(() => `plugins/${plugin}/hooks/${file}`.replaceAll('\\', '/')));
   });
-  assert.deepEqual(offenders, []);
+  assert.deepEqual(found, REGISTERED);
 });
 
 test('bundled-link check ignores links inside fenced code blocks', async () => {

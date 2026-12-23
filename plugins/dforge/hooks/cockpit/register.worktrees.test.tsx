@@ -16,7 +16,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, handRow, handButtons, setOptions,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, handRow, handButtons, setOptions, READ_AGAIN, NOT_TOLD, HALF_BUILT,
 } from './register.fixture'
 
 
@@ -743,6 +743,50 @@ test('worktrees: a background session starts no other: with CLAUDE_JOB_DIR set t
   expect(w.bgCalls).toEqual([])
 })
 
+/** The background session that `Run in background` starts in the plan's own worktree, where the last one died with the machine: `files` are uncommitted. */
+async function beginsAgain($: any, on: any, ...files: string[]) {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' }, status: files.length === 0 ? CLEAN : changed(...files) })
+  makesWorktree(w, UNMARKED, HALF_BUILT)
+  stands(w, WORKTREE)
+  setRuns(w, { [WORKTREE]: { ...DEAD, state: 'running', stampedAt: NOW - 8 * 60 * MINUTE } })
+  expect(await answered($, `run ${D1}`)).toBe(`Auto run starting: ${D1}.`)
+  await w.clock.advance(SETTLE)
+  return w
+}
+
+test('background: a run whose session died begins again at once where nothing is uncommitted (F3.320)', async ($, on) => {
+  const w = await beginsAgain($, on)
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).ownerFiles, w.logs.filter(line => /waiting|whose/.test(line))]).toEqual([1, 'running', [], []])
+  expect(prompts(w)[0]!.split('\n').at(-1)).toBe(itsWork)
+})
+
+test('background: a run whose session died begins again beside its uncommitted files, and its first prompt has them as not known whose (F3.320)', async ($, on) => {
+  const w = await beginsAgain($, on, 'src/a.ts', 'src/half.ts', 'src/notes.ts')
+  expect([w.clears, recordAt(w, WORKTREE).state, w.logs.filter(line => /waiting|whose/.test(line))]).toEqual([1, 'running', []])
+  // Neither the owner's nor surely the run's, and no note tells: what belongs to the phase in hand is its work.
+  expect(prompts(w)[0]!.split('\n').slice(-3)).toEqual([owners('src/a.ts'), NOT_TOLD('src/half.ts, src/notes.ts'), itsWork])
+  expect(recordAt(w, WORKTREE).ownerFiles).toEqual(['src/a.ts'])
+})
+
+test('background: a refused clear leaves the dead run as it was, to be begun again (F3.320)', async ($, on) => {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' }, status: changed('src/half.ts') })
+  const dead = { ...DEAD, state: 'stopped', kind: 'closed' }
+  setRuns(w, { '/repo': dead })
+  w.failClears = 2
+  await answered($, `run ${D1}`)
+  await w.clock.advance(5000)
+  expect([record(w), w.prompts]).toEqual([dead, []])
+})
+
+for (const [files, asks] of [[[], false], [['src/half.ts'], true]] as [string[], boolean][])
+  test(`U1: in the owner's own terminal a typed run asks whose the files are only where there are some: ${files.length}`, async ($, on) => {
+    const w = await runSession($, on, { status: files.length === 0 ? CLEAN : changed(...files) })
+    setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } })
+    await answered($, `run ${D1}`)
+    await w.clock.advance(SETTLE)
+    expect([w.clears, record(w).state]).toEqual(asks ? [0, 'stopped'] : [1, 'running'])
+  })
+
 test('worktrees: after a New worktree pick the Stop moves this session in once and has it ask Build there; a failed move gives the line', async ($, on) => {
   const w = await runSession($, on)
   const calls = await picksWhere($, w, 'Auto run', 'New worktree')
@@ -1114,21 +1158,35 @@ test('worktrees: Leave is refused as Resume is, and a refused /cd shows its word
 })
 for (const [name, words, act] of [
   ['off the default branch', 'the main checkout is on feat/export-csv, not main.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo' }))],
+  ['off main with no remote, and no From line to say more', 'the main checkout is on feature/x, not main or master.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'feature/x', remote: null, defaultBranch: null }))],
+  ["off the branch of the plan's From line, where the remote names no default branch", 'the main checkout is on main, not trunk.', (w: World) => {
+    w.files[`${WORKTREE}/${D1}`] = { text: WT_MAIN().replace('**Worktree:**', '**From:** trunk at abc1234\n**Worktree:**'), mtimeMs: NOW + 60 }
+    placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'main', defaultBranch: null }))
+    return w.clock.advance(READ_AGAIN)
+  }],
   ['tracked changes', 'the main checkout has 4 uncommitted changes: modified-0, modified-1, added-0, and 1 more.', (w: World) => void (w.status = status({ modified: 2, added: 1, deleted: 1, untracked: 3 }, 0))],
   ['a build in hand', 'the main checkout has a build in hand: "Other plan".', (w: World) => void (w.files[`/repo/${SECOND}`] = { text: BUILT_OTHER, mtimeMs: NOW + 5 })],
   ['an auto run there, of a session of an older dforge (plan 2026-12-22-2340-where-data-lives, D12)', 'the main checkout has a build in hand: "Other plan".', (w: World) => {
     w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 5 }
     w.stored.runs = { '/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
   }],
-] as [string, string, (w: World) => void][]) {
+] as [string, string, (w: World) => unknown][]) {
   test(`worktrees: Close's refusals in the main checkout refuse Merge before anything moves: ${name} (WT2d)`, async ($, on) => {
     const { w, pane } = await landing($, on, WORKTREE, { tokens: 400_000 })
-    act(w)
+    await act(w)
     await pressKey(pane, w, 'land-merge')
     expect([w.exits, w.clears, prompts(w)]).toEqual([[], 0, []])
     expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${words}`)
   })
 }
+test('worktrees: with no default branch known a main checkout on main or master takes the plan, also a part whose From line names its parent (WT2d)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  w.files[`/repo/${D1}`] = { text: WT_MAIN().replace('**Worktree:**', '**From:** dforge/parent at abc1234\n**Worktree:**'), mtimeMs: NOW + 60 }
+  placedAt(w, '/repo', detect({ mainRoot: '/repo', branch: 'master', remote: null, defaultBranch: null }))
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+})
 
 test('worktrees: a second press on Merge or Pull request while the first is at work sends nothing more, the row says `sending…` from the first moment, and none is sent before the turn of the first begins (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
   const { w, pane } = await landing($, on)
@@ -1443,11 +1501,15 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
   expect(await headline(pane, 'plans')).toBe('in a worktree · pull request')
+  // Pushed, and no line of a request in the plan: nobody has opened one.
+  expect(await rowText(pane, 'plans')).toContain('⇡ branch pushed: open its pull request')
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w)).toEqual([LAND('pull request, merged')])
   w.git = 'origin/dforge/export-csv\tgone\n'
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
+  // Gone from the remote, as a merge leaves it there: nothing is left to open.
+  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
   for (const git of ['\t\n', 'origin/dforge/export-csv\tahead 1\n']) {
     w.git = git
     await w.clock.advance(5000)
@@ -1468,6 +1530,7 @@ test("worktrees: a pull request closed without a merge: both buttons are back on
   }
   w.git = 'origin/dforge/export-csv\t\n'
   expect(await lies(opened(main), opened(theirs), 60)).toEqual(['It is merged'])
+  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
   expect(await lies(main, theirs, 61)).toEqual(['It is merged'])
   expect(await lies(main, WT_MAIN(), 62)).toEqual(['Merge', 'Pull request'])
 })
@@ -1660,6 +1723,54 @@ test('worktrees: a failed removal shows git\'s first line, one past ten minutes 
   expect(await cardText(pane, 'repo')).toContain(`it ran past ten minutes: ${RM_FOLDER} may be half removed.`)
 })
 
+// A path longer than a row is broken there.
+const spaceless = (text: string) => text.replace(/\s+/g, '')
+const unwrapped = async (pane: any) => spaceless(await cardText(pane, 'repo'))
+
+test('worktrees: a removal that git broke off and then forgot is told as half removed, to be deleted by hand, its branch and what the cockpit kept of it gone (D8)', async ($, on) => {
+  const half = { 'worktree remove': { exitCode: 255, stderr: `error: failed to delete '${RM_FOLDER}': Filename too long\n` } }
+  const { w, pane } = await removable($, on, half)
+  linked(w, RM_FOLDER)
+  w.detect = detect({ mainRoot: '/repo' })
+  setPicked(w, { '/repo': SECOND, [RM_FOLDER]: D1 })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
+  await pressKey(pane, w, 'remove')
+  expect(await unwrapped(pane)).toContain(spaceless(`▲ ${RM_PIECE} is half removed: error: failed to delete '${RM_FOLDER}': Filename too long. Delete the rest by hand: ${RM_FOLDER}`))
+  expect([await buttonsOf(pane, 'repo-row-'), gits(w).at(-1), pickedOf(w), w.toasts]).toEqual([['OK'], `branch -D ${RM_BRANCH}`, { '/repo': SECOND }, []])
+  // The paths that Windows alone refuses are git's to delete.
+  expect(w.procs.find(one => one.argv.includes('remove'))!.argv.slice(3, 5)).toEqual(['-c', 'core.longpaths=true'])
+  await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
+  expect(await cardText(pane, 'repo')).not.toContain(RM_PIECE)
+})
+
+test("worktrees: half removed and with a branch that no default branch holds, both are told, and the branch stays (D2, D8)", async ($, on) => {
+  const half = { 'worktree remove': { exitCode: 255, stderr: 'error: Invalid argument' }, 'for-each-ref --contains=': { exitCode: 0, stdout: '' } }
+  const { w, pane } = await removable($, on, half)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
+  await pressKey(pane, w, 'remove')
+  const text = await unwrapped(pane)
+  expect([text.includes(spaceless(`Delete the rest by hand: ${RM_FOLDER}`)), text.includes(spaceless('Its branch is kept: not in main here')), gits(w).at(-1)]).toEqual([true, true, `worktree remove ${RM_FOLDER}`])
+})
+
+test("worktrees: a folder whose .git file went in a removal cut off shows nothing of the main checkout's as its own, at either press (D1, D8)", async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const owners = { 'status ': { exitCode: 0, stdout: '?? owners-notes.txt\0 M src/owners-work.ts\0' }, 'rev-parse --show-prefix': { exitCode: 0, stdout: `.claude/worktrees/${RM_PIECE}/\n` } }
+  const says = async () => {
+    const text = await unwrapped(pane)
+    return [text.includes(spaceless(`× Not removed: a removal of it broke off, and Git no longer knows the folder. Delete it by hand: ${RM_FOLDER}. Then: git worktree prune, and git branch -d ${RM_BRANCH}.`)), text.includes('owners-')]
+  }
+  gitSays(w, owners)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect([await says(), await buttonsOf(pane, 'repo-row-')]).toEqual([[true, false], ['Retry', 'Keep it']])
+  gitSays(w)
+  await pressKey(pane, w, 'remove-retry')
+  gitSays(w, owners)
+  await pressKey(pane, w, 'remove')
+  expect([await says(), gits(w)]).toEqual([[true, false], []])
+})
+
 test('worktrees: a branch that no default branch holds stays: the list says so, nothing asks for its deletion, and OK takes the row away (WT4i, D2, E3.173, F3.63, D3.76)', async ($, on) => {
   // Closed unmerged, or landed as a squash: git says the same of both.
   const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
@@ -1760,7 +1871,7 @@ test("worktrees: Remove's two questions to git see untracked files whatever the 
   await pressKey(pane, w, LOOK)
   await pressKey(pane, w, 'remove')
   const asked = w.procs.filter(one => /^git .*(?:status --porcelain|worktree remove)/.test(one.argv.join(' ')))
-  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove']])
+  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '-c', 'core.longpaths=true']])
   expect(w.procs.filter(one => 'GIT_CONFIG_COUNT' in one.env)).toEqual([])
 })
 

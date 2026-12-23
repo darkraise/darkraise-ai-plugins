@@ -701,6 +701,41 @@ test('run: its own session keeps the stamp of a stopped turn, and ends it with t
   expect(record(w).isTurnOn).toBe(undefined)
 })
 
+test("run: both forms of the stop typed in one turn: the long one, held back to the turn's end, is the same word and dismisses nothing; given once more it does", async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await answered($, 'stop', true)).toBe('Auto run stopped. This session still finishes its turn.')
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  expect(await answered($, 'stop', false)).toBe('The auto run is stopped already. Give the command once more to dismiss it.')
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'owner'])
+  expect([await answered($, 'stop', false), record(w)]).toEqual(['Auto run dismissed.', null])
+})
+
+test('run: the long stop typed a moment after the turn in which the short one stopped the run is a new word: it dismisses', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop', true)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([await answered($, 'stop', false), record(w)]).toEqual(['Auto run dismissed.', null])
+})
+
+test("run: `run <plan>` typed in a turn of that plan's own run says at once that it is on, and nothing of a start comes after the turn", async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await answered($, `run ${D1}`)).toBe('The auto run is on: session 1 of 3.')
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).sessions.length, w.logs.filter(one => /not started/.test(one))]).toEqual(['running', 2, []])
+})
+
 test("run: /dforge:cockpit stop, held back while a session's turn runs, is heard before the next session begins, however long the engine takes over it", async ($, on) => {
   const w = await started($, on)
   await says($, w, 'busy')

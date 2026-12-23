@@ -3,9 +3,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, HALF_BUILT, HERE, HOME, MIDWAY, MINUTE, NOTE, NOTE_TEXT, NOW, OLD_RUN, ON, OTHER, PIECE_PLAN, PLAN_TEXT, REPORT_TEXT, ROW, SECOND, SETTLE, START_PROMPT, UNMARKED, VERIFIED, WORKTREE,
+  D1, HALF_BUILT, HERE, HOME, MIDWAY, MINUTE, NOTE, NOTE_TEXT, NOW, OLD_RUN, ON, OTHER, PIECE_PLAN, PLAN_TEXT, REPORT_TEXT, ROW, SECOND, SETTLE, START, START_PROMPT, UNMARKED, VERIFIED, WORKTREE,
   answered, asked, attended, bgCall, buttonsOf, builds, cardText, claims, fullAt, inWorktree, next, noteTurn, oldRunSession, paneOf, passes, picks, presses, prompts, put,
-  record, resumes, runSession, setRuns, settles, started, turn, WT_MAIN,
+  record, resumes, runSession, sessionStart, setOptions, setRuns, settles, started, turn, world, WT_MAIN,
 } from './register.fixture'
 
 const SINCE = 'auto run in Codex since 2026-12-15 11:58'
@@ -159,6 +159,9 @@ test('codex: a step that names the plan is offered all the same, and refused onc
 
 test('codex: a session that builds the plan with its owner hands off past a line that was left there (D13)', async ($, on) => {
   const { w } = await attended($, on, { files: { [D1]: inCodex(PLAN_TEXT) } })
+  // Its owner's own prompt has met the line (F3.322); the hand-off meets another one.
+  expect(w.logs.splice(0).length).toBe(1)
+  writesLine(w, 'auto run in Codex since 2026-12-15 13:20', PLAN_TEXT)
   await presses($, w)
   await noteTurn($, w)
   expect([w.clears, prompts(w).at(-1)?.startsWith(`Continue from /repo/${NOTE}`), w.logs]).toEqual([1, true, []])
@@ -200,4 +203,58 @@ test('codex: the line holds back its own plan alone (D13)', async ($, on) => {
   await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
   await turn($, w, 'The cockpit starts it.')
   expect([record(w)?.plan, record(w)?.state, w.logs]).toEqual([SECOND, 'running', []])
+})
+
+/** What a session says at its start with the pane closed. */
+async function wakesTo($: any, on: any, files: Record<string, string>, over: Record<string, unknown> | null = null) {
+  const w = world(on, { files })
+  setOptions(w, { openAtStart: 'never' })
+  if (over !== null) setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, ...over } })
+  await sessionStart($, START)
+  await w.clock.advance(SETTLE)
+  return w
+}
+const OTHER_PIECE_NOTE = 'docs/dforge/work/2026-12-14-0900-nursery/handoff.md'
+const ON_IN_CODEX = (line = SINCE) => `the Run line of "Export orders to CSV" says "${line}" · go on here only once that run is over`
+test('codex: with the pane closed a start names the run of a plan that Codex builds, and asks for no Continue of it (F3.322)', async ($, on) => {
+  const w = await wakesTo($, on, { [D1]: inCodex(HALF_BUILT) })
+  expect(w.logs).toEqual([ON_IN_CODEX()])
+})
+for (const [what, files, over, line] of [
+  ['a handoff of it waits', { ...MIDWAY, [D1]: inCodex(PLAN_TEXT) }, null, ON_IN_CODEX()],
+  ['a run of it stopped here', { [D1]: inCodex(PLAN_TEXT) }, {}, ON_IN_CODEX()],
+  ["another plan's handoff waits too: that one is named", { [D1]: inCodex(PLAN_TEXT), [NOTE]: NOTE_TEXT, [OTHER_PIECE_NOTE]: NOTE_TEXT }, null, '1 handoff waits here · /dforge:cockpit resume'],
+  ['nothing of it waits', { [D1]: inCodex(PLAN_TEXT) }, null, null],
+  ['its line says that the run stopped', { [D1]: inCodex(HALF_BUILT, 'stopped 2026-12-15 13:20 — no progress') }, null, 'phase 3 of "Export orders to CSV" is marked as being built here · not in another terminal? Say Continue 2026-12-10-export-csv'],
+] as [string, Record<string, string>, Record<string, unknown> | null, string | null][])
+  test(`codex: the line of a start with the pane closed where ${what} (F3.322)`, async ($, on) => {
+    expect((await wakesTo($, on, files, over)).logs).toEqual(line === null ? [] : [line])
+  })
+
+/** What the owner reads and what goes in beside the prompt that they typed. */
+const hears = async ($: any, w: World, text: string) => {
+  w.logs.length = 0
+  const { context = [] } = (await $.prompt.submit({ text, origin: { kind: 'composer' } } as any)) as any
+  return [[...w.logs], context]
+}
+const ASKS_FIRST = (line = SINCE) => [[`the plan's Run line says "${line}": this one asks you before it changes a file.`], [`dforge: the plan's Run line says "${line}". Say so and ask the owner before you change a file.`]]
+test('codex: a typed Continue or Build of a plan that Codex builds has the session ask first, once for each line (F3.322)', async ($, on) => {
+  const w = await runSession($, on, { files: { ...MIDWAY, [D1]: inCodex(PLAN_TEXT) } })
+  await w.clock.advance(SETTLE)
+  expect(await hears($, w, `Plan ${D1} with dforge:planning`)).toEqual([[], []])
+  expect(await hears($, w, ROW)).toEqual(ASKS_FIRST())
+  expect(await hears($, w, `Continue ${D1}`)).toEqual([[], []])
+  const later = 'auto run in Codex since 2026-12-15 13:20'
+  writesLine(w, later, PLAN_TEXT)
+  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST(later))
+  // The owner has met the line: a press asks no more either.
+  expect(await resumes($, w)).toBe(`Clearing, then: ${ROW}`)
+})
+
+test('codex: the Plans card asks for no Continue of a phase that Codex has in hand (F3.322)', async ($, on) => {
+  const w = world(on, { files: { [D1]: inCodex(HALF_BUILT) }, startedAt: NOW })
+  await sessionStart($, START)
+  const card = await cardText(await paneOf($), 'plans')
+  expect(card).toContain(`Its Run line says "${SINCE}".`)
+  expect(card).not.toContain('Say: Continue')
 })
