@@ -1,5 +1,6 @@
 import type { Item } from './deferred.mjs'
 import type { GateRow, GoodReport, LandsBy, Plan, Report } from './model.mjs'
+import type { theirFiles } from './run.mjs'
 import type { LandingView, OtherLanding } from './view.mjs'
 
 /** A line of a plan's Approvals. `times`: null for as often as needed. `words`: what a tool's input must hold. */
@@ -7,8 +8,8 @@ export type Approval = { n: number; command: string | null; tool: string | null;
 export type Kept = Approval & { used: number }
 /** What was last told of a landing: since when, and whether its row was dismissed. */
 export type Told = LandingView & { at: number; isDismissed?: boolean }
-/** One plan's file: the owner's answers as a session of their own last read them, with their uses, and the words of the `asks` they approved, none in a file from before those were kept; where it is built and how its landing went, as the cockpit last saw it. */
-export type Landing = { root: string; piece: string; path: string; title: string; landsBy: LandsBy | null; asks?: string | null; approvals: Kept[]; branch?: string | null; worktree?: string | null; landing?: Told | null }
+/** One plan's file: the owner's answers as a session of their own last read them, with their uses, and the words of the `asks` they approved, none in a file from before those were kept; where it is built and how its landing went, as the cockpit last saw it; and what was `theirs` beside its run, for a later press to be held against. */
+export type Landing = { root: string; piece: string; path: string; title: string; landsBy: LandsBy | null; asks?: string | null; approvals: Kept[]; branch?: string | null; worktree?: string | null; landing?: Told | null; theirs?: ReturnType<typeof theirFiles> }
 /** `isOnCi`: a gate still runs there. `why`: what kept the branch. */
 export type Outcome = { kind: 'land' | 'closed' | 'kept' | 'open'; by: LandsBy | null; isOnCi: boolean; why: string | null }
 

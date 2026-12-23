@@ -1000,6 +1000,9 @@ test('D7: the file as read: a landing that is none is left out, and the rest sta
   assert.deepEqual(landingFrom(landingText(FILE)), FILE);
   for (const landing of [{ state: 'gone', at: 1 }, { state: 'kept', at: 1 }, { state: 'landed', by: 'merge', at: 1 }, { state: 'left' }, 'kept', 7]) assert.equal(landingFrom(JSON.stringify({ ...FILE, landing })).landing, null, JSON.stringify(landing));
   assert.deepEqual([landingFrom(JSON.stringify({ ...FILE, branch: 7, worktree: {} }))].map(one => [one.branch, one.worktree]), [[null, null]]);
+  const theirs = [{ since: 'a1b2c3d', files: ['config/key.ts'] }, { since: null, files: ['docs/'] }];
+  assert.deepEqual(landingFrom(landingText({ ...FILE, theirs })).theirs, theirs);
+  for (const bad of [7, 'x', {}, [7], [{ since: 'a1b2c3d' }], [{ since: 'a1b2c3d', files: [7] }], [{ since: 7, files: ['a'] }]]) assert.equal('theirs' in landingFrom(JSON.stringify({ ...FILE, theirs: bad })), false, JSON.stringify(bad));
 });
 
 test("D11: other plans' rows: this checkout's, until a Dismiss, and a day for one that is over", () => {

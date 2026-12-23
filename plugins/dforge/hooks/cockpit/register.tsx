@@ -5227,14 +5227,17 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
   const place = { at, path, mainRoot, into, by: landing === 'merge' ? 'merge' : 'pull request', known: [] } as const
   // Where another branch is out nothing that lies here is of that plan's build.
   const [tip, loose, waits] = [await tipOf($, place, plan), here === null ? null : await looseAt($, place), await builtNext($, at, path, plan.branch)]
-  const told = toldIn(record, await $.clock.now())
+  const swept = tip === null || !record?.theirs ? null : await sweptUp($, { ...place, theirs: record.theirs }, tip)
+  const card = toldIn(record, await $.clock.now())
+  const told = card !== null && 'why' in card ? card.why : null
   const report = tip !== null && isReadable(live.report) ? (live.report as GoodReport) : null
   const doubts = [
     report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
     loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
-  ].filter((one): one is string => one !== null && !(told !== null && 'why' in told && told.why === one))
+    swept === null || swept.length === 0 || told === sweptWords(swept) ? null : `its commits hold ${firstOf(swept)}, which the owner had changed and not committed`,
+  ].filter((one): one is string => one !== null && one !== told)
   return { ...known, doubts, hasMoved: await hasMoved($, place, plan), others: loose?.others ?? [] }
 }
 
@@ -5338,7 +5341,8 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   const { plan, report, items } = live
   const file = await landingFile($, place.mainRoot, pieceName(run.plan))
   const now = await $.clock.now()
-  const record = await changeLanding($, file, one => (one === null ? undefined : seenNow(one, plan, report, items, now)))
+  const theirs = theirFiles(run)
+  const record = await changeLanding($, file, one => (one === null ? undefined : { ...seenNow(one, plan, report, items, now), ...(theirs.length === 0 ? {} : { theirs }) }))
   const isOpen = plan.landed === null && plan.closed === null && plan.pullRequest === null
   if (isTheirs || !isOpen) return NOTHING_AFTER
   if (!isToLand(plan)) {
@@ -5357,7 +5361,7 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   }
   const by = plan.landsBy as OwnLanding['by']
   const into = plan.from!.branch
-  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs: theirFiles(run), known: [...run.ownerFiles, ...theirFiles(run).flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
+  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs, known: [...run.ownerFiles, ...theirs.flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
   ownLanding = own
   await showLanding($, own, own.view, true)
   landBeat?.cancel()
@@ -5467,16 +5471,17 @@ async function unreviewed($: any, own: Pick<OwnLanding, 'mainRoot' | 'into'>, { 
   return commits.length === 0 ? null : `its review did not read ${firstOf(commits)}`
 }
 
-/** Why the owner's files keep the branch (plan 2026-12-22-2350-what-lands, D6): one that they had not committed stands in what the run committed since; null for none. */
-async function sweptUp($: any, own: OwnLanding, tip: string): Promise<string | null> {
+/** The files that the owner had not committed and that stand in what the run committed since (plan 2026-12-22-2350-what-lands, D6); null when git cannot say. */
+async function sweptUp($: any, own: Pick<OwnLanding, 'mainRoot' | 'into' | 'theirs'>, tip: string): Promise<string[] | null> {
   for (const { since, files } of own.theirs) {
     const ran = await gitAt($, own.mainRoot, committedArgs(tip, own.into, since))
-    if (ran.exitCode !== 0) return 'git cannot list the files of its commits'
+    if (ran.exitCode !== 0) return null
     const swept = committedFrom(ran.stdout).filter(path => isPathIn(path, files))
-    if (swept.length > 0) return `its commits hold ${firstOf(swept)}, which had uncommitted changes of yours`
+    if (swept.length > 0) return swept
   }
-  return null
+  return []
 }
+const sweptWords = (files: readonly string[]): string => `its commits hold ${firstOf(files)}, which had uncommitted changes of yours`
 
 /**
  * What lies uncommitted where the plan was built, its own files and the owner's
@@ -5550,7 +5555,7 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   const unread = await unreviewed($, own, report as GoodReport, tip)
   if (unread !== null) return toMend(unread)
   const swept = await sweptUp($, own, tip)
-  if (swept !== null) return notLanded(swept)
+  if (swept === null || swept.length > 0) return notLanded(swept === null ? 'git cannot list the files of its commits' : sweptWords(swept))
   const loose = await looseAt($, own)
   if (loose === null) return notLanded('what is uncommitted where it was built cannot be read')
   if (loose.missing.length > 0) return toMend(missingWords(loose.missing))

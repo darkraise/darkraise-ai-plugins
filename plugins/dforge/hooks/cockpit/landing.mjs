@@ -20,6 +20,7 @@ const isApproval = one => typeof one === 'object' && one !== null && Number.isFi
 
 // What each state says beside itself.
 const FIELDS = { landing: ['by', 'into'], asked: ['by', 'into'], moved: ['by', 'into'], landed: ['by', 'into'], waiting: ['why'], 'not landed': ['why'], kept: ['why'], open: ['why'], 'pull request': [], left: [] };
+const isGroup = one => typeof one === 'object' && one !== null && (one.since === null || isText(one.since)) && Array.isArray(one.files) && one.files.every(isText);
 const isLanding = value => typeof value === 'object' && value !== null && Object.hasOwn(FIELDS, value.state) && Number.isFinite(value.at) && FIELDS[value.state].every(name => isText(value[name]));
 
 /** A landing's file as read; null for one that is empty, half written or something else. */
@@ -30,6 +31,7 @@ export function landingFrom(text) {
     const read = { ...record };
     for (const name of ['branch', 'worktree', 'asks']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
     if (read.landing !== undefined && !isLanding(read.landing)) read.landing = null;
+    if (!Array.isArray(read.theirs) || !read.theirs.every(isGroup)) delete read.theirs;
     return read;
   } catch {
     return null;
