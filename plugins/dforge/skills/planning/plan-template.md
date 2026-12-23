@@ -82,7 +82,7 @@ Session 1: phases 1-2 · Session 2: phase 3 · Session 3: Verify — each ends w
 
 <the report has a row for each by this name: without one the branch does not land. Each line names a gate before its colon; a note stands under its gate, with spaces before it. A gate is one command with all it needs, its build and its variables, and it ends by itself. With no CI: `- On CI: none`>
 
-- <name>: `<command>` — budget <seconds> s
+- <name>: `<command>` — budget <seconds> s<, `heavy` when it fills the machine or measures time: it waits its turn among all sessions here>
 - On CI: <what the push runs, which is not run here as well, and where its systems, versions or speed are not this machine's>
 - Known: <the failures known before the work, by name, or where the project's rules list them>
 

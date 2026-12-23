@@ -15,13 +15,11 @@ description: Use when starting, building, accepting, closing or merging any piec
 | Build | the plan is approved | dforge:planning §5 asks how, then the rules below |
 | Verify | every phase is built | dforge:verifying |
 
-Also: dforge:debugging for a bug or a surprise, dforge:game-development-studio for
-work on a game, dforge:handoff to end before the work is done or to go on from there.
+Also: dforge:debugging for a bug, dforge:game-development-studio for work on a game.
 
-What is left in a project: each `docs/dforge/work/*/design.md` whose `**Status:**` is
-not or partly planned or `done but for` an ask, each plan there with no `verify.md`,
-and each `deferred.md`. Look in the folder itself: a search from the root skips what
-Git ignores.
+What is left: each `docs/dforge/work/*/design.md` whose `**Status:**` is not or partly
+planned or `done but for` an ask, each plan there with no `verify.md`, and each
+`deferred.md`. Look in the folder itself: a search from the root skips what Git ignores.
 
 A small, obvious change (no open decision, no risk) needs no plan: build it under
 the rules, run the project's tests, say the command and its result with the word
@@ -58,15 +56,14 @@ turns out bigger stops and gets a plan.
   check once.
 - **Delete, overwrite for good, pay or send out only what is approved.** A line of
   the plan's `## Approvals` that ends in `approved` allows exactly that step, once
-  unless it says how often. For any other ask the owner; in an auto run defer it
-  (dforge:handoff's deferred.md).
+  unless it says how often. For any other ask the owner; in an auto run defer it.
 - **Nobody waits for a long command.** One that can pass a minute (a gate, an
   install, a CI run) starts in the background, and you go on with work that does not
   touch the files it reads. Never poll or sleep: the host wakes you when it ends.
   Where not, and in a subagent, which nothing wakes, run it in the foreground with a
   time limit. In every session one in the background has an end: what can hang carries
   a limit itself, `timeout -k 10 45m gh run watch …` ([commands.md](commands.md):
-  PowerShell, macOS, what gets none, what to do when it runs out).
+  PowerShell, macOS, what gets none, what waits its turn, what to do when it runs out).
 - **Decide what the plan left open**, and ask the owner only what is theirs, all at
   once, each with your recommendation first. A decision is a line of the plan's
   `## Log`, with its reason, and so is each rule the owner gives meanwhile, in their
@@ -80,8 +77,8 @@ turns out bigger stops and gets a plan.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
-  stop — none in a Codex auto run (dforge:handoff's codex-run.md). Inside a phase
-  only when the cockpit says that the context is far past it.
+  stop — none in a Codex auto run. Inside a phase only when the cockpit says that
+  the context is far past it.
 
 ## Closing a plan
 

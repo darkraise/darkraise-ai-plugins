@@ -1,4 +1,4 @@
-# Long and approved commands
+# Long, heavy and approved commands
 
 For dforge:using-dforge's "Nobody waits for a long command".
 
@@ -25,8 +25,24 @@ is an item (dforge:handoff's deferred.md).
   The exit code stays its own, and you read the end of the file, not the whole.
 - Give each call a description of a few words: the cockpit shows that.
 
+## A heavy one
+
+A suite, a build or a render that fills the machine, one that measures time, and a gate
+marked `heavy` take turns with those of every session here, whatever its project or
+profile. Ask no session for quiet: this does it.
+
+- bash: `node '<this folder>/../../hooks/heavy.mjs' '<command>' > <file> 2>&1`
+- PowerShell: `node '<this folder>/../../hooks/heavy.mjs' '<command>' *> <file>`
+
+It runs in the background as the others do, but with no `timeout`: it ends the command
+itself, with all it started, after 45 minutes of its own (`--limit <minutes>` before the
+command sets another), and passes its exit code on. The head of the file says that it
+`waits for the run in <folder>, since 14:02`, which is no hang, then that it `starts`.
+After 15 minutes it `runs beside` the other: a check that fails then is run once more,
+and that result counts. Without Node run the command as it is.
+
 ## An approved one
 
-A line of the plan's `## Approvals` runs alone and word for word. With a limit before
-it or a file behind it, it is another command, which the cockpit refuses in a run:
-what it needs of the two stands in the line when the owner approves it.
+A line of the plan's `## Approvals` runs alone and word for word. With anything before
+or behind it, a limit, its turn or a file, it is another command, which the cockpit
+refuses in a run: what it needs of them stands in the line when the owner approves it.
