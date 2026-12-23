@@ -1211,10 +1211,13 @@ export function changedSince(before, now) {
 // The landed worktrees in the main checkout's Repo (WT4), and the one a Remove is on (WT4b-WT4i).
 function removalRows(removals, width) {
   const listed = removals.filter(one => one.step.kind === 'listed');
+  // One goes at a time: meanwhile a press on another does nothing, and its button says so (plan 2026-12-22-2352-removing-pressing-showing, D3).
+  const isAtWork = removals.some(one => one.step.kind === 'reading' || one.step.kind === 'removing');
+  const own = (label, piece) => (isAtWork ? dim(label) : button(label, piece));
   const rows = listed.length === 0 ? [] : [[run('⌂ ', tone('blue')), run('landed, to remove:')]];
   listed.forEach(({ piece }) => {
-    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', piece)]);
-    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', piece)]);
+    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), own('Remove', piece)]);
+    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), own('Remove', piece)]);
   });
   for (const { piece, branch, step } of removals.filter(one => one.step.kind !== 'listed')) {
     const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
@@ -1228,7 +1231,7 @@ function removalRows(removals, width) {
       rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
     } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width), ...keyRows('OK'));
+      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width), [run('  '), own('OK', piece)]);
     }
   }
   return rows;

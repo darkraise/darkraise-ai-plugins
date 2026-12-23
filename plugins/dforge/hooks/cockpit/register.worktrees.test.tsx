@@ -18,7 +18,7 @@ import {
   BG_HEAD, BG_CONTEXT, BG_FAILED, undriven, BG_PLACES, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, IN_THE_WAY, put, buttonsOf, sends, OLD_RUN,
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
-  landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, told, lands, set_builtNo,
+  landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
   setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
 } from './register.fixture'
 
@@ -1582,8 +1582,33 @@ test('worktrees: a branch that no default branch holds stays: the list says so, 
   expect(text).toContain(`✓ ${RM_PIECE} removed`)
   expect(text).toContain(`Its branch is kept: ${why}. Once it is not needed: git branch -D ${RM_BRANCH}`)
   expect(w.toasts).toEqual([])
-  await pressKey(pane, w, 'remove-ok')
+  await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
   expect(await cardText(pane, 'repo')).not.toContain(RM_PIECE)
+})
+
+test("worktrees: after one whose branch was kept, the buttons of the next one's list are that one's, and each OK takes its own row away (plan 2026-12-22-2352-removing-pressing-showing, D3)", async ($, on) => {
+  const other = '2026-12-11-other'
+  const folder = `/repo/.claude/worktrees/${other}`
+  const { w, pane } = await removable($, on, {
+    'worktree list': { exitCode: 0, stdout: `${PORCELAIN()}worktree ${folder}\nHEAD c3\nbranch refs/heads/dforge/${other}\n\n` },
+    'for-each-ref --contains=': { exitCode: 0, stdout: '' },
+  })
+  put(w, `${WORK}/${other}/plan.md`, LANDED(BUILT_OTHER))
+  put(w, `${folder}/README.md`, 'x')
+  await pressKey(pane, w, 'pane-refresh')
+  const removes = (at: string) => [`worktree move ${at} ${at}.dforge-check`, `worktree move ${at}.dforge-check ${at}`, `worktree remove ${at}`]
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  await pressKey(pane, w, `remove-${other}`)
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['OK', 'Remove', 'Keep it'])
+  await pressKey(pane, w, 'remove-keep')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'OK'])
+  await pressKey(pane, w, `remove-${other}`)
+  await pressKey(pane, w, 'remove')
+  expect(gits(w)).toEqual([...removes(RM_FOLDER), ...removes(folder)])
+  await pressKey(pane, w, `remove-ok-${other}`)
+  const text = await cardText(pane, 'repo')
+  expect([text.includes(`✓ ${RM_PIECE} removed`), text.includes(`✓ ${other} removed`)]).toEqual([true, false])
 })
 
 test('worktrees: the empty folder a failed removal left goes at the next reading (D8)', async ($, on) => {
