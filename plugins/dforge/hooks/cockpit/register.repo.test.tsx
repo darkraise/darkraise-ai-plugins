@@ -595,6 +595,7 @@ const FOUR_PLANS: Record<string, string> = {
   [IN_PIECE(GIVEN_UP)]: DONE_PLAN('Given up', `${FROM_MAIN(`dforge/${GIVEN_UP}`)}\n**Worktree:** .claude/worktrees/${GIVEN_UP}\n**Closed:** 2026-12-03 — given up`),
   [IN_PIECE(STILL_OPEN)]: DONE_PLAN('Still open', `${FROM_MAIN(`dforge/${STILL_OPEN}`)}\n**Lands by:** merge`),
   [IN_PIECE(SQUASHED)]: DONE_PLAN('Squashed', '**Landed:** 2026-12-05 def5678, from aaa1111'),
+  [IN_PIECE(SQUASHED, 'verify.md')]: FINISHED_REPORT,
 }
 // In the order that git lists them.
 const FIVE_BRANCHES = (): Record<string, KeptBranch> => ({ [`dforge/${KEPT}`]: {}, [`dforge/${GIVEN_UP}`]: { folder: `/repo/.claude/worktrees/${GIVEN_UP}` }, [`dforge/${STILL_OPEN}`]: {}, [`dforge/${SQUASHED}`]: {}, 'dforge/by-hand': {} })
@@ -662,6 +663,15 @@ test('Repo: these branches are asked of only once something moved, never while R
   placedAt(w, WORKTREE)
   await w.clock.advance(5000)
   expect([await strays(pane), (await cardText(pane, 'repo')).includes('⌂ worktree')]).toEqual([null, true])
+})
+
+test("Repo: in another repository none of the first one's branches stands there, from its first reading on (D7)", async ($, on) => {
+  const { w, pane } = await defers($, on, FOUR_PLANS, FIVE_BRANCHES())
+  expect((await strays(pane))?.length).toBe(4)
+  moved(w, '/other')
+  w.detect = detect({ root: '/other', branch: 'main' })
+  await w.clock.advance(5000)
+  expect([await strays(pane), (await cardText(pane, 'repo')).includes('▸ main')]).toEqual([null, true])
 })
 
 test('Repo: git reads ahead and behind in the C locale, whatever language it speaks (review F1)', async ($, on) => {
