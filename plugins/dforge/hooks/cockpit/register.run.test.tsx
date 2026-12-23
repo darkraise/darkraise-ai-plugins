@@ -2037,6 +2037,7 @@ test("R5c: Stop holds at once and says the turn goes on; Go on takes it back wit
   await pane.unmount()
   await expectState($, 'terminal', 'R5c')
   pane = await paneOf($)
+  await w.clock.advance(1500)
   await pane.press({ key: 'run-ask' })
   expect([record(w).state, await pane.find({ key: 'run-title' }), await lineAlone($, w)]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3 · 1 choice'])
   await pane.press({ key: 'run-stop' })
@@ -2045,6 +2046,24 @@ test("R5c: Stop holds at once and says the turn goes on; Go on takes it back wit
   const rows = await rowText(pane, 'plans')
   expect(rows.map(row => row.trim())).toContain('⏳ stopped by you')
   expect(rows.some(row => row.includes('still finishes its turn'))).toBe(false)
+})
+
+test('R5c: a second press right after Stop meets Go on in its place and does not take the stop back, nor does a key that is held (G3.46)', async ($, on) => {
+  const w = await started($, on)
+  builds(w)
+  await $.command.run(run())
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  await pane.press({ key: 'run-stop' })
+  const states: string[] = []
+  for (const wait of [0, 600, 600, 1500]) {
+    await w.clock.advance(wait)
+    await pane.press({ key: 'run-ask' })
+    states.push(record(w).state)
+  }
+  expect([states, await pane.find({ key: 'run-title' })]).toEqual([['stopped', 'stopped', 'stopped', 'running'], undefined])
 })
 
 test('R2e: the question, Go on with the stopped session still open', async ($, on) => {
