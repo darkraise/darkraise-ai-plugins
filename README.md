@@ -90,7 +90,7 @@ under a short set of rules.
 
 ```mermaid
 flowchart LR
-  A[Your request] --> B[planning<br/>plan + panel]
+  A[Your request] --> B[planning<br/>plan + review]
   B --> U[ui<br/>mockups]
   U --> C[build<br/>phase by phase]
   B --> C
