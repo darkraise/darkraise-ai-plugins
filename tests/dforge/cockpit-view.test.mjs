@@ -421,7 +421,7 @@ test('Account: the title is the email, cut at its end beside a whole headline, n
     const card = titled(LONG_EMAIL, width);
     assert.ok(card.title.endsWith('…'));
     assert.ok(LONG_EMAIL.startsWith(card.title.slice(0, -1)));
-    assert.equal(cellWidth(`▾ 👤 ${card.title} ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
+    assert.equal(cellWidth(`▾ 👤 ${card.title}  ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
   }
   const red = titled(LONG_EMAIL, 36, { limits: [{ kind: 'seven_day', percent: 99, resetsAt: NOW + DAY }, { kind: 'spend_limit', percent: 99, resetsAt: null }] });
   assert.ok(cellWidth(red.title) >= 10);
@@ -533,8 +533,8 @@ test("U1, U2: a plan whose branch is not this checkout's names it, and its workt
 test('U1: the headline keeps clear of the title at every width, its approval left out where it does not fit', () => {
   for (let width = 36; width <= 60; width += 1) {
     const headline = text(plans(builtOn('feat/csv'), width, { path: STUDIO, stands: 'elsewhere' }).headline);
-    assert.ok('▾ ◆ Plans '.length + headline.length <= width, `${width}: ${headline}`);
-    assert.equal(headline, width >= 49 ? 'on another branch · approved 2026-12-17' : 'on another branch');
+    assert.ok('▾ ◆ Plans  '.length + headline.length <= width, `${width}: ${headline}`);
+    assert.equal(headline, width >= 50 ? 'on another branch · approved 2026-12-17' : 'on another branch');
   }
 });
 
@@ -1062,7 +1062,7 @@ test('a stale headline fits beside its title, the least of it dropped', () => {
   assert.equal(text(stale(52, 450_000).headline), 'stale · ▲ 450k of 400k');
   assert.equal(text(stale(36, 450_000).headline), 'stale · ▲ 450k of 400k');
   assert.equal(text(stale(34, 450_000).headline), 'stale · ▲ 450k', 'the mark on the bar has the budget');
-  assert.equal(text(stale(34, 120_000, 200_000).headline), 'stale · ▲ 120k of 80k');
+  assert.deepEqual([35, 34].map(width => text(stale(width, 120_000, 200_000).headline)), ['stale · ▲ 120k of 80k', 'stale · ▲ 120k']);
   const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
   assert.ok(cellWidth(`▾  ◆ Plans  ${text(card.headline)}`) <= 36, text(card.headline));
   assert.match(text(card.headline), /^stale · all 11 built$/);
@@ -1074,9 +1074,12 @@ test('Account draws at any width the pane allows, a spend limit included', () =>
   }
 });
 
-/** What a card of the pane holds at `width`: its title beside a headline that is whole, no row too wide, and each button whole. */
+/** A card's headline stands whole beside its title, two blanks at least between them. */
+const assertHead = (card, width, label) => assert.ok(cellWidth(`▾ ${card.icon} ${card.title}  ${text(card.headline)}`) <= width && !text(card.headline).includes('…'), `${label}@${width}: ${card.title} ${text(card.headline)}`);
+
+/** What a card of the pane holds at `width`: its headline, no row too wide, and each button whole. */
 function assertFits(card, width, label) {
-  assert.ok(cellWidth(`▾ ${card.icon} ${card.title} ${text(card.headline)}`) <= width, `${label}@${width}: ${card.title} ${text(card.headline)}`);
+  assertHead(card, width, label);
   for (const row of card.rows) assert.ok(cellWidth(text(row)) <= width, `${label}@${width}: ${text(row)}`);
   for (const one of card.rows.flat().filter(run => run.button)) assert.equal(one.text, `[ ${one.button} ]`, `${label}@${width}`);
 }
@@ -1099,6 +1102,39 @@ test('at every width from 36 to 100, with each set of icons, a card has its head
         assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
       }
       assertFits(agents(MANY, width, ic), width, 'Agents');
+    }
+  }
+});
+
+test('two blanks at least stand between the title and the headline of Plans and of Repo too, at every width from 36 to 100: the last words go first, never the one that says what is wrong', () => {
+  const [ALL_BUILT, APART] = [D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), builtOn('dforge/x', '.claude/worktrees/2026-12-17-1905-x')];
+  const stopped = running({ state: 'stopped', kind: 'cut' });
+  const report = { report: FAILED_GATE, reportPath: VERIFY_PATH };
+  const heads = {
+    'phases built': [width => plans(D1, width), /^1 of 4|^2 of 4/],
+    'every phase built': [width => plans(ALL_BUILT, width), /^all \d+ built/],
+    'not approved': [width => plans(D5, width), /not approved/],
+    'on another branch': [width => plans(builtOn('feat/csv'), width, { stands: 'elsewhere' }), /^on another branch/],
+    'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree/],
+    'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /pull request$/],
+    'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone/],
+    'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^▲ not landed/],
+    'a report': [width => plans(D3a, width, report), /checked$/],
+    'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
+    unread: [width => plans(D1, width, { error: 'unreadable', last: parsePlan(D1) }), /^stale/],
+    'a stopped run': [width => plans(D1, width, { run: stopped, isCollapsed: true }), /stopped$/],
+    'the handoffs': [width => list(width), /^handoffs$/],
+    'the deferred items': [width => deferredList(width), /^deferred$/],
+    'no plan': [width => noPlansCard({ oldPlans: 0 }, width), /^none$/],
+    Repo: [width => repo(width), /dirty/],
+    'Repo, stale': [width => repo(width, DIRTY, true), /^stale/],
+    'Repo, clean': [width => repo(width, CLEAN), /clean/],
+  };
+  for (const [what, [make, says]] of Object.entries(heads)) {
+    for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+      const card = make(width);
+      assertHead(card, width, what);
+      assert.match(text(card.headline), says, `${what}@${width}`);
     }
   }
 });

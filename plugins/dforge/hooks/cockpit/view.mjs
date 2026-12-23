@@ -18,7 +18,7 @@ const OLD_ICONS = { plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
-const BRANCH_HEAD = 49;
+const BRANCH_HEAD = 50;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
@@ -140,15 +140,31 @@ const besidePlan = path => `…/${path.split('/').pop()}`;
 
 const clean = one => ({ ...one, text: withoutControls(one.text) });
 
-// The fewest cells a title of its own keeps beside its headline (D7).
+// The fewest cells a title of its own keeps beside its headline (D7), and the blanks between the two.
 const TITLE_LEAST = 10;
+const HEAD_GAP = 2;
 
-// A card: every run cleaned, every row cut to the width. A title of its own
-// (Account's email) is drawn in the ink and cut at its end so that the
-// headline stays whole; `titleColor` is '' then, else the card's colour.
+const SEPARATOR = ' · ';
+
+// As many parts of a headline as fit `room`: the last go first.
+function fittingHead(headline, room) {
+  let head = headline;
+  while (runsWidth(head) > room) {
+    const at = head.findLastIndex(one => one.text === SEPARATOR);
+    if (at <= 0) return runsCut(head, Math.max(0, room));
+    head = head.slice(0, at);
+  }
+  return head;
+}
+
+// A card: every run cleaned, every row cut to the width, the headline to what
+// its title leaves. A title of its own (Account's email) is drawn in the ink
+// and cut at its end so that the headline stays whole; `titleColor` is '' then,
+// else the card's colour.
 function card(key, headline, rows, width, color = COLORS[key], icon = OLD_ICONS[key], own = null) {
-  const head = (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== '');
-  const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, width - cellWidth(`▾ ${icon} `) - runsWidth(head) - 1));
+  const beside = width - cellWidth(`▾ ${icon} `) - HEAD_GAP;
+  const head = fittingHead((Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== ''), beside - (own === null ? cellWidth(TITLES[key]) : TITLE_LEAST));
+  const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, beside - runsWidth(head)));
   return {
     key,
     title,
@@ -187,17 +203,8 @@ export function wrapParts(parts, width, gap = '  ') {
 // What stands between them in the cards of the new layout.
 const GAP = '   ';
 
-const SEPARATOR = ' · ';
-
-// The headline of a card that could not be refreshed (D6): "stale", then as
-// many of its parts as fit beside the title.
-function staleHead(key, headline, width, look = { dim: true }) {
-  const room = width - cellWidth(`▾ ${OLD_ICONS.plans} ${TITLES[key]} `);
-  const parts = ['stale', ...headline.split(SEPARATOR).filter(Boolean)];
-  while (parts.length > 1 && cellWidth(parts.join(SEPARATOR)) > room) parts.pop();
-  const rest = parts.slice(1).join(SEPARATOR);
-  return [run('stale', loud('yellow')), ...(rest === '' ? [] : [dim(SEPARATOR), run(rest, look)])];
-}
+// The headline of a card that could not be refreshed (D6): "stale", then its parts.
+const staleHead = headline => [run('stale', loud('yellow')), ...headline.split(SEPARATOR).filter(Boolean).flatMap(part => [dim(SEPARATOR), dim(part)])];
 
 const cutText = (text, width) => runsCut([{ text }], width).map(one => one.text).join('');
 
@@ -322,11 +329,8 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     isWarning ? run(`▲ ${limitLabel(nearest.kind)} ${percentOf(nearest.percent / 100)}%`, loud('red')) : null,
     plan !== null ? run(plan, loud(color)) : account.isRead && !account.hasLogin ? dim('no claude.ai login') : null,
   ].filter(one => one !== null);
-  const headOf = n => says.slice(0, n).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
-  const room = width - cellWidth(`▾ ${ic('account')} `) - TITLE_LEAST - 1;
-  let shown = width < NARROW - 4 ? 1 : says.length;
-  while (shown > 1 && runsWidth(headOf(shown)) > room) shown -= 1;
-  return card('account', headOf(shown), rows, width, color, ic('account'), account.email || null);
+  const headline = says.slice(0, width < NARROW - 4 ? 1 : says.length).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
+  return card('account', headline, rows, width, color, ic('account'), account.email || null);
 }
 
 // ---- Context ----
@@ -420,7 +424,7 @@ export function contextCard({ context, effective, hand = null, spent = null }, w
   const figure = `${heat === 'red' ? '▲ ' : ''}${kTokens(tokens)}`;
   // The budget's own figure gives way first: the bar's mark shows it.
   const whole = `${figure} of ${kTokens(line)}`;
-  const room = width - cellWidth(`▾ ${ic('context')} ${TITLES.context} `) - runsWidth(stale);
+  const room = width - cellWidth(`▾ ${ic('context')} ${TITLES.context}`) - HEAD_GAP - runsWidth(stale);
   return cardOf([...stale, run(cellWidth(whole) <= room ? whole : figure, loud(heat))], [...barRuns(tokens / window, heat, width - cellWidth(size), effective / 100), dim(size)]);
 }
 
@@ -909,11 +913,11 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (next !== null) rows.push(...nextRows(next, width));
   const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
   const unlanded = error ? null : unlandedHead(landing, counts);
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
+  const headline = error ? [run('stale', loud('yellow')), run(SEPARATOR, tone('red')), run('could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
   // A run that has finished gives way to what became of its branch.
   const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
   if (isCollapsed && isRunFirst) return card('plans', runHeadline(autoRun), rows, width);
-  if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
+  if (!error && isNoteStale) return card('plans', staleHead(headline.map(one => one.text).join('')), rows, width);
   return card('plans', headline, rows, width);
 }
 
