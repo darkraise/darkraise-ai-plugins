@@ -323,7 +323,8 @@ or verifies a plan is told to finish what is in hand, commit and hand off; one o
 no plan, to say that a handoff is due. Ten percent of the window later a build is
 told to stop inside its phase, and at a phase's end to hand off when one more
 phase like the plan's largest would pass the budget. After a compaction the
-session is told which files to read again. What it told lasts with the
+session is told which files to read again, and one of an auto run the run's rules
+too. What it told lasts with the
 conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
@@ -332,7 +333,8 @@ branch --list`, for the upstream while Repo is open, when the branch, a commit, 
 push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 `dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
---json` while plans have worktrees; and `git fetch` when you turn fetching on. The
+--json` while plans have worktrees, the latter also when a `Continue …` of yours
+names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
 only files it writes are [its own](#what-it-keeps-and-where). Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
@@ -395,17 +397,25 @@ stays on disk.
   `Close …` or `git …` is shown only to copy.
 - **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
   this conversation ended with, else the only note there is, and opens the list
-  when there are several.
+  when there are several. A session that starts with the pane closed says in one
+  `dforge:` line how many handoffs wait here, or which phase is marked as being
+  built.
 
 A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,
 while an auto run is on in this checkout, when the note has changed since it was
 drawn, when its plan is closed or has a report, and when it belongs to another
-folder or branch: for a folder the line to paste there comes with it. Of two
-sessions that press on one note the second is told who took it; pressing again
-takes it all the same. A prompt that does not go in after the clearing is put in
+folder or branch: for a folder the line to paste there comes with it, once for
+bash and once for PowerShell when your session has a profile of its own. A press on
+a note that another session went on from, by a press or by its `Continue from …`
+line, is told who took it; pressing again takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
+
+A `Continue …` that you type or paste goes in whatever else is on. When an auto
+run of that plan is on in another session, or another session is at work in this
+checkout while a phase is marked as being built, a `dforge:` line says so, and the
+session asks you before it changes a file.
 
 ### Hand off
 
@@ -442,8 +452,8 @@ interactive session, with the pane open or closed. None has a switch.
   own: look once whether the work moves, say so in one line, change nothing.
   Three in a row at most, until you write or answer; each costs about a tenth of
   what writing the cache again would. The row under the header counts them. There
-  is none in an auto run, while a dialog is open, or for a cache of five
-  minutes. It cannot help a machine that sleeps.
+  is none in an auto run, while a dialog is open or words stand in the prompt
+  box, or for a cache of five minutes. It cannot help a machine that sleeps.
 - **A handoff when you are away.** A question you have not answered for 50
   minutes, in a dialog or in chat, makes the session hand off: the dialog closes,
   the open questions go into a handoff note with their options and the
@@ -489,7 +499,10 @@ and a stop line take its place. So does a question, a next step or a hand-off in
 turn that a command which ran on starts.
 
 A command that runs on is watched and no more: it holds back no next step and no
-Resume, and is not asked about again. One that no call of this conversation, or of
+Resume, and is not asked about again. A `Stays:` line at the end of any other turn
+does that too, for a dev server say; a wake-up reminds the session of it. Only in
+an auto run is the command waited for until the hand-off, since it may be the gate
+that the session waits for. One that no call of this conversation, or of
 this auto run, started is never listed and never stopped: another session's, or one
 you started yourself.
 
@@ -502,8 +515,11 @@ the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
 plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
-uncommitted changes. Each start says what already keeps the branch from landing by
-itself, such as a gate on CI beside a merge. `/dforge:cockpit run <plan>`, the first prompt of a
+uncommitted changes. As a run starts, one line in its transcript says how its branch
+lands, or what already keeps it from landing by itself, such as a gate on CI beside a
+merge; which approved steps it may take; on which model it builds; and how much of
+the 7-day limit is used. Leave the checkout alone while the run builds in it: a file
+you change there goes into its commits, or stops it. `/dforge:cockpit run <plan>`, the first prompt of a
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
 why it cannot (`Auto run not started: Not approved.`). A whole path into another
 checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
@@ -536,55 +552,75 @@ plan's [Approvals](#what-a-run-leaves-to-you); a `--dry-run` goes. It reads the
 command that is typed, not what a script of yours does. To have the run's own session
 push something for you, stop the run first. A run leaves
 alone the files you had changed before it, and those with uncommitted changes you make while it is
-stopped, but for a file its last session left half done. When that session died
+stopped, but for a file its last session left half done. What an install or a
+generator wrote as the cockpit's new worktree was set up is the build's: a phase
+may change it. When that session died
 before it could say which files those are (a killed terminal, a crash), Go on
 names every uncommitted file it does not know and asks: `The run's work` hands
 them to the next session, `Mine` leaves them alone. Once you commit or
 stash a file of yours, Go on lets the run change it. A run asks nothing: where a choice
 is yours it takes the option it would recommend, writes it in the plan's log,
 and the report opens with
-every choice, why, and what it affected. It works in your permission mode, so
+every choice, why, and what it affected. A question dialog that its session opens
+all the same is refused at once, unless you typed in that turn; a question it
+writes above its hand-off is sent back once, into the handoff note, where the next
+session settles it as such a choice. It works in your permission mode, so
 in a mode that asks, it waits for you at each prompt. `default` and
 `acceptEdits` ask even when a session reads dforge's own skill files, unless a
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` no prompt stops a deletion: only its rules do.
 
-The Plans card and a line under the prompt say what it is doing; a notification
-says when it stops, finishes, or has waited on you for a minute. What you must
+The Plans card and a line under the prompt say what it is doing; a notification,
+headed with the plan and the folder, says when it stops, finishes, has waited on you
+for a minute, or has waited for an agent of its own for over an hour. What you must
 read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
 line in the transcript, never a toast; a press the pane refuses shows as a row
 there until the next press. Typing in a run's session never stops it: when a
 turn that answers you ends without a session's closing line, the run waits for
-you, with no notification, until a turn ends with that line, you type go on, or
+you, as the answer says, with no notification, until a turn ends with that line, you type go on, or
 you press `a` (Go on) in the Plans card. It has no session cap: it stops only
 for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
 conversation or close the terminal; when the session leaves the run's checkout;
-at a spend limit, at the fifth API error in a row, after a hand-off with
+when it hands off while the checkout is on another branch than the plan names, or
+has committed on the default branch and the plan names none (the row says what to
+do first; a plan whose `**Branch:**` line names the default branch goes on there);
+at a spend limit, at an API error that no waiting mends (a login that has run
+out, a bill, an account on hold, a model that is not there), after a hand-off with
 nothing new, after two sessions in a row that finish no phase, leaving out
 those told to stop inside one, after two told so that wrote nothing, when one
 phase has filled three sessions, at a second note in one session that lacks
-something, and after three Verify sessions without the report. After each of the first four errors
-it waits, 1, 5, 15 and 30 minutes, and tries again; the line and the card say
-when. It waits out a 5-hour or 7-day usage limit by itself, once, and goes on
-from the note in a fresh session at its reset, unless you typed in the session
-meanwhile; a full context goes on once in a fresh session by itself, and a
-second in a row stops. At every stop the row under the stop says how to go
+something, and after three Verify sessions without the report. After each of the
+first four errors of any other kind it waits, 1, 5, 15 and 30 minutes, then an
+hour each time, and tries again; the line and the card say when, and nearly
+seven hours of nothing but errors stop it. It waits out a 5-hour or 7-day usage
+limit by itself, once, and goes on from the note in a fresh session at its reset,
+unless you typed in the session meanwhile, or the plan's text has changed since:
+another session may have gone on with it then, so the run stays stopped and tells
+you; a full context goes on once in a fresh session by itself, and a second in a
+row stops. At every stop the row under the stop says how to go
 on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
-prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
+prompt ends with it. The Plans card adds the latest things that the run did by itself
+before: tried again, was asked for its closing line, was sent back for its note, went
+on; or why it did not go on by itself. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. When the cockpit cannot take the run's next step, because the disk
-refuses its record or nothing has moved for some minutes, it stops the run and tells
-you; a start, a Stop or a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
+refuses its record, the plan's file stays locked or nothing has moved for some
+minutes, it stops the run and tells you; a start, a Stop or a Dismiss that the disk
+refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
 (Dismiss) forgets it, once a last turn that still runs in another session has
 ended. Folding the card keeps the three keys. A session that ends
-its turn on a command still running in the background is waited for, 20 minutes
-at most.
+its turn on a command still running in the background is waited for, 50 minutes
+at most: then it is asked, once, and may say that it waits on. After its closing
+line or the report a command that is not its own, a server you started there,
+holds the run 20 minutes at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app has none, and Codex has [its own](#auto-run-in-codex). One run at a time in a checkout, whichever
-profile started it: plans in two worktrees can each have one.
+the desktop app has none, and Codex has [its own](#auto-run-in-codex). Loading the
+plugins anew in that terminal, after an update for instance, does not end it. One
+run at a time in a checkout, whichever profile started it: plans in two worktrees can
+each have one.
 
 The cockpit does only this for a run: it sends back a build question it cannot
 carry out, asks its own question about an old run in the checkout, clears the
@@ -616,10 +652,12 @@ a path, the flags of `rm` in another form. Where a tool does the step, its line 
 hold the amount with its field, `count: 1`: a call with another amount is another step.
 Your answers count
 as they stood when a session of your own wrote them; a run that changes one approves
-nothing. Where the file with the counts was cut off, or is not there though the build
-has begun, as after the checkout was renamed, nobody knows which steps have run: each
-counts as used then, and a `dforge:` line says so. A higher count on its line, from
-`once` to `twice`, allows a step again.
+nothing. Where none did, as in a plan from somebody else, they count as they stand
+when a run of it first starts: the line at its start names them. Where the file with
+the counts was cut off, or is not there though the build has begun, as after the
+checkout was renamed, nobody knows which steps have run: each counts as used then,
+and a `dforge:` line says so. A higher count on its line, from `once` to `twice`,
+allows a step again.
 
 The Plans card counts what is deferred here, `▪ 3 deferred items in 2 plans  [
 Deferred ]`. The button, `f` or `/dforge:cockpit deferred` opens the list in the

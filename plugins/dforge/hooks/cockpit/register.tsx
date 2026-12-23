@@ -1,17 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, keyName, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
-import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
+import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
@@ -19,11 +19,11 @@ import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, g
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, codexWords, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -80,8 +80,14 @@ const LIST_MS = 30_000
 const HOOK_LIST_MS = 5000
 // A failed turn with this much of the window in use failed on its size.
 const FULL = 0.95
-// Work a turn left in the background starts the next one as it ends. A server never does: the run waits this long for it.
-const WORK_MS = 20 * 60_000
+// Work a turn left in the background starts the next one as it ends. A server never does: a run, and a landing, wait this
+// long for it, which is over the 45 minutes that the skills allow a command and under the hour of the prompt cache.
+const WORK_MS = 50 * 60_000
+// After a session's last word nothing of its own runs on but what it named: any other command is somebody else's, and holds
+// the run no longer than this.
+const OTHERS_MS = 20 * 60_000
+// How long a run's session waits for its agents before its owner hears of it.
+const LONG_WAIT_MS = 60 * MINUTE_MS
 // How long a command of the main agent may hold the session in the foreground.
 const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
@@ -143,6 +149,8 @@ const landingsAtom = atom({ plugin: 'dforge', key: 'landings' } as const, [] as 
 const deferredAtom = atom({ plugin: 'dforge', key: 'deferred' } as const, [] as CockpitDeferred[])
 const pickingAtom = atom({ plugin: 'dforge', key: 'picking' } as const, null as CockpitPicking | null)
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
+// What this process alone knows of the run it follows: the host holds it through a fresh load of this plugin, and a new process has none (plan 2026-12-22-2351-runs-and-sessions, D2).
+const knownAtom = atom({ plugin: 'dforge', key: 'known' } as const, null as CockpitKnown | null, { shape: 'known-1' })
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -418,6 +426,9 @@ async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
   return text
 }
 
+/** Whether Git does not say where a checkout stands. While another program holds its HEAD the engine names neither a branch nor a commit; a detached one has its commit. */
+const isUnread = (copy: any): boolean => copy !== null && typeof (copy?.branch ?? copy?.revision) !== 'string'
+
 /** The branch checked out at a root, read now; one that cannot be read again is the last one known. */
 function readBranch($: any, at: string): Promise<string | null | undefined> {
   const inFlight = branchReads.get(at)
@@ -426,7 +437,7 @@ function readBranch($: any, at: string): Promise<string | null | undefined> {
     const startedAt = await $.clock.now()
     const found = await $.vcs.detect({ path: at }).catch(() => undefined)
     const readAt = await $.clock.now()
-    const branch = found === undefined ? branches.get(at)?.branch : found?.branch
+    const branch = isUnread(found) ? branches.get(at)?.branch : found?.branch
     branches.set(at, { branch, readAt, tookMs: readAt - startedAt })
     return branch
   })().finally(() => branchReads.delete(at))
@@ -771,9 +782,10 @@ function withoutAside(runs: Record<string, unknown>, at: string, plan: string): 
   return withoutAside(others, at, plan)
 }
 
-/** The account's usage windows, from the session's figures. */
+/** The account's usage windows, from the session's figures; an odd entry costs only itself. */
 function limitsFrom(figures: any): CockpitUsage['limits'] {
-  return (figures?.rateLimits ?? []).map((one: any) => {
+  const listed: any[] = Array.isArray(figures?.rateLimits) ? figures.rateLimits : []
+  return listed.filter(one => one !== null && typeof one === 'object').map(one => {
     const resetsAt = typeof one.resetsAt === 'string' ? Date.parse(one.resetsAt) : NaN
     return { kind: one.kind, percent: one.percentUsed, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null }
   })
@@ -943,7 +955,7 @@ async function keepFetch($: any, at: string, common: string, time: number): Prom
 // A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
 const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
 
-/** The skills of this plugin by their whole path: a session that was cleared finds another version's by a file's name. */
+/** The skills of this plugin, and landing.md there, by their whole path: a session that was cleared finds another version's by its name. */
 const skillsOf = ($: any) => `${slash($.plugin.root)}/skills`
 const rulesOf = ($: any) => `${skillsOf($)}/verifying/landing.md`
 
@@ -1353,7 +1365,33 @@ async function heardPrompt($: any, text: string): Promise<void> {
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
 
-/** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10). */
+/**
+ * Who else is on the piece of work that a prompt of the owner's starts here
+ * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
+ * session, or one in the middle of a turn in this checkout, at a dialog too,
+ * while a phase is marked that this session did not begin. Null for nobody, and
+ * where this session holds the run. What cannot be read is said as well.
+ */
+async function elseOn($: any, text: string): Promise<string | null> {
+  const at = await currentRoot($)
+  const piece = promptWork(text, at)
+  if (piece === null) return null
+  const run = await readRun($, at).catch(() => undefined)
+  if (run === undefined ? held?.root === at : isHeld(run, at)) return null
+  if (run === undefined) return 'an auto run may be on here, for its record could not be read'
+  if (run !== null && pieceOf(run.plan) === piece && isUnderWay(run)) {
+    return isLive(run) ? 'an auto run of this plan is on in another session' : 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
+  }
+  const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
+  const { plan, phase } = await handoffNow($)
+  if (n === undefined || (plan === planIn(piece) && phase?.n === n)) return null
+  const [list, own] = await Promise.all([agentsListed($, 0), $.session.id()])
+  if (list === null) return `phase ${n} is marked as being built, and whether another session works here could not be seen`
+  const other = sessionsIn(list, at).find(one => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId))
+  return other === undefined ? null : `session ${other.id} works in this checkout, and phase ${n} is marked as being built`
+}
+
+/** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10), a run's with the rules that bind it (plan 2026-12-22-2351-runs-and-sessions, D6). */
 async function compactedNow($: any): Promise<void> {
   const at = await currentRoot($)
   await countPhase($, at).catch(() => undefined)
@@ -1368,7 +1406,8 @@ async function compactedNow($: any): Promise<void> {
   const text = plan === null ? '' : await $.fs.read(`${at}/${plan}`).catch(() => '')
   const design = /^\*\*Design:\*\*.*?(docs\/dforge\/work\/[\w.-]+\/design\.md)/m.exec(text)?.[1] ?? (piece.endsWith('.md') ? null : `${piece}/design.md`)
   const words = compactedWords({ plan, note: await isThere(placeOf(planIn(piece)).note), design: design === null ? null : await isThere(design) })
-  if (words !== null) await tell($, words)
+  const rules = isLive(run) ? rulesAgain(run, { approvals: await approvedAt($, at, run.plan).catch(() => null), skills: skillsOf($), isAlone: !hasOwnerTyped }) : null
+  if (words !== null || rules !== null) await tell($, [words ?? 'dforge: this conversation was compacted.', ...(rules === null ? [] : [rules])].join('\n'))
 }
 
 /** The kept counts as read back: the transcript file can be edited, so each is checked. */
@@ -1501,10 +1540,12 @@ const changedFiles = new Set<string>()
 /** The same of every session of the run that this process builds, `of` its checkout and plan: a clear forgets the others (plan 2026-12-22-2350-what-lands, D6). */
 let runFiles: { of: string; files: Set<string> } = { of: '', files: new Set() }
 
-/** Those of them in the checkout `at`, by their path from its root. */
+/** Those of them in the checkout `at`, by their path from its root. A folder, which stands for the files in it, keeps the stroke at its end. */
 function changedIn(at: string, files: ReadonlySet<string> = changedFiles): string[] {
-  const base = `${folderKey(at)}/`
-  return [...files].filter(path => folderKey(path).startsWith(base)).map(path => path.slice(base.length))
+  return [...files].flatMap(path => {
+    const inside = insideOf(path, at)
+    return inside === null ? [] : [path.endsWith('/') ? `${inside}/` : inside]
+  })
 }
 
 const wholePath = async ($: any, file: string): Promise<string> => plainPath(/^(?:[A-Za-z]:)?[\\/]/.test(file) ? file : `${slash(await $.session.root())}/${file}`)
@@ -1816,9 +1857,8 @@ function sayEnd($: any, reason: string, answer: string, isRuns: boolean): Said {
 function settle($: any, { kept, stopped, unknown }: Settled<Running>): void {
   const isLeft = (one: Running) => left.some(other => other.id === one.id)
   const [stays, goes] = [kept.filter(isLeft), stopped.filter(isLeft)]
-  left = left.filter(one => ![...stays, ...goes].some(other => other.id === one.id))
-  for (const one of stays) staying.add(one.id)
-  watches = [...watches, ...stays.map(watchOf)]
+  left = left.filter(one => !goes.some(other => other.id === one.id))
+  letStay(stays)
   // Nothing follows until they are gone: a fresh session would find them.
   restsUntil = Infinity
   later($, async () => {
@@ -1839,6 +1879,13 @@ function settle($: any, { kept, stopped, unknown }: Settled<Running>): void {
 }
 
 const watchOf = ({ id, kind, name }: Running) => ({ id, type: kind, description: name })
+
+/** These are only watched from now on. */
+function letStay(kept: readonly Running[]): void {
+  left = left.filter(one => !kept.some(other => other.id === one.id))
+  for (const one of kept) staying.add(one.id)
+  watches = [...watches, ...kept.map(watchOf)]
+}
 
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
@@ -1919,6 +1966,8 @@ async function keepCache($: any): Promise<void> {
   const isRunning = held !== null && isLive(await readRun($, held.root))
   if (isRunning || (state ?? doing).status === 'waiting') return lookIn($, MINUTE_MS)
   if (step.act === 'handoff') return handOffChat($, now - askedAt!)
+  // Its owner is typing: their Enter would wait for this turn (plan 2026-12-22-2351-runs-and-sessions, D8).
+  if (((await $.prompt.read().catch(() => null))?.text ?? '').trim() !== '') return lookIn($, MINUTE_MS)
   if (isTurnLive) return
 
   wakes += 1
@@ -2059,12 +2108,15 @@ async function stepped($: any, e: { model: string; effort?: unknown }, isTurnsFi
   await decideAtStep($, isTurnsFirst)
 }
 
-/** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), and this conversation's transcript, for a handoff note (D9). */
+/** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), the profile that a line to paste has to name, for the two that write one, and this conversation's transcript, for a handoff note (D9). */
 async function knownFor($: any, skill: string): Promise<string[]> {
-  if (skill === 'planning') {
+  if (skill === 'planning' || skill === 'verifying') {
+    const profile = await profileOf($)
+    const lines = profile === null ? [] : [profileWords(profile)]
+    if (skill === 'verifying') return lines
     const { sizes } = await cockpitAt($, await currentRoot($))
     const words = sizesWords(sizes, (await read($, contextAtom))?.window)
-    return words === null ? [] : [words]
+    return words === null ? lines : [words, ...lines]
   }
   if (skill !== 'handoff') return []
   const { transcriptPath } = await $.session.info()
@@ -2695,6 +2747,8 @@ let hasOwnerTyped = false
 /** The session's latest state, so overlapping reports of it end on the last one. */
 let doing: { status: string; waitingFor?: string } = { status: 'idle' }
 let isResetTold = false
+/** The owner heard that the run waits for its agents, since its last turn began. */
+let isAgentsTold = false
 let actTimer: { cancel: () => void } | null = null
 let retryTimer: { cancel: () => void } | null = null
 /** When that retry comes, for the line and the row. */
@@ -2978,6 +3032,19 @@ async function planAt($: any, at: string, path: string, isNow = false): Promise<
 /** The same for a start or a Go on: the branch is asked now, however slow. */
 const planNow = ($: any, at: string, path: string): Promise<PlanAt | null> => planAt($, at, path, true)
 
+/** The waits before a plan that another program holds is read again. */
+const HELD_WAITS = [500, 2000, 5000]
+/** The same where a run hangs on it with nobody there to ask again: one that is held for a moment is waited for; null when it stays out of reach (plan 2026-12-22-2351-runs-and-sessions, D2). */
+async function planSoon($: any, at: string, path: string): Promise<PlanAt | null> {
+  for (const wait of [...HELD_WAITS, null]) {
+    const plan = await planNow($, at, path)
+    // One that is listed and cannot be read has no text.
+    if (plan !== null && plan.text !== '') return plan
+    if (wait !== null) await $.clock.sleep(wait)
+  }
+  return null
+}
+
 /** The title of the plan that is being built in this checkout and stands in the way of starting this one (D15); null when none does. */
 async function blockerAt($: any, at: string, plan: PlanAt): Promise<string | null> {
   const { found } = await plansIn($, at, (await listPieces($, at, true)).listings)
@@ -2987,6 +3054,9 @@ async function blockerAt($: any, at: string, plan: PlanAt): Promise<string | nul
 
 /** Where a plan is built, in the words of a refusal. */
 const placed = ({ path, stands, plan }: { path: string; stands: Stands; plan: Plan }) => ({ path, stands, worktree: plan.worktree, branch: plan.branch })
+
+/** Whether a checkout stands on its repository's default branch. The engine names none with no remote, nor for one that was added by hand: the names that git gives a first branch are taken for it then. */
+const isOnDefault = (copy: any): boolean => typeof copy?.branch === 'string' && (copy.defaultBranch ? [copy.defaultBranch] : ['main', 'master']).includes(copy.branch)
 
 /** The checkout's commit, or the one given when it cannot be read. */
 async function headAt($: any, at: string, last: string | null): Promise<string | null> {
@@ -3140,6 +3210,13 @@ function heldBy(now: number): { what: string; by: number } | null {
   return ended !== null && ended.reason === 'answer' && left.length > 0 && now < ended.dueAt ? { what: workWords(left), by: ended.dueAt } : null
 }
 
+/** How long the run waits for what its turn left running; `isWhole`: the session ended with that turn, by its last line, and so it does with the report. */
+async function workWait($: any, isWhole: boolean): Promise<number> {
+  if (left.length === 0) return 0
+  const isLast = isWhole || (held !== null && (await planAt($, held.root, held.plan).catch(() => null))?.isReported === true)
+  return isLast ? OTHERS_MS : WORK_MS
+}
+
 /** The run's lines begun and drawn: one whose plan was read slowly never lands on a later one. */
 let linesBegun = 0
 let linesDrawn = 0
@@ -3232,16 +3309,23 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
 
 /** A stop, told: a native notification where a channel sends one, and its row in the transcript, which says how to go on (D1); a stop the cockpit carries on by itself is nobody's news, but for a limit's wait, whose row says when (D6, D7). */
 async function tellStop($: any, run: CockpitRun, at: string, text: string): Promise<void> {
-  if (run.auto !== true) await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+  if (run.auto !== true) await notify($, text, at, run.plan)
   const row = stopRow(run, await $.clock.now(), at)
   if (row !== null) await appendStop($, row)
 }
 
 /** A native notification, or a line in the transcript where no channel sends one (D9, D4). */
-async function tellOwner($: any, text: string): Promise<void> {
-  const sent = await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+async function tellOwner($: any, text: string, at: string, plan: string): Promise<void> {
   // The engine draws `dforge: ` ahead of a log line: the status words lose their own.
-  if (!sent?.isSent) say($, text.replace(/^dforge /, ''))
+  if (!(await notify($, text, at, plan))) say($, text.replace(/^dforge /, ''))
+}
+
+const NOTICE_TITLE = 60
+/** A native notification, headed with the plan and the folder that it speaks of: its owner may have several terminals open (plan 2026-12-22-2351-runs-and-sessions, D7). Whether a channel sent it. */
+async function notify($: any, text: string, at: string, plan: string): Promise<boolean> {
+  const title = `dforge · ${cutText(await thenTitle($, at, plan), NOTICE_TITLE)} · ${at.split('/').pop()}`
+  const sent = await $.ui.notify(text, { title, key: 'auto-run' }).catch(() => null)
+  return sent?.isSent === true
 }
 
 /** Each minute: the run this process follows, and what it owes to any. */
@@ -3290,6 +3374,60 @@ function follow($: any, at: string, owner: string, plan: string, stop: CockpitRu
   quietSince = null
   leftList = null
   startBeat($)
+  later($, () => keepKnown($))
+}
+
+/** Has the host hold what only this process knows of the run it follows, as it stands. */
+async function keepKnown($: any): Promise<void> {
+  if (held === null) return
+  const known: CockpitKnown = { root: held.root, owner: held.owner, ended, left, retryAt, hasOwnerTyped, isRunsTurn }
+  if (!same(await read($, knownAtom), known)) await update($, knownAtom, () => known)
+}
+
+/** How long after its last stamp a live run is taken for one whose process died: its session stamps it each minute. */
+const RENEWED_MS = 1.5 * MINUTE_MS
+
+/**
+ * The run whose record names this very session as its builder, at a start of
+ * the session or of this plugin (plan 2026-12-22-2351-runs-and-sessions, D2).
+ * Where this process followed it, only the plugin was loaded anew, by an
+ * update or for a worker that was lost: the run goes on as if nothing had
+ * been. A new process carries a wait on, for one session alone takes a run up.
+ * A live run it leaves to its stamp: `claude --continue` in a second terminal
+ * opens the conversation of a run that the first one still builds. A record
+ * that cannot be read is asked for again each minute, until its stamp is old.
+ */
+async function followAgain($: any, tries = 3): Promise<void> {
+  const [known, id] = [await read($, knownAtom), await $.session.id()]
+  const isKnown = known?.owner === id
+  const at = isKnown ? known!.root : await currentRoot($)
+  const run = await readRun($, at).catch(() => undefined)
+  if (run === undefined && tries > 1) return void $.clock.after(MINUTE_MS, () => void followAgain($, tries - 1).catch(() => undefined))
+  if (!run || run.owner !== id || held !== null) return
+  if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
+  if (!isKnown && run.auto !== true) return
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  const now = await $.clock.now()
+  if (state !== undefined) doing = { ...state }
+  // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
+  follow($, at, id, run.plan, run.state === 'stopped' ? run : null)
+  // A turn found at work is the run's, and so is one that a Stop came to, to its end.
+  isRunsTurn = doing.status !== 'idle' && (isLive(run) || (isKnown && known!.isRunsTurn))
+  idleSince = now
+  if (isKnown) {
+    ;({ ended, left, hasOwnerTyped } = known!)
+    for (const one of left) atWork.set(one.id, one)
+    if (ended !== null) $.clock.after(Math.max(0, ended.dueAt - now), () => wake($))
+    if (known!.retryAt !== null && isLive(run)) retryIn($, id, Math.max(SETTLE_MS, known!.retryAt - now), now)
+  }
+  // What the session waits on for its owner is told as at any other time.
+  await (isLive(run) ? heardState($) : showRun($, run))
+}
+
+/** A run whose conversation a new process opened, a while later: nobody stamped it since, so the process that built it is gone, and its owner is told. */
+async function tellClosed($: any, at: string, seen: CockpitRun): Promise<void> {
+  const closed = await changeRun($, at, (now, time) => (isLive(now) && now.owner === seen.owner && now.stampedAt === seen.stampedAt ? advance(now, { act: 'stop', kind: 'closed' }, time) : undefined), PATIENT_WAITS)
+  if (closed?.kind === 'closed' && closed.owner === seen.owner) await tellOwner($, statusText(closed, 0, closed.stampedAt), at, closed.plan)
 }
 
 /** Keeps a change of a record that the disk would not take: `beat` writes it, and so does every other change of the record. */
@@ -3327,18 +3465,18 @@ function giveUp(): void {
   isOwnClear = false
 }
 
-/** The backstop: whether the followed run is live and nothing would start its next step. */
-async function isStuck($: any): Promise<boolean> {
+/** The backstop: why the followed run, a live one, stands still, when nothing would start its next step; null while something would. */
+async function stuckWhy($: any): Promise<string | null> {
   const now = await $.clock.now()
   if (!isRunOn || held === null || owed.has(held.root)) {
     quietSince = null
-    return false
+    return null
   }
   if (acting !== null) {
     quietSince = null
-    if (now - acting.since < STEP_MS) return false
+    if (now - acting.since < STEP_MS) return null
     giveUp()
-    return true
+    return 'a step of the cockpit had not ended after five minutes.'
   }
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   // A run that waits for its owner is not stuck: they are at the prompt (D6).
@@ -3346,10 +3484,10 @@ async function isStuck($: any): Promise<boolean> {
   const isTalking = kept?.state === 'waiting' && kept.waitingFor === 'you'
   if (isTalking || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
     quietSince = null
-    return false
+    return null
   }
   quietSince ??= now
-  return now - quietSince! >= QUIET_MS
+  return now - quietSince! >= QUIET_MS ? 'its session stood still, and nothing would have started it again.' : null
 }
 
 /** Each minute while a run is followed: its stamp (D8), its line, and a limit's reset; and what is owed to a record. */
@@ -3360,7 +3498,8 @@ async function beat($: any): Promise<void> {
   for (const path of [...copiesOwed]) await keepCopy($, path).catch(() => undefined)
   if (held === null) return restBeat()
   const { root: at, owner } = held
-  if (await isStuck($)) await endRun($, NOT_STARTED)
+  const why = await stuckWhy($)
+  if (why !== null) await endRun($, NOT_STARTED, { base: { why } })
   const run = await changeRun(
     $,
     at,
@@ -3378,15 +3517,32 @@ async function beat($: any): Promise<void> {
   if (run === null || run.owner !== owner) return letGo($)
   if (!isBusy()) await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS)
   await showRun($, run)
+  if (run.state === 'running') await tellAgents($, at, run.plan)
   // A take-up in hand is not begun again.
   if (run.state === 'stopped' && run.auto === true) {
     if (acting === null) await carryOn($)
   }
   else if (run.state === 'stopped' && run.kind === 'limit' && typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()) && !isResetTold) {
     isResetTold = true
-    await tellOwner($, resetWords(run))
+    await tellOwner($, resetWords(run), at, run.plan)
   }
   if (wish !== null || ended !== null) wake($)
+}
+
+/**
+ * A run that goes on whose session has waited for its agents for an hour since
+ * its last turn: its owner hears once what it waits for, and nothing is
+ * stopped (plan 2026-12-22-2351-runs-and-sessions, D4). Between two turns the
+ * host says busy for an agent alone, and a command has had its time by then;
+ * a try after an API error is told of elsewhere.
+ */
+async function tellAgents($: any, at: string, plan: string): Promise<void> {
+  if (isAgentsTold || isTurnLive || retryTimer !== null || (await $.clock.now()) - idleSince < LONG_WAIT_MS) return
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if ((state ?? doing).status !== 'busy') return
+  isAgentsTold = true
+  const agents = agentTotals(await agentsNow($)).running.map(() => ({ kind: 'agent' }))
+  await tellOwner($, `dforge auto run has waited for ${workWords(left.length > 0 ? left : agents) || 'an agent'} for over an hour`, at, plan)
 }
 
 const askedRun = (run: CockpitRun): AskedRun => ({ plan: run.plan, owner: run.owner, sessions: run.sessions.length })
@@ -3402,8 +3558,8 @@ const isSameStop = (now: CockpitRun | null, before: CockpitRun): boolean =>
  * and the session is idle with an empty composer; else the next beat looks
  * again. The record stays the stop until the grant claims it, so that the
  * owner's Stop, Dismiss or Go on meanwhile wins; a refused grant leaves a plain
- * stop. A limit's take-up is once: the owner who typed in the session since
- * the stop is told of the reset instead, and the stop is theirs (D7).
+ * stop. A limit's take-up is once. For the owner who typed in the session
+ * since the stop it is theirs, a plain one: they are told of the reset (D7).
  */
 async function carryOn($: any): Promise<void> {
   if (held === null || wish !== null || isAskingOld || modeWait !== null) return
@@ -3411,33 +3567,38 @@ async function carryOn($: any): Promise<void> {
   const run = await readRun($, at)
   if (run === null || run.owner !== owner || run.state !== 'stopped' || run.auto !== true) return
   const isLimit = run.kind === 'limit'
+  if (isLimit && hasOwnerTyped) return leaveWait($)
   if (isLimit && !(typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()))) return
-  const isTold = isLimit && hasOwnerTyped
-  if (!isTold) {
-    const { state } = await $.session.info().catch(() => ({ state: undefined }))
-    if (isBusy() || (state ?? doing).status !== 'idle') return
-    const draft = await $.prompt.read().catch(() => null)
-    if (typeof draft?.text !== 'string' || draft.text.trim() !== '') return
-  }
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if (isBusy() || (state ?? doing).status !== 'idle') return
+  const draft = await $.prompt.read().catch(() => null)
+  if (typeof draft?.text !== 'string' || draft.text.trim() !== '') return
   if (isLimit) isResetTold = true
-  if (isTold) {
-    const plain = await plainStop($, at, run)
-    if (plain !== null) await showRun($, plain)
-    return tellOwner($, resetWords(run))
-  }
   wish = { kind: 'fresh', root: at, left: null, ...askedRun(run), isAuto: true }
   if (acting === null) wake($)
 }
 
-/** The stop `before` with nothing the cockpit carries on by itself: a limit's reset taken up once (D7). Null when the record is another one by now. */
-async function plainStop($: any, at: string, before: CockpitRun): Promise<CockpitRun | null> {
+/** The owner typed in the session of a run that waits for a limit: from then on the stop is theirs, and its record says so, whatever becomes of this process. The conversation they talk in is not cleared at the reset (D7). */
+async function leaveWait($: any): Promise<void> {
+  if (held === null) return
+  const { root: at, owner } = held
+  const run = await readRun($, at)
+  if (run === null || run.owner !== owner || !isLimitWait(run)) return
+  const plain = await plainStop($, at, run, 'you typed in its session.')
+  if (plain !== null) await showRun($, plain)
+}
+
+/** The stop `before` with nothing the cockpit carries on by itself, `why` in its list: a limit's reset taken up once (D7). Null when the record is another one by now. */
+async function plainStop($: any, at: string, before: CockpitRun, why: string): Promise<CockpitRun | null> {
   return changeRun(
     $,
     at,
-    now => {
+    (now, time) => {
       if (!isSameStop(now, before) || now!.auto !== true) return undefined
-      const { auto: _, waitsIn: __, ...plain } = now!
-      return plain.kind === 'limit' && typeof plain.resetsAt === 'number' ? { ...plain, takenUp: plain.resetsAt } : plain
+      const { auto: _, waitsIn: __, ...rest } = now!
+      const plain = withDeed(rest, { at: time, act: 'refused', why })
+      // Before its reset nothing was taken up: a Go on that meets the same limit waits for it again.
+      return plain.kind === 'limit' && typeof plain.resetsAt === 'number' && plain.resetsAt <= time ? { ...plain, takenUp: plain.resetsAt } : plain
     },
     PATIENT_WAITS,
   ).catch(() => null)
@@ -3448,7 +3609,8 @@ const never = () => false
 
 type End = Stop | { act: 'finish' }
 type Ending = {
-  base?: { phasesDone?: number; head?: string | null }
+  /** The phases and head of a hand-off, and the cause of a step that could not be taken. */
+  base?: { phasesDone?: number; head?: string | null; why?: string }
   /** What else of the last turn the record keeps. */
   keep?: (run: CockpitRun) => CockpitRun
   /** The choices a finished run names. */
@@ -3501,7 +3663,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   const text = await showRun($, run)
   if (run.state === 'stopped') await tellStop($, run, at, text)
   // In one notice: a second would take the place of the first.
-  else await tellOwner($, news.length === 0 ? text : `${text}. ${news.join(' ')}`)
+  else await tellOwner($, news.length === 0 ? text : `${text}. ${news.join(' ')}`, at, run.plan)
   if (run.state === 'stopped') await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
   if (run.state === 'stopped' && run.auto === true) await carryOn($).catch(() => undefined)
 }
@@ -3521,12 +3683,12 @@ async function oweEnd($: any, end: End, { base = {}, keep = run => run, choices 
   owe($, at, owner, since, (run, now) => advance(keep(run), why, now, base))
   isRunOn = false
   const { act, ...words } = why
-  const told = { ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
+  const told = { ...words, plan, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
   const text = statusText(told, choices, since)
   linesDrawn = linesBegun
   showLine($, text)
   if (act === 'stop') await tellStop($, told, at, text)
-  else await tellOwner($, text)
+  else await tellOwner($, text, at, plan)
   if (act === 'stop') await listOwed($, at, owner, plan)
   await showRunRow($).catch(() => undefined)
 }
@@ -3609,7 +3771,7 @@ async function drive($: any, text: string, isOver: () => boolean = never): Promi
   } catch {
     // It did not go in either.
   }
-  if (!isOver()) await endRun($, NOT_STARTED)
+  if (!isOver()) await endRun($, NOT_STARTED, { base: { why: 'its prompt did not go in.' } })
 }
 
 /** Looks at the session a moment after it went quiet: a finished agent's news may start one more turn. */
@@ -3654,6 +3816,7 @@ async function act($: any): Promise<void> {
       const due = ended
       ended = null
       await judge($, due, step)
+      later($, () => keepKnown($))
       if (step.isOver) return
       // The run goes on by itself, or it left a note that nobody takes up; a stop has shown its own row, which says how it goes on (D1), but for yours.
       const now = held === null ? null : await readRun($, held.root).catch(() => null)
@@ -3691,6 +3854,10 @@ const withSpent = (run: CockpitRun, spent: Spent): CockpitRun => ({
   sessions: run.sessions.map((one, index) => (index === run.sessions.length - 1 ? { ...one, ...spent } : one)),
 })
 
+/** How a plan stands, but for its line ends and blanks: what the cockpit takes up by itself it takes up only from where the last turn left it (plan 2026-12-22-2351-runs-and-sessions, D1). */
+const stoodOf = (text: string): string => keyName(text.replace(/\s+/g, ' ').trim())
+const PLAN_CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit."
+
 /** A main turn of the run ended and the session is idle: D4's table, and its answer carried out. */
 async function judge($: any, due: Ended, step: Step): Promise<void> {
   const turn = turnsBegun
@@ -3700,8 +3867,9 @@ async function judge($: any, due: Ended, step: Step): Promise<void> {
   const failing: Failing = { why: NOT_STARTED, ending: { isOver } }
   try {
     await judgeTurn($, due, step, isOver, failing)
-  } catch {
-    if (!isOver()) await oweEnd($, failing.why, failing.ending)
+  } catch (error) {
+    const { why: end, ending } = failing
+    if (!isOver()) await oweEnd($, end, end === NOT_STARTED ? { ...ending, base: { ...ending.base, why: causeOf(error) } } : ending)
   }
 }
 
@@ -3728,7 +3896,7 @@ async function leftAt($: any, at: string, run: CockpitRun, plan: PlanAt & { note
   const isNew = (path: string): Promise<boolean> => $.fs.stat(`${at}/${path}`).then((one: any) => one.mtimeMs > startedAt, () => false)
   const rest = (changes ?? []).filter(isWork)
   return {
-    gaps: isUnknown(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note: plan.note, plan: plan.path, planText: plan.text, changes, ownerFiles }),
+    gaps: isUnread(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note: plan.note, plan: plan.path, planText: plan.text, changes, ownerFiles }),
     hasWritten: mine.some(isWork) || (await Promise.all(rest.map(isNew))).some(Boolean),
     files: groupFiles(rest, { ownerFiles, written: mine, before }),
   }
@@ -3741,13 +3909,15 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   const run = await readRun($, at)
   if (run === null || run.owner !== owner) return letGo($)
   if (run.state === 'finished') return
-  const plan = await planAt($, at, run.plan)
+  const plan = await planSoon($, at, run.plan)
   const figures = await $.session.usage().catch(() => null)
   const { tokens, window } = figures?.context ?? {}
+  const copy = await $.vcs.detect({ path: at }).catch(() => null)
   const stuck = plan === null ? null : stuckOf(plan.plan.phases)
   const seen = {
     reason,
     answer,
+    isPlanRead: plan !== null,
     hasReport: plan?.isReported ?? false,
     isClosed: plan !== null && plan.plan.closed !== null,
     limit: fullLimit(limitsFrom(figures), await $.clock.now()),
@@ -3756,21 +3926,25 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
     failure: heard,
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
     isMoved: (await currentRoot($)) !== at,
+    branch: plan === null || copy === null || isUnread(copy) ? null : { on: copy.branch, plan: plan.plan.branch, isDefault: isOnDefault(copy) },
     phasesDone: plan?.phasesDone ?? run.phasesDone,
     isBuilt: plan !== null && currentPhase(plan.plan.phases) === 'built',
     // The phases left all wait for items: a fresh session could build nothing (plan 2026-12-22-0422-runs-to-the-end, D2).
     stuck: stuck === null ? null : stuckWords(stuck),
-    head: await headAt($, at, run.head),
+    head: typeof copy?.revision === 'string' ? copy.revision : run.head,
     isCut: (await handoffNow($)).cut === true,
     phase: plan === null ? null : (buildingPhases(plan.plan.phases).at(-1) ?? null),
   }
   // With no reading of Git the run goes on as it would with a whole note.
   const leaves = reason === 'answer' && isEnding(answer) && seen.isNoteFresh && plan !== null && plan.note !== null ? ((await within($, leftAt($, at, run, { ...plan, note: plan.note }), LIST_MS).catch(() => null)) ?? LEFT_UNREAD) : LEFT_UNREAD
+  const gaps = reason === 'answer' && isEnding(answer) && asksAbove(answer) ? [...(leaves.gaps ?? []), ASKED_GAP] : leaves.gaps
   const spent = await spentNow($, figures)
   // A turn that ended in no answer leaves its ending as it came (D7).
   const failed = reason === 'answer' ? {} : { ending: { reason, text: String(withoutControls(answer)).slice(0, ENDING_TEXT), limits: limitsFrom(figures).map(({ kind, percent }) => ({ kind, percent })) } }
   let cutFiles: Pick<CockpitRun, 'cutFiles'> = {}
-  const keep = (now: CockpitRun): CockpitRun => ({ ...turnOver(withSpent(now, spent)), ...failed, ...cutFiles })
+  // One that could not be read says nothing: what an earlier turn left counts no more.
+  const stood = plan === null ? undefined : stoodOf(plan.text)
+  const keep = (now: CockpitRun): CockpitRun => withoutUnset({ ...turnOver(withSpent(now, spent)), ...failed, ...cutFiles, stood })
   if (isOver()) return
   // A stopped run stays stopped, unless its last turn brought the report, or closed its plan.
   if (run.state === 'stopped' && !seen.hasReport && !seen.isClosed) {
@@ -3779,9 +3953,10 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
     return
   }
   // A turn that answers the owner's own prompt is never nudged: the run waits for them (D6).
-  const step = decide(run, { ...seen, lacks: runLacks(leaves.gaps), hasWritten: leaves.hasWritten, isOwnerTurn: hasOwnerTyped })
+  const step = decide(run, { ...seen, lacks: runLacks(gaps), hasWritten: leaves.hasWritten, isOwnerTurn: hasOwnerTyped })
   // A progress stop that counted sessions, one for a lacking note and one with nothing left to build follow a hand-off as a relay does; the record keeps the most phases seen done (D5).
-  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && (step.kind === 'note' || step.kind === 'stuck' || (step.kind === 'progress' && step.why !== undefined)))
+  // So does one that left its commits on the default branch; after one on another branch than the plan's nobody knows where they are.
+  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && (step.kind === 'note' || step.kind === 'stuck' || step.why === 'default' || (step.kind === 'progress' && step.why !== undefined)))
   if (isHandedOff && isInside(run, seen)) cutFiles = { cutFiles: { phase: seen.isBuilt ? null : seen.phase, ...leaves.files } }
   const base = isHandedOff ? { phasesDone: Math.max(run.phasesDone, seen.phasesDone), head: seen.head } : {}
   failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length, isCut: reason === 'aborted' }
@@ -3803,22 +3978,18 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
       if (isOver() || now === null || now.owner !== owner || now.state === 'stopped') return undefined
       const { waitingFor, ...rest } = keep(now)
       const running: CockpitRun = { ...rest, state: 'running' }
-      if (step.act !== 'relay') return advance(running, step, time)
+      if (step.act !== 'relay') return advance(running, step, time, { why: heard })
       return withoutUnset({ ...running, ...base, ...relayed(running, step), stampedAt: time })
     },
     PATIENT_WAITS,
   )
   if (isOver() || !isLive(next) || next.owner !== owner) return
   hasOwnerTyped = false
-  if (step.act === 'retry') {
-    cancelRetry()
-    retryAt = (await $.clock.now()) + step.wait
-    retryTimer = $.clock.after(step.wait, () => void retry($, owner).catch(() => undefined))
-  }
+  if (step.act === 'retry') retryIn($, owner, step.wait, await $.clock.now())
   await showRun($, next)
   if (isOver()) return
-  if (step.act === 'nudge') await drive($, NUDGE, isOver)
-  if (step.act === 'mend') await drive($, mendPrompt(plan!.note!, leaves.gaps!), isOver)
+  if (step.act === 'nudge') await drive($, left.length === 0 ? NUDGE : waitingNudge(workWords(left)), isOver)
+  if (step.act === 'mend') await drive($, mendPrompt(plan!.note!, gaps!), isOver)
   if (step.act === 'relay') {
     // Once the conversation is cleared the next session joins, whatever the owner typed into it.
     const isOn = await nextSession($, () => taken.isOver, {
@@ -3826,11 +3997,17 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
       from: next,
       note: plan?.note ?? null,
       join: (now, time, session) => advance(now, step, time, { session, ...base }),
-      putBack: (now, time) => advance(now, NOT_STARTED, time, base),
+      putBack: (now, time, why) => advance(now, NOT_STARTED, time, { ...base, why }),
       words: () => statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0),
     })
-    if (!isOn) await endRun($, NOT_STARTED, { isOver })
+    if (!isOn) await endRun($, NOT_STARTED, { isOver, base: { why: NOT_CLEARED } })
   }
+}
+
+function retryIn($: any, owner: string, wait: number, now: number): void {
+  cancelRetry()
+  retryAt = now + wait
+  retryTimer = $.clock.after(wait, () => void retry($, owner).catch(() => undefined))
 }
 
 /** Tries again after an API error, unless something else ran or the run was stopped meanwhile. */
@@ -3850,8 +4027,8 @@ type Next = {
   join: (run: CockpitRun, now: number, session: string) => CockpitRun
   /** The stop a Go on took up, which it leaves when the run is stopped meanwhile. */
   undone?: CockpitRun
-  /** What the record becomes when the disk will not take the join, and what the owner is told then, given why. */
-  putBack: Owed['change']
+  /** What the record becomes when the disk will not take the join, and what the owner is told then, each given why. */
+  putBack: (run: CockpitRun, now: number, why: string) => CockpitRun | null
   words: (why: string) => string
   /** A stop judged clean at Go on: its session is told of no early end (D3). */
   isClean?: boolean
@@ -3865,10 +4042,19 @@ function stopKept(now: CockpitRun, before: CockpitRun, time: number): CockpitRun
 /** A stopped run, stopped by you: the list of its session's files stays its own (D7). */
 const ownerStop = (run: CockpitRun, time: number): CockpitRun => ({ ...advance(run, { act: 'stop', kind: 'owner' }, time), ...(run.leftFiles === undefined ? {} : { leftFiles: run.leftFiles }) })
 
-/** The branch that a run's plan is to get before a file changes (work-folder.md, "Start a build"): a plan in git with no branch and nothing built; else null. */
-async function branchToMake($: any, at: string, run: CockpitRun): Promise<string | null> {
+/**
+ * The branch that a run's plan is to get before a file changes (work-folder.md,
+ * "Start a build"): a plan in git with no branch and nothing built. With
+ * something built only where that stands on the default branch, `built`, for no
+ * session would go on there but by the owner's line in the plan. Else none.
+ */
+async function branchToMake($: any, at: string, run: CockpitRun): Promise<[branch: string | null, built?: { on: string; before: string | null }]> {
   const plan = run.head === null ? null : await planText($, `${at}/${run.plan}`)
-  return plan === null || plan.branch !== null || plan.marked ? null : `dforge/${pieceName(run.plan)}`
+  if (plan === null || plan.branch !== null) return [null]
+  const branch = `dforge/${pieceName(run.plan)}`
+  if (!plan.marked) return [branch]
+  const copy = await $.vcs.detect({ path: at }).catch(() => null)
+  return isOnDefault(copy) ? [branch, { on: copy.branch, before: run.stray?.before ?? null }] : [null]
 }
 
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
@@ -3894,12 +4080,12 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
       PATIENT_WAITS,
     )
   } catch (error) {
-    const since = await $.clock.now()
-    owe($, at, left, since, putBack)
+    const [since, why] = [await $.clock.now(), whyNot(error)]
+    owe($, at, left, since, (run, now) => putBack(run, now, why))
     letGo($)
-    await tellOwner($, words(whyNot(error)))
+    await tellOwner($, words(why), at, from.plan)
     // A run put back as it was keeps the list it had; one that stops here gets its own.
-    if (undone === undefined && putBack(from, since) !== null) await listOwed($, at, left, from.plan)
+    if (undone === undefined && putBack(from, since, why) !== null) await listOwed($, at, left, from.plan)
     await showRunRow($).catch(() => undefined)
     return true
   } finally {
@@ -3913,7 +4099,9 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   }
   follow($, at, session, run.plan, from.state === 'stopped' ? from : null)
   await showRun($, run)
-  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), await branchToMake($, at, from)))
+  const approvals = await approvedAt($, at, from.plan).catch(() => null)
+  const [branch, built = null] = await branchToMake($, at, from)
+  await drive($, freshPrompt(from, note, isClean, approvals, branch, built, skillsOf($)))
   return true
 }
 
@@ -3934,6 +4122,11 @@ function notStarted($: any, why: string): void {
 }
 const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
 const UNREAD = 'the question was not in the words the cockpit reads.'
+// What the model reads for a dialog with nobody at the prompt: in a turn of an auto run, and of the landing after it (plan 2026-12-22-2351-runs-and-sessions, D4).
+const NOT_ASKED = "dforge: this is an auto run and nobody is at the prompt, so the question was not asked. Take the option you would recommend and write it in the plan's Log as an Owner choice, or defer it as an item, as dforge:handoff's auto-run.md says; then go on."
+const NOT_ASKED_LANDING = 'dforge: the cockpit sent this landing and nobody is at the prompt, so the question was not asked. When the branch cannot land without the answer, land nothing and end with `Not landed: <why>`.'
+// What it reads beside a prompt that its owner writes into the run, "go on" aside: on a phone nothing else says that the run waits then (D6).
+const OWNER_WRITES = 'dforge: the owner writes during the auto run: answer them. If your turn ends with the answer, say in it that the auto run waits until they write "go on".'
 // What the model reads after the pick (D4): what the cockpit does next, so that it says no more.
 const PICKED = {
   auto: 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
@@ -3960,12 +4153,14 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const isAuto = 'isAuto' in due && due.isAuto === true
   const refuse = async (why: string): Promise<void> => {
     if (isOver()) return
-    if (!isAuto) return notStarted($, why)
-    // The cockpit's own Go on says why in one line, and the stop is the owner's: nothing tries it again (D6).
-    say($, `the auto run did not go on by itself: ${why}`)
-    if (!('root' in due)) return
+    if (!isAuto || !('root' in due)) return notStarted($, why)
+    // The cockpit's own Go on says why, and the stop is the owner's: nothing tries it again (D6). A run that stands from here on is told as any that stops, not in a line alone that scrolls away; one that they stopped or took on themselves is no news.
+    const words = `the auto run did not go on by itself: ${why}`
+    say($, words)
     const now = await readRun($, due.root)
-    const plain = now === null ? null : await plainStop($, due.root, now)
+    if (now?.auto !== true) return
+    await notify($, words, due.root, due.plan)
+    const plain = await plainStop($, due.root, now, why)
     if (plain !== null && held !== null) await showRun($, plain)
   }
   if (due.kind === 'nudge') return nudgeRun($, due, step)
@@ -4011,7 +4206,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     }
     return refuse(`${stopWords(left, 0)}.`)
   }
-  const plan = await planNow($, at, before.plan)
+  const plan = await (isAuto ? planSoon($, at, before.plan) : planNow($, at, before.plan))
   if (plan === null) return refuse(`${before.plan} cannot be read.`)
   const over = oversOf([plan])
   if (over.size > 0) {
@@ -4021,6 +4216,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   }
   const why = standsOf(plan) ?? codexRefusal(at, plan.path, plan.plan)
   if (why !== null) return refuse(why)
+  if (isAuto && before.stood !== undefined && before.stood !== stoodOf(plan.text)) return refuse(PLAN_CHANGED)
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return refuse(mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return refuse(TURN_ELSEWHERE)
@@ -4222,7 +4418,9 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   if (ownerFiles === null) return void notStarted($, NO_CHANGES)
   saidAfter = await takeAnswers($, at, path, { isFirst: true }).catch(() => null)
   const planned = plannedSessions(plan.plan)
-  const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
+  const isNew = await isNewWorktree($, at, path, plan.plan)
+  if (isOver()) return
+  const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles, isNewWorktree: isNew })
   // Claimed before the clear: two sessions that start at once make one run.
   let hasClaimed = false
   let claimed = null as CockpitRun | null
@@ -4273,13 +4471,19 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
     putBack: () => null,
     words: NOT_STARTED_AS,
   })
-  if (isOn) {
-    const against = await landsNot($, at, path, plan.plan)
-    if (against !== null) say($, landsNotWords(plan.plan.title, against))
-    return
-  }
+  if (isOn) return sayStart($, at, path, plan.plan).catch(() => undefined)
   // A refused clear leaves the checkout as it was: the old record back in its place.
   if (await (old === undefined ? unclaim($, at, current, null) : putBackAside($, at, current, old.plan))) await notStarted($, NOT_CLEARED)
+}
+
+/** What a run goes by that has just started, once in its transcript (plan 2026-12-22-2351-runs-and-sessions, D7); nothing for one that was stopped as it did. */
+async function sayStart($: any, at: string, path: string, plan: Plan): Promise<void> {
+  if (held?.root !== at || held.plan !== path) return
+  // The first prompt of a session: no request of its own has named the model yet.
+  await readEngine($).catch(() => undefined)
+  const [approvals, against, engine, figures] = await Promise.all([approvedAt($, at, path).then(found => found ?? [], () => null), landsNot($, at, path, plan), read($, engineAtom), $.session.usage().catch(() => null)])
+  const week = limitsFrom(figures).find(one => one.kind === 'seven_day')?.percent ?? null
+  say($, startWords({ approvals, landsBy: plan.landsBy, against, model: engine?.model ?? null, effort: engine?.effort ?? null, week }))
 }
 
 const ON_ELSEWHERE = 'A run is on in another session.'
@@ -4538,7 +4742,7 @@ async function tellWaiting($: any, at: string, owner: string): Promise<void> {
   waitTimer = null
   const run = await readRun($, at)
   if (held?.owner !== owner || doing.status !== 'waiting' || !isLive(run) || run.owner !== owner) return
-  await tellOwner($, await showRun($, asDoing(run, await $.clock.now()) ?? run))
+  await tellOwner($, await showRun($, asDoing(run, await $.clock.now()) ?? run), at, run.plan)
 }
 
 const OPENED = 'Cockpit opened.'
@@ -4580,7 +4784,7 @@ async function runPlanned($: any, path: string): Promise<string> {
   if (why === null) {
     const codex = await codexAt($, await currentRoot($), path)
     // A background session's first prompt: the press that started it has met the line, in the main checkout.
-    why = codex === null || (await isInBackground($)) ? cannot(facts!.building) : codex
+    why = codex === null || (await isBackground($)) ? cannot(facts!.building) : codex
   }
   if (why !== null) return NOT_STARTED_AS(why)
   wish = { kind: 'start', plan: path, isPicked: true }
@@ -4609,6 +4813,8 @@ async function backgroundSaid($: any, plan: string, said?: string): Promise<stri
   return backgroundWords({ mainRoot: await mainRootOf($, here), plan, mode: await permissionMode($), profile }, said)
 }
 
+/** Whether this session is itself a background one. */
+const isBackground = async ($: any): Promise<boolean> => String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== ''
 const profileOf = async ($: any): Promise<string | null> => String((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => '')) || '') || null
 async function mainRootOf($: any, here: string): Promise<string> {
   const copy = await $.vcs.detect({ path: here }).catch(() => null)
@@ -4644,12 +4850,11 @@ async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null>
   return list
 }
 
-/** Whether this session is itself a background one. */
-const isInBackground = async ($: any): Promise<boolean> => String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== ''
-
 /** `lands`: that its branch will not land by itself, and why; empty for nothing known. */
 type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string; lands: string }
 const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
+/** What an error that was caught says for itself, in one line. */
+const causeOf = (error: unknown): string => firstLine((error as { message?: unknown } | null)?.message ?? error)
 
 /**
  * Starts the plan's background session in its worktree (D1): `claude --bg` with
@@ -4662,7 +4867,7 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const mode = backgroundArgv({ piece: '', mode: await permissionMode($), plan })[5]!
   const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree, lands: '' })
   if (!isTerminal) return refused('this session has no terminal')
-  if (await isInBackground($)) return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
+  if (await isBackground($)) return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
   const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
   if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
   const codex = await codexAt($, worktree, plan)
@@ -4701,12 +4906,28 @@ async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: s
   return backgroundSaid($, start.plan, `dforge: the background session did not start: ${started.why}. Give the owner the line that starts it: end your message with`)
 }
 
+/** The worktree that this session was moved into, and the plan that it was made for. */
+let movedInto: { worktree: string; plan: string } | null = null
+/**
+ * Whether a run of the plan starts in the worktree just made for it, by a start
+ * of the cockpit's: what stands uncommitted there came with its set-up, or is
+ * the owner's (plan 2026-12-22-2351-runs-and-sessions, D6).
+ */
+async function isNewWorktree($: any, at: string, path: string, plan: Plan): Promise<boolean> {
+  if (plan.worktree === null || plan.marked) return false
+  return (movedInto?.plan === path && folderKey(movedInto.worktree) === folderKey(at)) || (await isBackground($))
+}
+
 /** New worktree (D2): this session moves into it and asks Build there; when the move fails, the line to open Claude there. */
 async function moveIn($: any, worktree: string, plan: string): Promise<string> {
   const called = await $.tool.call({ tool: 'EnterWorktree', path: worktree }).catch((error: unknown) => ({ isError: true, text: String((error as Error)?.message ?? error) }))
-  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
+  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) {
+    movedInto = { worktree, plan }
+    return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
+  }
   const why = firstLine(called?.text ?? called?.result ?? called?.deny) || 'the move was refused'
-  return `dforge: this session could not move into ${worktree} (${why}). End your message with this line, last and alone in backticks: cd '${worktree}'; claude 'Ask how ${worktree}/${plan} is built (dforge:planning §5).'`
+  const lines = claudeLines(worktree, quote => quote(`Ask how ${worktree}/${plan} is built (dforge:planning §5).`), await profileOf($))
+  return [`dforge: this session could not move into ${worktree} (${why}). End your message with ${endingWith(lines)}:`, ...lines].join('\n')
 }
 
 /** `/dforge:cockpit run <plan>` in a main checkout for a plan one of its worktrees builds (D1): its background session starts; null for any other plan. */
@@ -5479,7 +5700,7 @@ async function heardAtPrompt($: any): Promise<void> {
   own.prompted = null
   if (!own.isSent || !isTurnLive || doing.status !== 'waiting') return before === null ? undefined : showLanding($, own, before.view)
   const why = waitWords(doing)
-  own.prompted = { view: before?.view ?? own.view, timer: $.clock.after(MINUTE_MS, () => void (ownLanding === own && tellOwner($, `"${own.title}" waits to land: ${why}.`))) }
+  own.prompted = { view: before?.view ?? own.view, timer: $.clock.after(MINUTE_MS, () => void (ownLanding === own && tellOwner($, `"${own.title}" waits to land: ${why}.`, own.at, own.path))) }
   await showLanding($, own, { state: 'waiting', why })
 }
 
@@ -5785,7 +6006,7 @@ async function endLanding($: any, own: OwnLanding, view: LandingView | null, { i
   const waits = own.then !== null && (isLeft || own.isTaken) ? [await waitsToo($, own.at, own.then)] : []
   const words = [...(told === null ? [] : [landingWords(own.title, told, namedPath(own))]), ...waits]
   own.view = told ?? own.view
-  if (!isSaid && words.length > 0) await tellOwner($, words.join(' '))
+  if (!isSaid && words.length > 0) await tellOwner($, words.join(' '), own.at, own.path)
   if (own.then === null || waits.length > 0) return
   wish = { kind: 'start', plan: own.then, isPicked: false, follows: true }
   $.ui.log(`the landing has ended; the auto run of ${own.then}, kept to follow it, starts.`)
@@ -6593,7 +6814,7 @@ async function worktreesAt($: any, mainRoot: string): Promise<number> {
 /** The checkout as the engine tells it now; undefined when it cannot: the last reading is no answer for a press (D3). */
 async function copyNow($: any, at: string): Promise<{ root?: string; mainRoot?: string | null; branch?: string | null } | null | undefined> {
   const copy = await $.vcs.detect({ path: at }).catch(() => undefined)
-  return isUnknown(copy) ? undefined : copy
+  return isUnread(copy) ? undefined : copy
 }
 const NO_BRANCH = 'the branch of this checkout cannot be read.'
 
@@ -6610,8 +6831,9 @@ async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: Re
   const beside = await planBeside($, drawnIn, path)
   const over = planRefusal(beside)
   if (over !== null) return over
+  const profile = await profileOf($)
   // The session has moved to another checkout since it was drawn.
-  if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step)
+  if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step, profile)
   const copy = await copyNow($, at)
   if (copy === undefined) return NO_BRANCH
   const mainRoot = slash(copy?.mainRoot ?? copy?.root ?? at)
@@ -6624,7 +6846,7 @@ async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: Re
     branch: copy?.branch,
     worktrees: await worktreesAt($, mainRoot),
   })
-  return standsRefusal(stands, file, step)
+  return standsRefusal(stands, file, step, profile)
 }
 
 /** Why a step that an answer ended with cannot be sent here now (D9); null when it can. */
@@ -6664,15 +6886,28 @@ let toldOf: { file: string; session: string | null } | null = null
 /** A claim made: its file, the version it stands at, and the text it took the place of. */
 type Taken = { file: string; version: number; before: string | null }
 
+/** This session's claim of the note at the whole `path`: the file for it, and its text. */
+async function claimOf($: any, path: string): Promise<{ file: string; own: string; now: number }> {
+  const home = await homeOf($)
+  if (home === '') throw new Error('no home folder is known')
+  const [session, now, real, content] = await Promise.all([$.session.id(), $.clock.now(), realOf($, path), $.fs.read(path)])
+  ownSessions.add(session)
+  return { file: `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`, own: claimText(session, now), now }
+}
+
+/** A handoff that its owner goes on with by its line is claimed as by a press, whoever had it: a Resume pressed in another session is told (plan 2026-12-22-2351-runs-and-sessions, D5). Who is at work here, elseOn says. */
+async function claimTyped($: any, text: string): Promise<void> {
+  const at = await currentRoot($)
+  const piece = /^`?Continue from /.test(text) ? promptWork(text, at) : null
+  if (piece === null) return
+  const { file, own } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
+  await $.fs.write(file, own)
+}
+
 /** Claims the note for this session (D4), so that one alone goes on from it; or why it did not. */
 async function takeNote($: any, { root: at, path, text }: ResumeTarget): Promise<Taken | { why: string }> {
   try {
-    const home = await homeOf($)
-    if (home === '') throw new Error('no home folder is known')
-    const [session, now, real, content] = await Promise.all([$.session.id(), $.clock.now(), realOf($, `${at}/${path}`), $.fs.read(`${at}/${path}`)])
-    ownSessions.add(session)
-    const file = `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`
-    const own = claimText(session, now)
+    const { file, own, now } = await claimOf($, `${at}/${path}`)
     const made = await $.fs.write(file, own, { ifVersion: 0 })
     if (made.isSet) return { file, version: made.version, before: null }
     const refused = (claim: Claim | null) => {
@@ -6812,6 +7047,37 @@ async function askResume($: any): Promise<string> {
   if (due === null) return notes.length === 0 ? 'No handoff note here.' : openList($)
   const why = await pressResume($, due)
   return why === null ? `Clearing, then: ${due.target.text}` : `Not resumed: ${why}`
+}
+
+/**
+ * For a session that starts with the pane closed, where nothing else shows it:
+ * what waits in this checkout, in one line (plan
+ * 2026-12-22-2351-runs-and-sessions, D7), once no dialog of the host's stands
+ * over the start. Nothing for a session at work: its first prompt may well be
+ * that handoff's. `isRead`: its start has read the folders.
+ */
+async function sayWaiting($: any, isRead: boolean): Promise<void> {
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  const { status } = state ?? doing
+  if (status === 'waiting') return void $.clock.after(SETTLE_MS, () => void sayWaiting($, isRead).catch(() => undefined))
+  if (status !== 'idle' || isBusy() || wish !== null) return
+  if (!isRead) await readFiles($, true)
+  const line = await waitsHere($, await currentRoot($))
+  if (line !== null && !isBusy()) say($, line)
+}
+
+/** The handoffs that wait at `at`, else a phase that is marked as being built there; what an auto run is on with waits for nobody. */
+async function waitsHere($: any, at: string): Promise<string | null> {
+  const run = await readRun($, at)
+  const isFree = (plan: string | null) => run === null || !isUnderWay(run) || run.plan !== plan
+  const n = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan)).length
+  if (n > 0) return `${n === 1 ? '1 handoff waits' : `${n} handoffs wait`} here · /dforge:cockpit ${isTerminal ? 'resume' : `shows ${n === 1 ? 'it' : 'them'}`}`
+  for (const { path, plan, isClosed } of foundHere?.root === at ? foundHere.found : []) {
+    const building = buildingPhases(plan.phases)
+    if (isClosed || building.length === 0 || !isFree(path) || (await standsAt($, at, plan, await branchAt($, at))) !== 'here') continue
+    return `${phaseWords(building)} of "${titleOf(plan.title)}" ${building.length === 1 ? 'is' : 'are'} marked as being built here · say Continue ${pieceName(path)}`
+  }
+  return null
 }
 
 /** The list of handoffs, in the Plans card (D8). */
@@ -7007,7 +7273,7 @@ async function gapsOf($: any, at: string, { path, text }: { path: string; text: 
     $.vcs.detect({ path: at }),
     ownerFilesAt($, at, plan ?? `${dirOf(note)}/plan.md`, changedIn(at)),
   ])
-  return isUnknown(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note, plan, planText, changes })
+  return isUnread(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note, plan, planText, changes })
 }
 
 /** The note is written and nothing of it runs any more: it is checked, and Resume's own path clears and sends, all its reasons read anew. */
@@ -7063,15 +7329,16 @@ export const register: Register = on => {
     timer = $.clock.every(POLL_MS, () => tick($).catch(() => undefined))
     isInteractive = e.isInteractive
     isTerminal = e.surface === 'terminal' && isInteractive
-    // A record that names this session as its builder is a process that died and was resumed, or a reload.
     modeWait?.look.cancel()
     modeWait = null
+    actTimer?.cancel()
     ownLanding = null
     landTimer?.cancel()
     landBeat?.cancel()
     letGo($)
     wish = null
-    isTurnLive = false
+    isTurnLive = isRunsTurn = hasOwnerTyped = false
+    doing = { status: 'idle' }
     forgetRepo()
     forgetWork()
     forgetWritten()
@@ -7079,22 +7346,7 @@ export const register: Register = on => {
     later($, async () => {
       if ((await awayNow($)).askedAt !== null) await keepCache($)
     })
-    later($, async () => {
-      const id = await $.session.id()
-      const at = await currentRoot($)
-      if ((await readRun($, at))?.owner === id) {
-        await changeRun(
-          $,
-          at,
-          (run, now) => {
-            if (run === null || run.owner !== id) return undefined
-            if (isLive(run)) return advance(run, { act: 'stop', kind: 'closed' }, now)
-            return run.isTurnOn === true ? turnOver(run) : undefined
-          },
-          PATIENT_WAITS,
-        )
-      }
-    })
+    later($, () => followAgain($))
     sessionId = ''
     wasPlaced = false
     settings = NOT_LOOKED
@@ -7109,6 +7361,7 @@ export const register: Register = on => {
     const opened = isDue ? await openPane($, false).catch(() => null) : null
     // A session with no surface has no terminal to widen (D10).
     if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
+    if (isInteractive && opened?.isPlaced !== true) $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
     return started
   })
 
@@ -7133,7 +7386,6 @@ export const register: Register = on => {
       const said = sayEnd($, e.reason, e.answer, isJudged || lands !== null)
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
-      const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
@@ -7158,14 +7410,13 @@ export const register: Register = on => {
       if (held !== null) {
         // A turn that failed or was cut short is judged at once, whatever it left running; at a full context, once its failure is heard or a moment has passed (D8).
         const isUnheard = reason === 'error' && failure === null && (await isNearlyFull($))
-        const failedAt = isUnheard ? (await $.clock.now()) + FAILURE_MS : 0
-        ended = { reason, answer: said.answer, dueAt: reason === 'answer' ? dueAt : failedAt, isJudged, isWhole: ending !== null || isEnding(said.answer), stopReason: stepStop, failure }
-        if (isUnheard) $.clock.after(FAILURE_MS, () => wake($))
+        const isWhole = ending !== null || isEnding(said.answer)
+        const waits = reason === 'answer' ? await workWait($, isWhole) : isUnheard ? FAILURE_MS : 0
+        const now = await $.clock.now()
+        ended = { reason, answer: said.answer, dueAt: waits === 0 ? 0 : now + waits, isJudged, isWhole, stopReason: stepStop, failure }
         // The time the run's line names is kept, and not at the next beat.
-        if (heldBy(await $.clock.now()) !== null) {
-          $.clock.after(WORK_MS, () => wake($))
-          later($, () => showLive($))
-        }
+        if (waits > 0) $.clock.after(waits, () => wake($))
+        if (heldBy(now) !== null) later($, () => showLive($))
       }
       hasWaited = false
       const own = ownTurn
@@ -7174,6 +7425,7 @@ export const register: Register = on => {
       if (e.reason !== 'answer') later($, () => keepQuestion($, e.reason, own))
       else if (left.length > 0 || (await awayNow($)).askedAt !== null) later($, () => keepCache($))
       if (wish !== null || ended !== null) wake($)
+      later($, () => keepKnown($))
       const usage = await read($, usageAtom)
       // An interrupted or failed turn is no reply: the limits are still unknown.
       if (!usage.hasReply && e.reason === 'answer') await update($, usageAtom, () => ({ ...usage, hasReply: true }))
@@ -7218,6 +7470,7 @@ export const register: Register = on => {
         if (ownLanding !== null) Object.assign(ownLanding, { ended: null, quiet: 0 })
         failure = null
         stepStop = null
+        isAgentsTold = false
       }
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
@@ -7228,6 +7481,7 @@ export const register: Register = on => {
       isListed = false
       if (retryAt !== null || wasHeld) later($, () => showLive($))
       cancelRetry()
+      if (isTurnsFirst) later($, () => keepKnown($))
       cacheTimer?.cancel()
     }
     // The merge claim of a Close this session carries out: taken as its turn begins, stamped at each step (D6).
@@ -7328,8 +7582,11 @@ export const register: Register = on => {
     const stopped = await next(e)
     // Another hook that holds the turn brings its end here again.
     if (stopped.block !== undefined) return stopped
-    const block = await holdEnd($, e.last_assistant_message ?? '').catch(() => null)
+    const answer = e.last_assistant_message ?? ''
+    const block = await holdEnd($, answer).catch(() => null)
     if (block !== null) return { ...stopped, block }
+    // A `Stays:` line counts at the end of any turn (plan 2026-12-22-2351-runs-and-sessions, D8), but in a live run: what the line names may be the gate that its session waits for, and it says so again where the run hands off.
+    if (!isRunOn && ending?.isSettled !== false) letStay(settleLeftover(otherWork(), '', answer).kept)
     // A Background or New worktree pick of this turn: once, whatever it says (D1, D2).
     const start = pendingStart
     pendingStart = null
@@ -7412,7 +7669,9 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) {
+    const beside: string[] = []
+    const isOwners = e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)
+    if (isOwners) {
       dropModeWait($, 'you typed a prompt')
       if (writing !== null) {
         if (wish?.kind === 'handoff') wish = null
@@ -7424,21 +7683,36 @@ export const register: Register = on => {
       }
       // "go on" is the word a run that waits for you waits for: its turn is the run's (plan 2026-12-20-1946-cockpit-bugs, asked 9).
       hasOwnerTyped = !(isRunOn && /^go on\b/i.test(e.text.trim()))
+      later($, () => keepKnown($))
+      if (hasOwnerTyped) later($, () => leaveWait($))
+      if (hasOwnerTyped && isRunOn) beside.push(OWNER_WRITES)
       wakes = 0
       await setAway($, { askedAt: null, isTold: false }).catch(() => undefined)
       if (isTurnLive) hasOwnerQueued = true
       else forgetNotes()
       await goneOn($, e.text).catch(() => undefined)
     }
+    // Asked ahead of heardPrompt, which takes a phase in hand for this session's own.
+    const other = isOwners ? await elseOn($, e.text).catch(() => null) : null
+    if (other !== null) {
+      say($, `${other}: this one asks you before it changes a file.`)
+      beside.push(`dforge: ${other}. Say so and ask the owner before you change a file.`)
+    }
+    if (isOwners) later($, () => claimTyped($, e.text))
     await heardPrompt($, e.text).catch(() => undefined)
     await heardClose($, e.text).catch(() => undefined)
-    return next(e)
+    return next(beside.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...beside] })
   }).catch(($, e, next) => next(e))
 
   // The start question (D14): the pick is read from the dialog's own result.
   // One that the owner leaves open is closed before the prompt cache expires.
   // A start dialog that offers what cannot be carried out goes back to the model first, with the words to ask in (D1).
+  // One of a run's own turn is not opened at all: it would stand there till the morning. By what this process knows alone, for a record that cannot be read must not let it through.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    if (e.agentId === undefined && next.origin?.plugin === 'engine' && isRunsTurn && !hasOwnerTyped) {
+      if (ownLanding?.isSent === true) return { deny: NOT_ASKED_LANDING }
+      if (isRunOn) return { deny: NOT_ASKED }
+    }
     const isMain = isTerminal && e.agentId === undefined && next.origin?.plugin === 'engine'
     if (isMain) {
       const sent = await sendBack($, e).catch(() => null)

@@ -130,6 +130,8 @@ export type World = {
   /** The line under the prompt as it stands, and the native notifications. */
   line: string | undefined
   notices: string[]
+  /** The head of each: the plan and the folder it speaks of. */
+  heads: string[]
   hasChannel: boolean
   versions: Record<string, number>
   /** The next conditional writes into a project's folder find that another session wrote first. */
@@ -196,8 +198,9 @@ export type World = {
   /** The cockpit's own questions ($.ui.ask), and what the owner answers them: a label, null to dismiss, 'hold' to leave one open. */
   asks: { question: string; options: string[]; header?: string }[]
   cockpitSays: string | null
-  /** The lines the cockpit wrote into the transcript ($.ui.log). */
+  /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
+  terms: string[]
 }
 
 export const PLAN_TEXT = `# Export orders to CSV
@@ -455,6 +458,7 @@ export function world(on: any, given: Given = {}): World {
     dropPrompts: false,
     line: undefined,
     notices: [],
+    heads: [],
     hasChannel: true,
     versions: {},
     missedWrites: 0,
@@ -492,6 +496,7 @@ export function world(on: any, given: Given = {}): World {
     asks: [],
     cockpitSays: null,
     logs: [],
+    terms: [],
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
@@ -813,7 +818,8 @@ export function world(on: any, given: Given = {}): World {
   // The kit has no answer for a swap that goes through: only a vetoed one can be played.
   on('session.load', () => ({ skip: 'vetoed by the test' }))
   on('prompt.submit', (_: unknown, e: any) => {
-    if (e.origin?.kind !== 'plugin') return { text: e.text }
+    // What came beside it for the model alone is told back, as the engine does.
+    if (e.origin?.kind !== 'plugin') return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }
     if (w.dropPrompts) return { drop: 'refused by the test' }
     w.prompts.push({ text: e.text, asUser: e.origin.asUser })
     return { text: e.text }
@@ -824,7 +830,11 @@ export function world(on: any, given: Given = {}): World {
     return { value: undefined }
   })
   on('ui.notify', (_: unknown, e: any) => {
-    if (w.hasChannel) w.notices.push(e.text)
+    if (!/^dforge · \S.* · \S+$/.test(e.title)) throw new Error(`a notice that names no plan and no folder: ${e.title}`)
+    if (w.hasChannel) {
+      w.notices.push(e.text)
+      w.heads.push(e.title)
+    }
     return { value: w.hasChannel ? { isSent: true, channel: 'kitty' } : { isSent: false, reason: 'no-channel' } }
   })
   // The cockpit's own question comes through here as the engine's dialog, which it does not hear itself.
@@ -838,7 +848,7 @@ export function world(on: any, given: Given = {}): World {
     return w.isDialogHeld ? new Promise(resolve => (w.answer = (result = { answers: {} }, over = {}) => resolve({ result, ...over }))) : { result: w.dialog }
   })
   on('ui.log', (_: unknown, e: any) => {
-    w.logs.push(e.text)
+    ;(e.text.startsWith('this run lands ') ? w.terms : w.logs).push(e.text)
     return { value: undefined }
   })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
@@ -1281,7 +1291,7 @@ export const taskEnds = ($: any, id: string, status = 'completed') => $.ui.rende
 
 export const MINUTE = 60_000
 export const wakeWords = (minutes: number, what: string) =>
-  `dforge: still waiting after ${minutes} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`
+  `dforge: still waiting after ${minutes} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.${/shell|monitor/.test(what) ? ' A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.' : ''}`
 /** The wake-ups: the prompts the mod sent as its own words. */
 export const wakeUps = (w: World) => w.prompts.filter(one => one.asUser === undefined).map(one => one.text)
 export const SERVER = background('b1', 'npm run dev')
@@ -1385,7 +1395,7 @@ export async function turnSays($: any, answer: string, over: Record<string, unkn
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
 // Each fresh prompt carries the run's own rules (Verify finding F10): a session that reads no skill still has them.
-export const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.'
+export const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.'
 export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
 // A plan with no branch and nothing built is told to make it first, on the second row (Verify of 2026-12-22-0422-runs-to-the-end, FE4).
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
@@ -1397,8 +1407,8 @@ export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the stre
 export const LABELS = ['Auto run', 'This session', 'New session']
 export const QUESTION = `How should ${D1} be built?`
 export const record = (w: World): any => recordAt(w, '/repo')
-// The rules of a landing stand under the plugin's own root, wherever that is here.
-export const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`'))
+// The rules of a landing and the skills' files stand under the plugin's own root, wherever that is here.
+export const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`').replace(/ The skills' files are in `[^`\n]*\/skills`: read no other version's\./, ''))
 // What the mod does follows the end of a turn by a moment, so the session can settle.
 export const SETTLE = 1000
 
@@ -1781,6 +1791,8 @@ export const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?]
   ['a branch alone', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, 'feat/other', null) } }],
   ['a commit alone, with more than one worktree', 'the note does not say which worktree it belongs to.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, null), '/repo/.git/worktrees/one/gitdir': 'D:/x/.git' } }],
   ['a branch that cannot be read', 'the branch of this checkout cannot be read.', { failVcs: true }],
+  // The engine names neither a branch nor a commit then.
+  ['a HEAD that another program holds', 'the branch of this checkout cannot be read.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('/repo', 'feat/export-csv') }, detect: detect({ branch: null, revision: null }) }],
 ]
 
 // What comes after the press: the row in the transcript says it, and the claim is of nobody.
@@ -1971,7 +1983,7 @@ export const clearedTo = (w: World, id: string) => {
 export const uncommitted = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
 /** The note as the run's session leaves it, `change` taking something out of a whole one. */
 export const writesWhole = (w: World, change: (text: string) => string = text => text) => put(w, NOTE, change(wholeNote(w)), NOW + 30 * DAY + (builtNo += 1))
-export const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`
+export const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, commit nothing, and end your last message with the note's \`Continue from …\` line again.`
 export const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${path}`
 
 export const IN_THREE = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from a1b2c3d)')

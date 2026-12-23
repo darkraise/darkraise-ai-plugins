@@ -276,7 +276,23 @@ export type CockpitHand = {
 }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'branch' | 'owner'
+
+/**
+ * One thing that was done with an auto run: a step of its own, the owner's Go on (`fresh`, `here`, `unstop`) or
+ * Stop, or a Go on by itself that was refused. `why`: the cause, cut, in the words of whoever gave it.
+ */
+export type CockpitDeed = {
+  at: number
+  act: 'retry' | 'nudge' | 'mend' | 'relay' | 'wait' | 'stop' | 'finish' | 'over' | 'fresh' | 'here' | 'unstop' | 'refused'
+  kind?: CockpitRunStop
+  why?: string | null
+  /** A Go on of the cockpit's own. */
+  isAuto?: true
+}
+
+/** What the API errors were that stopped a run: a failure that no waiting mends, or a request it refuses, as the host names them; or an outage that outlasted every try (plan 2026-12-22-2351-runs-and-sessions, D2). */
+export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage'
 
 /** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
@@ -311,14 +327,18 @@ export type CockpitRun = {
   ownerFiles: string[]
   /** The same, never made shorter, each group with the commit from which on none of it may stand in what the run commits (plan 2026-12-22-2350-what-lands, D6); absent in an older record. */
   theirs?: { since: string | null; files: string[] }[]
+  /** Those of `ownerFiles` that stood in the worktree made for the plan as the run began: its set-up's, or the owner's (plan 2026-12-22-2351-runs-and-sessions, D6). */
+  setUp?: string[]
   retries: number
   nudged: boolean
   /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */
   still?: number
   /** Hand-offs since every phase was built, without the report (D5). */
   after?: number
-  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). */
-  why?: 'still' | 'verify' | 'idle' | 'cuts'
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind; and of `branch`, whether the checkout was on another one than the plan names, or on the default one with none named. */
+  why?: 'still' | 'verify' | 'idle' | 'cuts' | 'away' | 'default' | CockpitApiStop
+  /** Where a hand-off stood that stopped the run as `branch`: the branch checked out, null on a detached head, and the plan's own; with none (`default`) the commit from before the run's first one there (plan 2026-12-22-2351-runs-and-sessions, D3). */
+  stray?: { on: string | null; plan: string | null; before?: string }
   /** The phase that a stop of `cuts` names. */
   phase?: number
   /** The session was told what its note lacks (D8). */
@@ -337,6 +357,8 @@ export type CockpitRun = {
   waitsIn?: string
   /** The reset of the limit this run took up by itself: a later one no later than it is a plain stop (D7). */
   takenUp?: number
+  /** How the plan's text stood as its session's last turn ended (claims.mjs's keyName of it); absent when it could not be read then. With another text nothing goes on by itself (plan 2026-12-22-2351-runs-and-sessions, D1). */
+  stood?: string
   /** A fresh session went on by itself after a full context since the last hand-off (D8). */
   renewed?: true
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
@@ -345,6 +367,26 @@ export type CockpitRun = {
   asideAt?: string
   /** A run taken back from aside, until its next session: its own commits, after `from` up to `to`; those after `to` are another plan's (D2). */
   back?: { from: string | null; to: string }
+  /** The last twenty things done with it, the latest last (plan 2026-12-22-2351-runs-and-sessions, D7). */
+  did?: CockpitDeed[]
+}
+
+/**
+ * What one process alone knows of the run it follows, held by the host so that a fresh load of this plugin takes
+ * it up again (plan 2026-12-22-2351-runs-and-sessions, D2): never written to a file.
+ */
+export type CockpitKnown = {
+  /** The run's checkout, and its session. */
+  root: string
+  owner: string
+  /** How its last main turn ended, while that is not judged, and the work it left running. */
+  ended: { reason: string; answer: string; dueAt: number; isJudged: boolean; isWhole: boolean; stopReason: string | null; failure: string | null } | null
+  left: { id: string; kind: string; name: string; since: number; isOwn: boolean; agentId: string | null }[]
+  /** When it tries again after an API error. */
+  retryAt: number | null
+  /** The owner typed since the last turn was judged; the turn in hand began as the run's. */
+  hasOwnerTyped: boolean
+  isRunsTurn: boolean
 }
 
 /** The repository's auto run as the pane draws it. */
@@ -463,6 +505,7 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      known: Shaped<CockpitKnown | null>
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]

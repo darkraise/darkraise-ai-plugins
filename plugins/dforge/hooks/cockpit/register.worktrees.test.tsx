@@ -756,7 +756,7 @@ test('worktrees: after a New worktree pick the Stop moves this session in once a
   await turn($, w, 'Asked.')
   w.enterAnswer = { isError: true, result: '<tool_use_error>Not in a git repository</tool_use_error>' }
   await picksWhere($, w, 'Auto run', 'New worktree')
-  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: this session could not move into ${WORKTREE} (<tool_use_error>Not in a git repository</tool_use_error>). End your message with this line, last and alone in backticks: cd '${WORKTREE}'; claude 'Ask how ${WORKTREE}/${D1} is built (dforge:planning §5).'`)
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: this session could not move into ${WORKTREE} (<tool_use_error>Not in a git repository</tool_use_error>). End your message with this line, last and alone in backticks:\ncd '${WORKTREE}'; claude 'Ask how ${WORKTREE}/${D1} is built (dforge:planning §5).'`)
   expect(w.bgCalls).toEqual([])
 })
 

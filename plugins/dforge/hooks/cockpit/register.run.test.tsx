@@ -6,7 +6,7 @@ import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
-import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
+import { BACKGROUND_WHY, NUDGE, PLANNING_LINE, waitingNudge } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, BUILT, CLOSED, HALF_BUILT, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, detect, status, DIRTY, CLEAN,
@@ -454,7 +454,7 @@ test('start question: Auto run starts the run once the turn is over, in a cleare
   expect(w.clears).toBe(0)
   await turn($, w, 'The cockpit starts it.')
   expect(w.clears).toBe(1)
-  expect(w.prompts).toEqual([{ text: `${FIRST_PROMPT}\n${OWNERS}`, asUser: true }])
+  expect([prompts(w), w.prompts[0]!.asUser]).toEqual([[`${FIRST_PROMPT}\n${OWNERS}`], true])
   expect(record(w)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3, cap: 6, phasesDone: 0, head: 'a1b2c3d4e5f60718', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1'])
   expect(w.line).toBe('dforge auto run · session 1 of 3')
@@ -753,7 +753,7 @@ test('run: says what it waits for, and until when, in place of its session; then
   await says($, w, 'busy')
   await mainStep($)
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL, CI, { ...SHELL, id: 'b2' }, { id: 'a1', type: 'subagent', status: 'running', description: 'Review' }, WATCH] } as any)
-  const by = w.clock.now() + 20 * 60_000
+  const by = w.clock.now() + 50 * 60_000
   await turnEnd($, { ...TURN, answer: 'The gates run.' })
   await says($, w, 'idle')
   const waits = (what: string) => `dforge auto run waits for ${what} · goes on by ${clockOf(w, by)} at the latest`
@@ -770,8 +770,8 @@ test('run: says what it waits for, and until when, in place of its session; then
   await turnWith($, w, [CI], 'Still the CI.')
   expect(w.line).toContain('dforge auto run waits for 1 monitor · goes on by ')
   expect(w.prompts.length).toBe(1)
-  await w.clock.advance(20 * 60_000 + SETTLE)
-  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, NUDGE, LINE])
+  await passes(w, 50 * 60_000 + SETTLE)
+  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, waitingNudge('1 monitor'), LINE])
 })
 
 test('run: says what it waits for: never with a comment watch alone, nor after a turn that failed', async ($, on) => {
@@ -794,12 +794,12 @@ test('run: says what it waits for: never with a comment watch alone, nor after a
   expect(lines).toEqual(['dforge auto run · session 1 of 3', 'dforge auto run · session 1 of 3'])
 })
 
-test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
+test('D9: a server left on costs fifty minutes, and then the turn is judged as today', async ($, on) => {
   const w = await started($, on)
   await turnWith($, w, [SHELL], 'Done.')
-  await w.clock.advance(18 * 60_000)
+  await passes(w, 48 * 60_000)
   expect(w.prompts.length).toBe(1)
-  await w.clock.advance(4 * 60_000)
+  await passes(w, 4 * 60_000)
   expect([w.prompts.length, prompts(w).at(-1)?.startsWith('This is an auto run')]).toEqual([2, true])
 })
 
@@ -880,20 +880,22 @@ test('run: one nudge for a turn with neither line, a second such turn stops it',
   expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 2])
 })
 
-test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fifth in a row stops it', LONG, async ($, on) => {
+test('run: an API error is tried again after 1, 5, 15 and 30 minutes, then six times an hour later, and the eleventh in a row stops it', LONG, async ($, on) => {
   const w = await started($, on)
-  for (const [index, minutes] of WAITS.entries()) {
+  for (const [index, minutes] of [...WAITS, ...Array(6).fill(60)].entries()) {
     await turn($, w, '', 'error')
-    expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes}m`)
+    expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes === 60 ? '1h0m' : `${minutes}m`}`)
     await passes(w, minutes * 60_000 - 2 * SETTLE)
     expect(w.prompts.length).toBe(index + 1)
     await passes(w, 2 * SETTLE)
     expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([index + 2, 'Continue.', 'dforge auto run · session 1 of 3'])
   }
+  expect(w.notices).toEqual([])
   await turn($, w, '', 'error')
-  expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row · go on with /dforge:cockpit run'])
-  await passes(w, 31 * 60_000)
-  expect(w.prompts.length).toBe(5)
+  const said = 'dforge auto run stopped: only API errors for nearly seven hours · go on with /dforge:cockpit run'
+  expect([record(w).state, record(w).kind, w.line, w.notices]).toEqual(['stopped', 'error', said, [said]])
+  await passes(w, 61 * 60_000)
+  expect(w.prompts.length).toBe(11)
 })
 
 test('run: U2 and U3 count down to the next try, until a prompt the owner types ends the wait', LONG, async ($, on) => {
@@ -1046,17 +1048,18 @@ test('limit: a rate limit failure with no full window is an API error, retried (
   expect([record(w).state, record(w).retries]).toEqual(['running', 1])
 })
 
-test('limit: waited out, a refused take-up writes one line and leaves a plain stop (D6)', async ($, on) => {
+test('limit: waited out, a refused take-up writes one line, is told once and leaves a plain stop (D6)', async ($, on) => {
   const w = await started($, on)
   fullAt(w, 'five_hour', 4 * MINUTE)
   await turn($, w, '', 'error')
   w.mode = 'plan'
   await passes(w, 6 * MINUTE)
   expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
-  expect(w.logs).toEqual(['the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'])
+  const said = 'the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'
+  expect([w.logs, w.notices]).toEqual([[said], [said]])
   expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset · go on with /dforge:cockpit run')
   await passes(w, 10 * MINUTE)
-  expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 0, 1])
+  expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 1, 1])
 })
 
 test('limit: waited out, Stop pressed while the take-up reads leaves it stopped by you (D6)', async ($, on) => {
@@ -1144,7 +1147,6 @@ test('context: once, a relay clears it; a failed request at 95 % renews when it 
 
 for (const [what, error, agentId] of [
   ['an overloaded API', 'overloaded'],
-  ['a failed sign-in', 'authentication_failed'],
   ['no failure heard, after 5 s', null],
   ["a sub-agent's invalid request", 'invalid_request', 'a1'],
 ] as const) {
@@ -1234,13 +1236,17 @@ test('run: a swap of the conversation that another mod vetoes leaves it running'
   expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
 })
 
-test('run: its session stamps the record each minute, and one resumed after a crash reads as closed', async ($, on) => {
+test('run: its session stamps the record each minute, and goes on doing so when the plugin is loaded anew', async ($, on) => {
   const w = await started($, on)
-  const at = record(w).stampedAt
-  await w.clock.advance(60_000)
-  expect(record(w).stampedAt).toBeGreaterThan(at)
-  await sessionStart($, START)
-  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'closed'])
+  await says($, w, 'busy')
+  await mainStep($)
+  let at = record(w).stampedAt
+  for (const act of [async () => undefined, () => sessionStart($, START)]) {
+    await act()
+    await w.clock.advance(60_000)
+    expect([record(w).state, record(w).stampedAt > at]).toEqual(['running', true])
+    at = record(w).stampedAt
+  }
 })
 
 test('run: a machine that slept past the stamp does not lose its own run', async ($, on) => {

@@ -697,7 +697,7 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
-test('UX-9: while the pane is closed only a start, for a run of its own, and a main-loop step read, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
+test('UX-9: while the pane is closed only a start reads the folders, once, for what waits there (B3.58), and a main-loop step the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
   const w = world(on)
   setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
@@ -706,7 +706,11 @@ test('UX-9: while the pane is closed only a start, for a run of its own, and a m
   await stepTurn($, STEP)
   await stepTurn($, { ...STEP, index: 1 })
   await turnEnd($, TURN)
-  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['exists /repo/.git', 'usage', 'usage breakdown', 'usage'])
+  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual([
+    'exists /repo/.git',
+    ...['list /repo/docs/dforge/work', 'list /repo/docs/dforge/plans', `read /repo/${D1}`],
+    ...['usage', 'usage breakdown', 'usage'],
+  ])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {

@@ -3,7 +3,7 @@
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf } from './model.mjs';
-import { isPathIn, ownerFilesOf } from './run.mjs';
+import { cutText, isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 const clean = text => String(withoutControls(text));
@@ -192,15 +192,18 @@ export function lacksRows(gaps) {
   const files = gaps.filter(one => one.kind === 'file').map(one => one.words);
   const named = files.length === 0 ? [] : [`- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${files.slice(0, FILES).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`];
   const rows = kind => [...new Set(gaps.filter(one => one.kind === kind).map(one => `- ${one.detail}`))];
-  return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next')].join('\n');
+  return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next'), ...rows('asked')].join('\n');
 }
+
+/** What an auto run's session asks in its last message counts as something its note lacks: the conversation is cleared, and nobody would read it (plan 2026-12-22-2351-runs-and-sessions, D4). Told once, it stops nothing. */
+export const ASKED_GAP = { kind: 'asked', words: 'the question of its last message', detail: "what your last message asks, which nobody reads: write it under the note's `## Open questions`, its options with the one you recommend first", isSoft: true };
 
 /** A note's gaps as the run's table takes them (D8): its words, and whether the run may go on without them; null for none, or with no reading. */
 export const runLacks = gaps => (gaps === null || gaps.length === 0 ? null : { words: lacksWords(gaps.some(one => !one.isSoft) ? gaps.filter(one => !one.isSoft) : gaps), isSoft: gaps.every(one => one.isSoft === true) });
 
 /** What an auto run's session is told, once, of the note it handed off with (D8). */
 export function mendPrompt(note, gaps) {
-  return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`;
+  return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, commit nothing, and end your last message with the note's \`Continue from …\` line again.`;
 }
 
 /**
@@ -334,7 +337,8 @@ const duePlain = ({ isTerminal, isAttended }) =>
     ? 'finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
     : 'finish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.';
 
-const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : titles.length === 2 ? `"${clean(titles[0])}" or "${clean(titles[1])}"` : `one of the ${titles.length} plans in flight here`);
+const TITLE_SAID = 120;
+const plansWords = titles => (titles.length > 2 ? `one of the ${titles.length} plans in flight here` : titles.map(title => `"${cutText(clean(title), TITLE_SAID)}"`).join(' or '));
 
 /**
  * What a session is told once past the budget (D3). `plan`: the title of the
@@ -344,7 +348,9 @@ const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : ti
 export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
   const past = `dforge: the context is past the handoff budget ${pastWords(tokens, line)}.`;
   const finish = isVerify ? 'Finish the step of Verify in hand, commit its fixes' : 'Finish the phase in hand, commit it';
-  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop. ${NOTE_DUE}`;
+  // The report alone is cheaper written here than by a session that reads the diff and every result again.
+  const last = isVerify ? ' When only the report is left, write it now instead, and stop.' : '';
+  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop.${last} ${NOTE_DUE}`;
   const plain = duePlain({ isTerminal, isAttended });
   if (others.length === 0) return `${past} ${plain[0].toUpperCase()}${plain.slice(1)}`;
   return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${plain}`;

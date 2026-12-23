@@ -130,13 +130,15 @@ test('codex: Resume is refused once, by its button and by the command, and its c
   await w.clock.advance(SETTLE)
   await pane.press({ key: 'resume' })
   await w.clock.advance(SETTLE)
-  expect([w.logs, w.clears, claims(w)]).toEqual([[`not resumed: ${NOT_RESUMED()}`], 0, []])
+  // Beside the line at the start, which says that a handoff waits here.
+  const refusals = () => w.logs.filter(line => line.startsWith('not resumed'))
+  expect([refusals(), w.clears, claims(w)]).toEqual([[`not resumed: ${NOT_RESUMED()}`], 0, []])
   const later = 'auto run in Codex since 2026-12-15 13:20'
   writesLine(w, later, PLAN_TEXT)
   expect(await resumes($, w)).toBe(`Not resumed: ${NOT_RESUMED(later)}`)
   await pane.press({ key: 'resume' })
   await w.clock.advance(SETTLE)
-  expect([w.clears, prompts(w), w.logs.length]).toEqual([1, [ROW], 1])
+  expect([w.clears, prompts(w), refusals().length]).toEqual([1, [ROW], 1])
 })
 
 test('codex: what else is in the way of a Resume is said first, and does not spend the press (D13)', async ($, on) => {

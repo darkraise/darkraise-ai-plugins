@@ -593,7 +593,10 @@ test('landing by itself: git is asked for the code after the review up to the la
 
 const LANDS_BY = (text: string, by = 'merge') => text.replace(/(\*\*Approved:\*\* \S+)/, `$1\n**Lands by:** ${by}`)
 const WONT = (why: string) => `▲ As things stand its branch will not land by itself: ${why}.`
+/** The same in the words of a background session's start. */
 const WONT_LOG = (why: string) => `"${CSV}" will not land by itself after its report, as things stand: ${why}.`
+/** What the line at a run's start says against its landing. */
+const WONT_START = (w: World) => w.terms.map(one => /^this run lands nothing by itself as things stand: (.*)\. It may take /.exec(one)?.[1] ?? null)
 for (const [name, text, copy, why] of [
   ['a merge beside a gate on CI', `${LANDS('merge', UNMARKED)}${ON_CI_GATE}`, {}, 'the gate "Lint" runs on CI, and a merge waits for none'],
   ["a branch made from another of the owner's", LANDS('merge', UNMARKED).replace('**From:** main', '**From:** feat/base'), {}, 'its branch was made from feat/base, not from main'],
@@ -614,7 +617,7 @@ for (const [name, text, copy, why] of [
     if (why !== null) expect(rows).toContain(WONT(why))
     await pane.press({ key: 'run-start' })
     await w.clock.advance(SETTLE)
-    expect([record(w)?.state, w.logs.filter(one => one.includes('will not land by itself'))]).toEqual(['running', why === null ? [] : [WONT_LOG(why)]])
+    expect([record(w)?.state, WONT_START(w)]).toEqual(['running', [why]])
   })
 }
 
@@ -645,7 +648,7 @@ for (const [name, main, changes, why] of [
     const w = await standsThere($, on, main, changes)
     expect(await answered($, `run ${WORKTREE}/${D1}`)).toContain('Auto run starting')
     await w.clock.advance(2 * SETTLE)
-    expect([record(w)?.state ?? recordAt(w, WORKTREE)?.state, w.logs.filter(one => one.includes('will not land by itself'))]).toEqual(['running', why === null ? [] : [WONT_LOG(why)]])
+    expect([record(w)?.state ?? recordAt(w, WORKTREE)?.state, WONT_START(w)]).toEqual(['running', [why]])
   })
   test(`start: a background session for a plan whose main checkout ${name}: ${why === null ? 'nothing more is said' : 'the words of its start say it'} (A3.210)`, async ($, on) => {
     const w = await standsThere($, on, main, changes)

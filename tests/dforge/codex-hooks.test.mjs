@@ -55,6 +55,8 @@ const bound = (over = {}) => ({
   since: NOW, state: 'on', counted: 0, done: 0, noteText: NOTE, lastReason: null, ...over,
 });
 const ctx = answer => answer?.hookSpecificOutput?.additionalContext ?? null;
+/** How a turn may end: it stands before what is quoted of the note (B3.200). */
+const ENDS = 'End your turn only with the report written or with `Auto run stopped: <reason>`.';
 
 test('parseStart reads the owner\'s start line and nothing else', () => {
   assert.equal(parseStart('Auto run docs/dforge/work/x/plan.md (dforge:handoff).'), 'docs/dforge/work/x/plan.md');
@@ -104,7 +106,7 @@ test('with no note yet, no hook sends the session to read one: a missing note is
   const start = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText(), note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
   assert.equal(ctx(start.answer), `dforge's Codex hooks hold this auto run of ${PLAN_PATH}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's first phase not done, and write the note at ${NOTE_PATH} at its end.`);
   const stop = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW });
-  assert.equal(stop.answer.reason, `dforge auto run of ${PLAN_PATH}: 3 phases left. Read ${PLAN_PATH} again and go on (there is no note yet): Phase 1: Step 1. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`);
+  assert.equal(stop.answer.reason, `dforge auto run of ${PLAN_PATH}: 3 phases left. ${ENDS} Read ${PLAN_PATH} again and go on (there is no note yet): Phase 1: Step 1.`);
   const compact = ctx(decideStart({ input: input({ source: 'compact' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW }).answer);
   assert.match(compact, /^1\. Read the plan \S+ again, and go on from its first phase not done \(there is no note yet\)\.$/m);
   assert.ok(!compact.includes(NOTE_PATH), compact);
@@ -192,27 +194,35 @@ test('a session whose plan another session took is superseded at its next event 
 test('Stop blocks with the note\'s next step while a phase is left', () => {
   const out = decideStop({ input: input({ last_assistant_message: 'Phase 1 committed.' }), run: bound({ done: 0, noteText: 'old' }), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE, reportExists: false, now: NOW });
   assert.equal(out.answer.decision, 'block');
-  assert.equal(out.answer.reason, `dforge auto run of ${PLAN_PATH}: 2 phases left. Read ${NOTE_PATH} and ${PLAN_PATH} again and go on from the note's \`## Next\`: Phase 2, write the parser test. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`);
+  assert.equal(out.answer.reason, `dforge auto run of ${PLAN_PATH}: 2 phases left. ${ENDS} Read ${NOTE_PATH} and ${PLAN_PATH} again and go on from the note's \`## Next\`: Phase 2, write the parser test.`);
   assert.equal(out.run.done, 1);
   assert.equal(out.run.counted, 0);
   assert.match(out.log, /^block: 2 phases left/);
 });
 
+test('Stop quotes a long next step up to 300 characters, behind the rule how the turn may end (B3.200)', () => {
+  const long = `Phase 2, ${'write the parser test; '.repeat(16_000)}`;
+  const out = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: 'old' }), owner: { session: 'S1' }, plan: planText({ done: 1 }), note: NOTE.replace('Phase 2, write the parser test.', long), reportExists: false, now: NOW });
+  const [before, step] = out.answer.reason.split('`## Next`: ');
+  assert.ok(before.includes(ENDS), before);
+  assert.equal(step, `${long.slice(0, 299)}….`);
+});
+
 test('Stop names the first phase not done when there is no note', () => {
   const out = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText({ done: 2 }), note: null, reportExists: false, now: NOW });
-  assert.match(out.answer.reason, /: 1 phase left\. .*: Phase 3: Step 3\. End your turn/);
+  assert.match(out.answer.reason, /: 1 phase left\. End your turn .*: Phase 3: Step 3\.$/);
 });
 
 test('Stop says the report is not written when every phase is done: a work-folder plan and an old one', () => {
   const out = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ done: 3 }), owner: { session: 'S1' }, plan: planText({ done: 3 }), note: '# n\n## Next\n\n1. Run dforge:verifying.\n', reportExists: false, now: NOW });
-  assert.match(out.answer.reason, /: every phase built, the report not written\. .*: Run dforge:verifying\. End your turn/);
+  assert.match(out.answer.reason, /: every phase built, the report not written\. End your turn .*: Run dforge:verifying\.$/);
   const old = 'D:/repo/docs/dforge/plans/2026-12-01-old.md';
   const place = placeOfPlan(old);
   const run = bound({ plan: old, note: place.note, report: place.report, done: 3 });
   const blocked = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: '# n\n## Next\n\n1. Run dforge:verifying.\n', reportExists: false, now: NOW });
-  assert.match(blocked.answer.reason, /every phase built, the report not written\. Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.handoff\.md and .*: Run dforge:verifying\./);
+  assert.match(blocked.answer.reason, /every phase built, the report not written\. End .* Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.handoff\.md and .*: Run dforge:verifying\./);
   const noNote = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: null, reportExists: false, now: NOW });
-  assert.match(noNote.answer.reason, /every phase built, the report not written\. Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.md again and go on \(there is no note yet\): run dforge:verifying\./);
+  assert.match(noNote.answer.reason, /every phase built, the report not written\. End .* Read D:\/repo\/docs\/dforge\/plans\/2026-12-01-old\.md again and go on \(there is no note yet\): run dforge:verifying\./);
   const ended = decideStop({ input: input({ last_assistant_message: 'x' }), run, owner: { session: 'S1' }, plan: planText({ done: 3 }), note: null, reportExists: true, now: NOW });
   assert.equal(ended.answer, null);
   assert.equal(ended.run.state, 'finished');
@@ -583,7 +593,7 @@ const LIST = affects => `# Deferred: Toy plan\n\n## 1. delete the old rows\n\nKi
 test('a phase left out is progress, never the next one, and only the phases its item affects wait', () => {
   const stop = (over = {}) => decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ done: 1 }), owner: { session: 'S1' }, plan: LEFT_OUT, note: null, reportExists: false, now: NOW, ...over });
   const free = stop({ items: LIST('nothing') });
-  assert.match(free.answer.reason, /: 2 phases left\. .*: Phase 3: Step 3\. End your turn/);
+  assert.match(free.answer.reason, /: 2 phases left\. End your turn .*: Phase 3: Step 3\.$/);
   assert.deepEqual([free.run.done, free.run.counted], [2, 0]);
   assert.match(stop({ items: LIST('phase 3') }).answer.reason, /phases 3 and 4 need item 1/, '4 needs all before it');
   const start = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: LEFT_OUT, note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
