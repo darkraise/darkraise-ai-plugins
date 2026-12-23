@@ -13,8 +13,6 @@ export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
 /** The file of the plan `piece` of the main checkout at `mainRoot`, its real path. */
 export const landingName = (mainRoot, piece) => `${keyName(`${folderKey(mainRoot)}\n${piece}`)}.json`;
 
-export const landingText = record => `${JSON.stringify(record, null, 2)}\n`;
-
 const isText = value => typeof value === 'string';
 const isApproval = one => typeof one === 'object' && one !== null && Number.isFinite(one.used) && (one.times === null || Number.isFinite(one.times)) && (isText(one.command) || isText(one.tool)) && Array.isArray(one.words) && isText(one.limit);
 

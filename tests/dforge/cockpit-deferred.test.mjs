@@ -24,7 +24,6 @@ import {
   landingName,
   landingNow,
   landingOffer,
-  landingText,
   landingWords,
   neverLands,
   otherLandings,
@@ -37,6 +36,7 @@ import {
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
+import { keptText } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { unlandedFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { currentPhase, currentPhases, gatesWithoutRow, isClosed, parsePlan, parseReport, sessionOf, settledPhases, stuckOf, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 
@@ -362,7 +362,7 @@ test("the landing's file: one name a plan and checkout, read back as written, nu
   assert.notEqual(landingName('D:/work/shop', 'a'), landingName('D:/work/shop', 'b'));
   const kept = answersTaken(null, planText(), FACTS);
   assert.equal(kept.landsBy, 'merge');
-  assert.deepEqual(landingFrom(landingText(kept)), kept);
+  assert.deepEqual(landingFrom(keptText(kept)), kept);
   assert.deepEqual([kept.piece, kept.path, kept.root, kept.title], [FACTS.piece, FACTS.path, FACTS.root, FACTS.title]);
   for (const text of ['', '{', '{}', 'null', '{"piece":"a"}', '[]']) assert.equal(landingFrom(text), null, text);
   const how = { ...kept, how: { state: 'landed', at: 5 } };
@@ -1067,12 +1067,12 @@ test("D7, D11: a landing's file follows the plan as it is seen, its time that of
 
 test('D7: the file as read: a landing that is none is left out, and the rest stays', () => {
   const whole = { ...FILE, branch: 'dforge/csv', worktree: null, landing: { state: 'landed', by: 'merge', into: 'main', at: 5, isDismissed: true } };
-  assert.deepEqual(landingFrom(landingText(whole)), whole);
-  assert.deepEqual(landingFrom(landingText(FILE)), FILE);
+  assert.deepEqual(landingFrom(keptText(whole)), whole);
+  assert.deepEqual(landingFrom(keptText(FILE)), FILE);
   for (const landing of [{ state: 'gone', at: 1 }, { state: 'kept', at: 1 }, { state: 'landed', by: 'merge', at: 1 }, { state: 'left' }, 'kept', 7]) assert.equal(landingFrom(JSON.stringify({ ...FILE, landing })).landing, null, JSON.stringify(landing));
   assert.deepEqual([landingFrom(JSON.stringify({ ...FILE, branch: 7, worktree: {} }))].map(one => [one.branch, one.worktree]), [[null, null]]);
   const theirs = [{ since: 'a1b2c3d', files: ['config/key.ts'] }, { since: null, files: ['docs/'] }];
-  assert.deepEqual(landingFrom(landingText({ ...FILE, theirs })).theirs, theirs);
+  assert.deepEqual(landingFrom(keptText({ ...FILE, theirs })).theirs, theirs);
   for (const bad of [7, 'x', {}, [7], [{ since: 'a1b2c3d' }], [{ since: 'a1b2c3d', files: [7] }], [{ since: 7, files: ['a'] }]]) assert.equal('theirs' in landingFrom(JSON.stringify({ ...FILE, theirs: bad })), false, JSON.stringify(bad));
 });
 
@@ -1127,7 +1127,7 @@ test('the asks stand as the owner approved them: what a run changes of them keep
   const OTHER = 'its asks are not as you approved them';
   assert.equal(answersChanged(record, plan(ASKED)), null);
   assert.equal(answersChanged(record, plan('\n1. Export the\n   orders.\n2.  Stream over 1M rows.\n')), null, 'the same words on other lines');
-  assert.equal(answersChanged(landingFrom(landingText(record)), plan(ASKED)), null, 'as read back');
+  assert.equal(answersChanged(landingFrom(keptText(record)), plan(ASKED)), null, 'as read back');
   for (const asks of ['1. Export the orders. 2. Stream over 100 rows.', '1. Export the orders.', `${ASKED} 3. A button.`]) assert.equal(answersChanged(record, plan(asks)), OTHER, asks);
   assert.equal(answersChanged(record, plan('1. Export the orders.', { by: 'keep' })), 'its landing line is not as you answered it', 'one reason at a time');
   // The owner's own session changes them; one that leaves them alone takes nothing that a run has changed.
@@ -1190,7 +1190,7 @@ test('a branch that was not landed says how it goes on: by a prompt to copy wher
   assert.equal(goOnPrompt({ state: 'not landed', why: 'you stopped it' }, PLAN_AT), null);
   for (const view of [null, { state: 'landed', by: 'merge', into: 'main' }, { state: 'left' }, { state: 'pull request' }, { state: 'waiting', why: 'x' }, { state: 'landing', by: 'merge', into: 'main' }]) assert.equal(goOnPrompt(view, PLAN_AT), null, JSON.stringify(view));
   // The word that a session can mend it is read back from the file.
-  assert.deepEqual(toldIn(landingFrom(landingText({ ...FILE, landing: { ...conflict, at: 0 } })), 1), conflict);
+  assert.deepEqual(toldIn(landingFrom(keptText({ ...FILE, landing: { ...conflict, at: 0 } })), 1), conflict);
 });
 
 // ---- the Deferred list: the items of every plan, picked and planned (D14) ----

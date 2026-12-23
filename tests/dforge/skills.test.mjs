@@ -374,6 +374,16 @@ test('what a test or a script starts ends by itself, for who builds and for who 
   assert.match(flatText('skills/verifying/reviewer.md'), /4\. Look for what breaks:[^#]*a program that a test or a script starts in no fixed number or with no end inside it/);
 });
 
+test('what only a replaced mechanism could bring about goes with it: a reviewer looks for it (D3.200)', () => {
+  assert.match(flatText('skills/verifying/reviewer.md'), /4\. Look for what breaks:[^#]*a state, a branch or a warning that only what the diff replaced could bring about/);
+});
+
+// The host reads no file over 1 MiB, and register.tsx is one module: it is taken apart before that (H3.40).
+test('no file of the cockpit comes near the megabyte that the host reads at most (H3.40)', () => {
+  const heavy = files(path.join(PLUGIN, 'hooks/cockpit')).map(file => [path.basename(file), Math.round(fs.statSync(file).size / 1024)]).filter(([, kilobytes]) => kilobytes > 700);
+  assert.deepEqual(heavy, []);
+});
+
 test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /\*\*Gates\.\*\*[^*]*the files the work changes[^*]*the project's rules/);
