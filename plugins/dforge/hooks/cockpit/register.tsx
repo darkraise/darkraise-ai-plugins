@@ -4828,7 +4828,7 @@ async function approvedAt($: any, at: string, path: string): Promise<ReturnType<
 const COUNTED_ABOVE = ['Bash', 'PowerShell', 'AskUserQuestion']
 const NOT_COUNTED = "dforge: this use of an approved step could not be counted, so it was not started. Defer the step as dforge:handoff's deferred.md says, and go on."
 
-/** The owner stopped a landing of this session: until their next word or press no turn here lands, nor one that a command it left behind wakes (plan 2026-12-22-2350-what-lands, D8). */
+/** The owner stopped a landing of this session: until their next press, or word with no turn running, no turn here lands, nor one that a command it left behind wakes (plan 2026-12-22-2350-what-lands, D8). */
 let isHalted = false
 const HALTED = 'dforge: the owner stopped this landing: land nothing. Put back what you moved aside, abort a merge in progress, say so in one line and end the turn.'
 
@@ -5712,7 +5712,7 @@ async function leaveLanding($: any, why: string): Promise<void> {
 async function goneOn($: any, text: string): Promise<void> {
   // The cockpit's own command is no word in it, and "go on" is the run's.
   if (text.trim().startsWith(`/${COMMAND}`)) return
-  isHalted = false
+  if (!isTurnLive) isHalted = false
   if (wish?.kind === 'start' && wish.follows === true) {
     const { plan } = wish
     wish = null
