@@ -129,7 +129,8 @@ for (const surface of SURFACES) {
       expect((await rowText(pane, 'settings')).find(row => row.startsWith('Icons'))).toContain(name)
       await pane.press({ key: 'settings-back' })
       expect(await label(pane, 'context-title')).toBe('▾ Context')
-      expect((await pane.find({ key: 'context-title' }))!.text).toBe(`▾ ${sign} Context`)
+      // The app has no signs of a Nerd Font (plan 2026-12-23-0011-cockpit-desktop, D8).
+      expect((await pane.find({ key: 'context-title' }))!.text).toBe(`▾ ${surface === 'desktop' && set === 'nerd' ? '🧠' : sign} Context`)
       await pane.press({ key: 'pane-settings' })
     }
   })

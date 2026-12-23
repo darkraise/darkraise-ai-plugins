@@ -1682,3 +1682,52 @@ export const promptRows = (prompt, canResume = false) => [
 
 /** The rows a stop leaves in the transcript (plan 2026-12-18-2202-cockpit-run-stops, D1): why, dim, then the way on; the way alone where there is no why. */
 export const stopRows = (why, way) => [...(why === '' ? [] : [{ text: why, dim: true }]), { text: way, color: 'suggestion' }];
+
+// ---- What the desktop app is offered (plan 2026-12-23-0011-cockpit-desktop, D4, D5) ----
+
+// Each starts a run, goes on with one, ends one or clears the conversation: the terminal's alone, in whatever card or question it stands.
+const TERMINALS = ['Auto run', 'Go on', 'Stop', 'Start', 'Go on here', 'Fresh session', "The run's work", 'Mine', 'Hand off', 'Run in background'];
+const STOP_BY_HAND = 'Stop it with /dforge:cockpit stop';
+/** In the place of Resume: by which each gives its prompt away, what `handed` calls that, and how the button says so. */
+const HANDS = [['Copy prompt', 'copied', 'Copied'], ['Put in input', 'filled', 'In your input']];
+export const HAND_BUTTONS = HANDS.map(([label]) => label);
+
+const NOT_FILLED = { no_composer: 'Not put in: the app takes no text from here.', dialog: 'Not put in: a dialog is open, answer it first.', unanswered: 'Look in your input: it may stand there.' };
+/** Why the host put nothing into the input, in words; undefined for a reason that it does not name. */
+export const notFilledWords = refusal => NOT_FILLED[refusal];
+
+const isBlankRun = one => one !== undefined && one.text.trim() === '';
+
+// A row without the buttons that `isOut` names, nor the blanks that held them apart or stood before them.
+function withoutButtons(row, isOut) {
+  const kept = row.filter((one, index) => !isOut(one) && !(index > 0 && isOut(row[index - 1]) && isBlankRun(one)));
+  return kept.slice(0, kept.findLastIndex(one => !isBlankRun(one)) + 1);
+}
+
+// Beside a note or a step, or on the row below: its prompt to copy or to put in the input; of one that did not go why, then the prompt in one piece, to select.
+function handRowsInApp(head, at, handed, width) {
+  const isOwn = handed !== null && handed.at === (at ?? '');
+  const keys = HANDS.map(([label, did, words]) => (isOwn && handed.did === did ? { ...button(label, at), text: words, ...tone('green') } : button(label, at)));
+  const rows = head.length > 0 && isBeside(head, inOneRow(keys), width) ? [spread(head, inOneRow(keys), width)] : [...(head.length === 0 ? [] : [head]), ...keyRows(keys, width)];
+  return isOwn && handed.why !== null ? [...rows, ...saidRows('× ', loud('red'), handed.why, width), [run(handed.line, { ...tone('cyan'), kind: 'line' })]] : rows;
+}
+
+/**
+ * The rows of a card or a page as the app has them: which buttons stand there
+ * goes by their label alone, so that no card has to know of the surface. No
+ * blank row stays, and none that only held a button. `handed`: how the last
+ * press on a prompt ended.
+ */
+export function rowsInApp(rows, handed, width) {
+  const out = rows.flatMap((row, index) => {
+    const has = label => row.find(one => one.button === label);
+    const own = withoutButtons(row, one => one.button === 'Resume' || TERMINALS.includes(one.button)).map(one => (one.button === 'Copy' && one.text === '[ Copy ]' ? button('Copy path') : one));
+    if (has('Resume')) return handRowsInApp(own, has('Resume').at, handed, width);
+    if (!has('Stop')) return [own];
+    // Under the words of the run, as deep as what else stands under them.
+    const above = (own.length > 0 ? own : (rows[index - 1] ?? [])).map(one => one.text).join('');
+    const lead = cellWidth(/^(?:[^\p{L}\p{N}]+ )?/u.exec(above)[0]);
+    return [own, ...wrapWhole(STOP_BY_HAND, width - lead).map(text => [run(' '.repeat(lead)), run(text, tone('cyan'))])];
+  });
+  return out.filter(row => row.some(one => !isBlankRun(one)));
+}

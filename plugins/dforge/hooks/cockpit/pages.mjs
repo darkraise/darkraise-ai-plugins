@@ -3,7 +3,7 @@
 // itself (plan 2026-12-23-0010-cockpit-layout, D17, D18). Under the title of
 // each, which the auto run's question shares. A run with `name` is a button
 // that goes by that key, not by its label. Pure: the mod hands it readings.
-import { SETS, iconsOf } from './icons.mjs';
+import { SETS, iconsOf, setOn } from './icons.mjs';
 import { cellWidth, kTokens, runsWidth } from './meter.mjs';
 import { HIDEABLE, MECHANISMS, OPEN_AT_START, SWITCHES, handoffLines, whenWords } from './settings.mjs';
 import { TITLES, button, dim, loud, run, spread, tone, windowLabel, wrap } from './view.mjs';
@@ -92,21 +92,23 @@ export function resetRows(room) {
 
 const SET_WORDS = { picture: 'the default, nothing to install', nerd: 'needs a Nerd Font, which you install yourself', plain: 'nothing to install' };
 const SHOWN = ['account', 'plans', 'run', 'context', 'branch', 'wait', 'need'];
+const APPS_WORDS = 'the app draws it as pictures';
 const FONT_WORDS = 'Install one on the computer you sit at (nerdfonts.com) and choose it as the font of your terminal. dforge does neither.';
 
-/** Which icons (S2): a row of each set, and while the Nerd Font set is picked what its owner has to do, for no program can see the font. */
-export function iconsRows({ picked, radios = RADIOS }, room) {
+/** Which icons (S2): a row of each set, and while the Nerd Font set is picked what its owner has to do, for no program can see the font. The app, `isApp`, has a font of its own: it says what it draws of that set (plan 2026-12-23-0011-cockpit-desktop, D8). */
+export function iconsRows({ picked, radios = RADIOS, isApp = false }, room) {
   const { width } = room;
-  const lookOf = set => SHOWN.map(iconsOf(set)).join('  ');
+  const lookOf = set => SHOWN.map(iconsOf(setOn(isApp, set))).join('  ');
   const beside = 4 + NAMED;
   const isBeside = beside + Math.max(...SETS.map(set => cellWidth(lookOf(set)))) <= width;
   const each = SETS.flatMap(set => {
     const name = radio(`icons-${set}`, set === picked, SET_NAMES[set], radios, isBeside ? SET_NAMES[set].padEnd(NAMED) : SET_NAMES[set]);
     const look = isBeside ? [[name, run(lookOf(set))]] : [[name], [run(`    ${lookOf(set)}`)]];
-    return [...look, ...wrap(SET_WORDS[set], width - 4).map(row => [dim(`    ${row}`)])];
+    const words = [SET_WORDS[set], ...(isApp && set === 'nerd' ? [APPS_WORDS] : [])];
+    return [...look, ...words.flatMap(one => wrap(one, width - 4)).map(row => [dim(`    ${row}`)])];
   });
   const under = (text, look) => wrap(text, width - 2).map(row => [run(`  ${row}`, look)]);
-  const warning = [[], ...said('▲ ', loud('yellow'), 'You need a Nerd Font for this set.', width), ...under(FONT_WORDS), ...under('Boxes or question marks above mean it is not in use yet.', { dim: true })];
+  const warning = [[], ...said('▲ ', loud('yellow'), 'You need a Nerd Font for this set.', width), ...under(FONT_WORDS), ...(isApp ? [] : under('Boxes or question marks above mean it is not in use yet.', { dim: true }))];
   return [pageTitle(['dforge · settings · icons'], room), [], [heading('Which icons do you want?')], [], ...each, ...(picked === 'nerd' ? warning : [])];
 }
 

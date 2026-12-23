@@ -14,5 +14,5 @@ export const RADIOS: Radios
 export function titleRow(titles: readonly string[], back: Run, width: number, isWhole?: boolean): Run[]
 export function settingsRows(facts: { options: Options; figures: Figures; radios: Radios; hasHome: boolean }, room: Room, ic?: IconsOfSet): Run[][]
 export function resetRows(room: Room): Run[][]
-export function iconsRows(facts: { picked: IconSet; radios?: Radios }, room: Room): Run[][]
+export function iconsRows(facts: { picked: IconSet; radios?: Radios; isApp?: boolean }, room: Room): Run[][]
 export function automaticRows(facts: { options: Options; figures: Figures; acted: Partial<Record<Switch | Safety, number>>; now: number; paused: 'hidden' | 'folded' | null }, room: Room): Run[][]

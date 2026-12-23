@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitDesign, CockpitDesigning, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree, OpenAtStart } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitDesign, CockpitDesigning, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree, OpenAtStart, CockpitHanded } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
-import { appRow, appRun } from './desktop'
+import { appRow, appRun, appWidget } from './desktop'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, keyName, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreAgainWords, moreTurnWords, moreWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
@@ -18,7 +18,7 @@ import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, an
 import type { CloseLooks, Landing } from './landing.mjs'
 import { actedFrom, checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
-import { iconsOf } from './icons.mjs'
+import { iconsOf, setOn } from './icons.mjs'
 import type { IconSet } from './icons.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { RADIOS, automaticRows, iconsRows, resetRows, settingsRows, titleRow } from './pages.mjs'
@@ -33,8 +33,8 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OLDER_KEYS, dif
 import type { CardKey, Safety, Switch } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, changedSince, shellsCard, staysWords, stopRows } from './view.mjs'
-import { statusOf } from './status.mjs'
+import { FOLDER_COUNTED, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, changedSince, shellsCard, staysWords, stopRows, HAND_BUTTONS, notFilledWords, rowsInApp } from './view.mjs'
+import { glanceOf, statusOf } from './status.mjs'
 import type { StatusFacts } from './status.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
@@ -158,6 +158,7 @@ const worktreeAtom = atom({ plugin: 'dforge', key: 'worktree' } as const, null a
 const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { piece: string; refusal: string | null } | null)
 // What the last press of Copy came to (X8): the folder, and why it is not on the clipboard (plan 2026-12-23-0010-cockpit-layout, D16).
 const copiedAtom = atom({ plugin: 'dforge', key: 'copied' } as const, null as { path: string; refusal: string | null } | null)
+const handedAtom = atom({ plugin: 'dforge', key: 'handed' } as const, null as CockpitHanded | null)
 // The landed worktrees in the main checkout's Repo, and where each one's removal stands (D7, D8).
 const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[], { shape: 'removals-2' })
 const straysAtom = atom({ plugin: 'dforge', key: 'strays' } as const, null as CockpitStrays | null)
@@ -2755,6 +2756,9 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   'It is merged': { key: 'land-merged' },
   Leave: { key: 'leave' },
   Copy: { key: 'copy' },
+  'Copy path': { key: 'copy' },
+  'Copy prompt': { key: 'copy-prompt' },
+  'Put in input': { key: 'put-in' },
   Remove: { key: 'remove' },
   'Force remove': { key: 'remove-force' },
   'Keep it': { key: 'remove-keep' },
@@ -2806,8 +2810,11 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
   )
 }
 
-/** The rows of a page that a surface draws: the app's stand apart by the layout, with no blank ones between them (plan 2026-12-23-0011-cockpit-desktop, D1). */
-const rowsFor = (table: any, rows: Run[][]): Run[][] => (table.isDesktop ? rows.filter(row => row.some(one => one.text.trim() !== '')) : rows)
+/** The icons of the picked set, as the surface can draw them (plan 2026-12-23-0011-cockpit-desktop, D8). */
+const iconsFor = (table: any, set: IconSet) => iconsOf(setOn(table.isDesktop, set))
+
+/** The rows of a page or a card that a surface draws: the app's with the buttons it has, and no blank ones between them, for they stand apart by the layout (plan 2026-12-23-0011-cockpit-desktop, D1, D4). */
+const rowsFor = (table: any, rows: Run[][]): Run[][] => (table.isDesktop ? rowsInApp(rows, table.handed, table.width) : rows)
 
 // What the pane holds: its first row stays, the header or a page's title with Back, and of the rest the terminal counts
 // what lies below its edge (plan 2026-12-23-0010-cockpit-layout, D8). The app scrolls the whole of it, and sets apart by `gap`.
@@ -2864,7 +2871,7 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() =>
         </Box>
       </Box>
       {!isCollapsed &&
-        card.rows.map((row, index) => drawRow(table, `${card.key}-row-${index}`, row, onPress))}
+        rowsFor(table, card.rows).map((row, index) => drawRow(table, `${card.key}-row-${index}`, row, onPress))}
     </Box>
   )
 }
@@ -2902,10 +2909,10 @@ async function drawSettings($: any, table: any, view: CockpitView, width: number
     view === 'reset'
       ? resetRows({ width })
       : view === 'icons'
-        ? iconsRows({ picked: options.icons, radios }, { width })
+        ? iconsRows({ picked: options.icons, radios, isApp: table.isDesktop }, { width })
         : view === 'automatic'
           ? automaticRows({ options, figures, acted: times, now: minute, paused }, { width })
-          : settingsRows({ options, figures, radios, hasHome: path !== null }, { width }, iconsOf(options.icons))
+          : settingsRows({ options, figures, radios, hasHome: path !== null }, { width }, iconsFor(table, options.icons))
   const [title, ...rest] = rowsFor(table, rows).map((row, index) => drawRow(table, `settings-row-${index}`, row, (_, at) => pressPage($, at!)))
   return drawPage(table, title, rest)
 }
@@ -5737,10 +5744,11 @@ const ANSWER_MS = 1000
 const answersSoon = ($: any) => async (press: () => unknown): Promise<void> => void (await within($, Promise.resolve(press()), ANSWER_MS))
 
 /** The presses at work: one that leaves, lands or plans sends into this conversation, one removes, one rereads. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
-const pressing = new Set<'send' | 'remove' | 'reread'>()
-async function pressOnce(what: 'send' | 'remove' | 'reread', press: () => Promise<void>): Promise<void> {
+const pressing = new Map<'send' | 'remove' | 'reread' | 'hand', { mayClear: boolean }>()
+/** `mayClear`: whether this press may clear the conversation for its prompt, as one in the desktop app never does (plan 2026-12-23-0011-cockpit-desktop, D4). */
+async function pressOnce(what: 'send' | 'remove' | 'reread' | 'hand', press: () => Promise<void>, mayClear = true): Promise<void> {
   if (pressing.has(what)) return
-  pressing.add(what)
+  pressing.set(what, { mayClear })
   try {
     await press()
   } finally {
@@ -5767,19 +5775,52 @@ const NO_CLIPBOARD = 'Not copied: no clipboard here.'
 const NOT_COPIED: Record<string, string> = { 'no-surface': NO_CLIPBOARD, 'no-clipboard': NO_CLIPBOARD, unanswered: 'Perhaps not copied: no answer came.', refused: 'Not copied: another plugin refused it.' }
 let copiedNo = 0
 
+/** Puts `text` on the clipboard of that surface: why it is not there, null once it is. */
+async function copyOn($: any, text: string, surface: string): Promise<string | null> {
+  const failed = (reason?: string) => NOT_COPIED[reason ?? ''] ?? `Not copied: ${whyNot(reason)}`
+  return $.ui.copy({ text, surface }).then((answer: any) => (answer.isCopied ? null : failed(answer.reason)), () => failed())
+}
+
 /** Copy (X8, D16): the checkout's whole folder goes on the clipboard of the surface it was pressed on, and the button says so for two seconds; else Repo says why, until the next press. */
 async function pressCopy($: any, surface: string): Promise<void> {
   const [repo, id] = await Promise.all([read($, repoAtom), $.session.id()])
   const path = repo?.repo?.path
   if (!path) return
   const no = (copiedNo += 1)
-  const failed = (reason?: string) => NOT_COPIED[reason ?? ''] ?? `Not copied: ${whyNot(reason)}`
-  const refusal = await $.ui.copy({ text: path, surface }).then((answer: any) => (answer.isCopied ? null : failed(answer.reason)), () => failed())
+  const refusal = await copyOn($, path, surface)
   // Another conversation shows nothing of this one's press (G3.34).
   if ((await $.session.id()) !== id) return
   await update($, copiedAtom, () => ({ path, refusal }))
   // A later press has its own two seconds.
   if (refusal === null) $.clock.after(COPIED_MS, () => void (no === copiedNo && update($, copiedAtom, () => null).catch(() => undefined)))
+}
+
+/** The prompt that last went into the input, or may have, and when: a second press right behind it adds nothing. */
+let filledLast: { line: string; at: number } | null = null
+let handedNo = 0
+
+/** Puts `line` into the input unless a draft stands there: why it did not go, null once it did. It goes behind what the app does not tell of (D5). */
+async function fillWith($: any, line: string): Promise<string | null> {
+  const typed = (await $.prompt.read().catch(() => null))?.text ?? ''
+  if (typed.trim() !== '') return 'Nothing added: your input holds text.'
+  const { isFilled, refusal } = await $.prompt.fill({ text: line, mode: 'append' }).catch(() => ({ isFilled: false }))
+  if (isFilled || refusal === 'unanswered') filledLast = { line, at: await $.clock.now() }
+  return isFilled ? null : (notFilledWords(refusal) ?? `Not put in: ${whyNot(null)}`)
+}
+
+/** Copy prompt and Put in input (plan 2026-12-23-0011-cockpit-desktop, D5): what Resume would send, for its owner to send. The button says for two seconds that it went; else the card says why not, with the prompt whole, until the next press. */
+async function pressHanded($: any, label: string, at: string, line: string | undefined, surface: string): Promise<void> {
+  if (line === undefined) return
+  const isCopy = label === 'Copy prompt'
+  if (!isCopy && filledLast?.line === line && (await $.clock.now()) - filledLast.at < COPIED_MS) return
+  const id = await $.session.id()
+  const no = (handedNo += 1)
+  const why = await (isCopy ? copyOn($, line, surface) : fillWith($, line))
+  // Another conversation shows nothing of this one's press (G3.34).
+  if ((await $.session.id()) !== id) return
+  await update($, handedAtom, () => ({ at, line, did: why !== null ? null : isCopy ? ('copied' as const) : ('filled' as const), why }))
+  // A later press has its own two seconds.
+  if (why === null) $.clock.after(COPIED_MS, () => void (no === handedNo && update($, handedAtom, () => null).catch(() => undefined)))
 }
 
 /** What refuses Resume refuses a Leave and a landing: a turn, an agent or a command, unsent text, a start or a note on its way, an auto run of this session or checkout (D4). */
@@ -5902,7 +5943,7 @@ async function sendClose($: any, text: string, own: OwnLanding | null = null): P
   const copy = closeOf(text)?.landing === 'pr' ? await $.vcs.detect({ path: await currentRoot($) }).catch(() => null) : null
   if (copy !== null && !copy.remote) return `${NO_REMOTE}.`
   // A landing that waited may have gone in since the press was looked at.
-  const uncleared = (own === null ? landsHere() : null) ?? (await clearPastLine($))
+  const uncleared = (own === null ? landsHere() : null) ?? (await clearPastLine($, own === null))
   if (uncleared !== null) return uncleared
   await heardClose($, text)
   if (own !== null) {
@@ -5914,8 +5955,9 @@ async function sendClose($: any, text: string, own: OwnLanding | null = null): P
   return null
 }
 
-/** Clears the conversation for a prompt of the cockpit's, but only past three quarters of the handoff budget (the owner, 2026-12-21); why it could not, null when the prompt may go in. */
-async function clearPastLine($: any): Promise<string | null> {
+/** Clears the conversation for a prompt of the cockpit's, but only past three quarters of the handoff budget (the owner, 2026-12-21); why it could not, null when the prompt may go in. `isPressed`: for the press at work, which may stand on a surface that clears nothing. */
+async function clearPastLine($: any, isPressed = true): Promise<string | null> {
+  if (isPressed && pressing.get('send')?.mayClear === false) return null
   if (!(await isPastClearLine($))) return null
   const session = await clearConversation($)
   if (session === null) return NOT_CLEARED
@@ -6964,7 +7006,7 @@ async function askDeferred($: any): Promise<string> {
 
 const NOT_ALONE = 'Items of a kept branch are planned by themselves.'
 /** A press on a button of the list, or on the one that opens it. */
-async function pressDeferred($: any, label: string, at?: string): Promise<void> {
+async function pressDeferred($: any, label: string, at: string | undefined, mayClear: boolean): Promise<void> {
   if (label === 'Deferred' || label === 'Show' || label === 'Close list') return turnDeferred($)
   const groups = await read($, deferredAtom)
   if (label === 'More') return void (await update($, pickingAtom, now => (now === null ? null : { ...now, page: (now.page + 1) % deferredPages(groups), said: null })))
@@ -6978,7 +7020,7 @@ async function pressDeferred($: any, label: string, at?: string): Promise<void> 
   await pressOnce('send', async () => {
     const said = await planPicked($).catch((error: unknown) => `Not planned: ${whyNot(error)}`)
     await update($, pickingAtom, now => (now === null || said === null ? null : { ...now, said }))
-  })
+  }, mayClear)
 }
 
 /** Plan them: one prompt that plans the picked items, a kept branch's where that branch stands; why it was not sent, null once it was. */
@@ -7002,7 +7044,7 @@ async function showDesigns($: any, isOpen: boolean): Promise<void> {
 }
 
 /** A press on a button of the designs without a plan, in their rows and in their list. */
-async function pressDesign($: any, label: string, at?: string): Promise<void> {
+async function pressDesign($: any, label: string, at: string | undefined, mayClear: boolean): Promise<void> {
   if (label === 'Show' || label === 'Close list') return showDesigns($, label === 'Show')
   if (label === 'More') {
     const pages = handoffPages((await read($, snapshotAtom))?.designs.length ?? 0)
@@ -7011,7 +7053,7 @@ async function pressDesign($: any, label: string, at?: string): Promise<void> {
   await pressOnce('send', async () => {
     const why = await planDesign($, at!).catch(whyNot)
     await update($, designingAtom, now => (why === null ? NO_DESIGNING : { ...now, said: `Not planned: ${why}` }))
-  })
+  }, mayClear)
 }
 
 /** Plan: the prompt that plans the design at `path`, or the next of its parts, by the file as it stands now; why it was not sent, null once it was. */
@@ -7658,7 +7700,7 @@ async function drawAsk($: any, table: any, columns: number) {
   const [ask, options] = await Promise.all([read($, askAtom), read($, optionsAtom)])
   if (ask === null) return <Box />
   const title = titleRow([ask.ways === null ? 'dforge · auto run' : 'dforge · go on'], { text: 'Back', button: 'Back' }, columns)
-  const [first, ...rest] = rowsFor(table, [title, ...askRows(ask, columns, iconsOf(options.icons))]).map((row, index) => drawRow(table, `run-row-${index}`, row, label => (label === 'Back' ? pressHead($, label) : pressRun($, label))))
+  const [first, ...rest] = rowsFor(table, [title, ...askRows(ask, columns, iconsFor(table, options.icons))]).map((row, index) => drawRow(table, `run-row-${index}`, row, label => (label === 'Back' ? pressHead($, label) : pressRun($, label))))
   return drawPage(table, first, rest)
 }
 
@@ -8951,7 +8993,7 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed, starts, worker, handoff] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed, starts, worker, handoff, handed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8989,19 +9031,25 @@ export const register: Register = on => {
       read($, startsAtom),
       read($, workerAtom),
       read($, handoffAtom),
+      read($, handedAtom),
     ])
-    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme), answers: answersSoon($) }
+    const table = { ...elements, handed: null as CockpitHanded | null, width, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme), answers: answersSoon($) }
     const { Box, Button, Text } = table
-    if (view === 'run') return drawAsk($, table, columns)
-    if (view !== 'cards') return drawSettings($, table, view, columns)
-    const ic = iconsOf(options.icons)
+    const isWidget = e.props.placement === 'widget'
+    if (!isWidget && view === 'run') return drawAsk($, table, columns)
+    if (!isWidget && view !== 'cards') return drawSettings($, table, view, columns)
+    const ic = iconsFor(table, options.icons)
     const shown = snapshot?.shown ?? null
     const { index, list } = shownAt(snapshot)
     const count = list.length
     const effective = effectiveBudget(options.budget, compactPct(context))
 
+    // Only there a press clears the conversation; the app has the prompt to copy where the terminal has Resume.
     const canResume = isTerminal && e.surface === 'terminal'
-    const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume, took: handoff.took, worker })
+    const hasPrompt = canResume || table.isDesktop
+    const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume: hasPrompt, took: handoff.took, worker })
+    // What was drawn when it was pressed is not what stands there now.
+    if (handed !== null && shelf.resumes.get(handed.at)?.target.text === handed.line) table.handed = handed
     const { noteEnd, others, next } = shelf
     const designs = snapshot?.designs ?? []
     const areDesignsShown = areDesignsOpen(designing, snapshot)
@@ -9011,6 +9059,26 @@ export const register: Register = on => {
     // After a reload no press is at work, whatever the state still says.
     const sending = pressing.has('send') ? pressed : null
     const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
+    if (isWidget) {
+      return appWidget(
+        table,
+        glanceOf({
+          shown: shown === null || shelf.isList ? null : { ...planFacts({ shown, shownRun, asides, startedAt: context?.startedAt, now: minute, worktree, sending, starts, worker }), noteEnd },
+          fails: snapshot === null ? 'reading' : null,
+          hand: { ...hand, hasButton: false },
+          next,
+          notes: snapshot?.notes ?? [],
+          landings: landed,
+          deferred,
+          designs: designs.length,
+          context,
+          effective,
+          hidden: options.hidden,
+          now: minute,
+        }),
+        ic,
+      )
+    }
 
     const totals = agentTotals(agents)
     const kept = waiting?.kept ?? 0
@@ -9037,7 +9105,7 @@ export const register: Register = on => {
           : areDesignsShown
             ? designsCard({ designs, page: designing.page, now: minute, said: designing.said }, width, ic)
           : shelf.isList
-            ? handoffsCard({ notes: snapshot.notes, page, usedPlan: shelf.usedPlan, canResume, now: minute }, width, ic)
+            ? handoffsCard({ notes: snapshot.notes, page, usedPlan: shelf.usedPlan, canResume: hasPrompt, now: minute }, width, ic)
             : shown === null
               ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings: landed, deferred, designs, notPlanned: designing.said }, width, ic)
               : plansCard(
@@ -9066,7 +9134,7 @@ export const register: Register = on => {
     return drawPage(
       table,
       drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label)),
-      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' ? pressCopy($, e.surface) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
+      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' || label === 'Copy path' ? pressCopy($, e.surface) : HAND_BUTTONS.includes(label) ? pressOnce('hand', () => pressHanded($, label, at ?? '', shelf.resumes.get(at ?? '')?.target.text, e.surface)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at), canResume) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at, canResume) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at, canResume) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
       'md',
     )
   })
