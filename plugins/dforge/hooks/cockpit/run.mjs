@@ -283,9 +283,9 @@ function withNote(run, seen, step) {
  * 2026-12-22-2351-runs-and-sessions, D3): on another branch than the plan
  * names, or, with none named, on the default one with a commit of the run's
  * on it, `before` being the last one ahead of the build. Only the first
- * session of a run that began with nothing built knows that one: the head of
- * any other lies past commits of the plan, or of another. Null where it may go
- * on, and where Git does not say.
+ * session of a run that began with nothing built knows that one, for the head
+ * of any other may lie past commits of the plan. Null where it may go on, and
+ * where Git does not say.
  */
 function strayed(run, { branch = null, head }) {
   if (branch === null) return null;
