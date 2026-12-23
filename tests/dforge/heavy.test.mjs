@@ -256,7 +256,8 @@ describe('heavy runs', { concurrency: 4 }, () => {
 
   test('what the command leaves running lives on when it ends by itself', LONG, async t => {
     const m = machine(t);
-    const run = m.start(`${m.job('server')} > server.txt 2>&1 & until [ -s log.txt ]; do sleep 0.1; done`);
+    // A hundred looks at most: a server that never begins fails the test below, and leaves no loop behind.
+    const run = m.start(`${m.job('server')} > server.txt 2>&1 & n=0; until [ -s log.txt ] || [ $((n+=1)) -gt 100 ]; do sleep 0.1; done`);
     assert.equal(await run.ended, 0, run.said);
     const later = Date.now() + 1000;
     await m.until('the server beats on', () => m.beatOf('server') > later);
