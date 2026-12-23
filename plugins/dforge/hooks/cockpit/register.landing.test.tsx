@@ -1189,7 +1189,7 @@ test('landing by itself: with nothing uncommitted nothing is said, and what cann
 
 /** What a session is told at the first step of its Close: pressed in the pane by `key`, or typed. */
 async function closesHere($: any, on: any, { by = 'merge', key = 'land-merge', typed = null, files = {}, refs = {}, act = () => {} }: { by?: string; key?: string; typed?: string | null; files?: Record<string, string>; refs?: Partial<Branch>; act?: (w: World) => void } = {}) {
-  const { w, pane } = await landsHere($, on, { [D1]: LANDS(by), [REPORT]: GREEN, ...files }, { status: CLEAN })
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS(by), [REPORT]: GREEN, ...files }, { status: CLEAN, shellAnswer: DONE })
   putLanding(w)
   const git = branchIs(w, refs)
   act(w)
@@ -1895,6 +1895,7 @@ for (const [name, follows, act, said] of [
 
 for (const [name, act, said] of [
   ['what another session lands here is stopped', async (_: any, w: World) => putLanding(w, { piece: 'theirs', title: 'Theirs', landing: { ...LANDING_VIEW, at: w.clock.now() } }), 'The landing of "Theirs" in another session is stopped: it takes no further step.'],
+  ['once it was landed by hand all the same it is no word on that landing', async (_: any, w: World) => putLanded(w), NONE_ON],
   ['once its owner has gone on it is no word on that landing', async ($: any, w: World) => (await ownerTypes($, 'Which files did it touch?'), await turn($, w, 'Only src/export.ts.')), NONE_ON],
 ] as [string, ($: any, w: World) => Promise<void>, string][]) {
   test(`stop: after an Escape in the turn that lands, ${name} (F3.70)`, async ($, on) => {
@@ -2004,6 +2005,28 @@ test("stop: typed as /cockpit stop while the landing's turn runs, it is heard in
   await says($, w, 'idle')
   await isOver(w, 1, 'you stopped it')
 })
+
+for (const [name, given] of [
+  ['Merge pressed', {}],
+  ['Pull request pressed', { by: 'pull request', key: 'land-pr' }],
+  ['a Close typed', { typed: CLOSE_HERE('merge') }],
+] as [string, Parameters<typeof closesHere>[2]][]) {
+  test(`stop: typed as /cockpit stop in the turn of a landing that its owner began, ${name}: nothing more is merged or pushed, and the claim is given back (F3.323)`, async ($, on) => {
+    const { w } = await closesHere($, on, given)
+    expect([await denied($, 'git merge --ff-only dforge/x'), claimOf(w)?.session]).toEqual([undefined, w.sessionId])
+    expect(await answered($, 'stop', true)).toBe(`${STOPPED} This session still finishes its turn.`)
+    expect(claimOf(w)).toBe(null)
+    for (const command of ['git merge --ff-only dforge/x', 'git push -u origin dforge/x', 'gh pr create --fill']) expect(await denied($, command)).toContain('the owner stopped this landing')
+    await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+    await says($, w, 'idle')
+    // Between turns nothing lands: there is nothing left to stop.
+    expect(await answered($, 'stop')).toBe(NONE_ON)
+    await ownerTypes($, CLOSE_HERE('merge'))
+    await says($, w, 'busy')
+    await mainStep($)
+    expect([await denied($, 'git merge --ff-only dforge/x'), claimOf(w)?.session]).toEqual([undefined, w.sessionId])
+  })
+}
 
 test('stop: words typed into the turn that still runs are no leave to land, nor is the turn that begins with them; the next ones are (F3.70)', async ($, on) => {
   const w = await endsRun($, on, { shellAnswer: DONE })
