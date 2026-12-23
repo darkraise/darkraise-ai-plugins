@@ -63,11 +63,12 @@ shows them or names their path, to be opened before the yes. Verify then drives 
 
 A proposal, a mockup or a screenshot that they ask for stands in the message itself,
 not as a path alone: text whole, a picture (of an HTML page a screenshot) on a line of
-its own as `![<what it shows>](<its absolute path, in forward slashes>)`. Codex draws
-that in its app and in a terminal that can; one drawn anew gets a new file name, for
-the app may show the old one again. Where the host has a tool that sends the owner a
-file, take that. The path and a sentence on what the picture shows stand under it: a
-terminal that draws none has those alone.
+its own as `![<what it shows>](<its absolute path, in forward slashes>)`, the path
+between `<` and `>` when it holds a space. Codex draws that in its app and in a terminal
+that can; one drawn anew gets a new file name, for the app may show the old one again.
+Where the host has a tool that sends the owner a file, take that. The path and a
+sentence on what the picture shows stand under it: a terminal that draws none has those
+alone.
 
 ## Red flags
 

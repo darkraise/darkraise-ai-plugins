@@ -71,8 +71,8 @@ description: Use when a game needs an asset made, checked or prepared - a 3D mod
    verified before you call it ready; dforge:game-asset-vendoring puts it there.
 
 A picture from the host's image tool can be a concept or a texture, when the task
-asks for one; keep its prompt and provenance. One the owner asks to see stands in
-the message: `![<what it shows>](<its absolute path>)`, the path under it.
+asks; keep its prompt and provenance. One the owner asks to see stands in the
+message: `![<what it shows>](<its absolute path, / not \>)`, the path under it.
 
 ## Stop
 
