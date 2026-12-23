@@ -534,6 +534,15 @@ test('runs: one in a worktree stands in the main checkout\'s folder, made there 
   expect([inFile(w, runsFileOf(WORKTREE)), Object.keys(w.files).filter(path => path.startsWith(`${WORKTREE}/.dforge`))]).toEqual([[[D1, 'running']], []])
 })
 
+test('runs: a submodule, whose .git is a file, is its own main checkout, as the engine names it (R8)', async ($, on) => {
+  const w = await runSession($, on, { detect: detect({ mainRoot: '/repo' }) })
+  w.dirs.delete('/repo/.git')
+  put(w, '/repo/.git', 'gitdir: ../.git/modules/repo\n')
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.logs, inFile(w)]).toEqual([[], [[D1, 'running']]])
+})
+
 test('runs: what a later dforge keeps in the file stays, whatever a run becomes', async ($, on) => {
   const w = await runSession($, on)
   put(w, RUNS, JSON.stringify({ run: null, aside: {}, later: { a: 1 } }))
