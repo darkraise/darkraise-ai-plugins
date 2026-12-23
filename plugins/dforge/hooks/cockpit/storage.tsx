@@ -142,7 +142,7 @@ export async function putKept($: any, path: string, value: Values, version?: num
 }
 
 /** Writes over a file that cannot be read, once it has stood at `version` for half a second more: a copy of it stays beside, and the owner is told where. */
-async function writeOver($: any, path: string, value: Values, version: number): Promise<Written> {
+export async function writeOver($: any, path: string, value: Values, version: number): Promise<Written> {
   await $.clock.sleep(BROKEN_MS)
   const kept = await lookAt($, path)
   if (kept.is !== 'unreadable' || kept.version !== version) return { isSet: false }

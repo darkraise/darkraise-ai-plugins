@@ -288,9 +288,11 @@ const cutOff = (w: World, text = landingText(w).slice(0, 150)) => put(w, landing
 const landingText = (w: World) => w.files[landingAt()]!.text
 /** What has to wait for a file that cannot be read: the clock goes on meanwhile. */
 async function waited(w: World, work: Promise<any>): Promise<any> {
-  await w.clock.advance(1000)
+  await w.clock.advance(2000)
   return work
 }
+/** What is kept of files of answers that could not be read. */
+const keptAsides = (w: World) => Object.entries(w.files).flatMap(([path, { text }]) => (path.startsWith(`${landingAt()}.broken-`) ? [text] : []))
 const stopsRun = async ($: any, w: World) => {
   await answered($, 'stop')
   await turnEnd($, { ...TURN, answer: 'Stopped.' })
@@ -305,6 +307,7 @@ for (const [what, text] of [['cut off', undefined], ['zeros', '\0'.repeat(200)],
     await mainStep($)
     expect((await rm($)).deny).toBe(undefined)
     cutOff(w, text)
+    const cut = landingText(w)
     // The run itself knows no count any more: no line's step starts, and every other call does.
     for (const step of [() => rm($), () => charge($)]) expect((await waited(w, step())).deny).toContain('could not be counted')
     expect((await shell($, { command: 'npm test', timeout: undefined })).deny).toBe(undefined)
@@ -316,8 +319,10 @@ for (const [what, text] of [['cut off', undefined], ['zeros', '\0'.repeat(200)],
     w.onClear = async () => void (beforeClear = [...w.logs])
     await picks($, w, 'Auto run')
     await turn($, w, 'The cockpit starts it.')
-    await w.clock.advance(SETTLE)
+    await w.clock.advance(2000)
     expect([record(w).state, usesOf(w)]).toEqual(['running', [1, 2, 1]])
+    // What stood there may still show a person what was used: it stays beside, as with any file of the cockpit's.
+    expect(keptAsides(w)).toEqual(text === '{}' ? [] : [cut])
     expect([beforeClear.includes(LOST('could not be read')), w.logs.filter(one => one === LOST('could not be read')).length]).toEqual([false, 1])
     expect(prompts(w).at(-1)).toContain("No approved step is left in the plan's Approvals")
     await says($, w, 'busy')
@@ -334,10 +339,11 @@ test('approvals: beside a file that is cut off a write of the plan by its owner 
   const raised = TO_BUILD.replace('`rm -rf data/exports/2024`:', '`rm -rf data/exports/2024`, twice:').replace('— rejected', '— approved')
   await waited(w, writesPlan($, w, raised))
   expect(landingRecord(w).approvals.map((one: any) => [one.times, one.used])).toEqual([[2, 1], [2, 2], [1, 0]])
-  expect(w.logs).toEqual([LOST('could not be read')])
+  expect([keptAsides(w).length, w.logs.at(-1)]).toEqual([1, LOST('could not be read')])
+  const said = w.logs.length
   // Whole again, it is told of no more, and the next raise counts from there.
   await writesPlan($, w, raised.replace('`invoice-7`, twice', '`invoice-7`, 3 times'))
-  expect([landingRecord(w).approvals.map((one: any) => [one.times, one.used]), w.logs.length]).toEqual([[[2, 1], [3, 2], [1, 0]], 1])
+  expect([landingRecord(w).approvals.map((one: any) => [one.times, one.used]), w.logs.length]).toEqual([[[2, 1], [3, 2], [1, 0]], said])
 })
 
 test('approvals: a file in the middle of its writing is read once it is whole, and keeps its counts (D14)', async ($, on) => {
