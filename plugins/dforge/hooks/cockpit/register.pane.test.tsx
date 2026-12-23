@@ -900,9 +900,9 @@ test('UX-9: while the pane is closed only a start reads the folders, once, for w
   ])
 })
 
-test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
+test('UX-9: on the desktop a pane that waited and is then placed reads everything', async ($, on) => {
   const w = world(on, { isPlaced: false })
-  await sessionStart($, START)
+  await sessionStart($, { ...START, surface: 'desktop' })
   expect(w.calls.filter(call => /^(list|read) |^usage|^vcs\./.test(call))).toEqual([])
   w.isPlaced = true
   await w.clock.advance(1000)
@@ -939,21 +939,19 @@ test('the repository is read one call at a time; git only `branch --list`', asyn
 
 // ---- UX-1 to UX-4: the command, collapsing, the switcher, Refresh ----
 
-test('UX-1: the command opens with focus, closes, answers its usage, and says when it waits', async ($, on) => {
+test('UX-1: the command opens with focus, closes, and answers its usage', async ($, on) => {
   const w = world(on)
   setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
-  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
+  expect((await $.command.run(run('nonsense'))).text).toBe('Usage: /dforge:cockpit [full | settings | run [<plan>] | stop | resume | handoff | deferred]')
   expect((await $.command.run(run())).text).toBe('Cockpit opened.')
   expect(w.calls).toContain('open dforge-cockpit focus')
   expect((await $.command.run(run())).text).toBe('Cockpit closed.')
-  w.isPlaced = false
-  expect((await $.command.run(run())).text).toBe('Cockpit waiting: the terminal is too narrow')
 })
 
 test('UX-1: /cockpit is the short form of the command, which the engine runs in the middle of a turn: it takes the same words, says at once what is to be read, and leaves the turn alone', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
-  const words = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
+  const words = '[full | settings | run [<plan>] | stop | resume | handoff | deferred]'
   expect(w.commands).toEqual({ cockpit: { name: 'cockpit', description: expect.any(String), argumentHint: words, immediate: true } })
   await says($, w, 'busy')
   await mainStep($)
@@ -979,9 +977,9 @@ test("UX-1: a /cockpit of another's stays theirs, also one that came since the l
   expect([await answered($, 'stop', true), w.logs, w.toasts]).toEqual(['theirs', [], []])
 })
 
-test('UX-1: a pane opened at start and still waiting for room is not closed by the command', async ($, on) => {
+test('UX-1: on the desktop a pane opened at start and still waiting for room is not closed by the command, which says what it waits for', async ($, on) => {
   const w = world(on, { isPlaced: false })
-  await sessionStart($, START)
+  await sessionStart($, { ...START, surface: 'desktop' })
   expect(w.calls).toContain('open dforge-cockpit')
   expect((await $.command.run(run())).text).toBe('Cockpit waiting: the terminal is too narrow')
   expect(w.calls.some(call => call.startsWith('close '))).toBe(false)

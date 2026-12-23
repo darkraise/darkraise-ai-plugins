@@ -39,6 +39,7 @@ import {
   handoffPages,
   handoffsCard,
   headerRow,
+  wholeHeaderRows,
   headKey,
   noPlansCard,
   plansCard,
@@ -51,6 +52,7 @@ import {
   staysWords,
   wrap,
   wrapParts,
+  saidRows,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 import {
   ACCOUNT,
@@ -145,6 +147,25 @@ test('the keys of the dock: s and r on the cards, [ and ] where the arrows stand
   for (const [count, isList] of [[2, false], [1, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', '◂', '▸', null]);
   for (const [count, isList] of [[1, false], [0, false], [0, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', null, null, null]);
   for (const view of ['settings', 'reset', 'run']) assert.deepEqual(pressed(view, 2), [null, null, null, null, 'Back'], view);
+});
+
+test('the whole view: a header of two rows where the host\'s keys leave no room for one, the words of a refused press, the plan\'s whole name (F1, F1b, RM-23)', () => {
+  const pictures = (key, width, kind) => LAYOUT[key][width].find(one => one.kind === kind);
+  for (const width of [80, 56, 40]) {
+    for (const [key, count] of [['F1', 3], ['F1b', 1]]) {
+      const { rows } = pictures(key, width, 'header');
+      // Only the room between the two ends is the host's: three cells of a key before each button.
+      const wordsOf = row => row.map(one => (Array.isArray(one) ? one[0].trim() : one.button)).filter(Boolean);
+      const own = wholeHeaderRows({ version: '6.17.0', index: 0, count, isList: false }, width);
+      assert.deepEqual(own.map(row => row.map(one => one.text.trim()).filter(Boolean)), rows.map(wordsOf), `${key}@${width}`);
+      for (const row of own) assert.ok(cellWidth(text(row)) + 3 * row.filter(one => one.button).length <= width, `${key}@${width}`);
+    }
+    assert.deepEqual(saidRows('▲ ', { color: 'yellow', bold: true }, 'not resumed: the input holds text you have not sent.', width).map(drawn), pictures('F1b', width, 'covered').rows.map(merged));
+    const named = whole => plans(D1.replace('Export orders to CSV', 'Rebuild the nursery character pipeline and its shared wardrobe assets'), width - 4, { isWhole: whole }).rows;
+    const picture = pictures('F1b', width, 'card').rows.filter(([one]) => one?.[1] === 'bold').map(([one]) => one[0]);
+    assert.deepEqual(named(true).slice(0, picture.length).map(text), picture);
+    if (picture.length > 1) assert.match(text(named(false)[0]), /…$/);
+  }
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -1689,9 +1710,9 @@ test("what no test kit raises, read in the mod: a letter with Ctrl or Alt stays 
   assert.match(mod, /\nasync function showView\([^\n]*\n(?:  [^\n]*\n)*?  await update\(\$, viewAtom, [^\n]*\n  await \$\.ui\.scroll\(\{ in: PANE, to: 'start' \}\)/);
 });
 
-test('the mod draws its pane and its row in the transcript, and no third place where a fact would stand twice (G3.82)', () => {
+test('the mod draws its pane, its card and its row in the transcript, and no other place where a fact would stand twice (G3.82)', () => {
   const hooks = mod.split("on('ui.render', ").slice(1);
-  assert.deepEqual(hooks.map(one => /component: '(\w+)'/.exec(one.split('\n')[0])?.[1]).sort(), ['Pane', 'UserMessage', 'next']);
+  assert.deepEqual(hooks.map(one => /component: '(\w+)'/.exec(one.split('\n')[0])?.[1]).sort(), ['AbovePrompt', 'Pane', 'UserMessage', 'next']);
   // The host's row of an ended task is only heard: the host draws it.
   const heard = hooks.find(one => one.includes("component: 'UserMessage'")).split('\n  })')[0];
   assert.match(heard, /return next\(e\)$/);

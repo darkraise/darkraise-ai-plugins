@@ -581,6 +581,10 @@ declare module 'claude-code' {
   interface PluginState {
     dforge: {
       view: CockpitView
+      /** How often the cockpit has changed its seat, for the drawing alone (plan 2026-12-23-0010-cockpit-layout, D9). */
+      seat: number
+      /** What was said in the conversation under the whole view. */
+      covered: string | null
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>

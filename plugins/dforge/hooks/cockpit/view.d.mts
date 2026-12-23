@@ -48,7 +48,10 @@ export const FOLDER_COUNTED: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
-export function headerRow(input: { version: string | null; index: number; count: number; isList: boolean }, width: number): Run[]
+type HeaderInput = { version: string | null; index: number; count: number; isList: boolean }
+export function headerRow(input: HeaderInput, width: number): Run[]
+export function wholeHeaderRows(input: HeaderInput, width: number): Run[][]
+export function saidRows(mark: string, look: { color?: string; bold?: boolean; dim?: boolean }, text: string, width: number): Run[][]
 export function headKey(of: { key: string; view: string; count: number; isList: boolean }): string | null
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
 export function builtCard(key: string, build: () => Card | null, width: number, ic?: IconsOfSet): Card | null
@@ -68,7 +71,7 @@ export function contextCard(input: { context: ContextReading | null; effective: 
 export function shellsCard(input: CockpitShells & { kept: number; now: number; isCollapsed: boolean }, width: number, ic?: IconsOfSet): Card | null
 export function agentsCard(input: { totals: AgentTotals; now: number; kept?: number; isAlone?: boolean; isCollapsed?: boolean }, width: number, ic?: IconsOfSet): Card
 /** What stands in Plans beside the plan's own facts (status.d.mts). */
-export type PlansFacts = StatusFacts & { isNoteStale?: boolean; reportPath?: string | null; isCollapsed?: boolean; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; designs?: readonly CockpitDesign[] }
+export type PlansFacts = StatusFacts & { isNoteStale?: boolean; reportPath?: string | null; isCollapsed?: boolean; isWhole?: boolean; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; designs?: readonly CockpitDesign[] }
 export function plansCard(input: PlansFacts, width: number, ic?: IconsOfSet): Card
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
