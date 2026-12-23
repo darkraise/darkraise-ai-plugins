@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitDesign, CockpitDesigning, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -19,7 +19,7 @@ import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, g
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, designOf, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
@@ -29,7 +29,7 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OPEN_AT_START, 
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -101,7 +101,7 @@ const ACCENT = 'magenta'
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump a tag when its value's fields change: a reload keeps the old value.
-const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-9' })
+const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-10' })
 const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
@@ -158,6 +158,9 @@ const sendingAtom = atom({ plugin: 'dforge', key: 'sending' } as const, null as 
 // What the runs left to the owner here, by plan, and the list of it while that stands in Plans: its page and the picks (plan 2026-12-22-0422-runs-to-the-end, D14).
 const deferredAtom = atom({ plugin: 'dforge', key: 'deferred' } as const, [] as CockpitDeferred[])
 const pickingAtom = atom({ plugin: 'dforge', key: 'picking' } as const, null as CockpitPicking | null)
+// Whether the list of designs without a plan stands in Plans, its page, and why the last press of Plan sent nothing (plan 2026-12-23-0010-cockpit-layout, D5).
+const NO_DESIGNING: CockpitDesigning = { isOpen: false, page: 0, said: null }
+const designingAtom = atom({ plugin: 'dforge', key: 'designing' } as const, NO_DESIGNING)
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 // What this process alone knows of the run it follows: the host holds it through a fresh load of this plugin, and a new process has none (plan 2026-12-22-2351-runs-and-sessions, D2).
 const knownAtom = atom({ plugin: 'dforge', key: 'known' } as const, null as CockpitKnown | null, { shape: 'known-1' })
@@ -624,7 +627,33 @@ async function countOldPlans($: any, at: string): Promise<number> {
   }
 }
 
-const EMPTY = (oldPlans: number, notes: CockpitNote[] = []): CockpitSnapshot => ({ plans: [], shown: null, notes, oldPlans, isStale: false })
+/**
+ * The designs in these folders that no plan takes up yet, the newest first
+ * (plan 2026-12-23-0010-cockpit-layout, D5). None in a linked worktree: one
+ * plan is built there, and a part is planned in the main checkout alone.
+ */
+async function readDesigns($: any, at: string, listings: Listing[], failed: Set<string>): Promise<CockpitDesign[]> {
+  const common = await commonOf($, at)
+  if (common !== null && common !== `${at}/.git`) return []
+  const found = await Promise.all(
+    listings.map(async ({ folder, files }): Promise<CockpitDesign[]> => {
+      const file = folder.startsWith(`${WORK_FOLDER}/`) ? files.find(one => one.name === 'design.md') : undefined
+      if (file === undefined) return []
+      const path = `${folder}/${file.name}`
+      const text = await textOf($, `${at}/${path}`, file.mtimeMs).catch(() => {
+        failed.add(path)
+        return ''
+      })
+      const { name, isPlanned, parts } = designOf(text)
+      // The plan beside it is its own, though the line was not written anew.
+      if (isPlanned || (parts === null && files.some(one => one.name === 'plan.md'))) return []
+      return [{ path, mtimeMs: file.mtimeMs, name: name || pieceName(path), parts }]
+    }),
+  )
+  return found.flat().sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
+const EMPTY = (oldPlans: number, notes: CockpitNote[] = [], designs: CockpitDesign[] = []): CockpitSnapshot => ({ plans: [], shown: null, notes, designs, oldPlans, isStale: false })
 
 /**
  * Reads the pieces of work, docs/dforge/work and docs/dforge/plans under the
@@ -690,7 +719,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
     foundHere = { root: at, found }
   }
   if (await dropOver($, at, oversOf(found)).catch(() => false)) kept = undefined
-  const notes = await readNotes($, at, listings, found, own, failed)
+  const [notes, designs] = await Promise.all([readNotes($, at, listings, found, own, failed), readDesigns($, at, listings, failed)])
   // A file or a folder that could not be read is tried again at the next tick.
   const readAs = failed.size > 0 ? '' : sign
 
@@ -699,7 +728,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   if (isNamed && !isBranchNamed) branch = await branchAt($, at)
   if (root === at) {
     isBranchNamed = isNamed
-    shownFolders = new Set([...open.map(one => placeOf(one.path).folder), ...notes.map(one => dirOf(one.path))])
+    shownFolders = new Set([...open.map(one => placeOf(one.path).folder), ...[...notes, ...designs].map(one => dirOf(one.path))])
   }
   const plans = planOrder(open.map(({ path, mtimeMs, note, report }) => ({ path, mtimeMs, ...(note === null ? {} : { noteMtimeMs: note.mtimeMs }), report })))
   // The shown plan, listed but no longer readable, keeps its place: it is drawn stale (C6).
@@ -711,12 +740,12 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   const started = await cockpitAt($, at).then(({ plan }) => plan, () => before?.shown?.path)
   const path = [chosen, started].find(one => one && plans.includes(one)) ?? plans[0]
   if (path === undefined) {
-    await keep(EMPTY(found.length > 0 ? 0 : await countOldPlans($, at), notes), readAs)
+    await keep(EMPTY(found.length > 0 ? 0 : await countOldPlans($, at), notes, designs), readAs)
     return
   }
   const one = open.find(plan => plan.path === path)
   if (one === undefined) {
-    await keep({ plans, shown: { ...unread!, error: 'unreadable' }, notes, oldPlans: 0, isStale: true }, readAs)
+    await keep({ plans, shown: { ...unread!, error: 'unreadable' }, notes, designs, oldPlans: 0, isStale: true }, readAs)
     return
   }
   const { mtimeMs, plan, text, note: noteFile, report, reportPath } = one
@@ -725,7 +754,7 @@ async function readFolders($: any, no: number, isForced: boolean, known: Cockpit
   const lastNote = before?.shown?.path === path ? before.shown.note : null
   const note = noteText === null ? lastNote : parseHandoff(noteText)
   const shown: CockpitShown = { path, mtimeMs, plan, choices: choicesOf(text), error: null, note, ...(noteText === null ? { isNoteStale: true } : {}), report, reportPath, stands: await standsAt($, at, plan, branch) }
-  await keep({ plans, shown, notes, oldPlans: 0, isStale: noteText === null }, readAs)
+  await keep({ plans, shown, notes, designs, oldPlans: 0, isStale: noteText === null }, readAs)
 }
 
 /** A plan that is over for the run it had (plan 2026-12-20-1946-cockpit-bugs, D4): why, and whether it is closed, by its line or a clean report. */
@@ -2460,8 +2489,8 @@ async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
 
 /** How many plans are open, and whether a list stands in their place: what the header's arrows go by. */
 async function headNow($: any): Promise<{ count: number; isList: boolean }> {
-  const [snapshot, picking, { isList }] = await Promise.all([read($, snapshotAtom), read($, pickingAtom), shelfNow($)])
-  return { count: shownAt(snapshot).list.length, isList: isList || picking !== null }
+  const [snapshot, picking, designing, { isList }] = await Promise.all([read($, snapshotAtom), read($, pickingAtom), read($, designingAtom), shelfNow($)])
+  return { count: shownAt(snapshot).list.length, isList: isList || picking !== null || areDesignsOpen(designing, snapshot) }
 }
 
 /** A press on a button of the header or on a page's Back, or on its key in the dock (plan 2026-12-23-0010-cockpit-layout, D13). */
@@ -2592,6 +2621,8 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   Pick: { key: 'pick' },
   'Plan them': { key: 'deferred-plan' },
   'Close list': { key: 'deferred-close', hotkey: 'f' },
+  Plan: { key: 'plan' },
+  Show: { key: 'show' },
 }
 const DEFERRED_BUTTONS = ['Deferred', 'Pick', 'Plan them', 'Close list']
 
@@ -6706,6 +6737,7 @@ const openPicks = (groups: readonly Group[], picks: readonly string[]): string[]
 /** Opens the Deferred list in the plan's place, its card unfolded, what it holds read anew; the first item takes the keys (UX-1, UX-2). */
 async function openDeferred($: any): Promise<void> {
   await unfoldPlans($)
+  await update($, designingAtom, () => NO_DESIGNING)
   await update($, pickingAtom, () => ({ page: 0, picks: [], said: null }))
   const [first] = await readDeferred($, 0, true).catch(() => read($, deferredAtom))
   await focus($, first === undefined ? BUTTONS['Close list']!.key : `${BUTTONS.Pick!.key}-${pickKey(first.piece, first.items[0]!.n)}`)
@@ -6719,11 +6751,11 @@ async function turnDeferred($: any): Promise<void> {
   await focus($, BUTTONS.Deferred!.key)
 }
 
-/** `/dforge:cockpit deferred`. */
+/** `/dforge:cockpit deferred`: it was typed in the prompt, so a pane that stands is asked for too, and the ring is seen. */
 async function askDeferred($: any): Promise<string> {
   if ((await read($, optionsAtom)).hidden.includes('plans')) return 'The Deferred list stands in the Plans card: show that card in the settings.'
   await showView($, 'cards')
-  const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+  const opened = await openPane($, true)
   await openDeferred($)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
@@ -6751,20 +6783,49 @@ async function pressDeferred($: any, label: string, at?: string): Promise<void> 
 async function planPicked($: any): Promise<string | null> {
   const groups = pickedGroups(await readDeferred($, 0, true), (await read($, pickingAtom))?.picks ?? [])
   if (groups.length === 0) return 'Pick an item first.'
-  const why = await sendPlan($, groups)
+  const open = groups.find(one => !one.isBuilt && one.items.some(item => item.kind !== 'later'))
+  if (open !== undefined) return `Not planned: "${titleOf(open.title)}" is not finished. Tell its session what you decide, and it goes on.`
+  const why = await sendPlan($, groups[0]!, isAway => planItemsPrompt(groups, isAway))
   return why === null ? null : `Not planned: ${why}`
+}
+
+const areDesignsOpen = ({ isOpen }: CockpitDesigning, snapshot: CockpitSnapshot | null): boolean => isOpen && (snapshot?.designs ?? []).length > 0
+
+/** The list of the designs without a plan in the plan's place, or the plan again (plan 2026-12-23-0010-cockpit-layout, D5): the ring on its first Plan, or on Show. */
+async function showDesigns($: any, isOpen: boolean): Promise<void> {
+  await update($, pickingAtom, () => null)
+  await update($, designingAtom, () => ({ ...NO_DESIGNING, isOpen }))
+  const [first] = (await read($, snapshotAtom))?.designs ?? []
+  await focus($, isOpen && first !== undefined ? `${BUTTONS.Plan!.key}-${first.path}` : `${BUTTONS.Show!.key}-${DESIGNS_LIST}`)
+}
+
+/** A press on a button of the designs without a plan, in their rows and in their list. */
+async function pressDesign($: any, label: string, at?: string): Promise<void> {
+  if (label === 'Show' || label === 'Close list') return showDesigns($, label === 'Show')
+  if (label === 'More') {
+    const pages = handoffPages((await read($, snapshotAtom))?.designs.length ?? 0)
+    return void (await update($, designingAtom, now => ({ ...now, page: (now.page + 1) % pages, said: null })))
+  }
+  await pressOnce('send', async () => {
+    const why = await planDesign($, at!).catch(whyNot)
+    await update($, designingAtom, now => (why === null ? NO_DESIGNING : { ...now, said: `Not planned: ${why}` }))
+  })
+}
+
+/** Plan: the prompt that plans the design at `path`, or the next of its parts, by the file as it stands now; why it was not sent, null once it was. */
+async function planDesign($: any, path: string): Promise<string | null> {
+  const { isPlanned, parts } = designOf(await $.fs.read(`${await currentRoot($)}/${path}`))
+  if (isPlanned) return 'its design no longer waits for a plan.'
+  return sendPlan($, { branch: null, folder: null }, () => `Plan ${path}${parts === null ? '' : ` part ${parts.next}`} with dforge:planning.`)
 }
 
 /** The main checkout of the one at `here`: only a linked worktree asks the engine for it. */
 const mainOf = async ($: any, here: string): Promise<string> => ((await commonOf($, here)) === `${here}/.git` ? here : mainAt($, here))
 
-/** The prompt for these items, sent from where they are planned: the main checkout, or where a kept branch is out, else the main checkout again, which its session switches. Why not, null once it went. */
-async function sendPlan($: any, groups: readonly Group[]): Promise<string | null> {
-  const open = groups.find(one => !one.isBuilt && one.items.some(item => item.kind !== 'later'))
-  if (open !== undefined) return `"${titleOf(open.title)}" is not finished. Tell its session what you decide, and it goes on.`
+/** A prompt that plans, `words` its text, sent from where that is done: the main checkout, or where a kept branch is out, else the main checkout again, which its session switches. Why not, null once it went. */
+async function sendPlan($: any, { branch, folder }: Pick<Group, 'branch' | 'folder'>, words: (isAway: boolean) => string): Promise<string | null> {
   const here = await currentRoot($)
   const mainRoot = await mainOf($, here)
-  const { branch, folder } = groups[0]!
   const at = folder ?? mainRoot
   const [isHere, isInMain] = [here, mainRoot].map(one => folderKey(one) === folderKey(at))
   const why = (await leaveRefusal($, here)) ?? (await runRefusal($, at))
@@ -6781,7 +6842,7 @@ async function sendPlan($: any, groups: readonly Group[]): Promise<string | null
   // A landing that waited may have gone in meanwhile.
   const uncleared = landsHere() ?? (await clearPastLine($))
   if (uncleared !== null) return uncleared
-  await sendOrKeep($, planItemsPrompt(groups, isAway), () => false)
+  await sendOrKeep($, words(isAway), () => false)
   return null
 }
 
@@ -7745,15 +7806,44 @@ async function openList($: any): Promise<string> {
   await showList($, true)
   await unfoldPlans($)
   await showView($, 'cards')
-  const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+  // Asked for a pane that stands too: the command was typed in the prompt.
+  const opened = await openPane($, true)
+  await focus($, await notesRing($))
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 
 async function showList($: any, isOpen: boolean): Promise<void> {
   // One list stands in the plan's place at a time.
   await update($, pickingAtom, () => null)
+  await update($, designingAtom, () => NO_DESIGNING)
   await update($, pageAtom, () => 0)
   await update($, listAtom, () => isOpen)
+}
+
+/** Where the ring goes with the list of handoffs: to its first button, which brings it into sight; once it has closed, to the button that opens it (plan 2026-12-23-0010-cockpit-layout, RM-4). */
+async function notesRing($: any): Promise<string> {
+  const { isList, others, resumes } = await shelfNow($)
+  if (!isList) return others > 0 ? BUTTONS.Handoffs!.key : 'plans-title'
+  const [first] = resumes.keys()
+  if (first === undefined) return `${BUTTONS['Close list']!.key}-${HANDOFFS_LIST}`
+  return first === '' ? BUTTONS.Resume!.key : `${BUTTONS.Resume!.key}-${first}`
+}
+
+/**
+ * Gives the plan its place again, as Escape does, and says where the ring goes
+ * then; null where Escape finds none there.
+ */
+async function leaveList($: any): Promise<string | null> {
+  const [{ collapsed }, picking, designing, snapshot, isAsked, { isList }] = await Promise.all([read($, optionsAtom), read($, pickingAtom), read($, designingAtom), read($, snapshotAtom), read($, listAtom), shelfNow($)])
+  const list = escapeList({ collapsed, isPicking: picking !== null, isDesigning: areDesignsOpen(designing, snapshot), isHandoffs: isList && isAsked === true })
+  if (list === null) return null
+  if (list === 'handoffs') {
+    await showList($, false)
+    return notesRing($)
+  }
+  await update($, pickingAtom, () => null)
+  await update($, designingAtom, () => NO_DESIGNING)
+  return list === 'deferred' ? BUTTONS.Deferred!.key : `${BUTTONS.Show!.key}-${DESIGNS_LIST}`
 }
 
 /**
@@ -7812,7 +7902,7 @@ async function pressHandoff($: any, label: string, due: Resumed | undefined): Pr
     await update($, pageAtom, page => (page + 1) % pages)
     return
   }
-  if (label === 'Handoffs') return turnList($)
+  if (label === 'Handoffs' || label === 'Close list') return turnList($)
   if (due === undefined) return
   const why = await pressResume($, due).catch(whyNot)
   if (why === null) return
@@ -7820,13 +7910,16 @@ async function pressHandoff($: any, label: string, due: Resumed | undefined): Pr
   await readFiles($, true).catch(() => undefined)
 }
 
+/** Whether another list stands where the handoffs' would. */
+const isListUnder = async ($: any): Promise<boolean> => (await read($, pickingAtom)) !== null || areDesignsOpen(await read($, designingAtom), await read($, snapshotAtom))
+
 /** Opens the list, unfolding its card, or closes it (UX-2). */
 async function turnList($: any): Promise<void> {
   const isFolded = (await read($, optionsAtom)).collapsed.includes('plans')
   const { isList } = await shelfNow($)
-  const isUnder = (await read($, pickingAtom)) !== null
-  await showList($, isFolded || isUnder || !isList)
+  await showList($, isFolded || (await isListUnder($)) || !isList)
   await unfoldPlans($)
+  await focus($, await notesRing($))
 }
 
 /** What the keys of the handoffs do where no button has them: `e` with Plans folded, `l` to open the list there and to close it (UX-1, UX-2); undefined for nothing. */
@@ -7835,7 +7928,7 @@ async function hiddenHandoff($: any, hotkey: string): Promise<{ label: string; d
   if (view !== 'cards' || options.hidden.includes('plans') || snapshot === null) return undefined
   const isFolded = options.collapsed.includes('plans')
   const { isList, others, resumes } = await shelfNow($)
-  if (hotkey === 'l') return snapshot.notes.length > 0 && (isFolded || isList || others === 0 || (await read($, pickingAtom)) !== null) ? { label: 'Handoffs' } : undefined
+  if (hotkey === 'l') return snapshot.notes.length > 0 && (isFolded || isList || others === 0 || (await isListUnder($))) ? { label: 'Handoffs' } : undefined
   const due = isFolded ? resumes.get('') : undefined
   return due === undefined ? undefined : { label: 'Resume', due }
 }
@@ -8504,21 +8597,22 @@ export const register: Register = on => {
   on('ui.key', { component: 'Pane', requestId: PANE }, ($, e, next) => (stir(), next(e)))
   on('ui.press', { plugin: 'dforge' }, ($, e, next) => (stir(), next(e)))
 
-  // Escape steps back: out of the Reset question, the settings, the auto run's question, Remove's, the Deferred list.
+  // Escape steps back: out of the Reset question, the settings, the auto run's question, Remove's, a list in the plan's place.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    const [view, { hidden, collapsed }, removals, picking] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, removalsAtom), read($, pickingAtom)])
+    const [view, { hidden, collapsed }, removals] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, removalsAtom)])
     const back = escapeStep(view)
     const asked = view === 'cards' ? escapeKeeps({ hidden, collapsed, removals }) : null
+    const ring = view !== 'cards' ? ESCAPE_FOCUS[view] : asked === null ? await leaveList($) : null
     if (asked !== null) await setRemoval($, asked, keptAsItWas)
-    // The Deferred list gives the plan its place again.
-    else if (view === 'cards' && picking !== null) await update($, pickingAtom, () => null)
-    else if (view === 'cards' || back === null) return next(e)
+    else if (view === 'cards') {
+      if (ring === null) return next(e)
+    } else if (back === null) return next(e)
     else await showView($, back)
     // Escape hands the keys back to the prompt even when taken: an open asked
     // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
     if (asked !== null) await ringOnRepo($, asked)
-    else await focus($, view === 'cards' ? BUTTONS.Deferred!.key : ESCAPE_FOCUS[view])
+    else await focus($, ring!)
     return {}
   })
 
@@ -8563,7 +8657,7 @@ export const register: Register = on => {
   // The Deferred list's, held where no button has it, as the run's are above.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'f' }, async ($, e, next) => {
     if (e.ctrl || e.meta) return next(e)
-    const [view, { hidden, collapsed }, picking, groups, { isList }] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, pickingAtom), read($, deferredAtom), shelfNow($)])
+    const [view, { hidden, collapsed }, picking, groups, { isList }] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, pickingAtom), read($, deferredAtom), headNow($)])
     if (!deferredKey({ view, hidden, collapsed, isOpen: picking !== null, isList, items: groups.length })) return next(e)
     later($, () => turnDeferred($))
     return {}
@@ -8603,7 +8697,7 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8636,6 +8730,7 @@ export const register: Register = on => {
       read($, landingsAtom),
       read($, deferredAtom),
       read($, pickingAtom),
+      read($, designingAtom),
       read($, sendingAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
@@ -8650,7 +8745,9 @@ export const register: Register = on => {
     const canResume = isTerminal && e.surface === 'terminal'
     const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume })
     const { noteEnd, others, next } = shelf
-    const isList = shelf.isList || picking !== null
+    const designs = snapshot?.designs ?? []
+    const areDesignsShown = areDesignsOpen(designing, snapshot)
+    const isList = shelf.isList || picking !== null || areDesignsShown
     const deferred = deferredCount(groups, shown === null ? null : pieceName(shown.path))
     const itemsOf = (piece: string) => groups.find(one => one.piece === piece)?.items.length ?? 0
     // After a reload no press is at work, whatever the state still says.
@@ -8678,10 +8775,12 @@ export const register: Register = on => {
           ? null
           : picking !== null
             ? deferredCard({ groups, page: picking.page, picks: openPicks(groups, picking.picks), said: groups.length === 0 ? null : picking.said }, width)
+          : areDesignsShown
+            ? designsCard({ designs, page: designing.page, now: minute, said: designing.said }, width)
           : shelf.isList
             ? handoffsCard({ notes: snapshot.notes, page, usedPlan: shelf.usedPlan, canResume, now: minute }, width)
             : shown === null
-              ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings: landed, deferred }, width)
+              ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings: landed, deferred, designs, notPlanned: designing.said }, width)
               : plansCard(
                 {
                   plan: shown.error === null ? shown.plan : null,
@@ -8703,6 +8802,7 @@ export const register: Register = on => {
                   landing: worktree?.path === shown.path ? (worktree.landing ?? null) : null,
                   landings: landed,
                   deferred,
+                  designs,
                   noteEnd,
                   others,
                   next,
@@ -8719,7 +8819,7 @@ export const register: Register = on => {
     return drawPage(
       table,
       drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label)),
-      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' ? pressCopy($, e.surface) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
+      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' ? pressCopy($, e.surface) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
     )
   })
 }

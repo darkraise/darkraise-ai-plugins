@@ -27,8 +27,10 @@ import {
   builtCard,
   contextCard,
   deferredCard,
+  designsCard,
   deferredKey,
   escapeKeeps,
+  escapeList,
   deferredPages,
   dueWords,
   heatOf,
@@ -826,19 +828,21 @@ test('H1: a handoff note has its Resume beside it, or below where it does not fi
 
 const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
 
-test('H2: the list, five to a page, each with its own Resume but the one the run uses', () => {
+test('H2, M5: the list, five to a page, each with its own Resume but the one the run uses, and its way out (RM-26)', () => {
   assertState('H2', width => ({ header: header(0, 2, width, true), cards: [list(width)] }));
   assertState('H2b', width => ({ header: header(0, 2, width, true), cards: [list(width, { page: 1 })] }));
   assertState('H2c', width => ({ header: header(0, 0, width, true), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
-  assert.deepEqual(buttonsOf(list(52)), [['Resume', 'q'], ['Resume', 'e'], ['Resume', 'n'], ['Resume', 's'], ['More', undefined]]);
-  assert.deepEqual(buttonsOf(list(52, { notes: LISTED.slice(2, 3) })), [['Resume', undefined]], 'one alone is the one on show');
-  assert.deepEqual(buttonsOf(list(52, { canResume: false })), [['More', undefined]], 'the desktop has none');
+  const two = [entry('e', 'Export CSV', 2 * 60 * MINUTE, 'phase 6, build the settings screen'), entry('n', 'Nursery characters', 24 * 60 * MINUTE, 'write the design from the talk', { plan: null })];
+  for (const [outer, width] of SIZES) assertCard(list(width, { notes: two }), mockOf('M5', outer).find(one => one.key === 'plans'), `M5@${outer}`);
+  const CLOSE = ['Close list', 'handoffs'];
+  assert.deepEqual(buttonsOf(list(52)), [['Resume', 'q'], ['Resume', 'e'], ['Resume', 'n'], ['Resume', 's'], CLOSE, ['More', undefined]]);
+  assert.deepEqual(buttonsOf(list(52, { notes: LISTED.slice(2, 3) })), [['Resume', undefined], CLOSE], 'one alone is the one on show');
+  assert.deepEqual(buttonsOf(list(52, { canResume: false })), [CLOSE, ['More', undefined]], 'the desktop has none');
   assert.deepEqual(buttonsOf(list(52, { page: 2 })), buttonsOf(list(52)), 'More goes round');
   assert.deepEqual([0, 1, 5, 6, 10, 11].map(handoffPages), [1, 1, 1, 2, 2, 3]);
-  const head = (one, width = 52) => text(list(width, { notes: [one], usedPlan: null, canResume: false }).rows[1]);
-  assert.deepEqual([head(entry('a', 'A', 0, 'x')), head(entry('a', 'A', 59_000, 'x', { plan: null })), head(entry('a', 'A', 60_000, 'x', { isQuestions: true }))], ['→ A · just now', '→ A · no plan yet · now', '→ A · questions for you · 1m']);
-  assert.equal(list(52, { notes: [entry('a', 'A', 0, null)] }).rows.length, 2, 'a note with no next step has no row for it');
-  for (const width of [10, 20, 36, 52]) for (const row of list(width).rows) assert.ok(cellWidth(text(row)) <= width, `${width}: ${text(row)}`);
+  const when = one => text(list(52, { notes: [one], usedPlan: null, canResume: false }).rows[2]);
+  assert.deepEqual([when(entry('a', 'A', 0, 'x')), when(entry('a', 'A', 59_000, 'x', { plan: null })), when(entry('a', 'A', 60_000, 'x', { isQuestions: true }))], ['just now', 'no plan yet, just now', 'questions for you, 1m ago']);
+  assert.deepEqual(list(52, { notes: [entry('a', 'A', 0, null)], canResume: false }).rows.slice(0, 2).map(text), ['📝 A', 'just now'], 'a note with no next step has no row for it');
 });
 
 test('H3: the step an answer ended with: its Resume, the open question, and no button for a line to copy', () => {
@@ -1238,8 +1242,9 @@ test('two blanks at least stand between the title and the headline of Plans and 
     'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
     unread: [width => plans(D1, width, { error: 'unreadable', last: parsePlan(D1) }), /^stale/],
     'a stopped run': [width => plans(D1, width, { run: stopped, isCollapsed: true }), /stopped$/],
-    'the handoffs': [width => list(width), /^handoffs$/],
-    'the deferred items': [width => deferredList(width), /^deferred$/],
+    'the handoffs': [width => list(width, { page: 1 }), /^6-7 of 7 handoffs$/],
+    'the deferred items': [width => deferredList(width), /^3 deferred$/],
+    'the designs': [width => designsCard({ designs: DESIGNS_5, page: 0, now: NOW }, width), /^5 to plan$/],
     'no plan': [width => noPlansCard({ oldPlans: 0 }, width), /^none$/],
     Repo: [width => repo(width), /dirty/],
     'Repo, stale': [width => repo(width, DIRTY, { failed: true }), /^stale/],
@@ -1655,7 +1660,63 @@ test('DF10, DF11: the Deferred list, its picks, its pages and its messages', () 
   const picks = deferredList(52).rows.flat().filter(one => one.button === 'Pick');
   assert.deepEqual(picks.map(one => one.at), [pickKey(DP, 1), pickKey(DP, 2), pickKey('2026-12-21-import', 1)], 'each item is a button of its own');
   const long = 'Rework the importer so that large uploads stream to the queue in batches';
-  assert.match(cardText(deferredList(36, { groups: [{ ...GROUPS[1], title: long }] })), /\nRewo[^\n]*… · on its kept branch\n/);
+  assert.match(cardText(deferredList(36, { groups: [{ ...GROUPS[1], title: long }] })), /(^|\n)Rewo[^\n]*… · on its kept branch\n/);
+});
+
+// ---- Designs without a plan (plan 2026-12-23-0010-cockpit-layout, D5) ----
+
+const aDesign = (path, name, age = 2 * DAY, parts = null) => ({ path, mtimeMs: NOW - age, name, parts });
+const NURSERY = aDesign('n', 'Nursery characters');
+const PROGRAMME = aDesign('p', 'dforge: the programme from 2026-12-22 on', DAY, { left: ['8 The list and the CI', '9 The layout', '10 The desktop'], all: 10, next: '8' });
+const DESIGNS_5 = [NURSERY, PROGRAMME, aDesign('h', 'Hints and modes for the hidden object game'), aDesign('4', 'Four'), aDesign('5', 'Five')];
+// The rows of a picture's Plans card that speak of designs, and what follows them while it has no icon of its own.
+const designRowsOf = (state, outer) => {
+  const rows = LAYOUT[state][outer].find(one => one.key === 'plans').rows;
+  const isOther = row => row[0][0].startsWith('📌');
+  const from = rows.findIndex(row => row[0][0].startsWith('📐'));
+  const to = rows.findIndex((row, at) => at > from && isOther(row));
+  return rows.slice(from, to < 0 ? undefined : to);
+};
+
+// The same rows of a card as it is drawn here: they are its last ones.
+const designsIn = card => card.rows.slice(card.rows.findIndex(row => row[0].text.startsWith('📐')));
+
+test('X5, X16, M6: the designs without a plan, three at most each with its Plan, beside an open plan their count', () => {
+  for (const [outer, width] of SIZES) {
+    for (const [state, input] of [
+      ['X5', { designs: DESIGNS_5 }],
+      ['X5b', { designs: [NURSERY], notPlanned: 'Not planned: the input holds text you have not sent.' }],
+      ['M6', { designs: [NURSERY] }],
+    ]) assert.deepEqual(designsIn(noPlansCard({ oldPlans: 0, ...input }, width)).map(drawn), designRowsOf(state, outer).map(merged), `${state}@${outer}`);
+    assert.deepEqual(designsIn(plans(D1, width, { designs: DESIGNS_5.slice(0, 2) })).map(drawn), designRowsOf('X16', outer).map(merged), `X16@${outer}`);
+  }
+  assert.deepEqual(buttonsOf(noPlansCard({ oldPlans: 0, designs: DESIGNS_5 }, 52)), [['Plan', 'n'], ['Plan', 'p'], ['Plan', 'h'], ['Show', 'designs']]);
+});
+
+test('X17: the list of them, five to a page, and the parts that are left by their names', () => {
+  assertState('X17', width => ({ header: header(0, 2, width, true), cards: [designsCard({ designs: [NURSERY, PROGRAMME], page: 0, now: NOW }, width)] }));
+  const six = [...DESIGNS_5, aDesign('6', 'Prices by the day', 9 * DAY)];
+  assertState('X17b', width => ({ cards: [designsCard({ designs: six, page: 1, now: NOW, said: 'Not planned: its design no longer waits for a plan.' }, width)] }));
+  assert.deepEqual(buttonsOf(designsCard({ designs: six, page: 2, now: NOW }, 52)).slice(-2), [['Close list', 'designs'], ['More', 'designs']]);
+  const many = { left: Array.from({ length: 12 }, (_, i) => `${i} x`), all: 12, next: '0' };
+  assert.match(cardText(designsCard({ designs: [aDesign('m', 'M', DAY, many)], page: 0, now: NOW }, 52)), /12 of 12 parts to plan: 0 x, 1 x, 2 x, 3 x, 4 x, and\s+7 more/);
+});
+
+test('the lists at every width from 36 to 100, with names, steps and messages of any length: no button is cut, no row too wide', () => {
+  const long = 'Rework the importer so that large uploads stream to the queue in batches '.repeat(3);
+  const wild = `\u001b[2J${long}`;
+  const parts = { left: [long, long], all: 1000, next: '1' };
+  const designs = [aDesign('a', wild, 0, parts), ...DESIGNS_5];
+  const notes = [entry('a', wild, 0, wild, { isQuestions: true }), ...LISTED];
+  for (let width = 36; width <= 100; width += 1) {
+    const cards = [list(width, { notes }), designsCard({ designs, page: 0, now: NOW, said: long }, width), deferredList(width, { groups: [{ ...GROUPS[1], title: wild, items: [item(1, wild, 'your check')] }, { ...GROUPS[0], items: Array.from({ length: 9 }, (_, i) => item(i + 1, long, 'approval')) }], picks: [pickKey(DP, 1)], said: long })];
+    const rows = [...cards.flatMap(card => card.rows), ...noPlansCard({ oldPlans: 0, designs, notPlanned: long }, width).rows, ...plans(D1, width, { designs }).rows];
+    for (const row of rows) {
+      assert.ok(cellWidth(text(row)) <= width, `${width}: ${text(row)}`);
+      assert.ok(!text(row).includes('\u001b'), `${width}: a control character`);
+      for (const one of row) if (one.button !== undefined && one.button !== 'Pick') assert.equal(one.text, `[ ${one.button} ]`, `${width}: ${text(row)}`);
+    }
+  }
 });
 
 test('f is the Deferred list\'s where no button has it: Plans folded, or the handoffs in its place (UX-1)', () => {
@@ -1668,6 +1729,13 @@ test('f is the Deferred list\'s where no button has it: Plans folded, or the han
   assert.equal(does({ collapsed: ['plans'], items: 0, isOpen: true }), true);
   assert.equal(does({ collapsed: ['plans'], hidden: ['plans'] }), false);
   assert.equal(does({ view: 'settings', collapsed: ['plans'] }), false);
+});
+
+test('Escape closes the list that stands in the plan\'s place, but not the handoffs that nobody asked for, nor one in a folded card (RM-26)', () => {
+  const closes = over => escapeList({ collapsed: [], isPicking: false, isDesigning: false, isHandoffs: false, ...over });
+  assert.deepEqual([{}, { isHandoffs: true }, { isDesigning: true }, { isPicking: true, isHandoffs: true }, { isHandoffs: true, collapsed: ['plans'] }].map(closes), [null, 'handoffs', 'designs', 'deferred', null]);
+  // No kit raises a key: that the hook asks it is read in the mod.
+  assert.match(mod, /key: 'escape' \}, async \(\$, e, next\) => \{\n(?: {4}[^\n]*\n)*? {4}[^\n]*await leaveList\(\$\)/);
 });
 
 const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');

@@ -720,32 +720,88 @@ function nextRows({ text, isAsking, canResume }, width) {
 const othersRows = (n, width) => wrapParts([[run(`+${counted(n, 'other handoff')}`)], [button('Handoffs')]], width);
 
 const LISTED = 5;
-/** How many pages the list of `n` handoffs has. */
-export const handoffPages = n => Math.max(1, Math.ceil(n / LISTED));
+const pagesOf = n => Math.max(1, Math.ceil(n / LISTED));
+/** How many pages the list of `n` handoffs has, or of `n` designs. */
+export const handoffPages = pagesOf;
+
+// One page of a list that stands in the plan's place (plan 2026-12-23-0010-cockpit-layout, D4): what it shows, and its headline, "6-7 of 7 deferred" from the second page on. `words`: those of so many, else of the part of them.
+function pageOf(all, page, words, color) {
+  const from = (page % pagesOf(all.length)) * LISTED;
+  const shown = all.slice(from, from + LISTED);
+  const place = from === 0 ? '' : `${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''} of `;
+  return { shown, isPaged: all.length > LISTED, headline: [run(`${place}${words}`, loud(color))] };
+}
+// A list's last rows: what stands at the left of its buttons, a rule above them; why a press did nothing below.
+function listEnd(buttons, { color, left = null, said = null }, width) {
+  const keys = wrapParts(buttons.map(one => [one]), width);
+  const [first] = keys;
+  const isBeside = left === null || (keys.length === 1 && cellWidth(left) + 1 + runsWidth(first) <= width);
+  const words = left === null ? [] : [dim(left)];
+  return [rule(color, width), ...(isBeside ? [] : [words]), ...keys.map((row, index) => spread(isBeside && index === 0 ? words : [], row, width)), ...(said === null ? [] : saidRows('× ', loud('red'), said, width))];
+}
+const listCard = ({ headline }, rows, width, ic) => card('plans', headline, rows, width, COLORS.plans, ic('plans'));
+// The rows of each entry, a rule between two.
+const ruled = (blocks, color, width) => blocks.flatMap((rows, index) => (index === 0 ? rows : [rule(color, width), ...rows]));
 
 /**
- * The list of handoffs in the place of the plan (D8), five to a page: each
- * note with its own Resume and its whole next step. `usedPlan`: the plan whose
- * auto run is on; `canResume`: a mod can clear only in the terminal (D12).
+ * The list of handoffs in the place of the plan (plan
+ * 2026-12-20-1505-resume-button, D8), five to a page: each note with its own
+ * Resume and its whole next step. `usedPlan`: the plan whose auto run is on;
+ * `canResume`: a mod can clear only in the terminal (D12).
  */
-export function handoffsCard({ notes, page, usedPlan, canResume, now }, width) {
-  const pages = handoffPages(notes.length);
-  const from = (page % pages) * LISTED;
-  const shown = notes.slice(from, from + LISTED);
-  const rows = [[run(`${counted(notes.length, 'handoff')} here`, { bold: true }), ...(from === 0 ? [] : [dim(` · ${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''}`)])]];
-  for (const { path, name, step, plan, mtimeMs, isQuestions } of shown) {
-    const end = plan !== null && plan === usedPlan ? 'used' : !canResume ? null : notes.length === 1 ? 'main' : { at: path };
-    const age = ageOf(now - mtimeMs);
-    const tail = isQuestions
-      ? [dim(SEPARATOR), run('questions for you', tone('yellow')), dim(`${SEPARATOR}${age ?? 'now'}`)]
-      : [dim(`${SEPARATOR}${plan === null ? `no plan yet · ${age ?? 'now'}` : age === null ? 'just now' : `${age} ago`}`)];
-    // The name gives way to what stands beside it.
-    const beside = width < NARROW - 4 || end === null ? 0 : end === 'used' ? 20 : 11;
-    const room = Math.max(1, width - 2 - runsWidth(tail) - beside);
-    rows.push(...ended([run(`→ ${cutText(String(withoutControls(name)), room)}`, loud('blue')), ...tail], stepRows(step, width), end, width));
-  }
-  if (pages > 1) rows.push([button('More')]);
-  return card('plans', [run('handoffs', loud('blue'))], rows, width);
+export function handoffsCard({ notes, page, usedPlan, canResume, now }, width, ic = iconsOf()) {
+  const at = pageOf(notes, page, counted(notes.length, 'handoff'), 'blue');
+  const blocks = at.shown.map(({ path, name, step, plan, mtimeMs, isQuestions }) => {
+    const isUsed = plan !== null && plan === usedPlan;
+    const end = isUsed ? [dim('in use by the run')] : canResume ? [button('Resume', notes.length === 1 ? undefined : path)] : [];
+    const when = `${isQuestions ? 'questions for you, ' : plan === null ? 'no plan yet, ' : ''}${agoText(now - mtimeMs)}`;
+    const head = [run(`${ic('note')} `, loud('blue')), run(name, { bold: true })];
+    return [end.length === 0 ? head : spread(head, end, width), ...(step === null ? [] : wrapWhole(step, width)).map(text => [run(text)]), [dim(when)]];
+  });
+  const buttons = [button('Close list', HANDOFFS_LIST), ...(at.isPaged ? [button('More')] : [])];
+  return listCard(at, [...ruled(blocks, 'blue', width), ...listEnd(buttons, { color: 'blue' }, width)], width, ic);
+}
+
+// ---- Designs without a plan (plan 2026-12-23-0010-cockpit-layout, D5) ----
+
+const DESIGNS_SHOWN = 3;
+/** What the buttons of these two lists carry, for `Close list` and `More` are the Deferred list's too. */
+export const HANDOFFS_LIST = 'handoffs';
+export const DESIGNS_LIST = 'designs';
+const partsWords = ({ left }) => counted(left.length, 'part');
+
+/**
+ * What is settled and has no plan yet, in the Plans card: with no open plan
+ * each design with its Plan, three at most, `said` telling why a press sent
+ * nothing (X5, M6); beside an open one (`isBeside`) how many there are (X16).
+ */
+function designRows({ designs, isBeside = false, said = null }, width, ic = iconsOf()) {
+  if (designs.length === 0) return [];
+  const icon = run(`${ic('design')} `, tone('cyan'));
+  const show = button('Show', DESIGNS_LIST);
+  if (isBeside) return [spread([icon, run(`${counted(designs.length, 'design')} to plan`)], [show], width)];
+  const rows = designs.slice(0, DESIGNS_SHOWN).map(({ path, name, parts }) => {
+    const plan = button('Plan', path);
+    const room = width - runsWidth([icon, plan]) - 1;
+    // The words go before the name does; a figure stays.
+    const tails = parts === null ? [`${SEPARATOR}not planned`, ''] : [`${SEPARATOR}${partsWords(parts)} to plan`, `${SEPARATOR}${partsWords(parts)}`];
+    const tail = tails.find(one => cellWidth(plainText(name)) + cellWidth(one) <= room) ?? tails[1];
+    return spread([icon, run(cutText(plainText(name), room - cellWidth(tail))), dim(tail)], [plan], width);
+  });
+  const more = designs.length - DESIGNS_SHOWN;
+  if (more > 0) rows.push(spread([dim(`  +${more} more`)], [show], width));
+  return said === null ? rows : [...rows, ...saidRows('× ', loud('red'), said, width)];
+}
+
+/** The list of them in the plan's place (X17), five to a page: of a design in parts it names those that are left. */
+export function designsCard({ designs, page, now, said = null }, width, ic = iconsOf()) {
+  const at = pageOf(designs, page, `${designs.length} to plan`, 'cyan');
+  const blocks = at.shown.map(({ path, name, mtimeMs, parts }) => {
+    const left = parts === null ? `not planned, ${agoText(now - mtimeMs)}` : `${parts.left.length} of ${counted(parts.all, 'part')} to plan: ${named(parts.left, LISTED)}`;
+    return [spread([run(`${ic('design')} `, loud('cyan')), run(name, { bold: true })], [button('Plan', path)], width), ...wrapWhole(left, width).map(text => [dim(text)])];
+  });
+  const buttons = [button('Close list', DESIGNS_LIST), ...(at.isPaged ? [button('More', DESIGNS_LIST)] : [])];
+  return listCard(at, [...ruled(blocks, 'magenta', width), ...listEnd(buttons, { color: 'magenta', said }, width)], width, ic);
 }
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
@@ -931,7 +987,7 @@ function reportRows(report, reportPath, path, plan, choices, width) {
  * those of other plans, and `deferred`, the items a run left to the owner,
  * `own` of them this plan's (plan 2026-12-22-0422-runs-to-the-end, D11, D14).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land: offered = null, landing: known = null, landings = [], deferred = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land: offered = null, landing: known = null, landings = [], deferred = null, designs = [] }, width) {
   const shown = error ? last : plan;
   // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
   const [land, landing] = autoRun?.record?.state === 'running' ? [null, null] : [offered, known];
@@ -958,6 +1014,7 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   // One that this checkout built keeps it while another branch is out (D11); a worktree's stands with its folder.
   if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
   if (!isAlone) rows.push(rule('magenta', width), ...below);
+  if (designs.length > 0) rows.push(rule('magenta', width), ...designRows({ designs, isBeside: true }, width));
   if (next !== null) rows.push(...nextRows(next, width));
   const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
   const unlanded = error ? null : unlandedHead(landing, counts);
@@ -970,12 +1027,13 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
 }
 
 /** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); the rest as plansCard's. */
-export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null }, width) {
+export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null, designs = [], notPlanned = null }, width) {
   const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
     rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
   }
+  if (designs.length > 0) rows.push(rule('magenta', width), ...designRows({ designs, said: notPlanned }, width));
   rows.push(...belowRows(landings, deferred, false, width));
   if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
   if (next !== null) rows.push(...nextRows(next, width));
@@ -1155,7 +1213,7 @@ export function deferredKey({ view, hidden, collapsed, isOpen, isList, items }) 
 }
 
 /** How many pages the Deferred list has, five items to a page (UX-4). */
-export const deferredPages = groups => Math.max(1, Math.ceil(itemsIn(groups).length / LISTED));
+export const deferredPages = groups => pagesOf(itemsIn(groups).length);
 
 // One item (UX-2): the button of its first row, the rest of its words, none cut, and its kind where it fits.
 function pickRows(piece, { n, what, kind }, isPicked, width) {
@@ -1171,34 +1229,24 @@ function pickRows(piece, { n, what, kind }, isPicked, width) {
 }
 
 /**
- * The Deferred list in the place of the plan (D14, DF10, DF11), five items to
- * a page under their plans. `picks` are pickKey's, kept from page to page;
- * `said`: why a press did nothing.
+ * The Deferred list in the place of the plan (plan
+ * 2026-12-22-0422-runs-to-the-end, D14, DF10, DF11), five items to a page under
+ * their plans. `picks` are pickKey's, kept from page to page; `said`: why a
+ * press did nothing.
  */
-export function deferredCard({ groups, page, picks, said = null }, width) {
+export function deferredCard({ groups, page, picks, said = null }, width, ic = iconsOf()) {
   const all = itemsIn(groups);
-  const pages = deferredPages(groups);
-  const from = (page % pages) * LISTED;
-  const shown = all.slice(from, from + LISTED);
-  const rows = [];
-  if (all.length === 0) rows.push([dim('Nothing deferred.')]);
-  else rows.push([run(deferredWords({ items: all.length, plans: groups.length }), { bold: true }), ...(from === 0 ? [] : [dim(` · ${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''}`)])]);
-  shown.forEach(({ group, item }, index) => {
-    if (index === 0 || shown[index - 1].group !== group) {
-      const tail = group.isKept ? `${SEPARATOR}on its kept branch` : '';
-      rows.push([run(cutText(plainText(group.title), Math.max(TITLE_LEAST, width - cellWidth(tail))), loud('blue')), dim(tail)]);
-    }
-    rows.push(...pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width));
+  const at = pageOf(all, page, all.length === 0 ? 'deferred' : `${all.length} deferred`, 'magenta');
+  const blocks = groups.flatMap(group => {
+    const items = at.shown.filter(one => one.group === group);
+    if (items.length === 0) return [];
+    const tail = group.isKept ? `${SEPARATOR}on its kept branch` : '';
+    const title = cutText(plainText(group.title), Math.max(TITLE_LEAST, width - cellWidth(tail)));
+    return [[[run(title, loud('blue')), dim(tail)], ...items.flatMap(({ item }) => pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width))]];
   });
-  const keys = buttonRows([...(all.length > 0 ? ['Plan them'] : []), 'Close list', ...(pages > 1 ? ['More'] : [])], width);
-  if (picks.length > 0) {
-    const count = `${picks.length} picked`;
-    const last = keys[keys.length - 1];
-    if (runsWidth(last) + 3 + cellWidth(count) <= width) last.push(dim(`   ${count}`));
-    else keys.push([dim(count)]);
-  }
-  rows.push(...keys, ...(said === null ? [] : saidRows('× ', loud('red'), said, width)));
-  return card('plans', [run('deferred', loud('blue'))], rows, width);
+  const buttons = [...(all.length > 0 ? ['Plan them'] : []), 'Close list', ...(at.isPaged ? ['More'] : [])].map(label => button(label));
+  const rows = all.length === 0 ? [[dim('Nothing deferred.')]] : ruled(blocks, 'magenta', width);
+  return listCard(at, [...rows, ...listEnd(buttons, { color: 'magenta', left: picks.length === 0 ? null : `${picks.length} picked`, said }, width)], width, ic);
 }
 
 // Buttons at the right end of their row.
@@ -1341,6 +1389,17 @@ function removalRows(removals, width, ic) {
     }
   }
   return rows;
+}
+
+/**
+ * Which list Escape closes on the cards (plan 2026-12-23-0010-cockpit-layout,
+ * RM-26): the one that stands in the plan's place, of two the upper; null for
+ * none, or with Plans folded. `isHandoffs`: that the owner opened that list; one
+ * that stands there by itself is no step to go back from.
+ */
+export function escapeList({ collapsed, isPicking, isDesigning, isHandoffs }) {
+  if (collapsed.includes('plans')) return null;
+  return isPicking ? 'deferred' : isDesigning ? DESIGNS_LIST : isHandoffs ? HANDOFFS_LIST : null;
 }
 
 /** The worktree whose question Escape answers, as Keep it does (plan 2026-12-23-0010-cockpit-layout, RM-6): the one that Repo asks about, where that is drawn; null for none. */

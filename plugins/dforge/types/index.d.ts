@@ -162,12 +162,17 @@ export type CockpitShown = {
   stands: 'here' | 'elsewhere' | 'gone'
 }
 
+/** A design with no plan yet, by its Status line (plan 2026-12-23-0010-cockpit-layout, D5): `parts` of its roadmap, those `left` to plan by name, and the `next` as a prompt names it. */
+export type CockpitDesign = { path: string; mtimeMs: number; name: string; parts: { left: string[]; all: number; next: string } | null }
+
 export type CockpitSnapshot = {
   /** The open plans in docs/dforge/work and docs/dforge/plans, in the switcher's order. */
   plans: string[]
   shown: CockpitShown | null
   /** The handoff notes that stand in this checkout, the newest first. */
   notes: CockpitNote[]
+  /** The designs that have no plan yet, the newest first; none in a linked worktree. */
+  designs: CockpitDesign[]
   /** The dforge plans left in docs/plans, counted when those two hold none (C11). */
   oldPlans: number
   /** The shown plan or its folder could not be read: the reading is the last one. */
@@ -553,6 +558,8 @@ export type CockpitDeferred = {
 }
 /** The Deferred list while it stands in Plans: the page, the picks by plan and number, and why the last press did nothing. */
 export type CockpitPicking = { page: number; picks: string[]; said: string | null }
+/** The designs without a plan: whether their list stands in Plans, its page, and why the last press of Plan sent nothing. */
+export type CockpitDesigning = { isOpen: boolean; page: number; said: string | null }
 
 declare module 'claude-code' {
   interface PluginComponents {
@@ -598,6 +605,7 @@ declare module 'claude-code' {
       sending: string | null
       deferred: CockpitDeferred[]
       picking: CockpitPicking | null
+      designing: CockpitDesigning
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The folder that Copy was pressed for: null as its refusal for the two seconds that it reads Copied, else why it is not on the clipboard (plan 2026-12-23-0010-cockpit-layout, D16). */
