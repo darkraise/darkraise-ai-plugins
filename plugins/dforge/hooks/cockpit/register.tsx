@@ -804,7 +804,7 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
   if (!same(usage, next)) await update($, usageAtom, () => next)
 }
 
-// The account file of CLAUDE_CONFIG_DIR, else of home: once a session.
+// The account file of CLAUDE_CONFIG_DIR, else of home: once a session, and until it could be read.
 async function readAccount($: any): Promise<void> {
   const home = await homeOf($)
   const configDir = String((await $.env.get('CLAUDE_CONFIG_DIR')) || '')
@@ -853,6 +853,19 @@ async function readRemote($: any): Promise<void> {
   } catch {
     // The last answer stands; before the first one the card has no word of it.
   }
+}
+
+/** The host's own commands that change what Account says of the owner, or the theme. */
+const OWNERS_COMMANDS = ['login', 'logout', 'config', 'theme']
+/** Such a command has come back, as its dialog opened or once it was done, nobody says which: what it changes is read then, and once more at the next turn's end. */
+let isAccountDue = false
+
+/** What it may have changed, read anew: of another account no limit is known before its first reply. */
+async function heardOwners($: any): Promise<void> {
+  const before = await read($, accountAtom)
+  await Promise.all([readAccount($), readRemote($)])
+  const now = await read($, accountAtom)
+  if (before !== null && now !== null && (before.email !== now.email || before.organization !== now.organization)) await update($, usageAtom, () => ({ limits: [], hasReply: false }))
 }
 
 // The version this plugin was loaded at: an update shows after a reload.
@@ -1092,6 +1105,9 @@ async function redrawMinute($: any): Promise<void> {
   lastMinute = Math.floor(now / MINUTE_MS)
   const value = now
   if (!same(await read($, minuteAtom), value)) await update($, minuteAtom, () => value)
+  // Another session may have been writing the file as it was read.
+  const account = await read($, accountAtom)
+  if (account !== null && (!account.isRead || account.isStale)) await readAccount($)
 }
 
 // ---- UX-10: the budget reaches the model, decided at main-loop steps ----
@@ -6935,6 +6951,8 @@ export const register: Register = on => {
       later($, async () => {
         if ((await handoffNow($)).phase !== undefined) await readContext($).then(async () => countPhase($, await currentRoot($))).catch(() => undefined)
         if (!(await isPlaced($))) return
+        if (isAccountDue) await Promise.all([readAccount($), readRemote($)]).catch(() => undefined)
+        isAccountDue = false
         await Promise.all([readContext($, true).then(() => showHand($)).catch(() => undefined), readRepo($).catch(() => undefined)])
       })
     } else {
@@ -7229,6 +7247,13 @@ export const register: Register = on => {
     if (isInteractive) await setAway($, { hasSkill: true }).catch(() => undefined)
     const lines = [...(isTerminal && /^(dforge:)?planning$/.test(e.skill) ? [PLANNING_LINE] : []), ...known, ...(isInteractive ? [AWAY_LINE] : [])]
     return lines.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...lines].join('\n\n') }
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: OWNERS_COMMANDS }, async ($, e, next) => {
+    const ran = await next(e)
+    isAccountDue = true
+    later($, () => heardOwners($))
+    return ran
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async ($, e) => {
