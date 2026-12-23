@@ -6,7 +6,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import {
   norm, NOW, FOLDER, PLAN_TEXT, D1, ACCOUNT_FILE, LIMITS, detect, status, DIRTY, CLEAN, world, TURN, STEP, stepTurn, turnEnd, run, PANE, SURFACES, WIDTHS,
-  words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
+  words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
   IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes,
@@ -33,11 +33,12 @@ for (const surface of SURFACES) {
 
   test(`D1B on ${surface}: no effort kept for the model, then the request's`, async ($, on) => {
     // Limits come with the first reply: none yet.
-    world(on, { settings: KEPT_EFFORT(), model: 'claude-haiku-5-5', limits: [] })
+    const w = world(on, { settings: KEPT_EFFORT(), model: 'claude-haiku-5-5', limits: [], failConfig: true })
     await start($, surface)
     await expectState($, surface, 'D1B', cards => [cards[0]])
+    w.failConfig = false
     await stepTurn($, { ...STEP, model: 'claude-haiku-5-5', effort: 'medium' })
-    await expectState($, surface, 'D1B', cards => [cards[1]])
+    await expectState($, surface, 'D1B', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
   })
 
   test(`D1B on ${surface}: an effort kept as a number`, async ($, on) => {
@@ -83,11 +84,11 @@ for (const surface of SURFACES) {
   })
 
   test(`D1G on ${surface}: the email beside the widest headlines`, async ($, on) => {
-    const w = world(on, { settings: {}, files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: JSON.stringify({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Max' } }) } })
+    const w = world(on, { settings: {}, failConfig: true, files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: JSON.stringify({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Max' } }) } })
     await start($, surface)
     w.limits = limitsOf(['seven_day', 96, 421_200_000])
     await turnEnd($, TURN)
-    await expectState($, surface, 'D1G', cards => [cards[0]], undefined, NOT_DRAWN)
+    await expectState($, surface, 'D1G', cards => [cards[0]])
     w.limits = LIMITS
     setOptions(w, { collapsed: ['account'] })
     w.sessionId = 's2'

@@ -1121,8 +1121,6 @@ export const onPlan = ($: any, path = D1) => $.prompt.submit({ text: `Continue $
 export const HOUR = 3_600_000
 /** The limits as the engine reports them, from [kind, percent, time left]. */
 export const limitsOf = (...limits: [string, number, number][]): Limit[] => limits.map(([kind, percentUsed, left]) => ({ kind, percentUsed, resetsAt: new Date(NOW + left).toISOString() }))
-// The B mockups draw Account's model and limits alone.
-export const NOT_DRAWN = /remote|~\/\.claude/
 
 // ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
 

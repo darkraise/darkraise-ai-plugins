@@ -9,7 +9,7 @@ import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
   sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, place, opened,
-  expectState, start, onPlan, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, closedPlans, spawns, uses, ends, leaves, expectSettings, moved, shownTitle,
+  expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, leaves, expectSettings, moved, shownTitle,
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
@@ -216,7 +216,7 @@ for (const surface of SURFACES) {
 
 for (const surface of SURFACES) {
   test(`B1, B2 on ${surface}: the usage limits at each step, then running out`, async ($, on) => {
-    const w = world(on, { settings: {} })
+    const w = world(on, { settings: {}, failConfig: true })
     await start($, surface)
     for (const [key, at, limits] of [
       ['B1', 0, limitsOf(['five_hour', 49, 2 * HOUR], ['seven_day', 50, 72 * HOUR])],
@@ -227,7 +227,7 @@ for (const surface of SURFACES) {
     ] as const) {
       w.limits = limits
       await turnEnd($, TURN)
-      await expectState($, surface, key, cards => [cards[at]], undefined, NOT_DRAWN)
+      await expectState($, surface, key, cards => [cards[at]])
     }
   })
 
@@ -258,12 +258,12 @@ for (const surface of SURFACES) {
 test('Account: effort at the start, from modelSettings with no top-level effortLevel, as the owner\'s profiles hold it (D1)', async ($, on) => {
   const w = world(on, { settings: KEPT_EFFORT() })
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
   w.settings = { ...KEPT_EFFORT(), effortLevel: 'low' }
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort') // the model's own is the more precise
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on') // the model's own is the more precise
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'medium' })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ medium effort') // then the request's
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ medium   📡 remote on') // then the request's
 })
 
 for (const surface of SURFACES) {
@@ -479,59 +479,59 @@ test('a folder that can no longer be read keeps the last reading, stale', async 
 test('Account: the model and effort follow each main-loop step, not a subagent', async ($, on) => {
   world(on)
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
   await stepTurn($, STEP)
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Fable 5.2  ▲ max effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Fable 5.2   ⚡ max   📡 remote on')
   await stepTurn($, { ...STEP, effort: 42 })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Fable 5.2  ▲ effort 42') // a number as the effort
+  expect((await rowText(pane, 'account'))[0]).toBe('Fable 5.2   ⚡ 42   📡 remote on') // a number as the effort
 })
 
 test('Account: remote on with a device attached or the setting on, remote off otherwise, no device named (D8)', async ($, on) => {
   const w = world(on, { remoteControl: 'false' })
   const pane = await opened($)
-  expect((await rowText(pane, 'account'))[1]).toBe('◎ remote off  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote off')
   await $.session.attach({ surface: 'mobile', clientId: 'mobile:1' })
-  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
   await $.session.detach({ surface: 'mobile', clientId: 'mobile:1', reason: 'detach' })
-  expect((await rowText(pane, 'account'))[1]).toBe('◎ remote off  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote off')
   w.remoteControl = 'true'
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
 })
 
 test('Account: a device that was attached before this conversation began is seen (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.13)', async ($, on) => {
   const w = world(on, { remoteControl: 'false', clients: [{ id: 'mobile:1', surface: 'mobile' }] })
   const pane = await opened($)
-  const remote = async () => (await rowText(pane, 'account'))[1]
-  expect(await remote()).toBe('◉ remote on  ⌂ ~/.claude')
+  const remote = async () => (await rowText(pane, 'account'))[0]!.split('   ')[2]
+  expect(await remote()).toBe('📡 remote on')
   // A second phone leaves, and the first is still there.
   await $.session.attach({ surface: 'mobile', clientId: 'mobile:2' })
   await $.session.detach({ surface: 'mobile', clientId: 'mobile:2', reason: 'detach' })
-  expect(await remote()).toBe('◉ remote on  ⌂ ~/.claude')
+  expect(await remote()).toBe('📡 remote on')
   await $.session.detach({ surface: 'mobile', clientId: 'mobile:1', reason: 'detach' })
-  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+  expect(await remote()).toBe('📡 remote off')
 })
 
 test('Account: with no answer on Remote Control the card has no word of it, and once it answers it has (D7, G3.13)', async ($, on) => {
   const w = world(on, { remoteControl: 'false', failConfig: true })
   const pane = await opened($)
-  const remote = async () => (await rowText(pane, 'account'))[1]
-  expect(await remote()).toBe('⌂ ~/.claude')
+  const remote = async () => (await rowText(pane, 'account'))[0]!.split('   ')[2]
+  expect(await remote()).toBeUndefined()
   w.failConfig = false
   await pane.press({ key: 'pane-refresh' })
-  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+  expect(await remote()).toBe('📡 remote off')
   w.failConfig = true
   await pane.press({ key: 'pane-refresh' })
-  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+  expect(await remote()).toBe('📡 remote off')
 })
 
 const loginOf = (emailAddress: string): File => ({ text: JSON.stringify({ oauthAccount: { emailAddress, planDisplayName: 'Claude Max' } }), mtimeMs: NOW })
 
 for (const [when, isDoneFirst, limits, row] of [
   ['once its dialog is done', true, limitsOf(['five_hour', 3, 4 * HOUR]), expect.stringMatching(/ 3%/)],
-  ['as its dialog opens', false, [], '◷ no usage limits on this account'],
+  ['as its dialog opens', false, [], 'no usage limits on this account'],
 ] as [string, boolean, World['limits'], unknown][]) {
   test(`Account: after /login, which comes back ${when}, the card is the second account's, with none of the first one's limits (plan 2026-12-22-2352-removing-pressing-showing, D4, G3.12)`, async ($, on) => {
     const signsIn = () => (w.files[ACCOUNT_FILE] = loginOf('second@example.com'))
@@ -541,16 +541,16 @@ for (const [when, isDoneFirst, limits, row] of [
     })
     const w = world(on, { files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: loginOf('first@example.com') }, limits: limitsOf(['five_hour', 97, HOUR]) })
     const pane = await opened($)
-    const shown = async () => [await label(pane, 'account-title'), await headline(pane, 'account'), (await rowText(pane, 'account')).slice(2).join(' ')]
-    const first = ['▾ first@example.com', '▲ 5h 97% · Claude Max', expect.stringMatching(/ 97%/)]
+    const shown = async () => [await label(pane, 'account-title'), await headline(pane, 'account'), (await rowText(pane, 'account')).slice(1).join(' ')]
+    const first = ['▾ first@example.com', '▲ 5h 97% · Max', expect.stringMatching(/ 97%/)]
     expect(await shown()).toEqual(first)
     await $.command.run({ command: 'login', args: '' } as any)
     await w.clock.advance(0)
-    expect(await shown()).toEqual(isDoneFirst ? ['▾ second@example.com', 'Claude Max', '◷ limits after the first reply'] : first)
+    expect(await shown()).toEqual(isDoneFirst ? ['▾ second@example.com', 'Max', 'limits after the first reply'] : first)
     signsIn()
     w.limits = limits
     await turnEnd($, TURN)
-    expect(await shown()).toEqual(['▾ second@example.com', 'Claude Max', row])
+    expect(await shown()).toEqual(['▾ second@example.com', 'Max', row])
     // Read for that one command, and not at every turn's end from then on.
     const reads = () => w.calls.filter(call => /\.claude\.json$/.test(call)).length
     const before = reads()
@@ -568,7 +568,7 @@ test('Account: another theme or Remote Control turned on in /config shows at onc
   const pane = await opened($)
   await $.command.run({ command: 'config', args: '' } as any)
   await w.clock.advance(0)
-  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ high   📡 remote on')
 })
 
 test('Account: a file that was half written as the pane opened, or at a Refresh, is read again within a minute (D4, G3.20)', async ($, on) => {
@@ -583,26 +583,26 @@ test('Account: a file that was half written as the pane opened, or at a Refresh,
   expect(await headline(pane, 'account')).toMatch(/^stale · /)
   w.files[ACCOUNT_FILE] = loginOf('second@example.com')
   await w.clock.advance(MINUTE)
-  expect([await label(pane, 'account-title'), await headline(pane, 'account')]).toEqual(['▾ second@example.com', 'Claude Max'])
+  expect([await label(pane, 'account-title'), await headline(pane, 'account')]).toEqual(['▾ second@example.com', 'Max'])
 })
 
 test('Account: the limits read "after the first reply" until a turn ends, then "no usage limits"', async ($, on) => {
   world(on, { limits: [] })
   const pane = await opened($)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('limits after the first reply')
   await turnEnd($, TURN)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ no usage limits on this account')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('no usage limits on this account')
 })
 
 test('Account: an interrupted or failed turn is not a reply', async ($, on) => {
   world(on, { limits: [] })
   const pane = await opened($)
   await turnEnd($, { ...TURN, isAborted: true, reason: 'aborted' })
-  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('limits after the first reply')
   await turnEnd($, { ...TURN, reason: 'error' })
-  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ limits after the first reply')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('limits after the first reply')
   await turnEnd($, TURN)
-  expect((await rowText(pane, 'account')).at(-1)).toBe('◷ no usage limits on this account')
+  expect((await rowText(pane, 'account')).at(-1)).toBe('no usage limits on this account')
 })
 
 test('Account: Refresh takes a model chosen since, and keeps the last step\'s effort while the model holds', async ($, on) => {
@@ -610,12 +610,12 @@ test('Account: Refresh takes a model chosen since, and keeps the last step\'s ef
   const pane = await opened($)
   await stepTurn($, { ...STEP, model: 'claude-opus-5-5', effort: 'max' })
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Opus 5.5  ▲ max effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Opus 5.5   ⚡ max   📡 remote on')
   // The session spells the same model with its window: nothing changed.
   expect(w.toasts.at(-1)).toBe('Reread: no change')
   w.model = 'claude-sonnet-5-5'
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'account'))[0]).toBe('λ Sonnet 5.5  ▲ high effort')
+  expect((await rowText(pane, 'account'))[0]).toBe('Sonnet 5.5   ⚡ high   📡 remote on')
 })
 
 test('D6: an account, a context or a note that cannot be reread keeps its reading, stale', async ($, on) => {
@@ -629,7 +629,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   w.failRead.add(`/repo/${NOTE}`)
   w.files[`/repo/${NOTE}`] = { text: NOTE_TEXT, mtimeMs: NOW + 1 }
   await pane.press({ key: 'pane-refresh' })
-  expect(await headline(pane, 'account')).toBe('stale · Claude Max')
+  expect(await headline(pane, 'account')).toBe('stale · Max')
   expect(await rowText(pane, 'account')).toEqual(account)
   expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
   expect(await rowText(pane, 'context')).toEqual(context)
@@ -640,7 +640,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   w.failRead.clear()
   w.failUsage = false
   await pane.press({ key: 'pane-refresh' })
-  expect(await headline(pane, 'account')).toBe('Claude Max')
+  expect(await headline(pane, 'account')).toBe('Max')
   expect(await headline(pane, 'context')).toBe('38% of 1M')
   expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
 })
@@ -749,7 +749,7 @@ test('a value of the host that one card cannot take leaves the other cards, thei
   expect(await cards()).toEqual(['could not be drawn', rows, buttons])
   w.limits = []
   await turnEnd($, TURN)
-  expect(await cards()).toEqual(['Claude Max', rows, buttons])
+  expect(await cards()).toEqual(['Max', rows, buttons])
 })
 
 test('UX-9: while placed, the folder each second, the repository every 5 s and at a turn end, the account once', async ($, on) => {
@@ -773,25 +773,25 @@ test('UX-9: while placed, the folder each second, the repository every 5 s and a
   expect(count(/^process (?!git branch --list )/)).toBe(0)
 })
 
-test('UX-9: the time to a reset and the elapsed marks are redrawn each minute', async ($, on) => {
+test('UX-9: the time to a reset is redrawn each minute', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
-  expect(await rowText(pane, 'account')).toContain('    ◷ 2h45m  on pace')
+  expect(await rowText(pane, 'account')).toContain('    2h45m left  on pace')
   await w.clock.advance(60_000)
-  expect(await rowText(pane, 'account')).toContain('    ◷ 2h44m  on pace')
+  expect(await rowText(pane, 'account')).toContain('    2h44m left  on pace')
 })
 
 test('Account: a session that stands idle while its five hours end no longer says that they are used up (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.08)', async ($, on) => {
   const w = world(on, { limits: limitsOf(['five_hour', 95, MINUTE], ['seven_day', 41, 96 * HOUR]) })
   const pane = await opened($)
-  expect(await headline(pane, 'account')).toBe('▲ 5h 95% · Claude Max')
+  expect(await headline(pane, 'account')).toBe('▲ 5h 95% · Max')
   await w.clock.advance(MINUTE)
-  expect(await headline(pane, 'account')).toBe('Claude Max')
-  expect((await rowText(pane, 'account'))[2]).toBe('5h  has reset since the last reply')
+  expect(await headline(pane, 'account')).toBe('Max')
+  expect((await rowText(pane, 'account'))[1]).toBe('5h  has reset since the last reply')
   // The next reply names the new window.
   w.limits = limitsOf(['five_hour', 2, 5 * HOUR], ['seven_day', 41, 96 * HOUR])
   await turnEnd($, TURN)
-  expect((await rowText(pane, 'account'))[2]).toMatch(/^5h {2}[▰┊].* 2%$/)
+  expect((await rowText(pane, 'account'))[1]).toMatch(/^5h {2}▰▱+ +2%$/)
 })
 
 test('UX-9: a change shows within a second, and the context is read at a turn end', async ($, on) => {
@@ -831,7 +831,7 @@ test('UX-9: a pane that waited and is then placed reads everything', async ($, o
   expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to CSV')
   expect(await headline(pane, 'context')).toBe('38% of 1M')
   expect(await headline(pane, 'repo')).toBe('● dirty')
-  expect(await headline(pane, 'account')).toBe('Claude Max')
+  expect(await headline(pane, 'account')).toBe('Max')
 })
 
 test('UX-9: a session switch rereads everything, the account included', async ($, on) => {
@@ -842,7 +842,7 @@ test('UX-9: a session switch rereads everything, the account included', async ($
   w.sessionId = 's2'
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to TSV')
-  expect(await headline(pane, 'account')).toBe('Claude Pro')
+  expect(await headline(pane, 'account')).toBe('Pro')
 })
 
 test('the repository is read one call at a time; git only `branch --list`', async ($, on) => {
@@ -1028,7 +1028,7 @@ test('UX-5: Usage limits takes the limit rows out of Account', async ($, on) => 
   expect(optionsSet(w).limits).toBe(false)
   expect(await label(pane, 'option-limits')).toBe('· shown in Account')
   await pane.press({ key: 'settings-back' })
-  expect(await rowText(pane, 'account')).toEqual(['λ Opus 5.5  ▲ high effort', '◉ remote on  ⌂ ~/.claude'])
+  expect(await rowText(pane, 'account')).toEqual(['Opus 5.5   ⚡ high   📡 remote on'])
 })
 
 test('UX-6: Open at start is stored, and the next session follows it', async ($, on) => {

@@ -126,6 +126,9 @@ function assertState(key, make) {
   }
 }
 
+/** The same with each icon set: the pictures have `<state> nerd` and `<state> plain` beside it. */
+const inEverySet = (key, make) => SETS.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
+
 const place = (index, open, width = 52) => switcherText({ index, open, isNarrow: width < 44 });
 const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -135,8 +138,8 @@ const LIMITS_2 = [
   { kind: 'seven_day', percent: 41, resetsAt: NOW + 421_200_000 },
   { kind: 'five_hour', percent: 22, resetsAt: NOW + 9_900_000 },
 ];
-const account = (width, over = {}) =>
-  accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
+const account = (width, over = {}, ic = undefined) =>
+  accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width, ic);
 
 const M = 1_000_000;
 const SPENT = { input: 4_200_000, cached: 4_050_000, output: 58_000 };
@@ -235,11 +238,11 @@ test('C7: no claude.ai login with a spend limit; a phone and no limits; no accou
   const noLogin = accountFrom({ numStartups: 3 }, 'D:\\work\\.claude-api\\', HOME);
   const team = accountFrom({ oauthAccount: { emailAddress: 'a.very.long.address.for.the.worst.case@example-company.com', planDisplayName: 'Claude Team' } }, '', HOME);
   const unread = accountFrom(null, '', HOME);
-  assertState('C7', width => ({
+  inEverySet('C7', (width, ic) => ({
     cards: [
-      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: false, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
-      account(width, { account: team, engine: null, remote: true, limits: [] }),
-      account(width, { account: unread, engine: null, remote: null, limits: [], hasReply: false }),
+      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: false, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }, ic),
+      account(width, { account: team, engine: null, remote: true, limits: [] }, ic),
+      account(width, { account: unread, engine: null, remote: null, limits: [], hasReply: false }, ic),
     ],
   }));
 });
@@ -292,11 +295,8 @@ const H = 3_600_000;
 const DAY = 24 * H;
 /** The Account card of the B states: the model alone, with limits as [kind, percent, time left]. */
 const limitsAt = (width, ...limits) => limitsOf(ACCOUNT, width, ...limits);
-const limitsOf = (who, width, ...limits) => {
-  const card = accountCard({ account: who, engine: { model: 'claude-opus-5-5', effort: null }, remote: null, limits: limits.map(([kind, percent, left]) => ({ kind, percent, resetsAt: NOW + left })), hasReply: true, now: NOW, showLimits: true }, width);
-  // The mockups leave out Remote Control and the folder.
-  return { ...card, rows: card.rows.filter(row => !/remote|⌂/.test(text(row))) };
-};
+const limitsOf = (who, width, ...limits) =>
+  accountCard({ account: who, engine: { model: 'claude-opus-5-5', effort: null }, remote: null, limits: limits.map(([kind, percent, left]) => ({ kind, percent, resetsAt: NOW + left })), hasReply: true, now: NOW, showLimits: true }, width);
 
 test('B1: usage limits at each step, the whole filled part in one colour', () => {
   assertState('B1', width => ({
@@ -339,8 +339,8 @@ test('B6: a limit whose reset has passed is not used up, and no forecast stands 
   // On both sides of the reset; the next highest limit takes the headline.
   const week = ['seven_day', 92, DAY];
   const at = left => [text(limitsAt(52, ['five_hour', 95, left], week).headline), text(limitsAt(52, ['five_hour', 95, left], week).rows[1])];
-  assert.deepEqual(at(0), ['▲ 7d 92% · Claude Max', '5h  has reset since the last reply']);
-  assert.equal(at(1)[0], '▲ 5h 95% · Claude Max');
+  assert.deepEqual(at(0), ['▲ 7d 92% · Max', '5h  has reset since the last reply']);
+  assert.equal(at(1)[0], '▲ 5h 95% · Max');
   assert.match(at(1)[1], /▰/);
   for (let percent = 1; percent < 100; percent += 0.2) {
     for (const row of limitsAt(52, ['five_hour', percent, H]).rows) assert.doesNotMatch(text(row), /\s$/, `${percent}%: ${text(row)}`);
@@ -363,12 +363,13 @@ test('A2: each threshold on its two sides, by the rounded figure, for a limit an
 
 test('the headline of Account warns only for limits it shows, in its own words without a plan, and when stale', () => {
   const head = (over, width = 52) => text(account(width, { limits: [{ kind: 'spend_limit', percent: 89.6, resetsAt: null }, { kind: 'seven_day', percent: 41, resetsAt: NOW + DAY }], ...over }).headline);
-  assert.equal(head({}), '▲ spend 90% · Claude Max');
-  assert.equal(head({ showLimits: false }), 'Claude Max');
-  assert.equal(head({ hasReply: false }), 'Claude Max');
+  assert.equal(head({}), '▲ spend 90% · Max');
+  assert.equal(head({ showLimits: false }), 'Max');
+  assert.equal(head({ hasReply: false }), 'Max');
   assert.equal(head({ account: { ...ACCOUNT, plan: null, billing: null } }), '▲ spend 90%');
-  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }), 'stale · ▲ spend 90%');
+  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }), 'stale · ▲ spend 90% · Max');
   assert.equal(head({}, 36), '▲ spend 90%');
+  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }, 36), 'stale');
 });
 
 // ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
@@ -381,16 +382,13 @@ test('D1A: Account at the start: the effort the settings keep, the email as the 
 
 test('D1B: no effort kept for the model, then the request\'s; an effort as a number', () => {
   const haiku = effort => ({ engine: { model: 'claude-haiku-5-5', effort }, hasReply: false });
-  assertState('D1B', width => ({ cards: [account(width, haiku(null)), account(width, haiku('medium')), account(width, { engine: { ...ENGINE, effort: 42 }, hasReply: false })] }));
+  assertState('D1B', width => ({ cards: [account(width, { ...haiku(null), remote: null }), account(width, haiku('medium')), account(width, { engine: { ...ENGINE, effort: 42 }, hasReply: false })] }));
 });
 
 test('Account: remote on, remote off, and no word of it before it was heard (D8; plan 2026-12-22-2352-removing-pressing-showing, D7, G3.13)', () => {
-  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /⌂/.test(text(row))));
-  assert.match(remoteRow(true), /^◉ remote on {2}⌂/);
-  assert.match(remoteRow(false), /^◎ remote off {2}⌂/);
-  assert.match(remoteRow(null), /^⌂/);
-  const on = account(52).rows.find(row => /remote/.test(text(row)));
-  assert.deepEqual(on.slice(0, 2).map(classOf), ['green bold', 'green']);
+  const row = remote => account(52, { remote }).rows[0];
+  assert.deepEqual([true, false, null].map(remote => text(row(remote))), ['Opus 5.5   ⚡ high   📡 remote on', 'Opus 5.5   ⚡ high   📡 remote off', 'Opus 5.5   ⚡ high']);
+  assert.deepEqual([true, false].map(remote => classOf(row(remote).at(-1))), ['green', 'd']);
 });
 
 test('Account: the title is the email, cut at its end beside a whole headline, never under 10 cells; Account without a login', () => {
@@ -402,7 +400,7 @@ test('Account: the title is the email, cut at its end beside a whole headline, n
     const card = titled(LONG_EMAIL, width);
     assert.ok(card.title.endsWith('…'));
     assert.ok(LONG_EMAIL.startsWith(card.title.slice(0, -1)));
-    assert.equal(cellWidth(`▾ ◉ ${card.title} ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
+    assert.equal(cellWidth(`▾ 👤 ${card.title} ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
   }
   const red = titled(LONG_EMAIL, 36, { limits: [{ kind: 'seven_day', percent: 99, resetsAt: NOW + DAY }, { kind: 'spend_limit', percent: 99, resetsAt: null }] });
   assert.ok(cellWidth(red.title) >= 10);
@@ -1024,7 +1022,7 @@ test('every bar of the cockpit is the one small bar: ▰▱ and a percent, after
   const cards = [account(52), context(380_000, 52), plans(D3a, 52, { report: FAILED_GATE, reportPath: VERIFY_PATH })];
   const bars = cards.flatMap(rowTexts).filter(row => /[▰▱█▓░▒]/.test(row));
   assert.equal(bars.length, 5);
-  for (const bar of bars) assert.match(bar, /^((5h|7d|4\/4|4\/6) +[▰▱┊]{42}|[▰▱┃◆]{46}) +\d+%$/);
+  for (const bar of bars) assert.match(bar, /^((5h|7d) +[▰▱]{41}|(4\/4|4\/6) +[▰▱]{42}|[▰▱┃◆]{46}) +\d+%$/);
 });
 
 test('a stale headline fits beside its title, the least of it dropped', () => {
@@ -1040,6 +1038,22 @@ test('a stale headline fits beside its title, the least of it dropped', () => {
 test('Account draws at any width the pane allows, a spend limit included', () => {
   for (const width of [10, 12, 20]) {
     for (const kind of ['spend_limit', 'five_hour']) account(width, { limits: [{ kind, percent: 64, resetsAt: NOW + 1000 }] });
+  }
+});
+
+/** What a card of the pane holds at `width`: its title beside a headline that is whole, no row too wide, and each button whole. */
+function assertFits(card, width, label) {
+  assert.ok(cellWidth(`▾ ${card.icon} ${card.title} ${text(card.headline)}`) <= width, `${label}@${width}: ${card.title} ${text(card.headline)}`);
+  for (const row of card.rows) assert.ok(cellWidth(text(row)) <= width, `${label}@${width}: ${text(row)}`);
+  for (const one of card.rows.flat().filter(run => run.button)) assert.equal(one.text, `[ ${one.button} ]`, `${label}@${width}`);
+}
+
+test('at every width from 36 to 100 a card has its headline beside its title, no row too wide and no button cut (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
+  const longest = accountFrom({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Enterprise' } }, '', HOME);
+  const spent = [{ kind: 'spend_limit', percent: 100, resetsAt: null }, ...LIMITS_2];
+  for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+    for (const isStale of [false, true]) assertFits(account(width, { account: { ...longest, isStale }, limits: spent }), width, `Account${isStale ? ', stale' : ''}`);
+    assertFits(account(width, { account: accountFrom(null, 'D:/a/very/deep/folder/for/the/profile/of/an/api/key/.claude-api', HOME), limits: spent }), width, 'Account with no login');
   }
 });
 

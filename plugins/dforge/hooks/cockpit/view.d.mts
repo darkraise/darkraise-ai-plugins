@@ -1,14 +1,18 @@
 import type { CockpitAsk, CockpitNote, CockpitWaiting } from '../../types'
 import type { Account } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
-import type { TrackMark } from './meter.mjs'
 import type { Item } from './deferred.mjs'
+import type { IconsOfSet } from './icons.mjs'
 import type { Choice, Current, Handoff, LandsBy, Phase, Plan, Report, Stands } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
 import type { Run as RunRecord } from './run.mjs'
 
-/** Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label. */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
+/**
+ * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
+ * `kind` says what they are, for a surface that draws it otherwise than as this text (plan 2026-12-23-0010-cockpit-layout, Interfaces):
+ * the cells of one `bar`, `share` of which is filled, both on its first run.
+ */
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'bar'; share?: number }
 /** `titleColor` is the card's colour, or '' for a title of its own (Account's email), drawn in the ink. */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
@@ -27,7 +31,6 @@ export type NextStep = { text: string; isAsking: boolean; canResume: boolean }
 
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
-export const ICONS: Record<string, string>
 export const NARROW: number
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED: number
@@ -36,14 +39,15 @@ export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
 export function switcherText(place: { index: number; open: number; isNarrow?: boolean; isList?: boolean }): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
-export function builtCard(key: string, build: () => Card | null, width: number): Card | null
-export function wrapParts(parts: Run[][], width: number): Run[][]
+export function builtCard(key: string, build: () => Card | null, width: number, ic?: IconsOfSet): Card | null
+export function wrapParts(parts: Run[][], width: number, gap?: string): Run[][]
 export function accountCard(
   input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: boolean | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
+  ic?: IconsOfSet,
 ): Card
 export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'
-export function meterRow(label: string, share: number, ramp: 'heat' | 'flow', width: number, marks?: TrackMark[], full?: number): Run[]
+export function meterRow(label: string, share: number, color: string, width: number, isWarning?: boolean): Run[]
 export function tokenParts(tokens: TokenCounts | null): Run[][]
 export function dueWords(of: { plan: Pick<Plan, 'phases'> | null; isFar?: boolean; isVerifying?: boolean }): string
 export function handKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isWriting: boolean; hasButton: boolean }): 'busy' | 'press' | null
