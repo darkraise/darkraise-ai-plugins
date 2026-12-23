@@ -423,6 +423,8 @@ export type CockpitOwnLanding = {
   view: CockpitLandingView
   /** The prompt is in, and how its turn ended is not judged yet: what the session does until then is the landing's. */
   isSent: boolean
+  /** That prompt, or the ask how it ended, is the last that went in here: after any other no turn is the landing's. */
+  hasPrompt: boolean
   /** Its last turn's end, judged from `dueAt` on: later while that turn left work running. */
   ended: { reason: string; answer: string; dueAt: number } | null
   /** Asked once how it ended (D12); another session's claim was there first as its turn began. */
