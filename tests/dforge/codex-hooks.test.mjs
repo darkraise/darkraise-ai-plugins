@@ -612,6 +612,9 @@ test('with phases left that all wait for an item the run is told to stop, and st
   assert.equal(told.run.state, 'on');
   const stopped = decideStop({ ...args, run: told.run, input: input({ last_assistant_message: 'Auto run stopped: phases 3 and 4 need item 1' }) });
   assert.deepEqual([stopped.answer, stopped.run.state], [null, 'stopped']);
+  // The rules after a compaction hold it to no phase that waits, and to no report that cannot be written yet.
+  const rules = ctx(decideStart({ ...args, input: input({ source: 'compact' }) }).answer).split('\n');
+  assert.ok(rules.includes('2. Do not end your turn while a phase that can be built, or only the report, is left, and ask nothing: "phase done, shall I go on?" is no stop.'), rules.join('\n'));
 });
 
 // End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.

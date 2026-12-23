@@ -266,7 +266,7 @@ export function decideStart({ input, run, owner, plan, note, reportExists, repor
     note === null
       ? `1. Read the plan ${run.plan} again, and go on from its ${TO_BUILD} (there is no note yet).`
       : `1. Read the note ${run.note} and the plan ${run.plan} again, and go on from the note's \`## Next\`.`,
-    '2. Do not end your turn while a phase or the report is left, and ask nothing: "phase done, shall I go on?" is no stop.',
+    '2. Do not end your turn while a phase that can be built, or only the report, is left, and ask nothing: "phase done, shall I go on?" is no stop.',
     '3. At each phase end commit and rewrite the note; never push, merge or release.',
     '4. Stop only for what auto-run.md\'s "What to stop for" names: write the note and end with `Auto run stopped: <reason>`.',
   ].join('\n');
