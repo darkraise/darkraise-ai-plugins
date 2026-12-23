@@ -341,6 +341,8 @@ test('a heavy gate waits its turn: the plan marks it, Verify sends there, and co
   assert.match(part, /ask no session for quiet/);
   // Told after the lines, a real session put `timeout 45m` before them: that counts the wait too, and on Windows leaves the command alive.
   assert.match(part.split(' - bash:')[0], /put no `timeout` around it/);
+  // Behind a `&` the shell that started it is gone at once, and outside Windows the program ends its command within a second: a gate that never ran, read as one that failed.
+  assert.match(part.split('The head of the file')[0], /Start it as the host's own background task[^.]*; one behind a `&` or `nohup` ends with the shell that started it/);
   // Told of the wait in other words than the program's own, a session takes it for a hang and starts another.
   const program = read('hooks/heavy.mjs');
   for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['may wait 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['the command has 45 minutes from there (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
