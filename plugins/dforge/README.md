@@ -112,7 +112,7 @@ in hand or has tracked changes; and while another session lands a plan into the 
 main checkout (press the same button again to land all the same). While a press is
 being sent its row says `sending…`, and no other lands anything. It is refused once, too, when
 you wrote into the main checkout's copy of the plan while the worktree built it:
-the landing takes that copy away, so the card names your words first, and a Close
+the landing takes that copy away, so Plans names your words first, and a Close
 that you type asks you about them. Otherwise a session in the worktree first goes
 back to the main checkout, and `Close <the plan in the worktree>: merge.` (or
 `pull request, before the push.`) goes into the conversation, cleared first only
@@ -132,14 +132,14 @@ the report ends with.
 
 In the main checkout, Repo lists each landed worktree under `landed, to
 remove:` with `[ Remove ]`. The first press shows what goes with it, and removes
-nothing: its untracked and changed files; dforge's own files there that the main
+nothing: its untracked files with their sizes and its changed ones; dforge's own files there that the main
 checkout lacks or has in an older form; its ignored entries with their size, and
 last those that a build makes again (`node_modules`, `dist` and the like); its
-background sessions; and its branch. Of each sort twenty are named at most: where
+background sessions; and its branch, or under the list why that one stays. Of each sort twenty are named at most: where
 Git ignores more, up to ten `.env` files, then the rarest kinds, the others counted
 by folder.
 When Git does not answer, or a session you have open stands in the folder, the
-card says that in place of a list. The keys stand on `Keep it` then, which takes the
+Repo says that in place of a list. The keys stand on `Keep it` then, which takes the
 press back, as Escape does. The second press, `Remove`, or `Force remove` when untracked or changed
 files would go, reads it all again and removes nothing if anything changed. Then the
 cockpit runs `claude stop <id>` for each background session there, moves the folder aside and
@@ -151,7 +151,7 @@ Force remove. The branch goes as well, by `git branch -D dforge/<name>`, when Gi
 says that your default branch, here or on the remote as last fetched, has its
 commits. Else it stays, and so it does after a squash: the list says it
 beforehand, and that command is yours to run. Where Git gives up halfway, as over a
-file that a program still runs, the card names the folder for you to delete by hand.
+file that a program still runs, Repo names the folder for you to delete by hand.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is
@@ -267,58 +267,101 @@ names. With both installed, Codex may pick either copy.
 
 ## Cockpit
 
-On Claude Code, dforge has a pane over the work in hand. It only reads, except
-for a [Resume](#resume) or a [Hand off](#hand-off) you press, an [auto run](#auto-run) you start and [three things it does by
-itself](#long-waits) while the session waits: it keeps the prompt cache, it has
-the session hand off when you leave a question open, and it holds a shell in the
-foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds
-and leaves [no forgotten command](#what-is-left-running) behind.
-`/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
-settings, which are [one file](#what-it-keeps-and-where) for all your sessions.
-By default it opens at every session start, also when you closed it the last
-time; `Never` in the settings keeps it closed. Below 144 columns (110 once you have
-opened it by its command and not closed it since) it waits until the terminal is wide
-enough or you open it, and a line at the start says so.
+On Claude Code, dforge shows the work in hand beside the chat or above the input. It
+only reads, except for what you press, an [auto run](#auto-run) you start, and what it
+does [by itself](#the-settings): the page Automatic in the settings lists all of that
+and turns much of it off.
 
-`/cockpit` is the same command in short, and the one to type while a turn runs:
-Claude Code runs it there and then, while `/dforge:cockpit …`, like its own `/clear`,
-waits until the turn has ended. Where `/cockpit` is a command of yours or of another
-plugin's already it stays that one, and you have the long form and the pane's keys.
+### Where it stands
+
+It stands in one place at a time:
+
+- **Beside the chat,** as a pane, in Claude Code's fullscreen mode from 144 columns
+  on. From 110 columns on it stands there too once you have opened it by its command
+  and not closed it since.
+- **Above the input,** as a small card, wherever that pane has no room: in a narrower
+  terminal, and out of fullscreen. Made wider or narrower, one gives way to the other.
+- **Over the whole window,** by `/dforge:cockpit full` or the card's `Open`, with every
+  section unfolded. Escape leads back.
+
+| Command | What it does |
+|---|---|
+| `/dforge:cockpit` | Opens it in its place, or closes it. |
+| `/dforge:cockpit full` | Shows all of it over the whole window. |
+| `/dforge:cockpit settings` | Opens [the settings](#the-settings), one file for all your sessions. |
+| `/dforge:cockpit run`, `stop` | Starts, takes up or ends an [auto run](#auto-run). |
+| `/dforge:cockpit resume`, `handoff` | Goes on [from a note](#resume), or [writes one](#hand-off) first. |
+| `/dforge:cockpit deferred` | Lists [what runs left to you](#what-a-run-leaves-to-you). |
+
+By default it opens at every session start, also when you closed it the last time;
+`Never` in the settings keeps it closed. At a start the keys stay with the prompt.
+`/cockpit` is the same command in short, and the one to type while a turn runs: Claude
+Code runs it there and then, while `/dforge:cockpit …`, like its own `/clear`, waits
+until the turn has ended. Where `/cockpit` is a command of yours or of another
+plugin's already it stays that one, and you have the long form.
+
+**The card above the input** has two lines in a frame. The first has the plan, how far
+it is and how it stands, with the one button that fits that: `Stop`, `Go on`,
+`Resume`, `Hand off`, `Auto run`, `Handoffs` or `Deferred`, or `Open` where the way on
+takes more than one press. The second has the context, the usage limits, the model and
+the branch. Its lower edge says why the plan stands still, or what the session waits
+for. Under 53 columns, or in a low terminal, the frame goes with that reason, and one
+line under the input says it. That line stands too while the cockpit is closed, or the
+card is folded by Claude Code's own `[-]`.
+
+**The keys** go to the cockpit when you open it by its command, press `ctrl+x tab`, or
+click it; Escape gives them back to the prompt. The mouse works in fullscreen only.
+
+| Key | What it does |
+|---|---|
+| `s`, `r` | Settings, Refresh |
+| `[`, `]` | The plan before, the plan after; over the whole window `p` and `n` |
+| `b`, Escape | One step back |
+| `a`, `x`, `d` | Auto run or Go on, Stop, Dismiss |
+| `e`, `l` | Resume, the list of handoffs |
+| `h`, `f` | Hand off, the list of deferred items |
+| `o` | Open, on the card above the input |
+| Tab, Enter | The next button, and its press; on a section's title Enter folds it |
+
+They work with their section folded too. On the card above the input only the key of
+its own button does.
+
+### The sections
 
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
-in `docs/dforge/plans`, and draws six cards in this order:
+in `docs/dforge/plans`, and has six sections, in this order. Shells and Agents are
+there only when they have something to show:
 
-| Card | What it shows |
+| Section | What it shows |
 |---|---|
-| Account | Titled with the account's email (`Account` without a claude.ai login): the plan, the model and effort, Remote Control on or off, the config folder, and the usage limits with their reset times; one whose reset has passed has no bar before the next reply. The effort shows from the start when the settings keep one for the model; one given by `--effort` or typed in the session, from the first request. |
-| Context | The context window as a bar, after a compaction from the next reply on, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Account | Titled with the account's email (`Account` and the profile's folder without a claude.ai login): the plan, the model and effort, Remote Control on or off, and the usage limits. Under the 5-hour one stand the time left and whether it lasts at your pace, under the 7-day one only when it will not or is nearly used up; one whose reset has passed has no bar before the next reply. |
+| Context | How much is in use of the [handoff budget](#the-settings). The bar is the whole window, with its size at the end and the budget as `┃`; under it, past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); and how much of what was sent the prompt cache had. |
 | Shells | Drawn while something runs beside the session or only watches: the commands in the background, and one in the foreground after ten seconds, each with its age, three of them by name; a workflow or a monitor that runs a command stands there too, and then the last row counts each kind. One that ends while a turn is on leaves with that turn's next step, when Claude Code tells the session of it. A command goes by the description given with it, else by its program and first words, as in `gh run watch`; that is drawn and never stored. What only watches, such as the comments on an artifact or a command you were told [runs on](#what-is-left-running), has a dim row: it is no work, and neither the wake-ups below nor an auto run wait for it. |
-| Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
-| Plans | The plan in hand: its name, and in one row how it stands, with the buttons for that: its auto run, what waits for you, what its report leaves open; under a rule its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one; under another its handoff note with its [Resume](#resume) and how many other handoffs are here; and once it is verified, the asked items of its report as a bar, and the gates, one left to CI as neither passed nor failed. |
-| Repo | Titled with the repository's name: the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the checkout's folder with `[ Copy ]`, which puts its whole path on the clipboard, the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while the card is hidden. |
+| Agents | There once the conversation has called one: those that run now by what they do, each with its age, three of them by name; and one bar of all calls, split by the kind of agent. |
+| Plans | The plan in hand: its name; how it stands, with the buttons for that and the reason; its phases, from the `(done)` the build adds to a finished phase's heading; its handoff note with its [Resume](#resume), or the next step; and once it is verified, how many of the asked items are done and how many gates pass, one left to CI counted by itself. Under that stand the other plans that wait to land, what is deferred, and the designs that have no plan yet. |
+| Repo | Titled with the repository's name: the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the checkout's folder with `[ Copy ]`, which puts its whole path on the clipboard, the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while Repo is hidden. |
 
 What the session waits for stands in Shells and in Agents, and it shows with every
-card folded: Shells then names the command that has run longest, since when, and
+section folded: Shells then names the command that has run longest, since when, and
 how many more there are, as Agents does while only agents run. So Shells cannot be
 hidden, and Agents, hidden, stands folded while one runs.
 
 The header names the version of dforge that is loaded, where the pane is wide
 enough: after an update, the new one shows once the plugins are reloaded. It stays
-in sight when the cards have no room; what lies below is counted in the last row.
+in sight when the sections have no room; what lies below is counted in the last row.
 
-Each kind of row has its own icon and colour, dark or light by the session's
-theme. A usage bar takes one colour from how near it is to its end, the limit
-or the handoff budget: green, yellow from 50%, orange from 75%, red from 90%
-with ▲ before the figure. The headlines of Context and Account say it too, so a
-folded card warns. A progress bar goes from blue to green, and every state also
-has its own glyph or word. A card that cannot be drawn has its name, `could not be
-drawn` and the reason, and the others stay. The pane never holds the session: it
-reads after a turn has ended and beside the model's requests.
+A bar of a usage limit or of the context takes one colour from how near it is to its
+end, the limit or the handoff budget: green, yellow from 50%, orange from 75%, red
+from 90% with ▲ before the figure. The headlines of Context and Account say it too, so
+a folded section warns. The colours follow the session's theme, dark or light, and
+every state has its own sign or word besides. A section that cannot be drawn has its
+name, `could not be drawn` and the reason, and the others stay. The cockpit never holds
+the session: it reads after a turn has ended and beside the model's requests.
 
 When a session writes a `plan.md`, a `design.md`, a `verify.md` or a `deferred.md`,
 with a tool or from the shell, it is told once which lines the cockpit does not read,
 each with its right form, and what in the file would keep the branch from landing;
-nothing is refused. The card shows those of a plan with `×`.
+nothing is refused. Plans shows those of a plan with `×`.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
@@ -327,23 +370,28 @@ stays open until it has. The cockpit no longer shows a closed one; only while it
 auto run goes on does it stay. A stopped run whose plan
 is closed or has a report that can be read goes by itself, a finished one once
 its plan is closed, and a `dforge:` line says so; a run that goes on ends with
-its turn when you close its plan. With no open plan the card says `No plan.` For a plan built on another
-branch or in a worktree the card says where, or that the worktree is gone, and none
-of its phases: they show in the cockpit of the checkout that has that branch. It
-starts nothing on such a plan, nor a second build beside one in this checkout. A
-switch of branch shows within seconds; a closed plan you open again by hand, after
-the next turn or at Refresh. A card's title folds it; `s` opens the settings, `b` or
-Escape goes back one step, `r` reads again.
+its turn when you close its plan. With no open plan the headline of Plans is `none`,
+and under it stands what you can go on with. For a plan built on another branch or in a
+worktree Plans says where, or that the worktree is gone, and none of its phases: they
+show in the cockpit of the checkout that has that branch. It starts nothing on such a
+plan, nor a second build beside one in this checkout. A switch of branch shows within
+seconds; a closed plan you open again by hand, after the next turn or at Refresh.
 
-The settings choose the cards shown, the usage limits, the handoff budget and when
-the pane opens at start (Always, With a plan, Never); Reset options asks first, puts
-all of them back and says so. Two pages stand behind them. Icons picks the signs of
-the cards: picture icons, which every terminal draws, those of a Nerd Font, for a
-terminal that has one, or plain shapes. Automatic lists what dforge does without a
-press of yours, group by group, with when it does it and when it last did it in this
-project. Each row has a switch, on by default but for the fetch; those under Safety
-say `always` and have none, for they guard your work or tell you something. A switch
-holds in every session of yours from the next time it would matter. Turned off:
+### The settings
+
+The settings choose the sections shown, the usage limits, the handoff budget and when
+the cockpit opens at start (Always, With a plan, Never); Reset options asks first, puts
+all of them back and says so. What you hide is not on the card above the input either,
+but for the plan. Two pages stand behind them.
+
+**Icons** picks the signs of the sections: picture icons, those of a Nerd Font, which
+you install yourself and choose as the font of your terminal, or plain shapes.
+
+**Automatic** lists what dforge does without a press of yours, group by group, with
+when it does it and when it last did it in this project. Each row has a switch, on by
+default but for the fetch; those under Safety say `always` and have none, for they
+guard your work or tell you something. A switch holds in every session of yours from
+the next time it would matter. Turned off:
 
 | Switch | What happens then |
 |---|---|
@@ -369,7 +417,7 @@ default, are counted but not shown: `git mv` them to `docs/dforge/plans`.
 The handoff budget is the share of the context window past which a session
 hands off at its next phase end: half by default, 20% to 90% in steps of 5%
 (`-` and `+` in the settings), held one step under the compaction point. The
-cockpit tells the model, with the pane open or closed: a note when the budget
+cockpit tells the model, also while it is closed: a note when the budget
 is not half, and one reminder when the context passes it. A session that builds
 or verifies a plan is told to finish what is in hand, commit and hand off; one on
 no plan, to say that a handoff is due. Ten percent of the window later a build is
@@ -379,7 +427,7 @@ session is told which files to read again, and one of an auto run the run's rule
 too. What it told lasts with the
 conversation, so a resume does not repeat it.
 
-The pane lists and reads files and asks the session for its usage and the
+The cockpit lists and reads files and asks the session for its usage and the
 repository's status. With no press and no run the only processes it runs are `git
 branch --list`, for the upstream while Repo is open, when the branch, a commit, a
 push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
@@ -388,7 +436,8 @@ push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees, the latter also when a `Continue …` of yours
 goes on from a handoff that another session took, or
-names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
+names a plan with a phase in hand, and while a phase is marked from before this
+session; and `git fetch` when you turn fetching on. The
 only files it writes are [its own](#what-it-keeps-and-where). Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
@@ -396,11 +445,11 @@ skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
 | File | What stands in it |
 |---|---|
-| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too. Reset leaves one word in it, that it was reset, so that no profile brings an older setting back. |
+| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile: `hidden`, `collapsed`, `limits`, `openAtStart`, `budget`, `icons` (`picture`, `nerd` or `plain`), and `true` or `false` for each switch of the page Automatic: `handOff`, `handOffInside`, `offerHandoff`, `keepWarm`, `away`, `carryOn`, `defer`, `land`, `holdShell`, `fetch`. A value that is none of its own counts as the default. A change holds in the sessions that are open too. Reset leaves one word in it, that it was reset, so that no profile brings an older setting back. |
 | `~/.darkraise/dforge/landings` | One file a plan: how its branch lands, the [steps you approved](#what-a-run-leaves-to-you) with how often each was used, and how the landing went. |
 | `~/.darkraise/dforge/claims` | Who went on from a note, for thirty days, and who lands a plan at the moment. |
 | `.dforge/runs/<checkout>.json` | The [auto run](#auto-run) of one checkout and the runs set aside there. `<checkout>.last.json` beside it is the same as of its last change. |
-| `.dforge/cockpit.json` | The plan you picked in each checkout, how much context each built phase took, by which the next plan is sized, when the remote was last fetched, and when dforge last did each thing of the page Automatic. |
+| `.dforge/cockpit.json` | The plan you picked in each checkout, how much context each built phase took, by which the next plan is sized, when the remote was last fetched, and under `acted` when dforge last did each thing of the page Automatic. |
 
 `.dforge/` stands in the project's main checkout. It is made where the project has
 a `docs/dforge/`, or once a run starts, and a `.gitignore` in it hides it from Git.
@@ -438,8 +487,9 @@ newer version.
 
 ### In the desktop app
 
-The app's Code tab has the same cards in the same words, drawn with the app's own
-text, bars and buttons. The lists, the settings, `Refresh`, the landing
+The app's Code tab has the same sections in the same words, drawn with the app's own
+text, bars and buttons; the Nerd Font icons are pictures there. It has no card above the
+input. The lists, the settings, `Refresh`, the landing
 (`Merge`, `Pull request`, `It is merged`), `Plan`, `Plan them`, `Dismiss`, `Leave`
 and `Remove` are there; `Copy path` is the terminal's `Copy`.
 
@@ -453,8 +503,8 @@ sends its prompt into it as it is. By hand you go on like this:
   on the clipboard: open a new session in that folder and paste it. `Put in input`
   puts it into this session's input, and you send it. Where the cockpit sees text
   in your input it adds nothing and says so; a draft that the app does not tell it
-  of stays, and the line stands behind it. When the app takes neither, the card
-  shows the line to select.
+  of stays, and the line stands behind it. When the app takes neither, the line
+  stands there to select.
 - **A run.** Its row says how it stands and why, in the app as in the terminal.
   `/dforge:cockpit stop` ends it from here. To start one or to go on with it, open
   the folder in Claude Code's terminal and type `/dforge:cockpit run`.
@@ -471,8 +521,8 @@ press does both: it clears the conversation and sends the note's
 `Continue from …` line. `/resume` brings the old conversation back, and the note
 stays on disk.
 
-- **`Resume`** beside a note in the Plans card, or `e`, also with the card
-  folded, sends the next step shown beside it, whole. While that plan's auto run
+- **`Resume`** beside a note in Plans or on the card above the input, or `e`,
+  sends the next step shown beside it, whole. While that plan's auto run
   is on, the note says `in use by the run` instead.
 - **The list.** A new conversation with several notes and no run shows them all,
   the newest first, each with its own `Resume`; `l` opens and closes the list, and
@@ -480,11 +530,11 @@ stays on disk.
   questions for you, and those of work with no plan yet.
 - **After a finish** there is no note. When the last answer's first next step is
   `Plan … with dforge:planning.`, or `Build …` or `Continue …` with a plan's path,
-  the card shows it as `next step` with a `Resume` of its own. A line such as
+  Plans shows it as `next step` with a `Resume` of its own. A line such as
   `Close …` or `git …` is shown only to copy.
-- **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
+- **`/dforge:cockpit resume`** does the same with the cockpit closed: it takes what
   this conversation ended with, else the only note there is, and opens the list
-  when there are several. A session that starts with the pane closed says in one
+  when there are several. A session that starts with the cockpit closed says in one
   `dforge:` line that an auto run stopped here and how it goes on, else how many
   handoffs wait here, or which phase is marked as being built. Of a plan that Codex
   builds it gives the plan's Run line instead.
@@ -509,9 +559,8 @@ you before it changes a file.
 
 ### Hand off
 
-Past the handoff budget the Context card has a `Hand off` button, in the terminal
-and while no auto run is on. One press, by the button, by `h` (also with the card
-folded) or by `/dforge:cockpit handoff`, which works at any size of the context:
+Past the handoff budget Context and the card above the input have a `Hand off` button,
+in the terminal and while no auto run is on. One press, by the button, by `h` or by `/dforge:cockpit handoff`, which works at any size of the context:
 
 1. the session writes its note: it commits what stands on its own when it builds a
    plan, stops what it left running or names it, and puts an open question into
@@ -525,7 +574,7 @@ folded) or by `/dforge:cockpit handoff`, which works at any size of the context:
 Nothing is cleared, and a `dforge: not handed off:` line says why, when the note
 lacks something, when the session asks you something, when its turn fails, when you
 press Escape or type a prompt meanwhile, or for any of Resume's reasons. What the
-note lacks stays in the card, and the next press tells the session. While the note
+note lacks stays in Context, and the next press tells the session. While the note
 is written, Resume and Auto run start nothing.
 
 An auto run hands off by itself, and its notes are checked the same way: its
@@ -535,7 +584,8 @@ session is told once what a note lacks, and a second such note stops the run.
 
 An hour without a request costs a session its prompt cache, and the next turn
 writes the whole context again. The cockpit does three things about it in an
-interactive session, with the pane open or closed. None has a switch.
+interactive session, also while it is closed. Each has a switch on the page
+[Automatic](#the-settings).
 
 - **A wake-up.** When the session has been idle for 50 minutes with a shell, an
   agent or other work still running, the cockpit sends it a short prompt of its
@@ -603,7 +653,7 @@ Each session works by the same rules as an attended one, hands off with a note
 at the plan's session break or at the handoff budget, and the cockpit clears
 the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
-plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
+plan, with `Auto run` in the cockpit, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
 uncommitted changes. As a run starts, one line in its transcript says how its branch
 lands, or what already keeps it from landing by itself, such as a gate on CI beside a
@@ -613,7 +663,7 @@ you change there goes into its commits, or stops it. `/dforge:cockpit run <plan>
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
 why it cannot (`Auto run not started: Not approved.`). A whole path into another
 checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
-card says so when that was before this session, and `Continue <plan>` takes the
+cockpit says so when that was before this session, and `Continue <plan>` takes the
 phase up.
 
 The cockpit reads dforge:planning's question before you see it. One that
@@ -621,15 +671,15 @@ offers what it cannot carry out here (a plan not approved, a phase half built,
 a report, another plan built in this checkout, a run on in another session) or
 that is not in the words it reads goes back to the model with the question to
 ask instead, and the model asks that one at once; Claude Code shows the refused
-one as an error line. Auto run picked in plan mode or `dontAsk` waits: the line
-under the prompt says so, the run starts once the mode allows one, and a prompt
+one as an error line. Auto run picked in plan mode or `dontAsk` waits: the cockpit
+says so, the run starts once the mode allows one, and a prompt
 you type, a Stop, `/clear` or `/resume` drops it. When this checkout holds the run of another plan, stopped or
 on in this session, and that plan is not over, the cockpit asks once the turn is over, with that run's
 reason for stopping: `Set it aside` starts the new run and keeps the old one,
 its sessions and its files, until you pick Auto run for its plan, which goes on
 with it; `Go on with it first` goes on with the old run and starts the new one
 by itself once that finishes; `Not now` starts nothing. A run set aside shows
-in the Plans card with Dismiss. Auto run picked for the plan of a stopped run
+in Plans with Dismiss. Auto run picked for the plan of a stopped run
 goes on with that run. Go on starts nothing when the plan is gone, closed or has
 its report by then, or when another run has taken the place of the one you were
 asked about.
@@ -661,15 +711,16 @@ in a mode that asks, it waits for you at each prompt. `default` and
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` no prompt stops a deletion: only its rules do.
 
-The Plans card and a line under the prompt say what it is doing; a notification,
+The cockpit says what it is doing, in Plans, on the card above the input or in the line
+under it, whichever [stands](#where-it-stands); a notification,
 headed with the plan and the folder, says when it stops, finishes, has waited on you
 for a minute, or has waited for an agent of its own for over an hour. What you must
 read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
-line in the transcript, never a toast; a press the pane refuses shows as a row
-there until the next press. Typing in a run's session never stops it: when a
+line in the transcript, never a toast; a press the cockpit refuses shows as a row
+in the pane until the next press. Typing in a run's session never stops it: when a
 turn that answers you ends without a session's closing line, the run waits for
 you, as the answer says, with no notification, until a turn ends with that line, you type go on, or
-you press `a` (Go on) in the Plans card. It has no session cap: it stops only
+you press Go on (`a`). It has no session cap: it stops only
 for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
 conversation or close the terminal; when the session leaves the run's checkout;
@@ -683,7 +734,7 @@ those told to stop inside one, after two told so that wrote nothing, when one
 phase has filled three sessions, at a second note in one session that lacks
 something, and after three Verify sessions without the report. After each of the
 first four errors of any other kind it waits, 1, 5, 15 and 30 minutes, then an
-hour each time, and tries again; the line and the card say when, and nearly
+hour each time, and tries again; the cockpit says when, and nearly
 seven hours of nothing but errors stop it. It waits out a 5-hour or 7-day usage
 limit by itself, once, and goes on from the note in a fresh session at its reset,
 unless you typed in the session meanwhile, or went on with the plan in another Claude
@@ -691,8 +742,7 @@ Code session by a line that names it (`Continue …`, `Build …`), or the plan'
 changed since: another session may have gone on with it then, so the run stays stopped
 and tells you; a full context goes on once in a fresh session by itself, and a second in
 a row stops. At every stop the row under the stop
-says how to go on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
-prompt ends with it. The Plans card adds the latest things that the run did by itself
+says how to go on: `/dforge:cockpit run`, or `a` in the cockpit. Plans adds the latest things that the run did by itself
 before: tried again, was asked for its closing line, was sent back for its note, went
 on; or why it did not go on by itself. `x` (Stop) or `/cockpit stop` starts no further
 session and lets the turn in hand end; `/dforge:cockpit stop`, typed in that turn, is
@@ -702,7 +752,7 @@ nothing has moved for some minutes, it stops the run and tells you; a start, a S
 a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a
 stopped run up again, in the same conversation when it is still open or in a fresh
 one, and `d` (Dismiss) forgets it, once a last turn that still runs in another session
-has ended. Folding the card keeps the three keys. A session that ends
+has ended. A session that ends
 its turn on a command still running in the background is waited for, 50 minutes
 at most: then it is asked, once, and may say that it waits on. After its closing
 line or the report a command that is not its own, a server you started there,
@@ -751,8 +801,8 @@ checkout was renamed, nobody knows which steps have run: each counts as used the
 and a `dforge:` line says so. A higher count on its line, from `once` to `twice`,
 allows a step again.
 
-The Plans card counts what is deferred here, `▪ 3 deferred items in 2 plans  [
-Deferred ]`. The button, `f` or `/dforge:cockpit deferred` opens the list in the
+Plans counts what is deferred here, `3 deferred items in 2 plans  [ Show ]`. The
+button, `f` or `/dforge:cockpit deferred` opens the list in the
 plan's place: the open items of every plan in this checkout, in the worktrees and on
 the `dforge/` branches that have not landed, and those of a `docs/dforge/deferred.md`
 kept by hand. Tab goes from item to item, Enter or a click picks one, and `Plan them`
@@ -798,7 +848,7 @@ nobody there, when nothing speaks against it:
 - Its commits hold no change of yours that was uncommitted as the run began, and
   nothing that the run made is left uncommitted.
 - For a pull request, the default branch it was made from had no commits that the
-  remote lacks, since the push would take them along. The card names them, the
+  remote lacks, since the push would take them along. Plans names them, the
   question before the run does too, and `Pull request`, pressed, sends them as well.
 
 The checkout has to be free: the cockpit waits up to 45 minutes for
@@ -810,19 +860,19 @@ open; `/steward`, typed in a session on its branch, watches them. When you close
 without a merge, take the plan's `**Pull request:**` line out and give a worktree's
 copy its `**Worktree:**` line back: `Merge` and `Pull request` are there again.
 
-Anything else keeps the branch, and the Plans card says why: an ask that is not
+Anything else keeps the branch, and Plans says why: an ask that is not
 done, a gate that failed, a conflict, words of yours in the main checkout's copy of
 a worktree's plan. `Land it  [ Merge ]  [ Pull request ]` stays
 there for you, but after a failed gate. Each plan's landing has a row of its own
 also once another plan is on show; `Dismiss` takes it away. Where a session can mend
 what is missing, the prompt that goes on stands in place of the reason, `Continue
 <plan>: <why>`. A Close that you press or type, for this plan or another, begins with a look at
-the branch too: what the card has not told you, such as code committed after the report,
+the branch too: what Plans has not told you, such as code committed after the report,
 the session asks you about before it lands anything. A plan with no landing line keeps
 its branch.
 
-You can end a landing while it goes on: with `[ Stop ]` beside it in Plans (`x`), also when
-another session in the same checkout has it in hand, with `/cockpit stop`, with Escape or
+You can end a landing while it goes on: with `[ Stop ]` beside it in Plans or on the
+card above the input (`x`), also when another session in the same checkout has it in hand, with `/cockpit stop`, with Escape or
 with a no at its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, but typed in
 its own terminal while its turn runs they are heard only once that turn is over, and by
 then it may have landed. From another session in the main checkout both forms of the
@@ -834,7 +884,7 @@ while its turn runs it only keeps the cockpit from sending more: that turn may s
 or push, so stop it or press Escape first. From its prompt until it has ended a landing
 has the conversation: an auto run, a hand-off, `Resume` or `Plan them` asked for there is
 refused and names it. One that only waits gives way to a start.
-A landing that stands at a permission prompt says so in the card, and after a minute in
+A landing that stands at a permission prompt says so in Plans, and after a minute in
 a notification. A plan kept to follow the run starts when the landing has ended; when
 you ended it, `/dforge:cockpit run <plan>` starts that plan.
 

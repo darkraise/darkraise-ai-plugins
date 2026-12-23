@@ -137,14 +137,15 @@ two-line band above the prompt.
 
 See [dagents' README](plugins/dagents/README.md) for its settings.
 
-dforge has a cockpit of its own, smaller: a pane with cards for
-the account, the context against a handoff budget it also tells the model, the
-commands and the agents that run beside the session, the plan in hand with its
-phases and handoff note, the verification report and the repository. It only
-reads, except for an auto run you start, which builds an approved plan from one
-fresh session to the next.
+dforge has a cockpit of its own, smaller: a pane beside the chat, or a card above
+the input where that has no room. It shows the account, the context against a
+handoff budget it also tells the model, the commands and the agents that run beside
+the session, the plan in hand with its phases and handoff note, the verification
+report and the repository. It only reads, except for what you press, an auto run
+you start, which builds an approved plan from one fresh session to the next, and
+what its settings list under Automatic.
 `/dforge:cockpit` opens it; [dforge's README](plugins/dforge/README.md#cockpit)
-has the cards, the settings and the auto run.
+has the sections, the keys, the settings and the auto run.
 
 ## Upgrading
 
