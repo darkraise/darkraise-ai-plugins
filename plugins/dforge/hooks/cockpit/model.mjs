@@ -57,7 +57,7 @@ function unfenced(rows) {
 export const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `. Asked may say more in brackets: a session noted there what the owner changed.
-const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Where', 'Plan', 'Status', 'Reviewed', 'Confirmed and not fixed', 'Not confirmed by the review'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
 const FIELD_PATTERNS = [...FIELDS.values()];
 // Every label begins its line with - or *: any other line is read no further.
 const mayBeField = line => line[0] === '-' || line[0] === '*';
@@ -1015,21 +1015,77 @@ function headOf(rows) {
   return { at, commit: /\*\*Head:\*\*\s*`?([0-9a-f]{7,40})(?![\w])/.exec(top[at] ?? '')?.[1] ?? null };
 }
 
-/** A report's reading with its asked rows by line, for the cockpit's check (check.mjs). */
+// ---- What a report says of its review (plan 2026-12-22-2350-what-lands, D2) ----
+
+/** The lines under a report's `## Review` that have one form. */
+export const REVIEW_LINES = ['Reviewed', 'Confirmed and not fixed', 'Not confirmed by the review'];
+
+// What stands behind a label, or on the line under it, as a list does; null for a line that is missing, or that nobody has filled.
+function saidBehind(rows, name) {
+  const found = fieldAt(rows, name);
+  if (found === null) return { at: null, said: null };
+  const under = found.value === '' ? (rows.slice(found.at + 1).find(line => line.trim() !== '') ?? '') : '';
+  const said = found.value || (/^(?:#|\*\*)/.test(under) ? '' : (item(under) ?? under)).trim();
+  return { at: found.at, said: isPlaceholder(said) ? null : said };
+}
+
+// Who reads a change besides the one who built it: a judge, a reviewer, an agent or its model.
+const SEAT = /\b(?:judge|reviewer|agent|fable|opus|sonnet|haiku|gpt|codex|gemini)/i;
+const NOBODY = /^\W*(?:nobody|no|none|not|myself|me|itself|self(?:-\w+)?|(?:the|this) (?:builder|session|author)(?!'))\b/i;
+/** Whether a text names somebody else than the builder as who read it. */
+export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text);
+
+/** How much of the line is looked at: it names a commit and who read it. */
+const REVIEWED_READ = 500;
+const reviewedWords = said => said.slice(0, REVIEWED_READ).replace(/[`*_]/g, '');
+// Each `by` of the line: where it stands, and whom it names.
+const readersIn = text => [...text.matchAll(/\bby\b/gi)].map(({ index }) => ({ at: index, who: text.slice(index + 2).split(/[,;(]|\bby\b/i, 1)[0] }));
+
+/** Whether a Reviewed line says that nobody but the builder has read the change. */
+export function isReadByNobody(said) {
+  const text = reviewedWords(said);
+  return NOBODY.test(text) || readersIn(text).some(({ who }) => NOBODY.test(who));
+}
+
+// The last commit that somebody else has read, before the `by` that names them: a range counts by its end, a fix that the judge read by its own commit.
+function commitRead(said) {
+  const text = reviewedWords(said);
+  if (NOBODY.test(text)) return null;
+  let read = null;
+  for (const { at, who } of readersIn(text)) {
+    const commit = [...text.slice(0, at).matchAll(/(?<![\w-])[0-9a-f]{7,40}(?![\w-])/g)].at(-1);
+    if (commit !== undefined && namesSeat(who) && !/\b(?:not|never|nobody|unread)\b/i.test(text.slice(commit.index, at))) read = commit[0];
+  }
+  return read;
+}
+
+const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: (?:left|open|found|known|remains?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
+const isNoneLeft = said => NONE_LEFT.test(said.replace(/[`*_]/g, '')) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(said);
+
+// `read`: the last commit that somebody other than the builder has read, null for none. `open`: the confirmed findings that are left, '' for none, null when the report does not say.
+function reviewOf(lines) {
+  const [reviewed, open] = REVIEW_LINES.map(name => lines.get(name).said);
+  return { read: reviewed === null ? null : commitRead(reviewed), open: open === null ? null : isNoneLeft(open) ? '' : open };
+}
+
+const NOT_READ = { items: [], gatesAt: 0, headAt: 0, reviewAt: 0, reviewLines: new Map() };
+
+/** A report's reading with its asked rows and the lines of its review by line, for the cockpit's check (check.mjs). */
 export function readReport(text) {
   const rows = linesOf(text);
   const at = headingAt(rows, 'Asked items');
-  if (at < 0) return { report: { error: 'No "## Asked items" table' }, at: 0, items: [], gatesAt: 0, headAt: 0 };
+  if (at < 0) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at: 0 };
   // Only the first table holds the asks: a report may say more in a second one.
   const seen = new Set();
   const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
-  if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0, headAt: 0 };
+  if (items.every(one => one.row.n === null)) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at, items };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
   const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
   for (const { result } of gateRows) gates[result] += 1;
   const head = headOf(rows);
-  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit };
-  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at };
+  const reviewLines = new Map(REVIEW_LINES.map(name => [name, saidBehind(rows, name)]));
+  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit, review: reviewOf(reviewLines) };
+  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at, reviewAt: Math.max(0, headingAt(rows, 'Review')), reviewLines };
 }
 
 /** A report's reading: its asked rows by result, the labels of those that do not read, its gates by what came of them. */

@@ -25,6 +25,7 @@ export function approvalsLeft(record: Landing | null, text: string): (Approval &
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
 export function cutTo(text: string, most: number): string
+export function reviewWhy(report: GoodReport): string | null
 export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null

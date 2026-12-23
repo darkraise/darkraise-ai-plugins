@@ -3,7 +3,7 @@
 // problem with its line and the right form. Pure: the mod hands it the text.
 import { takesOf } from './deferred.mjs';
 import { approvalsOf, cutTo, ranElsewhere } from './landing.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isToLand, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
 
@@ -119,7 +119,7 @@ const ROW_WORDS = {
 };
 
 /** How much of a cell is quoted: its right form has to stand behind it. */
-const SAID = 60;
+const SAID = 50;
 
 // The gates whose cell is in none of the forms there are, and a run of CI for another commit. A plan that lands nothing is not held to what a pass may say behind it.
 function gateProblems(plan, report, isLanding) {
@@ -127,7 +127,7 @@ function gateProblems(plan, report, isLanding) {
     if (said === '') return `No result for the gate "${name}": write "pass", "fail", "not run: <why>" or "on CI"`;
     const cell = `"${cutTo(said, SAID)}" for the gate "${name}"`;
     if (result === 'fail') return `${cell}: begin it with "pass", "fail", "not run: <why>" or "on CI"; what more there is to say goes beside its command`;
-    return `${cell}: write "pass" or "pass, known failures only", with counts in brackets at most, "pass (run <id> on <sha7>)" for CI, or "pass on retry: <test>"; the rest goes beside its command`;
+    return `${cell}: write "pass" or "pass, known failures only", with counts in brackets at most, "pass (run <id> on <sha7>)" for CI or "pass on retry: <test>"; the rest goes beside its command`;
   };
   return [
     ...report.gateRows.filter(row => row.isUnread === true && (isLanding || row.result === 'fail')).map(words),
@@ -135,15 +135,34 @@ function gateProblems(plan, report, isLanding) {
   ];
 }
 
+const REVIEWED = '"**Reviewed:** 1a2b3c4 by dforge:judge-opus"';
+const REVIEW_FORMS = { Reviewed: REVIEWED, 'Confirmed and not fixed': '"**Confirmed and not fixed:** <each Blocker, High or Medium, or none>"', 'Not confirmed by the review': '"**Not confirmed by the review:** <each ask, or none>"' };
+
+// What the landing reads of the review and does not find (plan 2026-12-22-2350-what-lands, D2, D3). A finding that the report says is left is no fault of its own.
+function reviewProblems({ review, head }, lines, heading) {
+  const lacks = REVIEW_LINES.filter(name => lines.get(name).said === null);
+  const reviewed = lines.get('Reviewed');
+  const open = lines.get('Confirmed and not fixed');
+  // Of the grades that have to be fixed it names none, or it begins as if there were none.
+  const isLoose = review.open && (/^\W*(?:no|none|nothing)\b/i.test(review.open) || (/\blows?\b/i.test(review.open) && !/\b(?:blocker|high|medium)/i.test(review.open)));
+  return [
+    ...(lacks.length === 0 ? [] : [{ at: heading, words: `the review has lines of its own, and ${lacks.length === 1 ? 'this one is' : 'these are'} missing here: write what is so, as ${lacks.map(name => REVIEW_FORMS[name]).join(', ')}${review.read === null || review.open === null ? '; without it the branch is kept' : ''}` }]),
+    ...(reviewed.said === null || review.read !== null ? [] : [{ at: reviewed.at, words: isReadByNobody(reviewed.said) ? `nobody but its builder has read this change, and so the branch is kept: unless the project's rules want it so, have a reviewer read it (dforge:verifying, §1) and name the commit here, ${REVIEWED}` : `"${cutTo(reviewed.said, SAID)}" names no commit that a reviewer has read: write ${REVIEWED}, the last commit they read before who they are; without it the branch is kept` }]),
+    ...(isLoose ? [{ at: open.at, words: '"**Confirmed and not fixed:**" is for Blocker, High and Medium: a Low goes on its own line below, and this one says "none", alone, when nothing else is left' }] : []),
+    ...(review.read === null || head === null || isSameCommit(review.read, head) ? [] : [{ at: reviewed.at, words: `the review read ${review.read} and the report is for ${head}: have the judge read what came between, once, and name that commit here, or the branch is kept, unless only the default branch was merged in` }]),
+  ];
+}
+
 function verifyProblems(text, plan) {
-  const { report, at, items, gatesAt, headAt } = readReport(text);
+  const { report, at, items, gatesAt, headAt, reviewAt, reviewLines } = readReport(text);
   const isLanding = plan !== null && isToLand(plan);
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
   return [
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
     ...gateProblems(plan, report, isLanding).map(words => ({ at: gatesAt, words })),
-    // Only a plan that lands is held to this.
+    // Only a plan that lands is held to these.
+    ...(isLanding ? reviewProblems(report, reviewLines, reviewAt) : []),
     ...(isLanding && report.head === null ? [{ at: headAt, words: '"**Head:**" names no commit, and without one the branch does not land: write "**Head:** <sha7>", the commit the gates\' results hold for' }] : []),
     ...items.filter(one => one.unread !== null).map(one => ({ at: one.at, words: ROW_WORDS[one.unread](one) })),
   ];
