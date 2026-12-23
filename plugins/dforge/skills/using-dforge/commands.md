@@ -28,19 +28,18 @@ is an item (dforge:handoff's deferred.md).
 ## A heavy one
 
 A suite, a build or a render that fills the machine, one that measures time, and a gate
-marked `heavy` take turns with those of every session here, whatever its project or
-profile. A program has the turns, so ask no session for quiet, and it holds the limit
-itself, so put no `timeout` around it, which would leave the command running:
+marked `heavy` take turns with those of every other session here. A program has the
+turns, so ask no session for quiet, and it holds the limit itself, so put no `timeout`
+around it, which would leave the command running:
 
 - bash: `node '<this folder>/../../hooks/heavy.mjs' '<command>' > <file> 2>&1`
 - PowerShell: `node '<this folder>/../../hooks/heavy.mjs' '<command>' *> <file>`
 
 Start it in the background, for it may wait 15 minutes. The head of the file says that
 it `waits for the run in <folder>, since 14:02`, which is no hang, then that it
-`starts`. From there the command has 45 minutes (`--limit <minutes>` before it sets
-another) and ends with all it started; its exit code is passed on. One that waited too
-long `runs beside` the other: a check that fails then is run once more, and that result
-counts. Without Node run the command as it is.
+`starts`: the command has 45 minutes from there (`--limit <minutes>` before it sets
+another). One that waited too long `runs beside` the other: a check that fails then is
+run once more, and that result counts. Without Node run the command as it is.
 
 ## An approved one
 
