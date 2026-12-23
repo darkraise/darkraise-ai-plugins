@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -154,6 +154,8 @@ const pickingAtom = atom({ plugin: 'dforge', key: 'picking' } as const, null as 
 const asideAtom = atom({ plugin: 'dforge', key: 'aside' } as const, {} as Record<string, CockpitRun>)
 // What this process alone knows of the run it follows: the host holds it through a fresh load of this plugin, and a new process has none (plan 2026-12-22-2351-runs-and-sessions, D2).
 const knownAtom = atom({ plugin: 'dforge', key: 'known' } as const, null as CockpitKnown | null, { shape: 'known-1' })
+// The same of the landing after that run.
+const carriedAtom = atom({ plugin: 'dforge', key: 'carried' } as const, null as CockpitCarried | null, { shape: 'carried-1' })
 
 let timer: { cancel: () => void } | null = null
 let sessionId = ''
@@ -1585,8 +1587,15 @@ async function changeFile($: any, file: string, e: { agentId?: string }, write: 
   const held = e.agentId === undefined ? await judgeHolds($, file).catch(() => null) : null
   if (held !== null) return { deny: held }
   const called = await write()
-  if (called.deny === undefined && !called.isError) await wholePath($, file).then(path => void (changedFiles.add(path), isRunOn && runFiles.files.add(path)), () => undefined)
+  if (called.deny === undefined && !called.isError) await wholePath($, file).then(path => hasChanged($, path), () => undefined)
   return called
+}
+
+function hasChanged($: any, path: string): void {
+  changedFiles.add(path)
+  if (!isRunOn || runFiles.files.has(path)) return
+  runFiles.files.add(path)
+  later($, () => keepKnown($))
 }
 
 /** The owner wrote: what was handed off before that is past. */
@@ -3416,7 +3425,7 @@ function follow($: any, at: string, owner: string, plan: string, stop: CockpitRu
 /** Has the host hold what only this process knows of the run it follows, as it stands. */
 async function keepKnown($: any): Promise<void> {
   if (held === null) return
-  const known: CockpitKnown = { root: held.root, owner: held.owner, ended, left, retryAt, hasOwnerTyped, isRunsTurn }
+  const known: CockpitKnown = { root: held.root, owner: held.owner, ended, left, retryAt, hasOwnerTyped, isRunsTurn, files: [...runFiles.files], isTakenUp }
   if (!same(await read($, knownAtom), known)) await update($, knownAtom, () => known)
 }
 
@@ -3448,10 +3457,13 @@ async function followAgain($: any, tries = 3): Promise<void> {
   // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
   follow($, at, id, run.plan, run.state === 'stopped' ? run : null)
   // A turn found at work is the run's, and so is one that a Stop came to, to its end.
-  isRunsTurn = doing.status !== 'idle' && (isLive(run) || (isKnown && known!.isRunsTurn))
+  isRunsTurn = doing.status !== 'idle' && (isLive(run) || (isKnown && known!.isRunsTurn) || ownLanding?.isSent === true)
   idleSince = now
   if (isKnown) {
-    ;({ ended, left, hasOwnerTyped } = known!)
+    ;({ left, hasOwnerTyped, isTakenUp } = known!)
+    // The last turn of a finished run has been judged.
+    ended = run.state === 'finished' ? null : known!.ended
+    for (const path of known!.files) runFiles.files.add(path)
     for (const one of left) atWork.set(one.id, one)
     if (ended !== null) $.clock.after(Math.max(0, ended.dueAt - now), () => wake($))
     if (known!.retryAt !== null && isLive(run)) retryIn($, id, Math.max(SETTLE_MS, known!.retryAt - now), now)
@@ -5642,7 +5654,10 @@ async function takeMerge($: any): Promise<void> {
   const lands = ownLanding?.isSent === true ? ownLanding : null
   const isTold = lands === null && isToldOf(file, path, claim, now)
   if (claim !== null && !ownSessions.has(claim.session) && !isTold && !isMergeStale(claim, now)) {
-    if (lands !== null) lands.isBeaten = true
+    if (lands !== null) {
+      lands.isBeaten = true
+      later($, () => keepLanding($))
+    }
     await tell($, mergeTurnWords(claim))
     return
   }
@@ -5745,40 +5760,10 @@ async function giveMerge($: any): Promise<void> {
 
 // ---- After an auto run's report the cockpit lands the branch by itself (plan 2026-12-22-0422-runs-to-the-end, D8-D10, D12, D13) ----
 
-/** The landing this session carries out for the run it finished: from the report until it has ended, however it ended. */
-type OwnLanding = {
-  /** Where the run built its plan, the plan's path and title there, and the main checkout. */
-  at: string
-  path: string
-  title: string
-  mainRoot: string
-  /** The run's session, and the plan kept to follow that run, which starts once the landing has ended (D13). */
-  owner: string
-  then: string | null
-  /** What the owner had uncommitted as that run began or went on, and all that its record calls theirs; what else lay uncommitted where it was built at the last look (plan 2026-12-22-2350-what-lands, D6). */
-  theirs: ReturnType<typeof theirFiles>
-  known: readonly string[]
-  loose: readonly string[]
-  by: 'merge' | 'pull request'
-  /** The default branch, which the plan's was made from. */
-  into: string
-  /** What Plans tells of it. */
-  view: LandingView
-  /** The prompt is in, and how its turn ended is not judged yet: what the session does until then is the landing's. */
-  isSent: boolean
-  /** Its last turn's end, judged from `dueAt` on: later while that turn left work running. */
-  ended: { reason: string; answer: string; dueAt: number } | null
-  /** Asked once how it ended (D12); another session's claim was there first as its turn began. */
-  isAsked: boolean
-  isBeaten: boolean
-  /** The owner has gone on in its session since: the conversation is theirs (plan 2026-12-22-2350-what-lands, D8). */
-  isTaken: boolean
+/** The landing this session carries out, with what this process alone can hold of it. */
+type OwnLanding = CockpitOwnLanding & {
   /** Its session stands at a prompt: where the landing stood before it, and what tells the owner after a minute. */
   prompted: { view: LandingView; timer: { cancel: () => void } } | null
-  /** How often the branch was brought up to date (D9), since when it waits, and how many looks found the session idle with nothing to judge. */
-  moves: number
-  waitsSince: number | null
-  quiet: number
   /** Since when a step of it is in hand. */
   stepSince: number | null
 }
@@ -5851,15 +5836,58 @@ async function landAfter($: any, at: string, run: CockpitRun, end: typeof runEnd
   const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs, known: [...run.ownerFiles, ...theirs.flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
   ownLanding = own
   await showLanding($, own, own.view, true)
+  carryLanding($, own)
+  return { isOn: true, kept: null }
+}
+
+/** From here on the landing is looked at each minute, its next step after `wait`. */
+function carryLanding($: any, own: OwnLanding, wait = SETTLE_MS): void {
   landBeat?.cancel()
   landBeat = $.clock.every(MINUTE_MS, () => void beatLanding($, own).catch(() => undefined))
-  wakeLanding($)
-  return { isOn: true, kept: null }
+  wakeLanding($, wait)
+}
+
+/** Has the host hold the landing in hand as it stands, one at a prompt as it stood before that; or that its owner stopped it. */
+async function keepLanding($: any): Promise<void> {
+  const session = await $.session.id()
+  const asItStands = (): CockpitCarried | null => {
+    if (ownLanding === null) return isHalted ? { session, landing: null, isHalted, files: [] } : null
+    const { prompted, stepSince: _, ...own } = ownLanding
+    return { session, landing: { ...own, view: prompted?.view ?? own.view }, isHalted, files: [...runFiles.files] }
+  }
+  if (!same(await read($, carriedAtom), asItStands())) await update($, carriedAtom, asItStands)
+}
+
+/**
+ * The landing that this session had in hand as the plugin was loaded anew goes
+ * on where it stood, its claim held as before, and one that its owner stopped
+ * stays stopped (plan 2026-12-22-2351-runs-and-sessions, D2).
+ */
+async function landAgain($: any): Promise<void> {
+  const [carried, id] = [await read($, carriedAtom), await $.session.id()]
+  if (carried === null || carried.session !== id || ownLanding !== null) return
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  const now = await $.clock.now()
+  if (state !== undefined) doing = { ...state }
+  isHalted = carried.isHalted
+  // A turn found at work is one from here on: a command of it may come before its next step.
+  isTurnLive = doing.status !== 'idle'
+  if (carried.landing === null) return
+  const own: OwnLanding = { ...carried.landing, quiet: 0, prompted: null, stepSince: null }
+  const { at, path, mainRoot, by, isSent } = own
+  ownLanding = own
+  isRunsTurn = isTurnLive && isSent
+  runFiles = { of: `${at}\n${path}`, files: new Set(carried.files) }
+  if (isSent) closing = { mainRoot, main: `${mainRoot}/${path}`, at, path, landing: by === 'merge' ? 'merge' : 'pr', isTold: true }
+  carryLanding($, own, Math.max(SETTLE_MS, (own.ended?.dueAt ?? 0) - now))
+  await takeMerge($).catch(() => undefined)
+  await heardAtPrompt($)
 }
 
 /** Tells the plan's file where the landing stands: every pane reads it there. `isFirst`: it begins now, whatever an earlier one was ended with. */
 async function showLanding($: any, own: OwnLanding, view: LandingView, isFirst = false): Promise<void> {
   own.view = view
+  later($, () => keepLanding($))
   const now = await $.clock.now()
   // One that has ended meanwhile keeps its end, in another session too.
   await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own || (!isFirst && isStopped(one)) ? undefined : withLanding(one, own.view, now))).catch(() => undefined)
@@ -6093,6 +6121,7 @@ async function sendLanding($: any, own: OwnLanding): Promise<void> {
   if (own.loose.some(path => !told.includes(path))) say($, `"${own.title}" lands without what lies uncommitted where it was built: ${firstOf(own.loose)}.`)
   // From here on what the session does is the landing's: its turn may begin before the submit comes back.
   Object.assign(own, { isSent: true, isAsked: false, isBeaten: false, ended: null, quiet: 0 })
+  await keepLanding($).catch(() => undefined)
   const unsent = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', { rules: rulesOf($), isAfterRun: true, moved: isBehind ? own.into : null }), true)
   if (unsent !== null) await endLanding($, own, notLanded(unsent))
 }
@@ -6121,6 +6150,7 @@ async function heardLanding($: any, own: OwnLanding, reason: string, answer: str
   // The prompt that the owner typed over it begins its turn right behind this one: what this one said comes first.
   const wait = own.isTaken ? 0 : isLeft ? WORK_MS : reason === 'answer' ? SETTLE_MS : MINUTE_MS
   own.ended = { reason, answer, dueAt: (await $.clock.now()) + wait }
+  later($, () => keepLanding($))
   if (own.isTaken) return judgeLanding($, own)
   wakeLanding($, wait)
 }
@@ -6163,6 +6193,7 @@ async function judgeLanding($: any, own: OwnLanding): Promise<void> {
 async function endLanding($: any, own: OwnLanding, view: LandingView | null, { isLeft = false, isSaid = false } = {}): Promise<void> {
   if (ownLanding !== own) return
   ownLanding = null
+  later($, () => keepLanding($))
   own.prompted?.timer.cancel()
   landTimer?.cancel()
   landBeat?.cancel()
@@ -6198,7 +6229,10 @@ async function goneOn($: any, text: string): Promise<void> {
   // The cockpit's own command is no word in it, and "go on" is the run's.
   if (text.trim().startsWith(`/${COMMAND}`)) return
   // In the turn that they stopped only a Close is a word to land.
-  if (!isTurnLive || closeOf(text) !== null) isHalted = false
+  if (isHalted && (!isTurnLive || closeOf(text) !== null)) {
+    isHalted = false
+    later($, () => keepLanding($))
+  }
   if (wish?.kind === 'start' && wish.follows === true) {
     const { plan } = wish
     wish = null
@@ -6209,6 +6243,7 @@ async function goneOn($: any, text: string): Promise<void> {
   const own = ownLanding
   if (own === null) return
   own.isTaken = true
+  later($, () => keepLanding($))
   if (!own.isSent) return endLanding($, own, notLanded(WENT_ON))
   // Its turn is over and not judged yet: what it said comes first.
   if (own.ended !== null) await judgeLanding($, Object.assign(own, { ended: { ...own.ended, dueAt: 0 } }))
@@ -7644,9 +7679,12 @@ export const register: Register = on => {
     modeWait?.look.cancel()
     modeWait = null
     actTimer?.cancel()
-    ownLanding = null
+    ownLanding = closing = null
     landTimer?.cancel()
     landBeat?.cancel()
+    mergeHeld?.beat.cancel()
+    mergeHeld = null
+    runFiles = { of: '', files: new Set() }
     letGo($)
     wish = null
     isTurnLive = isRunsTurn = hasOwnerTyped = false
@@ -7658,6 +7696,7 @@ export const register: Register = on => {
     later($, async () => {
       if ((await awayNow($)).askedAt !== null) await keepCache($)
     })
+    later($, () => landAgain($))
     later($, () => followAgain($))
     sessionId = ''
     wasPlaced = false
@@ -7781,7 +7820,10 @@ export const register: Register = on => {
         turnsBegun += 1
         // So is one of the landing that follows it (D7).
         isRunsTurn = (held !== null && isRunOn) || ownLanding?.isSent === true
-        if (ownLanding !== null) Object.assign(ownLanding, { ended: null, quiet: 0 })
+        if (ownLanding !== null) {
+          Object.assign(ownLanding, { ended: null, quiet: 0 })
+          later($, () => keepLanding($))
+        }
         failure = null
         stepStop = null
         isAgentsTold = false
@@ -8001,6 +8043,7 @@ export const register: Register = on => {
       if (isTurnLive) hasOwnerQueued = true
       else forgetNotes()
       await goneOn($, e.text).catch(() => undefined)
+      later($, () => keepKnown($))
     }
     // Asked ahead of heardPrompt, which takes a phase in hand for this session's own.
     const other = isOwners ? await elseOn($, e.text).catch(() => null) : null

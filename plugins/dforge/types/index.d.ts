@@ -385,6 +385,55 @@ export type CockpitKnown = {
   /** The owner typed since the last turn was judged; the turn in hand began as the run's. */
   hasOwnerTyped: boolean
   isRunsTurn: boolean
+  /** The files that its sessions wrote, by their whole paths. */
+  files: string[]
+  /** The owner went on in its conversation once the report was there. */
+  isTakenUp: boolean
+}
+
+/** The same of the landing after a run, which has let go of that run by then: `landing` is null once it has ended. */
+export type CockpitCarried = {
+  /** The session that carries it out. */
+  session: string
+  landing: CockpitOwnLanding | null
+  /** The owner stopped it: until their next word no turn here lands. */
+  isHalted: boolean
+  /** The files that the run's sessions wrote, by their whole paths. */
+  files: string[]
+}
+
+/** The landing that a session carries out for the run it finished: from the report until it has ended, however it ended. */
+export type CockpitOwnLanding = {
+  /** Where the run built its plan, the plan's path and title there, and the main checkout. */
+  at: string
+  path: string
+  title: string
+  mainRoot: string
+  /** The run's session, and the plan kept to follow that run, which starts once the landing has ended (D13). */
+  owner: string
+  then: string | null
+  /** What the owner had uncommitted as that run began or went on, and all that its record calls theirs; what else lay uncommitted where it was built at the last look (plan 2026-12-22-2350-what-lands, D6). */
+  theirs: { since: string | null; files: string[] }[]
+  known: readonly string[]
+  loose: readonly string[]
+  by: 'merge' | 'pull request'
+  /** The default branch, which the plan's was made from. */
+  into: string
+  /** What Plans tells of it. */
+  view: CockpitLandingView
+  /** The prompt is in, and how its turn ended is not judged yet: what the session does until then is the landing's. */
+  isSent: boolean
+  /** Its last turn's end, judged from `dueAt` on: later while that turn left work running. */
+  ended: { reason: string; answer: string; dueAt: number } | null
+  /** Asked once how it ended (D12); another session's claim was there first as its turn began. */
+  isAsked: boolean
+  isBeaten: boolean
+  /** The owner has gone on in its session since: the conversation is theirs (plan 2026-12-22-2350-what-lands, D8). */
+  isTaken: boolean
+  /** How often the branch was brought up to date (D9), since when it waits, and how many looks found the session idle with nothing to judge. */
+  moves: number
+  waitsSince: number | null
+  quiet: number
 }
 
 /** The repository's auto run as the pane draws it. */
@@ -533,6 +582,7 @@ declare module 'claude-code' {
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
       known: Shaped<CockpitKnown | null>
+      carried: Shaped<CockpitCarried | null>
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]

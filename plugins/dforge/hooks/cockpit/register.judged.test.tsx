@@ -7,7 +7,8 @@ import {
   sessionStart, turnEnd, run, HOUR, LONG, passes, spawns, ends, stepNo, mainStep, MINUTE, DONE, ownerTypes, NEXT_PROMPT, READY, record, prompts,
   SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES,
   diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told,
-  LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
+  LANDING_VIEW, endsRun, lands, putLanded, set_stepNo, SECOND, CSV, GREEN, MERGE_CLAIM, OWN_CLOSE, NOT_LANDED, TO_MEND, MERGED_SAID, claimOf, claimsIt, closes,
+  shell, branchIs, edits, uncommitted,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -425,6 +426,112 @@ test('loaded anew: a stopped run keeps its line and its way on here (B3.118)', a
   const pane = await asked($, w)
   expect(await askText(pane)).toContain('[Go on here]  [Fresh session]  [Cancel]')
 })
+
+// ---- The same in the middle of the landing that follows a run (F3.70, E3.105, E3.153) ----
+
+/** A run whose report is in and whose branch lands: the landing's turn is under way. */
+const inLanding = async ($: any, on: any, given: Parameters<typeof endsRun>[2] = {}) => {
+  const w = await endsRun($, on, given)
+  await inTurn($, w)
+  return w
+}
+const FOLLOWS = PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')
+
+test('loaded anew: in the turn that lands, its claim is held on, a long gate is waited for, and the plan kept to follow starts at the end (B3.118)', LONG, async ($, on) => {
+  const w = await inLanding($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: FOLLOWS }, act: w => setRuns(w, { '/repo': { ...record(w), then: SECOND } }) })
+  for (let n = 0; n < 2; n += 1) {
+    await loadsAnew($, w)
+    await passes(w, 12 * MINUTE)
+    // Nobody else takes the claim over, and nobody is asked how the landing ended.
+    expect([told(w), w.clock.now() - claimOf(w).at <= MINUTE, prompts(w).length]).toEqual([LANDING_VIEW, true, 2])
+  }
+  putLanded(w)
+  await turnEnd($, { ...TURN, answer: 'Merged.\n\nLanded: def5678' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([told(w).state, claimOf(w), w.notices.at(-1)]).toEqual(['landed', null, MERGED_SAID])
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain(`Build ${SECOND}`)
+})
+
+test('loaded anew: between the turn that lands and its judgement, what it said counts (B3.118)', async ($, on) => {
+  const w = await inLanding($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  await says($, w, 'idle')
+  await w.clock.advance(0)
+  await loadsAnew($, w)
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+test('loaded anew: a landing that waits for another one goes out once that has ended, and is told of once (B3.118)', async ($, on) => {
+  const w = await endsRun($, on, { act: w => claimsIt(w) })
+  const { state } = told(w)
+  await loadsAnew($, w)
+  await w.clock.advance(MINUTE)
+  expect([state, told(w).state, closes(w)]).toEqual(['waiting', 'waiting', []])
+  delete w.files[MERGE_CLAIM]
+  await w.clock.advance(MINUTE)
+  expect([closes(w), told(w), w.logs.filter(one => one.includes('waits to land')).length]).toEqual([[OWN_CLOSE()], LANDING_VIEW, 1])
+})
+
+test("loaded anew: what the owner stopped lands nothing in the turn that still runs, before its next step nor after it (B3.118, F3.70)", async ($, on) => {
+  const w = await inLanding($, on, { shellAnswer: DONE })
+  const merges = async () => (await shell($, { command: 'git merge --ff-only dforge/x', timeout: undefined })).deny
+  await answered($, 'stop')
+  await w.clock.advance(0)
+  await loadsAnew($, w)
+  expect(await merges()).toContain('the owner stopped this landing')
+  await mainStep($)
+  expect(await merges()).toContain('the owner stopped this landing')
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await says($, w, 'idle')
+  await w.clock.advance(MINUTE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([NOT_LANDED('you stopped it'), null, 2])
+})
+
+test('loaded anew: at a permission prompt of the landing its owner is told after a minute, and it goes on from there (B3.118, E3.153)', async ($, on) => {
+  const w = await inLanding($, on)
+  await says($, w, 'waiting', 'permission prompt')
+  await loadsAnew($, w)
+  await w.clock.advance(MINUTE)
+  expect([told(w), w.notices.at(-1)]).toEqual([{ state: 'waiting', why: 'a permission prompt is open' }, `"${CSV}" waits to land: a permission prompt is open.`])
+  await says($, w, 'busy')
+  await w.clock.advance(MINUTE)
+  expect(told(w)).toEqual(LANDING_VIEW)
+})
+
+test('loaded anew: a landing over whose turn the owner typed stays theirs: nobody is asked how it ended (B3.118, G3.94)', async ($, on) => {
+  const w = await inLanding($, on)
+  await ownerTypes($, 'wait: which commit do you merge?')
+  await w.clock.advance(0)
+  await loadsAnew($, w)
+  await turnEnd($, { ...TURN, answer: 'b0b1b2b3. I wait for your word.' })
+  await says($, w, 'idle')
+  await w.clock.advance(MINUTE)
+  expect([told(w), prompts(w).length]).toEqual([NOT_LANDED('you went on in its session'), 2])
+})
+
+for (const [name, act, why] of [
+  ['a file that a session of the run wrote, and no commit holds, keeps the branch', () => {}, TO_MEND('src/export/zip.ts is not committed where it was built')],
+  ['words of the owner after the report keep it too', ($: any) => ownerTypes($, 'show me the report'), NOT_LANDED('you went on in its session')],
+] as [string, ($: any) => unknown, object][])
+  test(`loaded anew: in the run's last turn, ${name} (B3.118, E3.105, G3.94)`, async ($, on) => {
+    const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+    branchIs(w)
+    await inTurn($, w)
+    await edits($, w, 'src/export/zip.ts', 'x', { tool: 'Write', file_path: '/repo/src/export/zip.ts', content: 'x' })
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, GREEN, NOW + 1000)
+    w.status = uncommitted('src/export/zip.ts')
+    await act($)
+    await w.clock.advance(0)
+    await loadsAnew($, w)
+    await turnEnd($, { ...TURN, answer: 'Verified.' })
+    await says($, w, 'idle')
+    await w.clock.advance(2 * SETTLE)
+    expect([told(w), prompts(w).length]).toEqual([why, 1])
+  })
 
 test('a new process: a run whose conversation is open twice stays with the session that builds it (B3.118)', async ($, on) => {
   const host = inNewProcess(on)
