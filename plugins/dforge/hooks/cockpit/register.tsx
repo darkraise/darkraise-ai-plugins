@@ -1254,17 +1254,27 @@ async function countPhase($: any, at: string): Promise<void> {
   if (took !== null) await keepSizes($, at, sizes => withPhase(sizes, { ...took!, isDone: false }))
 }
 
+/** When each file of a piece was written, by its whole path; null for one that is not there. */
+type Files = Map<string, number | null>
+
 /** A piece's files as they stand: when each was written, its plan's text and its phases; null with no plan that can be read. */
-async function pieceNow($: any, at: string, piece: string): Promise<{ times: string; text: string | null; phases: Plan['phases'] }> {
+async function pieceNow($: any, at: string, piece: string): Promise<{ times: string; files: Files; text: string | null; phases: Plan['phases'] }> {
   const plan = planIn(piece)
-  const paths = piece === plan ? [plan] : ['plan.md', 'design.md', 'handoff.md'].map(name => `${piece}/${name}`)
+  const paths = piece === plan ? [plan] : ['plan.md', 'design.md', 'handoff.md', 'verify.md', 'deferred.md'].map(name => `${piece}/${name}`)
   const times: (number | null)[] = await Promise.all(paths.map(path => $.fs.stat(`${at}/${path}`).then((one: any) => one.mtimeMs, () => null)))
   const text = times[0] == null ? null : await textOf($, `${at}/${plan}`, times[0]).catch(() => null)
-  return { times: times.join(' '), text, phases: text === null ? null : parsePlan(text).phases }
+  return { times: times.join(' '), files: new Map(paths.map((path, i) => [`${at}/${path}`, times[i]!])), text, phases: text === null ? null : parsePlan(text).phases }
 }
 
 /** The folders of the pieces of work, by name. */
 const worksAt = async ($: any, at: string): Promise<string[]> => (await $.fs.list(`${at}/${WORK_FOLDER}`).catch(() => [])).filter((one: any) => one.kind === 'dir').map((one: any) => one.name)
+
+/** What a shell left in a piece's files, `was` as they stood before it: each that it changed is heard as a Write's is (plan 2026-12-22-2350-what-lands, D11). */
+async function heardFiles($: any, now: Files, was: Files | null): Promise<string[]> {
+  const changed = [...now].filter(([file, time]) => time !== null && time !== (was?.get(file) ?? null))
+  const said = await Promise.all(changed.map(([file]) => heardFile($, file)))
+  return said.filter(one => one !== null)
+}
 
 /**
  * Runs a call of the main agent that may change a piece of work, `named` being
@@ -1272,7 +1282,7 @@ const worksAt = async ($: any, at: string): Promise<string[]> => (await $.fs.lis
  * whose phase it marked is its plan. At a phase's end the next one is weighed:
  * what is said of it goes with the call's own result, ahead of any other step.
  */
-async function heardWork($: any, e: { agentId?: string }, named: string, write: () => Promise<any>): Promise<any> {
+async function heardWork($: any, e: { tool: string; agentId?: string }, named: string, write: () => Promise<any>): Promise<any> {
   if (e.agentId !== undefined) return write()
   const before = await (async () => {
     const pieces = workNamed(named, (await handoffNow($)).piece ?? null)
@@ -1287,10 +1297,12 @@ async function heardWork($: any, e: { agentId?: string }, named: string, write: 
   if (made !== null) await setHandoff($, kept => ({ ...kept, piece: made })).catch(() => undefined)
   if (made !== null && !before.some(one => one.piece === made)) await takeAnswers($, await currentRoot($), planIn(made)).catch(() => undefined)
   const said: string[] = []
-  for (const { at, piece, times, text: was, phases } of before) {
+  if (made !== null && !before.some(one => one.piece === made)) said.push(...(await pieceNow($, await currentRoot($), made).then(now => heardFiles($, now.files, null)).catch(() => [])))
+  for (const { at, piece, times, files, text: was, phases } of before) {
     const words = await (async () => {
       const now = await pieceNow($, at, piece)
       if (now.times === times) return null
+      if (e.tool === 'Bash' || e.tool === 'PowerShell') said.push(...(await heardFiles($, now.files, files)))
       await takeAnswers($, at, planIn(piece), { was }).catch(() => undefined)
       const { begun, ended } = phases === null ? { begun: null, ended: [] } : marksMade(phases, now.phases)
       if (begun !== null || ended.length > 0) return marked($, at, piece, begun, ended)
@@ -1432,7 +1444,7 @@ async function heardNote<T extends object>($: any, named: unknown, isShell: bool
   return ran
 }
 
-/** What the model was last told of each file that the cockpit does not read whole, by its path (plan 2026-12-20-1946-cockpit-bugs, D3). */
+/** What the model was last told of each file that the cockpit does not read whole, by its path in one spelling (plan 2026-12-20-1946-cockpit-bugs, D3). */
 const toldProblems = new Map<string, string[]>()
 
 /** What to tell of a file just written: each line of a plan, a design, a report or a deferred.md that is not read, with its right form; null when there is nothing new to say. */
@@ -1449,17 +1461,22 @@ async function problemsAt($: any, file: string): Promise<string | null> {
   const items = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/deferred.md`).then(parseItems).catch(() => []) : null
   const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere: isInteractive && !(await isRuns($)) })
   const words = problems.map(one => one.words)
-  const told = toldProblems.get(whole) ?? []
-  toldProblems.set(whole, words)
+  const told = toldProblems.get(folderKey(whole)) ?? []
+  toldProblems.set(folderKey(whole), words)
   return words.every(one => told.includes(one)) ? null : checkWords(path!, problems)
+}
+
+/** A file was just written, by a tool or a shell: what problemsAt says of it. A report is what the turn in hand ends with. */
+async function heardFile($: any, file: string): Promise<string | null> {
+  if (/(?:^|\/)docs\/dforge\/(?:.+[./])?verify\.md$/.test(slash(file))) newReport = file
+  return problemsAt($, file).catch(() => null)
 }
 
 /** A Write or an Edit, and what its file leaves unread: nothing is refused, for a plan is often written in steps. */
 async function checkWritten($: any, e: { file_path: string }, next: any): Promise<any> {
   const called = await next(e)
   if (called.deny !== undefined || called.isError) return called
-  if (/(?:^|\/)docs\/dforge\/(?:.+[./])?verify\.md$/.test(slash(e.file_path))) newReport = e.file_path
-  const said = await problemsAt($, e.file_path).catch(() => null)
+  const said = await heardFile($, e.file_path)
   return said === null ? called : { ...called, context: [...(called.context ?? []), said] }
 }
 

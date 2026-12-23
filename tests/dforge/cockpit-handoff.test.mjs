@@ -404,6 +404,7 @@ test('work: the pieces a call names, whole, in any spelling, and one named alone
   assert.deepEqual(workNamed('cat docs/dforge/plans/2026-05-01-a.md docs/dforge/plans/2026-05-01-b.handoff.md docs/dforge/plans/2026-05-01-c.verify.md'), ['a', 'b', 'c'].map(one => `docs/dforge/plans/2026-05-01-${one}.md`));
   assert.deepEqual(workNamed('ls docs/dforge/work/* docs/dforge/work/../x $D/plan.md'), []);
   assert.deepEqual(workNamed('cd x; sed -i s/a/b/ plan.md', FOLDER), [FOLDER]);
+  for (const file of ['design.md', 'handoff.md', 'verify.md', 'deferred.md']) assert.deepEqual(workNamed(`cat > ${file}`, FOLDER), [FOLDER], file);
   assert.deepEqual(workNamed('cat my-plan.md plan.mdx', FOLDER), []);
   assert.deepEqual(workNamed('vi 2026-05-01-a.md', 'docs/dforge/plans/2026-05-01-a.md'), ['docs/dforge/plans/2026-05-01-a.md']);
   assert.equal(workNamed(Array.from({ length: 30 }, (_, n) => `docs/dforge/work/p${n}/`).join(' ')).length, 8);
