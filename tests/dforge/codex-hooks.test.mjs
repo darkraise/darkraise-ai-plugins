@@ -1,7 +1,7 @@
 // dforge's Codex hooks (part D of the multi-plan design): the pure decisions of
 // hooks/codex/run.mjs, and hook.mjs end to end over a temporary PLUGIN_DATA.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -719,6 +719,151 @@ test('finding: hook.mjs answers a start line that names a folder, and takes a pl
   fs.writeFileSync(path.join(plans, 'verify.md'), '# Report\n\n## Asked items\n\n| # | Asked | Result | Check |\n|---|---|---|---|\n| 1 | a toy | done and checked | seen |\n');
   assert.equal(stop(), null);
   assert.equal(JSON.parse(fs.readFileSync(sessionFile(toyDir), 'utf8')).state, 'finished');
+});
+
+// ---- A file that another program holds, and one that a crash cut short (plan 2026-12-22-2340-where-data-lives) ----
+
+/** The session `id` holds an auto run of the toy's plan. */
+function holds(toyDir, id = 'S1') {
+  const plan = toyDir.plan.replace(/\\/g, '/');
+  const { note, report } = placeOfPlan(plan);
+  fs.mkdirSync(path.join(toyDir.data, 'runs'), { recursive: true });
+  fs.writeFileSync(sessionFile(toyDir, id), JSON.stringify(bound({ session: id, plan, note, report, transcript: 'r.jsonl', counted: 3, done: 1 })));
+}
+const event = (toyDir, id, over) => ({ session_id: id, turn_id: 'T1', transcript_path: 'r.jsonl', cwd: toyDir.dir, ...over });
+const ends = (toyDir, id = 'S1') => hook(toyDir, 'Stop', event(toyDir, id, { hook_event_name: 'Stop', last_assistant_message: 'Phase 2 is under way.' }));
+const writes = (toyDir, prompt, id = 'S1') => ctx(hook(toyDir, 'UserPromptSubmit', event(toyDir, id, { hook_event_name: 'UserPromptSubmit', prompt })));
+const startsRun = (toyDir, id) => writes(toyDir, `Auto run ${toyDir.plan} (dforge:handoff).`, id);
+const recordOf = (toyDir, id) => JSON.parse(fs.readFileSync(sessionFile(toyDir, id), 'utf8'));
+// Its record can be read, and has no room in its name for the file that is written beside it: no system takes that.
+const NO_ROOM = 'S'.repeat(248);
+
+test('hook.mjs: a record that cannot be written costs a record and not the answer (A3.21, B3.80, H3.24)', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir, NO_ROOM);
+  assert.match(ends(toyDir, NO_ROOM)?.reason ?? '', /2 phases left/);
+  assert.equal(recordOf(toyDir, NO_ROOM).counted, 3);
+  // Both are told: what was decided, and what was not kept of it.
+  assert.match(runsLog(toyDir), / Stop error: .*\n.* Stop block: 2 phases left/);
+});
+
+test('hook.mjs: a start that cannot be written down says so, and holds nothing (H3.24)', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  assert.equal(startsRun(toyDir, NO_ROOM), 'Auto run not started: its record could not be written. Send the line again.');
+  assert.equal(fs.existsSync(sessionFile(toyDir, NO_ROOM)), false);
+  assert.match(runsLog(toyDir), /Auto run not started: its record could not be written\./);
+  assert.doesNotMatch(runsLog(toyDir), / start /);
+});
+
+for (const [what, text] of [['cut short', '{\n  "session": "S1",\n  "pl'], ['empty', ''], ['zeros', '\0'.repeat(300)]]) {
+  test(`hook.mjs: a start line is answered beside a file of its own that is ${what}, and writes it anew (A3.17)`, t => {
+    const toyDir = toy();
+    t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+    holds(toyDir);
+    fs.writeFileSync(sessionFile(toyDir), text);
+    assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
+    assert.equal(recordOf(toyDir).state, 'on');
+    assert.equal(ends(toyDir)?.decision, 'block');
+    // The plan's owner record, which every session that starts it reads.
+    const [owner] = fs.readdirSync(path.join(toyDir.data, 'plans')).map(name => path.join(toyDir.data, 'plans', name));
+    fs.writeFileSync(owner, text);
+    assert.equal(ends(toyDir)?.decision, 'block');
+    assert.match(startsRun(toyDir, 'S2') ?? '', /hooks hold this auto run/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(owner, 'utf8')), { session: 'S2' });
+    assert.match(runsLog(toyDir), /S1 UserPromptSubmit error: .*S1\.json cannot be read and counts as none/);
+  });
+}
+
+test('hook.mjs: in a session whose file is cut short the owner is told once that no run is held, and how one goes on (A3.17)', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir);
+  fs.writeFileSync(sessionFile(toyDir), '{ "session": "S1", "pl');
+  const said = writes(toyDir, 'go on') ?? '';
+  assert.match(said, /cannot read .*S1\.json/);
+  assert.match(said, /`Auto run <the plan's path> \(dforge:handoff\)\.`/);
+  // What stood in it is kept, and the next prompt finds a session with no run.
+  assert.deepEqual(fs.readdirSync(path.join(toyDir.data, 'runs')), ['S1.json.broken']);
+  assert.equal(writes(toyDir, 'And the tests?'), null);
+  // A sub-agent's prompt is not the owner's.
+  fs.writeFileSync(sessionFile(toyDir), '{');
+  assert.equal(hook(toyDir, 'UserPromptSubmit', event(toyDir, 'S1', { agent_id: 'A1', prompt: 'Read the plan.' })), null);
+});
+
+test('hook.mjs: a log that cannot be written takes no answer away, beside a broken file too', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(toyDir.data, 'runs.log'));
+  holds(toyDir);
+  assert.equal(ends(toyDir)?.decision, 'block');
+  fs.writeFileSync(sessionFile(toyDir), '{');
+  assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
+});
+
+// Only Windows refuses to replace, or to read, a file that another program has open.
+const ON_WINDOWS = { skip: process.platform !== 'win32' && 'no other system refuses it' };
+/** A program that ends by itself, once it has said that it has the file. */
+async function holder(command, args) {
+  const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  const isOver = new Promise(done => child.once('close', done));
+  await Promise.race([new Promise(done => child.stdout.once('data', done)), isOver]);
+  return { isOver };
+}
+/** A program has a file for itself for `ms`, as an editor or a scanner may. */
+const locks = (file, ms) => holder('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'ReadWrite', 'None'); 'locked'; Start-Sleep -Milliseconds ${ms}; $f.Close()`]);
+
+test('hook.mjs: a record that another program reads for a moment is replaced once it lets go (A3.21)', ON_WINDOWS, async t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir);
+  const runs = path.join(toyDir.data, 'runs');
+  // It lets go a moment after the first try, which it knows by the file that is to take the record's place; after ten seconds in any case.
+  const reads = `const fs = require('node:fs'); const [file, folder] = process.argv.slice(1);
+    const rest = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    const open = fs.openSync(file, 'r'); console.log('open');
+    for (let i = 0; i < 1000 && !fs.readdirSync(folder).some(name => name.endsWith('.tmp')); i += 1) rest(10);
+    rest(60); fs.closeSync(open);`;
+  const { isOver } = await holder(process.execPath, ['-e', reads, sessionFile(toyDir), runs]);
+  assert.equal(ends(toyDir)?.decision, 'block');
+  await isOver;
+  assert.equal(recordOf(toyDir).counted, 4);
+  assert.deepEqual(fs.readdirSync(runs), ['S1.json']);
+  assert.doesNotMatch(runsLog(toyDir), /error/);
+});
+
+test('hook.mjs: a record that another program keeps open costs one count, and nothing is left beside it (H3.24)', ON_WINDOWS, t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir);
+  const open = fs.openSync(sessionFile(toyDir), 'r');
+  t.after(() => fs.closeSync(open));
+  assert.equal(ends(toyDir)?.decision, 'block');
+  assert.equal(recordOf(toyDir).counted, 3);
+  assert.deepEqual(fs.readdirSync(path.join(toyDir.data, 'runs')), ['S1.json']);
+  assert.match(runsLog(toyDir), / Stop error: E[A-Z]+: /);
+});
+
+test('hook.mjs: a plan that another program has for itself for a moment is read once it lets go (B3.80)', ON_WINDOWS, async t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir);
+  const { isOver } = await locks(toyDir.plan, 400);
+  assert.match(ends(toyDir)?.reason ?? '', /2 phases left/);
+  await isOver;
+});
+
+test('hook.mjs: a record that another program has for itself is not taken for a broken one', ON_WINDOWS, async t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  holds(toyDir);
+  const { isOver } = await locks(sessionFile(toyDir), 1500);
+  assert.equal(writes(toyDir, 'What phase are you on?'), null);
+  await isOver;
+  assert.deepEqual(fs.readdirSync(path.join(toyDir.data, 'runs')), ['S1.json']);
+  assert.match(runsLog(toyDir), /S1\.json cannot be read and counts as none: E[A-Z]+/);
+  assert.match(writes(toyDir, 'What phase are you on?') ?? '', /The run waits until they write go on/);
 });
 
 test('hook.mjs without PLUGIN_DATA exits 0 and prints nothing', () => {
