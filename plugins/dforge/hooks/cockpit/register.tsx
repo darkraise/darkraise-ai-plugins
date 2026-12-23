@@ -2367,8 +2367,6 @@ async function tick($: any): Promise<void> {
   // The file of a run that is on here is looked after each second, drawn or not (plan 2026-12-22-2340-where-data-lives, D7).
   if (held !== null && isRunOn) await runsKeptAt($, held.root).catch(() => undefined)
   const isUp = await isShown($)
-  // No drawing of a band says where the app's pane stands.
-  if (!isTerminal && (seat === 'pane') !== isUp) await sit($, isUp ? 'pane' : 'closed')
   if (!isUp) {
     wasPlaced = false
     return
@@ -2566,7 +2564,7 @@ async function takeSeat($: any): Promise<void> {
     if (await opensAtStart($, openAtStart)) await (isUp || room === null || widthStep() > 0 ? openDock($, false) : sit($, 'card'))
     else if (isUp !== (seat === 'pane')) await sit($, isUp ? 'pane' : 'closed')
   }
-  if (seat === 'closed') $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
+  $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
 }
 
 /** Each drawing of the band: how the terminal stands, and what follows from it (D9, D10, D14). */

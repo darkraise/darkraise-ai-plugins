@@ -276,9 +276,12 @@ and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings, which are [one file](#what-it-keeps-and-where) for all your sessions.
 By default it opens at every session start, also when you closed it the last
-time; `Never` in the settings keeps it closed. Below 144 columns (110 once you have
-opened it by its command and not closed it since) it waits until the terminal is wide
-enough or you open it, and a line at the start says so.
+time; `Never` in the settings keeps it closed. A terminal below 144 columns (110 once you
+have opened it by its command and not closed it since), or one that is not fullscreen, has
+no room for a pane: there a card of four rows stands above the input, with the plan, how it
+stands and the one button for that, and it gives way to the pane once the terminal is wide
+enough. `/dforge:cockpit full` opens every card over the whole window, and so does what
+takes more than one press on the card; Escape leads back.
 
 `/cockpit` is the same command in short, and the one to type while a turn runs:
 Claude Code runs it there and then, while `/dforge:cockpit …`, like its own `/clear`,
@@ -609,7 +612,7 @@ in a mode that asks, it waits for you at each prompt. `default` and
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` no prompt stops a deletion: only its rules do.
 
-The Plans card and a line under the prompt say what it is doing; a notification,
+The Plans card, the card above the input or, with neither in sight, a line under the prompt says what it is doing; a notification,
 headed with the plan and the folder, says when it stops, finishes, has waited on you
 for a minute, or has waited for an agent of its own for over an hour. What you must
 read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`

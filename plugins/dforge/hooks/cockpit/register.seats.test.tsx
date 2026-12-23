@@ -2,8 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { Given, World } from './register.fixture'
 import {
-  ACCOUNT_FILE, BAND, D1, MIDWAY, NOTE_TEXT, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, RUN, SECOND, SETTLE, START, UNMARKED, clock, eachSecond, hasKey, itemRowsOf, mergedItems, paneOf, picks, real, record, rowText, run, runsIn, setOptions,
-  setRuns, turn, world,
+  ACCOUNT_FILE, BAND, D1, MIDWAY, NOTE_TEXT, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, RUN, SECOND, SETTLE, START, UNMARKED, TURN, clock, detect, eachSecond, endsRun, hasKey, itemRowsOf, mainStep, mergedItems, paneOf, picks, real, record, rowText, run, runsIn, setOptions,
+  setRuns, told, turn, turnEnd, world,
 } from './register.fixture'
 import LAYOUT from './layout.fixture.mjs'
 
@@ -119,6 +119,12 @@ test('seat: a session in the app or with nobody at its prompt opens its pane as 
   }
 })
 
+test('seat: another surface that draws the band of a terminal\'s session gets no card (D9)', async ($, on) => {
+  const w = await sits($, on)
+  const mounted = await $.ui.mount({ ...BAND(80), surface: 'desktop' } as any)
+  expect([await itemRowsOf(mounted, 'card-'), await seatOf(w)]).toEqual([[], 'card'])
+})
+
 test('seat: a clear keeps what stood, and what the owner had closed opens again as the setting says (D9)', async ($, on) => {
   const w = await sits($, on)
   const again = async (id: string) => {
@@ -156,6 +162,7 @@ test('seat: at 80 columns the command puts the card away and back, and never ask
 
 test('seat: made narrower the pane gives way to the card, made wide enough again the card to the pane, and never do both stand (D10)', async ($, on) => {
   const w = await sits($, on, { columns: 160 })
+  await types($, w, 'settings')
   const pane = await $.ui.mount({ ...PANE(75), surface: 'terminal', viewport: { columns: 80, rows: 40, isFullscreen: true }, props: { ...PANE(75).props, placement: 'inline' } } as any)
   await pane.unmount()
   await w.clock.advance(SETTLE)
@@ -168,8 +175,48 @@ test('seat: made narrower the pane gives way to the card, made wide enough again
   await drawn(w, { columns: 120 })
   await drawn(w, { columns: 125 })
   expect([await seatOf(w), asked() - before, w.isPaneUp]).toEqual(['card', 1, false])
+  // Narrow again and wide again, it is asked for once more.
+  await drawn(w, { columns: 80 })
+  await drawn(w, { columns: 120 })
+  expect([await seatOf(w), asked() - before]).toEqual(['card', 2])
   await drawn(w, { columns: 150 })
-  expect([await seatOf(w), asked() - before]).toEqual(['pane', 2])
+  expect([await seatOf(w), asked() - before]).toEqual(['pane', 3])
+})
+
+test('seat: a pane made narrower on a page of its own comes back with its cards (D10)', async ($, on) => {
+  const w = await sits($, on, { columns: 160 })
+  await types($, w, 'settings')
+  const pane = await $.ui.mount({ ...PANE(75), surface: 'terminal', props: { ...PANE(75).props, placement: 'inline' } } as any)
+  await w.clock.advance(SETTLE)
+  expect([await seatOf(w), await hasKey(pane, 'settings-back'), await hasKey(pane, 'plans')]).toEqual(['card', false, true])
+})
+
+test('seat: what a typed command says of the terminal counts before the band is drawn (D11)', async ($, on) => {
+  const w = await begun($, on, { open: 'never' })
+  expect(await types($, w)).toBe('Cockpit opened.')
+  expect(w.calls.filter(call => call.startsWith('open '))).toEqual([])
+  expect(await seatOf(w)).toBe('card')
+})
+
+test('seat: a dock that the host refuses though it was asked for leaves the card, and a page opens over the whole window (D11, D12)', async ($, on) => {
+  const w = await sits($, on, { columns: 80 })
+  size.columns = 120
+  await (await band()).unmount()
+  const refuses = async (args: string) => (await settles(w, $.command.run(run(args))) as any).text
+  expect([await refuses(''), await seatOf(w)]).toEqual(['Cockpit opened.', 'card'])
+  expect([await refuses('settings'), await seatOf(w)]).toEqual(['Cockpit opened.', 'whole'])
+})
+
+test('seat: a pane that went with a clear counts as closed, with Never too: what waits here is told (D9, B3.58)', async ($, on) => {
+  const w = await sits($, on, { columns: 160, open: 'never' })
+  await types($, w)
+  expect(await seatOf(w)).toBe('pane')
+  w.logs.length = 0
+  w.isPaneUp = false
+  await $.session.start(START)
+  await drawn(w)
+  await eachSecond(w, 5000)
+  expect([await seatOf(w), w.logs]).toEqual(['closed', ['1 handoff waits here · /dforge:cockpit resume']])
 })
 
 test('seat: started narrow and made wide the card gives way to the pane, but not on the main screen (D10)', async ($, on) => {
@@ -198,7 +245,7 @@ test('card: its picture before anything is read, and once it is the plan with it
   await (await band()).unmount()
   await $.command.run({ ...run(), presentation: { isFullscreen: true, columns: 80 } })
   const first = await cardOf()
-  await drawn(w)
+  await clock.advance(0)
   const rows = await cardOf()
   expect([rows.length, textOf(rows)[1]!.includes('Export orders to C…'), await buttonsIn()]).toEqual([4, true, ['Resume']])
   expect(first.map(mergedItems)).toEqual(picture('X20'))
@@ -231,6 +278,17 @@ for (const where of ['card', 'pane'] as const)
       expect(effect(w, wordsOf(await view.drawn()))).toEqual(expected)
     })
 const wordsOf = (node: any) => runsIn(node).map(([text]) => text).join('') + JSON.stringify(node)
+
+test('card: a value of the host that it cannot take leaves the band to the host, and the card comes back with the next one (D6)', async ($, on) => {
+  const w = await sits($, on)
+  const { limits } = w
+  w.limits = [{ percentUsed: 12 } as any]
+  await turnEnd($, TURN)
+  expect(await cardOf()).toEqual([])
+  w.limits = limits
+  await turnEnd($, TURN)
+  expect((await cardOf()).length).toBe(4)
+})
 
 // ---- The pane over the whole window (D11 to D13) ----
 
@@ -272,7 +330,9 @@ test('whole view: where a pane docks the host puts it back in its dock, and ther
 })
 
 test('whole view: a refused press leaves it open with the words under its header, until the next press; one that acts closes it first (F1b, D11)', async ($, on) => {
+  const upAtClear: boolean[] = []
   const w = await sits($, on)
+  w.onClear = async () => void upAtClear.push(w.isPaneUp)
   await types($, w, 'full')
   const pane = await $.ui.mount(WHOLE())
   const said = async () => textOf(await itemRowsOf(pane, 'covered-'))
@@ -287,7 +347,43 @@ test('whole view: a refused press leaves it open with the words under its header
   w.draft = ''
   await settles(w, pane.press({ key: 'resume' }))
   await w.clock.advance(SETTLE)
-  expect([w.clears, await seatOf(w)]).toEqual([1, 'card'])
+  expect([w.clears, upAtClear, await seatOf(w)]).toEqual([1, [false], 'card'])
+})
+
+test('whole view: a prompt that goes in ends it: the hand-off of a press there, and a landing that waited (D11)', async ($, on) => {
+  const w = await sits($, on, { given: { tokens: 900_000 } })
+  await mainStep($)
+  await turnEnd($, TURN)
+  await types($, w, 'full')
+  const pane = await $.ui.mount(WHOLE())
+  await settles(w, pane.press({ key: 'hand-off' }))
+  await w.clock.advance(SETTLE)
+  expect([w.prompts.length, await seatOf(w)]).toEqual([1, 'card'])
+})
+
+/** A run has ended with its branch waiting to land, in a terminal of 80 columns with the card up. */
+async function waitsToLand($: any, on: any) {
+  const w = await endsRun($, on, { draft: 'and then' })
+  size = { columns: 80, isFullscreen: true, props: {} }
+  $band = props => $.ui.mount(props)
+  await drawn(w)
+  await types($, w)
+  return w
+}
+test('whole view: a landing that waited for the input and goes out by itself ends it too (D11)', async ($, on) => {
+  const w = await waitsToLand($, on)
+  await types($, w, 'full')
+  w.draft = ''
+  const before = w.prompts.length
+  await w.clock.advance(2 * 60_000)
+  expect([w.prompts.length - before, await seatOf(w)]).toEqual([1, 'card'])
+})
+
+test('card: Stop stops the landing that waits, not the run that has ended (RM-17)', async ($, on) => {
+  const w = await waitsToLand($, on)
+  expect([told(w).state, await buttonsIn()]).toEqual(['waiting', ['Stop']])
+  await presses(w, 'run-stop')
+  expect(told(w)).toMatchObject({ state: 'not landed', why: 'you stopped it' })
 })
 
 test('whole view: 80 cells at most, every card unfolded, its buttons with the host\'s keys, p and n for the arrows; the plan\'s whole name (F1, D13)', async ($, on) => {
@@ -295,11 +391,15 @@ test('whole view: 80 cells at most, every card unfolded, its buttons with the ho
   const w = await sits($, on, { columns: 109, given: { files: { [D1]: PLAN_TEXT.replace('Export orders to CSV', name), [SECOND]: OTHER('Other plan') } } })
   setOptions(w, { collapsed: ['plans', 'context', 'repo', 'account'] })
   await w.clock.advance(SETTLE)
+  w.detect = detect({ revision: 'b0b0b0b0' })
+  w.calls.length = 0
   await types($, w, 'full')
   const pane = await $.ui.mount(WHOLE())
   await w.clock.advance(SETTLE)
   expect((await pane.find({ key: 'page' }))?.props.width).toBe(80)
-  expect((await rowText(pane, 'repo')).length).toBeGreaterThan(0)
+  expect((await rowText(pane, 'repo')).join(' ')).toContain('feat/export-csv')
+  // Of a folded Repo the branch's upstream is not asked for.
+  expect(w.calls.filter(call => call.startsWith('process git branch --list')).length).toBeGreaterThan(0)
   const keyOf = async (key: string) => (await pane.find({ key }))?.props.hotkey
   expect([await keyOf('plan-previous'), await keyOf('plan-next'), await keyOf('pane-settings'), await keyOf('pane-refresh')]).toEqual(['p', 'n', 's', 'r'])
   await pane.unmount()
