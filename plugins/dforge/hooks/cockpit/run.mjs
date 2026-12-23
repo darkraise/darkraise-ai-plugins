@@ -1011,6 +1011,13 @@ export function runKey(runs, root, now) {
   return keys.sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || stampOf(runs[b]) - stampOf(runs[a]) || Number(b === root) - Number(a === root))[0] ?? root;
 }
 
+/** Every record kept for the checkout at `root`, in whatever spelling: its key, and whether it is one set aside. */
+export const recordsAt = (runs, root) =>
+  Object.entries(runs).flatMap(([key, record]) => {
+    const at = key.indexOf(ASIDE);
+    return folderKey(at < 0 ? key : key.slice(0, at)) === folderKey(root) ? [{ key, isAside: at >= 0, record }] : [];
+  });
+
 // Each run set aside in a checkout: its key, its plan and its record, the latest last.
 function asidesAt(runs, root) {
   return Object.entries(runs)

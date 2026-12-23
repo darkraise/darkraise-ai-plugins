@@ -6,6 +6,7 @@ export function keyName(text: string): string
 export function claimName(path: string, content: string): string
 export function claimText(session: string, at: number): string
 export function claimFrom(text: string): Claim | null
+export function timeWords(at: number, now: number): string
 export function claimWords(claim: Claim | null, now: number): string
 export function staleClaims(files: readonly { name: string; kind: string; mtimeMs: number }[], now: number): string[]
 export function mergeClaimName(mainRoot: string): string
