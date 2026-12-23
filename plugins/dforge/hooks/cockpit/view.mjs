@@ -1143,6 +1143,15 @@ function statusRows({ icon, words, look, why, say, did, refused, then, buttons, 
   return [...wrap(words, room).map((text, index) => [index === 0 ? head[0] : { ...pad, ...look }, run(text, look)]), ...below, ...keyRows(keys, width)];
 }
 
+// Right under how the plan stands: Land it with its two ways, or, with its branch on the remote, It is merged; a press at work in the buttons' place, else why the last one was refused.
+function landItRows({ kind, refusal = null, isSending = false }, width) {
+  const isRemote = kind === 'pull request';
+  const keys = isSending ? [SENDING] : (isRemote ? ['It is merged'] : ['Merge', 'Pull request']).map(label => button(label));
+  const head = [run(isRemote ? 'Merged on the remote?' : 'Land it')];
+  const rows = isBeside(head, inOneRow(keys), width) ? [spread(head, inOneRow(keys), width)] : [head, ...keyRows(keys, width)];
+  return refusal === null || isSending ? rows : [...rows, ...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width)];
+}
+
 /** Whether the phases say how far the plan is: with no mark of a phase but a note, only the note does. */
 const isCounted = ({ marked }, note) => marked || !note;
 
@@ -1242,13 +1251,16 @@ function otherLandingRows(landings, width, ic) {
 const deferredRows = (deferred, width, ic) => (deferred === null || deferred.items === 0 ? [] : besideRows('defer', tone('magenta'), deferredWords(deferred), [button('Show')], width, ic));
 
 // What matters first: that it could not be read again; folded how it stands; else what the report counts, or the phases done.
-function plansHead(status, { plan, note, error, report, isCollapsed, isNoteStale }, width, ic) {
+function plansHead(status, { plan, note, error, report, landing, isCollapsed, isNoteStale }, width, ic) {
   if (error) return [run('stale', loud('yellow'))];
-  const own = ownHead(status, { plan, note, report, isCollapsed }, width - cellWidth(`▾ ${ic('plans')} ${TITLES.plans}`) - HEAD_GAP, ic);
+  const own = ownHead(status, { plan, note, report, landing, isCollapsed }, width - cellWidth(`▾ ${ic('plans')} ${TITLES.plans}`) - HEAD_GAP, ic);
   return isNoteStale ? [run('stale', loud('yellow')), ...(own.length === 0 ? [] : [dim(SEPARATOR), ...own])] : own;
 }
 
-function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed }, room, ic) {
+// Nothing lands its branch by itself any more, and a report that is all green would hide it; one with an ask open warns by its count (plan 2026-12-22-2350-what-lands, D10).
+const isUnlanded = (landing, { done, total }) => landing?.state === 'not landed' || (done === total && ['kept', 'open'].includes(landing?.state));
+
+function ownHead({ icon, short, tiny, look }, { plan, note, report, landing, isCollapsed }, room, ic) {
   if (isCollapsed && !look.dim) {
     const lead = `${icon === '▸' ? icon : ic(icon)} `;
     return [run(lead, look), run(cellWidth(lead + short) <= room ? short : tiny, look)];
@@ -1256,7 +1268,9 @@ function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed 
   if (plan.closed !== null) return [run('closed', loud('green'))];
   if (report !== null && !isRead(report)) return [run(short, look)];
   if (report !== null) {
-    const { done, total } = askCounts(plan, report);
+    const counts = askCounts(plan, report);
+    const { done, total } = counts;
+    if (isUnlanded(landing, counts)) return [run('not landed', loud('yellow'))];
     return [run(`${done} of ${total} asks`, loud(done === total ? 'green' : 'yellow'))];
   }
   if (plan.approved === null) return [run('not approved', loud('yellow'))];
@@ -1266,9 +1280,8 @@ function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed 
   return isCounted(plan, note) ? [run(`${done} of ${n}`, loud(done === n ? 'green' : 'magenta'))] : [run(counted(n, 'phase'), loud('magenta'))];
 }
 
-// Drawn as today until their rows have moved too: a plan whose own branch lands, or may, and one that is built elsewhere.
+// Drawn as today until its rows have moved too: a plan that is built elsewhere.
 const AS_TODAY = [
-  ({ land, landing }) => land !== null || landing !== null,
   ({ stands }) => stands !== 'here',
 ];
 
@@ -1292,10 +1305,11 @@ export function plansCard(input, width, ic = iconsOf()) {
   if (facts.run?.record?.state === 'running') Object.assign(facts, { land: null, landing: null });
   if (AS_TODAY.some(is => is(facts))) return plansToday(facts, width, ic);
 
-  const { path, note, error, last, report, choices, noteEnd, others, next, landings, deferred, designs } = facts;
+  const { path, note, error, last, report, choices, noteEnd, others, next, land, landings, deferred, designs } = facts;
   const status = statusOf(facts);
   const shown = error ? last : facts.plan;
   const rows = [[run(shown?.title || endOf(pieceName(path), width), { bold: true })], ...statusRows(status, width, ic)];
+  if (land !== null) rows.push(...landItRows(land, width));
   if (report !== null && choices.length > 0) rows.push(...saidRows('▲ ', loud('yellow'), `${choiceWords(choices.length)} made for you, in the report`, width).map(([mark, words]) => [mark, run(words.text, tone('yellow'))]));
   if (shown !== null) rows.push(...problemRows(shown.problems, width), ...phaseRows(shown, note, isRead(report), width, ic));
   if (note || others > 0) rows.push(rule('blue', width));

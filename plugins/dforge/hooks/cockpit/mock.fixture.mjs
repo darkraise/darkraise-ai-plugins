@@ -5,9 +5,8 @@ import TODAY from './mockups.fixture.mjs';
 
 /** The cards that have moved, by their key; the header has too. Plans moves by its states: those below are drawn as today. */
 export const MOVED = new Set(['account', 'context', 'shells', 'agents', 'plans', 'repo']);
-/** By what moves them: a landing of the plan's own, a plan built elsewhere. */
+/** By what moves them: a plan built elsewhere. */
 export const PLANS_AS_TODAY = {
-  landing: ['M4', 'M4w', 'X14', 'X15', 'C4b', 'WT2', 'WT2e', 'DF2', 'DF2b', 'DF2c', 'DF3', 'DF3b', 'DF3c', 'DF4', 'DF5', 'DF5b', 'DF6', 'DF6b', 'DF6c', 'DF6d', 'DF6e', 'DF7'],
   elsewhere: ['P3', 'P3b', 'U1', 'U2', 'WT1', 'WT1b', 'WT1c', 'WT1d', 'WT1e', 'WT1f', 'WT1g', 'WT1h', 'WT1i', 'WT2b', 'WT2c', 'WT2d', 'WT2f'],
 };
 

@@ -195,8 +195,8 @@ test('a Close is told the rules it lands by and what the cockpit sees of its bra
   const RULES = 'Read `D:/p/skills/planning/worktree.md`, "Close it", first, and look before each step: a Close that broke off may have done a part.';
   assert.equal(said({}), RULES);
   assert.equal(
-    said({ doubts: ["its report does not cover the branch's last commit", 'its branch was made from feat/base, not from main'] }),
-    `${RULES} The cockpit sees what the owner may not know: its report does not cover the branch's last commit; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
+    said({ doubts: ["its report does not cover bbbb000", 'its branch was made from feat/base, not from main'] }),
+    `${RULES} The cockpit sees what the owner may not know: its report does not cover bbbb000; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
   );
   // A press of Pull request opens one, and writes the line that It is merged goes by.
   assert.equal(said({ landing: 'pr' }), `${RULES} Its pull request is the step of that name in §3 of \`D:/p/skills/verifying/landing.md\`: push, open it, write its line into the plan.`);
