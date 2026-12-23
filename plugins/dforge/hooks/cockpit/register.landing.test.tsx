@@ -179,6 +179,25 @@ test('landing: a landed row and one kept by its own line go after a day, with th
   expect([landingRecord(w), landingRecord(w, 'prices'), landingRecord(w, 'import').title, landingRecord(w, 'theirs').title]).toEqual([null, null, 'Import', 'Theirs'])
 })
 
+const squeezed = async (pane: any) => (await cardText(pane, 'plans')).replace(/\s+/g, ' ')
+test('landing: a plan whose landing line a run changed to keep says so in its row, with the buttons (A3.81)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('keep'), [REPORT]: GREEN })
+  putLanding(w)
+  await w.clock.advance(READ_AGAIN)
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringMatching(/▲ Export orders.* · not landed: its landing line is not as you answered it/), ['Merge', 'Pull request', 'Dismiss']])
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([CLOSE_HERE('merge')])
+})
+test('landing: the same of a plan that a worktree built, which stays on show until it lands (A3.81)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const lines = (by: string) => WT_MAIN(BUILT(PLAN_TEXT)).replace('**Branch:** dforge/export-csv', `**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** ${by}`)
+  put(w, D1, lines('merge'), NOW + 20)
+  put(w, `${WORKTREE}/${D1}`, lines('keep'), NOW + 20)
+  putLanding(w, { branch: 'dforge/export-csv', worktree: BUILT_IN })
+  await w.clock.advance(2 * READ_AGAIN)
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringContaining('▲ not landed its landing line is not as you answered it Land it'), ['Merge', 'Pull request']])
+})
+
 test("landing: a plan's file that a program holds at the first look at it is read at the next one (A3.18)", async ($, on) => {
   const { w, pane } = await landsHere($, on, {})
   w.failRead.add(landingAt('import'))
@@ -1342,6 +1361,11 @@ for (const [name, copy, sent, why] of [
   })
 }
 
+test("landing by itself: the landing line was changed to keep in the run: the run's end says why the branch stays, as its row does (A3.81)", async ($, on) => {
+  const why = 'its landing line is not as you answered it'
+  const w = await endsRun($, on, { act: w => put(w, D1, LANDS('keep'), NOW + 1001) })
+  expect([closes(w), told(w), w.notices]).toEqual([[], NOT_LANDED(why), [`dforge auto run finished. ${KEPT_SAID(why, false)}`]])
+})
 test("landing by itself: with no answer of the owner's kept nothing is sent, and the notice of the run's end says why (D7)", async ($, on) => {
   const w = await endsRun($, on, { act: w => delete w.files[landingAt()] })
   expect([closes(w), landingRecord(w)]).toEqual([[], null])

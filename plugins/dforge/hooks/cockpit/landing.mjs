@@ -186,6 +186,8 @@ export function usesLostWords({ title, approvals }, isBroken) {
 /** The file with one more use of the approval at `index`. */
 export const withUse = (record, index) => ({ ...record, approvals: record.approvals.map((one, i) => (i === index ? { ...one, used: one.used + 1 } : one)) });
 
+const LINE_CHANGED = 'its landing line is not as you answered it';
+
 /**
  * Why nothing lands by itself for the owner's answers (D7), null when each
  * stands in the plan's `text` as they gave it: how it lands, the asks they
@@ -194,7 +196,7 @@ export const withUse = (record, index) => ({ ...record, approvals: record.approv
  */
 export function answersChanged(record, text) {
   if (record === null) return 'your answer on how it lands is not kept here';
-  if (parsePlan(text).landsBy !== record.landsBy) return 'its landing line is not as you answered it';
+  if (parsePlan(text).landsBy !== record.landsBy) return LINE_CHANGED;
   if (isText(record.asks) && askWordsOf(text) !== record.asks) return 'its asks are not as you approved them';
   const now = stepsOf(text);
   const differs = (from, others) => from.find(one => !isAmong(one, others));
@@ -552,9 +554,10 @@ export const isStopped = record => record?.landing?.state === 'not landed' && re
  * What Plans tells of a plan's landing, from the plan and its report as they
  * lie on the disk; null for nothing. `before` is what was told last: it stands
  * for a copy without a report that can be read, which may be an older one, and
- * what a landing left stands while the branch may land.
+ * what a landing left stands while the branch may land. `answered`: how it lands
+ * by its owner's word, where that is kept.
  */
-export function landingNow(plan, report, items, before = null) {
+export function landingNow(plan, report, items, before = null, answered = plan.landsBy) {
   if (plan.landed !== null) return { state: 'landed', by: plan.pullRequest === null ? 'merge' : 'pull request', into: plan.from?.branch ?? 'the default branch' };
   if (plan.closed !== null) return null;
   if (plan.pullRequest !== null) return { state: 'pull request' };
@@ -563,6 +566,8 @@ export function landingNow(plan, report, items, before = null) {
   // A plan with no landing line, and one built on a branch of the owner's, have nothing to land.
   if (plan.from === null || plan.landsBy === null) return null;
   if (outcome.kind === 'open' || outcome.kind === 'kept') return { state: outcome.kind, why: outcome.why };
+  // A line that a run has changed to keep is no keep of the owner's.
+  if (outcome.kind === 'closed' && answered !== plan.landsBy) return { state: 'not landed', why: LINE_CHANGED };
   if (outcome.kind === 'closed') return plan.worktree === null ? { state: 'left' } : null;
   return before !== null && OF_LANDING.includes(before.state) ? before : null;
 }
@@ -616,7 +621,7 @@ export function landingWords(title, view, path) {
 
 /** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */
 export function seenNow(record, plan, report, items, now) {
-  const next = withLanding(record, landingNow(plan, report, items, toldIn(record, now)), now);
+  const next = withLanding(record, landingNow(plan, report, items, toldIn(record, now), record.landsBy), now);
   const place = { title: plan.title, branch: plan.branch ?? record.branch ?? null, worktree: plan.worktree };
   return Object.keys(place).every(name => next[name] === place[name]) ? next : { ...next, ...place };
 }

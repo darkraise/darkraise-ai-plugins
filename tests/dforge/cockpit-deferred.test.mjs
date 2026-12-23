@@ -1129,6 +1129,21 @@ test("D7, D11: a landing's file follows the plan as it is seen, its time that of
   assert.equal(seenNow(kept, landingPlan(), reportFor(), [], 5).landing, null);
 });
 
+test('D11: a landing line that says keep where its owner answered another is no keep of theirs: told as not landed, with its buttons, until they press (A3.81)', () => {
+  const OVER = { state: 'not landed', why: 'its landing line is not as you answered it' };
+  const plan = landingPlan({ by: 'keep' });
+  for (const landsBy of ['merge', 'pull request', null]) assert.deepEqual(seenNow({ ...FILE, landsBy }, plan, reportFor(), [], 1000).landing, { ...OVER, at: 1000 }, String(landsBy));
+  const kept = seenNow(FILE, plan, reportFor(), [], 1000);
+  assert.equal(seenNow(kept, plan, reportFor(), [], 2000), kept);
+  assert.equal(isSpent(kept, 9 * DAY), false);
+  assert.deepEqual(landingNow(plan, reportFor(), [], null, 'merge'), OVER, 'in the row of the plan itself');
+  assert.equal(landingOffer(plan, reportFor(), OVER, []), 'land');
+  assert.deepEqual(landingNow(landingPlan({ by: 'keep', top: '**Worktree:** .claude/worktrees/csv\n' }), reportFor(), [], null, 'merge'), OVER, 'one that a worktree built too');
+  // What the report says comes first, and a keep of the owner's is one.
+  assert.deepEqual(landingNow(plan, reportFor(NOT_ASKED), [], null, 'merge'), { state: 'kept', why: 'ask 2 is not done' });
+  assert.deepEqual(seenNow({ ...FILE, landsBy: 'keep' }, plan, reportFor(), [], 1000).landing, { state: 'left', at: 1000 });
+});
+
 test('D7: the file as read: a landing that is none is left out, and the rest stays', () => {
   const whole = { ...FILE, branch: 'dforge/csv', worktree: null, landing: { state: 'landed', by: 'merge', into: 'main', at: 5, isDismissed: true } };
   assert.deepEqual(landingFrom(keptText(whole)), whole);
