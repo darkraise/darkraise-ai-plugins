@@ -11,7 +11,7 @@ going without a word. Whoever plans or reviews a change of dforge holds it again
 - **A change that drops or changes a constraint** changes its line in the same commit, and gives the number and the reason
   in the message. A renamed test or a reworded sentence changes its line too. What nothing shows does not stand here.
 - **A number** is given once and never again; two on one line were found apart and are the same. `C3.62` in a comment or a
-  test means the line here; one that has none was judged of low worth. This list holds 539 numbers, and whoever adds or takes out one changes that too, so that none
+  test means the line here; one that has none was judged of low worth. This list holds 540 numbers, and whoever adds or takes out one changes that too, so that none
   goes by itself. `node --test tests/dforge/constraints.test.mjs` holds the list to the repository.
 - **Words:** the *owner* is the person who works with dforge, the *host* the program a session runs in (Claude Code,
   Codex). The *cockpit* is the mod in `plugins/dforge/hooks/cockpit/`, with its *pane* beside the chat. A *run* or *auto
@@ -214,6 +214,7 @@ going without a word. Whoever plans or reviews a change of dforge holds it again
 - **C3.70** [high] When the plan of a design's part takes fewer asks than its row in the roadmap has, the rest gets a row of its own first. — test `asked 2: one design, several plans`
 - **C3.71, E3.186** [high] A design of several plans is done only when each of its asks was looked up in the reports of all its parts and has a row "done and checked"; else its status names the asks that are open. — test `asked 2: one design, several plans`
 - **C3.73** [high] A design that takes several plans has all its parts in one table before the first is planned, each with its asks, what it depends on and its folder. — test `asked 2: one design, several plans`
+- **C3.76** [middle] A design that is settled and not planned, and the parts of one that have no plan yet, stand in Plans without being asked for, with the button that plans them. — test `designs: what is settled and not planned shows unasked, by its Status line: each with its Plan, beside an open plan their count and Show (C3.76)` and `Plan of a design: sends the prompt that plans it, of a design in parts the first whose needs are met, once for two presses (A11)`
 - **C3.77** [middle] Asked what is left, a session reads the designs not fully planned or done, the plans without a report and the deferred items, in the folder itself, since a search skips what Git ignores. — test `asked what is left, a session looks where Git and a search from the root show nothing (C3.77)`
 - **C3.78** [middle] A part starts only once those it depends on have their reports, lands after them, and is reviewed without their commits. — test `asked 2: one design, several plans`
 - **C3.80** [high] A branch lands by itself only when each phase of the plan is built, or left out for an item on the list that holds nothing up, whatever the report says. — test `a phase that nobody built, or left out for an item on the list, keeps the branch, whatever the report says (C3.80)` and `check: a report is held against the phases of its plan and the items beside it (C3.80, D3.21, E3.48)`
