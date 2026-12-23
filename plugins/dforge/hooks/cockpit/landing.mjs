@@ -5,7 +5,7 @@
 // Pure: the mod reads and writes the file.
 import { MERGE_STALE_MS, keyName } from './claims.mjs';
 import { withoutControls } from './meter.mjs';
-import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, section } from './model.mjs';
+import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -235,19 +235,36 @@ function besideLine(lines, command, tool) {
 // ---- What the end of a report does ----
 
 const list = numbers => `ask${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')}`;
+const isOwnCheck = one => one.kind === 'your check';
+// The kind is the run's own word until a judge has confirmed it (plan 2026-12-22-2350-what-lands, D1a).
+const unjudged = item => `no judge has confirmed item ${item.n} as your check`;
 
 // Why the asks keep the branch, null when they do not. `isLanding`: a row that only waits for the owner's own check does not hold it (decision 1).
 function askWhy(plan, report, items, isLanding) {
-  const isOwnCheck = n => items.some(one => one.n === n && one.dropped === null && one.kind === 'your check');
+  // Of two items with one number each counts: else the owner's check would answer for the approval beside it.
+  const standing = n => items.filter(one => one.n === n && one.dropped === null);
+  const isTheirs = n => standing(n).length > 0 && standing(n).every(isOwnCheck);
   const isMet = row => {
     if (report.unread.includes(row.label)) return false;
-    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isOwnCheck));
+    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isTheirs));
   };
   const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
   if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
   if (isLanding && plan.askNumbers.length === 0) return "the plan's asks cannot be read";
   const missing = asksWithoutRow(plan.askNumbers, report);
-  return missing.length === 0 ? null : `no row for ${list(missing)}`;
+  if (missing.length > 0) return `no row for ${list(missing)}`;
+  const left = report.rows.filter(row => row.result === 'not verified').flatMap(row => row.items.flatMap(standing)).find(one => one.judged === null);
+  return left === undefined ? null : unjudged(left);
+}
+
+// What the build itself says against a clean report (plan 2026-12-22-2350-what-lands, D1): a phase that nobody built, or left out for no item that is on the list; an open item that an ask or a phase waits for, or that does not say.
+function buildWhy(plan, items) {
+  const isLeftOut = phase => phase.deferred !== undefined && phase.deferred.length > 0 && phase.deferred.every(n => items.some(one => one.n === n));
+  const left = (plan.phases ?? []).filter(phase => !phase.done && !isLeftOut(phase)).map(phase => phase.n);
+  if (left.length > 0) return `${phaseWords(left)} ${left.length === 1 ? 'is' : 'are'} not built`;
+  const isWaitedFor = one => one.affects === null || one.affects.phases.length + one.affects.asks.length > 0;
+  const open = items.find(one => one.dropped === null && one.kind !== 'later' && isWaitedFor(one) && !(isOwnCheck(one) && one.judged !== null));
+  return open === undefined ? null : isOwnCheck(open) ? unjudged(open) : `item ${open.n} is open`;
 }
 
 /** How much of a line is said again. */
@@ -297,10 +314,11 @@ function gateDoubt(plan, report, isLanding) {
 /**
  * What the end of a report does with the plan's branch (D8, D10): 'land' as its
  * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
- * and nothing lands; 'kept' when an ask is not done, nobody else has read the
- * change, a confirmed finding is left, or a gate has no verdict or cannot be
- * read; 'open' when a gate failed or is missing. `why` says what kept it. Null
- * for no report, or one that cannot be read: it ends nothing.
+ * and nothing lands; 'kept' when an ask or a phase is not done, an item is
+ * open, nobody else has read the change, a confirmed finding is left, or a gate
+ * has no verdict or cannot be read; 'open' when a gate failed or is missing.
+ * `why` says what kept it. Null for no report, or one that cannot be read: it
+ * ends nothing.
  */
 export function outcomeOf(plan, report, items) {
   if (report === null || 'error' in report) return null;
@@ -311,6 +329,8 @@ export function outcomeOf(plan, report, items) {
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);
+  const build = buildWhy(plan, items);
+  if (build !== null) return end('kept', build);
   const review = isLanding ? reviewWhy(report) : null;
   if (review !== null) return end('kept', review);
   const doubt = gateDoubt(plan, report, isLanding);

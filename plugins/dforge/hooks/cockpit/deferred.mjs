@@ -1,10 +1,10 @@
 // What a run left for the owner: the items of a plan's deferred.md, the plans
 // that take them, and what became of each (plan 2026-12-22-0422-runs-to-the-end,
 // D1, D14). Pure: the mod hands it the text.
-import { isClosed, linesOf, numbersOf, pieceName, placeOf } from './model.mjs';
+import { isClosed, linesOf, namesSeat, numbersOf, pieceName, placeOf } from './model.mjs';
 
 /** The kinds of an item. */
-export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done'];
+export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later'];
 /** The list the owner kept by hand before plans had one each: a piece of its own by this name. */
 export const OLD_LIST = 'docs/dforge/deferred.md';
 const OLD_PIECE = 'deferred.md';
@@ -16,8 +16,8 @@ export function itemsPath(planPath) {
 }
 
 const HEADING = /^##\s+(?:~~\s*)?(\d{1,6})\.\s+(\S[^]*)$/;
-const LABELS = { kind: 'kind', why: 'why', 'why it is left': 'why', affects: 'affects', 'closing it takes': 'closing', state: 'state' };
-const FIELD = /^(?:[-*]\s+)?(?:\*\*)?(kind|why it is left|why|affects|closing it takes|state)(?::\*\*|\*\*:|:)\s*([^]*)$/i;
+const LABELS = { kind: 'kind', why: 'why', 'why it is left': 'why', affects: 'affects', 'closing it takes': 'closing', judged: 'judged', state: 'state' };
+const FIELD = /^(?:[-*]\s+)?(?:\*\*)?(kind|why it is left|why|affects|closing it takes|judged|state)(?::\*\*|\*\*:|:)\s*([^]*)$/i;
 // What ends a line's text: another heading, or a line of a list.
 const isBreak = line => /^(?:#|[-*]\s)/.test(line);
 
@@ -40,6 +40,12 @@ function fieldsIn(rows) {
 const kindOf = value => {
   const said = (value ?? '').split(/\s[—–-]/, 1)[0].replace(/[`*_.]/g, '').trim().toLowerCase();
   return KINDS.includes(said) ? said : null;
+};
+
+// The seat that confirmed an item's kind (plan 2026-12-22-2350-what-lands, D1a); null for none, and for one that says no.
+const judgedBy = value => {
+  const said = (value ?? '').replace(/^by\s+/i, '');
+  return namesSeat(said) && !/\b(?:not|refuted)\b/i.test(said) ? said : null;
 };
 
 const listAfter = (text, word) => [...text.matchAll(word)].flatMap(match => numbersOf(match[1]));
@@ -67,7 +73,7 @@ export function parseItems(text) {
     const field = fieldsIn(rows.slice(at + 1, ends[k] ?? rows.length));
     const state = /^dropped\b[\s—–:-]*([^]*)$/i.exec(field('state') ?? '');
     const dropped = state !== null ? state[1] || 'no reason given' : line.includes('~~') ? 'struck out' : null;
-    return { n, what: what.replaceAll('~~', '').trim(), kind: kindOf(field('kind')), why: field('why'), affects: affectsOf(field('affects')), closing: field('closing'), dropped };
+    return { n, what: what.replaceAll('~~', '').trim(), kind: kindOf(field('kind')), why: field('why'), affects: affectsOf(field('affects')), closing: field('closing'), judged: judgedBy(field('judged')), dropped };
   });
 }
 
