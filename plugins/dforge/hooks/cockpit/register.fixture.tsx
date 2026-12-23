@@ -507,9 +507,13 @@ export function world(on: any, given: Given = {}): World {
     terms: [],
     ...given,
     files,
-    clock: mock.clock(on, { now: NOW }),
     restsUntil: 0,
   } as World
+  // In a wait of 20 s or more the poll of each second rests until the last two: every other timer falls due at its
+  // time. The kit waits a few milliseconds of real time at each timer that falls due while a question or a task is
+  // held, and the poll, which few tests are about (`eachSecond`), is 60 of them a minute.
+  const kit = mock.clock(on, { now: NOW })
+  w.clock = { ...kit, advance: ms => ((w.restsUntil = ms < 20_000 ? 0 : kit.now() + ms - 2000), kit.advance(ms)) }
   if (!('tokens' in given)) w.tokens = 380_000
   if (given.options !== undefined) setOptions(w, given.options)
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
@@ -1179,14 +1183,11 @@ export const LONG = { timeoutMs: 60_000 }
 
 // ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
 
-/**
- * `ms` pass as with `w.clock.advance(ms)`, but the poll of each second rests until the last two: every other timer
- * falls due at its time. The kit waits a few milliseconds of real time at each timer that falls due while a question
- * or a task is held, and the poll, which these tests are not about, is 60 of them a minute: a quarter of the suite's time.
- */
-export async function passes(w: World, ms: number) {
-  if (ms >= 2 * MINUTE) w.restsUntil = w.clock.now() + ms - 2000
-  await w.clock.advance(ms)
+/** `ms` pass: `w.clock.advance` by an older name. */
+export const passes = (w: World, ms: number) => w.clock.advance(ms)
+/** `ms` pass with the poll of every second, for a test that is about it. */
+export async function eachSecond(w: World, ms: number) {
+  for (let left = ms; left > 0; left -= 10_000) await w.clock.advance(Math.min(left, 10_000))
 }
 
 export const SPAWN = { tool_use_id: 'u1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as const
