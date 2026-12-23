@@ -841,7 +841,7 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
     if (before !== null && !before.isStale) await update($, contextAtom, () => ({ ...before, isStale: true }))
     throw error
   }
-  let compactAt = before?.compactAt ?? null
+  let compactAt: number | null | undefined
   if (withBreakdown) {
     try {
       const detail = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
@@ -850,8 +850,9 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
       // No breakdown on this host: the meter shows the budget alone.
     }
   }
-  const context: CockpitContext = { ...(typeof figures.context.tokens === 'number' ? { tokens: figures.context.tokens } : {}), window: figures.context.window, compactAt, startedAt: figures.startedAt }
-  if (!same(before, context)) await update($, contextAtom, () => context)
+  // Without a breakdown the point that stands as this is written stays: a turn's own reading may have come since.
+  const context = (now: CockpitContext | null): CockpitContext => ({ ...(typeof figures.context.tokens === 'number' ? { tokens: figures.context.tokens } : {}), window: figures.context.window, compactAt: compactAt === undefined ? (now?.compactAt ?? null) : compactAt, startedAt: figures.startedAt })
+  if (!same(before, context(before))) await update($, contextAtom, context)
   const limits = limitsFrom(figures)
   const usage = await read($, usageAtom)
   const next: CockpitUsage = { limits, hasReply: usage.hasReply || limits.length > 0 }
