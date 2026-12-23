@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isOpened, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -5215,7 +5215,7 @@ async function landOf($: any, mainRoot: string, main: Plan | null, live: Live, b
   }
   const kept = before?.path === path && before.land?.kind === kind ? before.land!.refusal : null
   // An open pull request is told by its button's own row.
-  return { land: kind === null ? null : { kind, refusal: kept }, landing: view?.state === 'pull request' ? null : view }
+  return { land: kind === null ? null : { kind, ...(kind === 'pull request' && !isOpened(plan.pullRequest) ? { isUnopened: true } : {}), refusal: kept }, landing: view?.state === 'pull request' ? null : view }
 }
 
 /** A worktree's view as Plans draws it: the minute for a run's countdown. */

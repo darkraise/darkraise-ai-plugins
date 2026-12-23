@@ -198,6 +198,8 @@ test('a Close is told the rules it lands by and what the cockpit sees of its bra
     said({ doubts: ["its report does not cover the branch's last commit", 'its branch was made from feat/base, not from main'] }),
     `${RULES} The cockpit sees what the owner may not know: its report does not cover the branch's last commit; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
   );
+  // A press of Pull request opens one, and writes the line that It is merged goes by.
+  assert.equal(said({ landing: 'pr' }), `${RULES} Its pull request is the step of that name in §3 of \`D:/p/skills/verifying/landing.md\`: push, open it, write its line into the plan.`);
   assert.match(said({ hasMoved: true }), /main has commits that the branch lacks: first bring the branch up to date as §2 of `D:\/p\/skills\/verifying\/landing\.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why\.$/);
   // With no look in time the session is told to look, and what to do as if the cockpit had seen it; a request that is merged has nothing to look for.
   assert.equal(

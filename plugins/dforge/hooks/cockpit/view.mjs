@@ -1009,11 +1009,13 @@ function worktreeRows(wt, land, width) {
 // In place of a landing's buttons while a press on one of them is at work.
 const SENDING = dim('sending…');
 
+const requestWords = isUnopened => (isUnopened ? 'branch pushed: open its pull request' : 'pull request opened, not merged yet');
+
 // Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); the last press's refusal under them, until the next.
-function landRows({ kind, refusal = null, isSending = false }, width, isRuled = true) {
+function landRows({ kind, isUnopened = false, refusal = null, isSending = false }, width, isRuled = true) {
   const refused = refusal === null || isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
   if (kind === 'pull request') {
-    const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
+    const said = wrap(requestWords(isUnopened), width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
     const ask = [run('  Merged on the remote?'), run('  '), isSending ? SENDING : button('It is merged')];
     return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
   }
@@ -1030,7 +1032,7 @@ const LANDING_SAID = {
   moved: ({ into }) => ['●', 'green', 'landing', `${into} has moved, the gates run again`],
   waiting: ({ why }) => ['◷', 'yellow', 'waits to land', why],
   landed: ({ by, into }) => ['✓', 'green', by === 'merge' ? `merged into ${into}` : 'pull request merged'],
-  'pull request': () => ['⇡', 'cyan', 'pull request opened, not merged yet'],
+  'pull request': ({ isUnopened }) => ['⇡', 'cyan', requestWords(isUnopened)],
   'not landed': ({ why }) => ['▲', 'yellow', 'not landed', why],
   kept: ({ why }) => ['▪', 'yellow', 'branch kept', why],
   open: ({ why }) => ['▲', 'yellow', 'branch kept', why],

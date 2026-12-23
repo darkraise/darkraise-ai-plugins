@@ -1413,6 +1413,8 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
   expect(await headline(pane, 'plans')).toBe('in a worktree · pull request')
+  // Pushed, and no line of a request in the plan: nobody has opened one.
+  expect(await rowText(pane, 'plans')).toContain('⇡ branch pushed: open its pull request')
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w)).toEqual([LAND('pull request, merged')])
   w.git = 'origin/dforge/export-csv\tgone\n'
@@ -1438,6 +1440,7 @@ test("worktrees: a pull request closed without a merge: both buttons are back on
   }
   w.git = 'origin/dforge/export-csv\t\n'
   expect(await lies(opened(main), opened(theirs), 60)).toEqual(['It is merged'])
+  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
   expect(await lies(main, theirs, 61)).toEqual(['It is merged'])
   expect(await lies(main, WT_MAIN(), 62)).toEqual(['Merge', 'Pull request'])
 })

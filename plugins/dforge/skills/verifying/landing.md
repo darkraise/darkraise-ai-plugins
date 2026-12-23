@@ -91,17 +91,16 @@ differences:
   <branch>`, with the plan's title, and a body of its asks, each with its row of the
   report, its design decisions with their reasons, a line each, and the gates left to
   CI, all files named from the repository's root, as the project's rules want it. One
-  that is open already is taken. Where `gh` cannot, the link is the one the push
-  printed. Write `**Pull request:** <link>` under `**Approved:**` in the plan, and in
-  the main checkout's copy of a worktree's; where Git tracks the folder commit it on
-  `<branch>` and push that too. Closed without a merge: take that line out, and give
-  a worktree's copy its `**Worktree:**` line back; the plan is then where its report
-  left it.
+  that is open already is taken. Where `gh` cannot, the owner does: `<link>` is the one
+  the push printed, else the branch. Write `**Pull request:** <link>` under
+  `**Approved:**` in the plan, and in the main checkout's copy of a worktree's; where
+  Git tracks the folder commit it on `<branch>` and push that too. Closed without a
+  merge: take that line out, and give a worktree's copy its `**Worktree:**` line back;
+  the plan is then where its report left it.
 
 ## 4. The last line
 
-Say in a line or two what was done. The message then ends with one of these, alone,
-and nothing after it:
+Say in a line or two what was done, end with one of these, alone:
 
 - `Landed: <commit>`, on the default branch, once the plan has its `**Landed:**` line
 - `Pull request: <link>`, once the plan has that line; above it say that its checks

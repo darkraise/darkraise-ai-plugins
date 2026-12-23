@@ -34,6 +34,7 @@ import {
   toldIn,
   usesLostWords,
   verdictOf,
+  withLanding,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
 import { keptText } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
@@ -1179,6 +1180,9 @@ test('D11: what a landing says comes from the plan and its report; what a landin
   assert.deepEqual(now({ top: '**Landed:** 2026-12-22 def5678, from aaa1111\n' }), { state: 'landed', by: 'merge', into: 'main' });
   assert.deepEqual(now({ by: 'pull request', top: '**Pull request:** https://x/1\n' }), { state: 'pull request' });
   assert.deepEqual(now({ by: 'pull request', top: '**Pull request:** https://x/1\n**Landed:** 2026-12-22 def5678\n' }), { state: 'landed', by: 'pull request', into: 'main' });
+  // The page that opens one, whose link a push prints, is no request that is open; nor are words without a link.
+  for (const line of ['https://github.com/a/new/pull/new/dforge/csv', 'https://gitlab.com/a/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x', 'https://bitbucket.org/a/b/pull-requests/new?source=x', 'https://git.a.org/a/b/compare/main...dforge/csv', 'dforge/csv']) assert.deepEqual(now({ by: 'pull request', top: `**Pull request:** ${line}\n` }), { state: 'pull request', isUnopened: true }, line);
+  for (const line of ['https://github.com/a/new/pull/7', '[#7](https://github.com/compare/new/pull/7)', 'https://gitlab.com/a/b/-/merge_requests/7']) assert.deepEqual(now({ by: 'pull request', top: `**Pull request:** ${line}\n` }), { state: 'pull request' }, line);
   assert.deepEqual(now({ by: 'keep' }), { state: 'left' });
   // Closed by the owner, or a plan with no landing line: nothing.
   assert.equal(now({ top: '**Closed:** 2026-12-22 — not wanted\n' }, null, { state: 'kept', why: 'x' }), null);
@@ -1395,6 +1399,13 @@ test('D8: a landing whose session has not stamped it for ten minutes did not end
 
 const PLAN_AT = 'docs/dforge/work/2026-12-22-0930-csv/plan.md';
 const heard = (view, path = PLAN_AT) => landingWords('Export CSV', view, path);
+
+test('what the owner hears where no pull request could be opened: the branch is pushed, and the request is theirs to open (E3.138)', () => {
+  assert.equal(heard({ state: 'pull request', isUnopened: true }), '"Export CSV": its branch is pushed, and its pull request is yours to open. Press "It is merged" in the cockpit once it is.');
+  // The row changes once the link is there.
+  const record = withLanding({ landing: null }, { state: 'pull request', isUnopened: true }, 1);
+  assert.deepEqual(withLanding(record, { state: 'pull request' }, 2).landing, { state: 'pull request', at: 2 });
+});
 
 test('D8, D12: what the owner hears of a landing that ended: a merge is here alone, a pull request has checks to watch (E3.171, E3.138, E3.139)', () => {
   assert.equal(heard({ state: 'landed', by: 'merge', into: 'main' }), '"Export CSV" is merged into main on this machine; nothing is pushed.');
