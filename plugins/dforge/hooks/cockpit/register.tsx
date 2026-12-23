@@ -2568,6 +2568,19 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
   )
 }
 
+// What the pane holds: its first row stays, the header or a page's title with Back, and of the rest the terminal counts
+// what lies below its edge (plan 2026-12-23-0010-cockpit-layout, D8).
+function drawPage({ Box }: any, first: unknown, rest: unknown[]) {
+  return (
+    <Box key="page" flexDirection="column">
+      {first}
+      <Box key="page-rest" flexDirection="column" overflowY="scroll">
+        {rest}
+      </Box>
+    </Box>
+  )
+}
+
 // A rounded frame in the card's colour: its title button and headline on the
 // first row, its rows below, each already cut to the frame by the view. With no
 // `onToggle` the title is no button.
@@ -2648,7 +2661,7 @@ async function drawSettings($: any, table: any, columns: number) {
       ],
       { columnGap: 2 },
     )
-    return <Box flexDirection="column">{rows}</Box>
+    return drawPage(table, rows[0], rows.slice(1))
   }
 
   const indent = isNarrow ? 2 : 15
@@ -2773,7 +2786,7 @@ async function drawSettings($: any, table: any, columns: number) {
   }
   blank()
   row(<Button key="options-reset" label="Reset options" plain onPress={() => askReset($)} />, { justifyContent: 'flex-end' })
-  return <Box flexDirection="column">{rows}</Box>
+  return drawPage(table, rows[0], rows.slice(1))
 }
 
 // ---- The auto run: the skills do the work, the mod starts the next session ----
@@ -7144,15 +7157,13 @@ async function drawAsk($: any, table: any, columns: number) {
   const { Box, Button } = table
   const ask = await read($, askAtom)
   if (ask === null) return <Box />
-  return (
-    <Box flexDirection="column">
-      <Box key="run-row-0" flexDirection="row" justifyContent="space-between">
-        <Box key="run-title">{drawChip(table, ask.ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
-        <Button key="run-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />
-      </Box>
-      {askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label)))}
+  const title = (
+    <Box key="run-row-0" flexDirection="row" justifyContent="space-between">
+      <Box key="run-title">{drawChip(table, ask.ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
+      <Button key="run-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />
     </Box>
   )
+  return drawPage(table, title, askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label))))
 }
 
 // ---- Resume: the conversation is cleared and goes on from a note, or from the step an answer ended with (plan 2026-12-20-1505-resume-button) ----
@@ -8450,11 +8461,10 @@ export const register: Register = on => {
       .map(key => builtCard(key, builders[key], width))
       .filter((card): card is Card => card !== null)
 
-    return (
-      <Box flexDirection="column">
-        {drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label))}
-        {cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
-      </Box>
+    return drawPage(
+      table,
+      drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label)),
+      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
     )
   })
 }

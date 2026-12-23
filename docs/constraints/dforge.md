@@ -11,7 +11,7 @@ going without a word. Whoever plans or reviews a change of dforge holds it again
 - **A change that drops or changes a constraint** changes its line in the same commit, and gives the number and the reason
   in the message. A renamed test or a reworded sentence changes its line too. What nothing shows does not stand here.
 - **A number** is given once and never again; two on one line were found apart and are the same. `C3.62` in a comment or a
-  test means the line here. This list holds 533 numbers, and whoever adds or takes out one changes that too, so that none
+  test means the line here. This list holds 534 numbers, and whoever adds or takes out one changes that too, so that none
   goes by itself. `node --test tests/dforge/constraints.test.mjs` holds the list to the repository.
 - **Words:** the *owner* is the person who works with dforge, the *host* the program a session runs in (Claude Code,
   Codex). The *cockpit* is the mod in `plugins/dforge/hooks/cockpit/`, with its *pane* beside the chat. A *run* or *auto
@@ -393,6 +393,7 @@ going without a word. Whoever plans or reviews a change of dforge holds it again
 ## The cockpit
 
 - **G3.03** [middle] A pane that opens by itself takes no key from the prompt; only the owner's own command asks for the keyboard. — test `open at start: With a plan opens when the folder holds one` and `UX-1: the command opens with focus, closes, answers its usage, and says when it waits`
+- **G3.04** [middle] What lies below the pane's edge is counted there by the terminal, while the header, or a page's title with Back, stays in sight. — test `what lies below the pane's edge is counted by the host: the cards and every page scroll under their first row, which stays (plan 2026-12-23-0010-cockpit-layout, D8, G3.04)`
 - **G3.08** [middle] A usage limit whose reset has passed is told as reset, with no bar and no warning, also in a session that has stood idle since. — test `B6: a limit whose reset has passed is not used up, and no forecast stands without its figure (G3.08, G3.14)` and `Account: a session that stands idle while its five hours end no longer says that they are used up (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.08)`
 - **G3.11** [middle] The handoff budget that the pane shows and the one that the model is told are one figure, held under the point where the host compacts, though never under 20% of the window. — test `UX-7: a budget at or past compaction is held one step under it, and the settings say so` and `UX-10: a budget stored by another session is used at the next step`
 - **G3.18** [middle] What cannot be read again keeps its last reading, marked as stale. — test `D6: an account, a context or a note that cannot be reread keeps its reading, stale`

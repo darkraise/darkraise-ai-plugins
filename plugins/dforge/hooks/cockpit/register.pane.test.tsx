@@ -8,7 +8,7 @@ import type { Given, Branch, File, Surface, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
-  sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, headerText, place, opened,
+  sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, childrenOf, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, headerText, place, opened,
   expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, background, leaves, taskEnds, expectSettings, moved, shownTitle,
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
@@ -375,6 +375,26 @@ test('cards order: Account, Context, Shells, Agents, Plans, Repo; a hidden one i
   setOptions(w, { hidden: ['shells'] })
   await w.clock.advance(1000)
   expect(await order()).toEqual(CARD_KEYS)
+})
+
+test("what lies below the pane's edge is counted by the host: the cards and every page scroll under their first row, which stays (plan 2026-12-23-0010-cockpit-layout, D8, G3.04)", async ($, on) => {
+  const w = await runSession($, on)
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  const keysOf = (node: any) => (childrenOf(node) as any[]).map(one => one.props.key)
+  /** The rows of what is drawn: the one that stays, those that scroll. */
+  const parts = async () => {
+    const [stays, scrolls, ...more] = childrenOf(await pane.find({ key: 'page' })) as any[]
+    expect([scrolls.props.overflowY, more]).toEqual(['scroll', []])
+    return [stays.props.key, ...keysOf(scrolls)]
+  }
+  expect(await parts()).toEqual(['header', 'context', 'plans'])
+  await pane.press({ key: 'pane-settings' })
+  expect((await parts()).slice(0, 3)).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2'])
+  await pane.press({ key: 'options-reset' })
+  expect(await parts()).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2', 'settings-row-3'])
+  await answered($, 'run')
+  expect((await parts()).slice(0, 3)).toEqual(['run-row-0', 'run-row-1', 'run-row-2'])
 })
 
 test('the palette follows the theme /config names, light or dark', async ($, on) => {

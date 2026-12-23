@@ -292,7 +292,8 @@ how many more there are, as Agents does while only agents run. So Shells cannot 
 hidden, and Agents, hidden, stands folded while one runs.
 
 The header names the version of dforge that is loaded, where the pane is wide
-enough: after an update, the new one shows once the plugins are reloaded.
+enough: after an update, the new one shows once the plugins are reloaded. It stays
+in sight when the cards have no room; what lies below is counted in the last row.
 
 Each kind of row has its own icon and colour, dark or light by the session's
 theme. A usage bar takes one colour from how near it is to its end, the limit
