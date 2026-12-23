@@ -1375,7 +1375,8 @@ async function elseOn($: any, text: string): Promise<string | null> {
   if (n !== undefined && plan === planIn(piece) && phase?.n === n) return null
   const taker = n === undefined ? await takerOf($, at, piece).catch(() => null) : null
   if (n === undefined && taker === null) return null
-  const [list, own] = await Promise.all([agentsListed($, 0), $.session.id()])
+  // The owner's prompt waits for this list: no longer than a hook of theirs may.
+  const [list, own] = await Promise.all([within($, agentsListed($, 0), HOOK_LIST_MS), $.session.id()])
   if (list === null) return `${taker === null ? `phase ${n} is marked as being built` : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
   const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
   const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))

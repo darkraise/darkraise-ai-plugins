@@ -301,8 +301,8 @@ push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 `dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees, the latter also when a `Continue …` of yours
-names a plan with a phase in hand, or a handoff that another session took; and `git
-fetch` when you turn fetching on. The
+goes on from a handoff that another session took, or
+names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
 only files it writes are small records: of who went on from a note or lands a plan,
 in `~/.darkraise/dforge/claims`, which go after thirty days, and of your answers of a
 plan and how its landing went, in `~/.darkraise/dforge/landings`. Codex loads the
