@@ -1374,6 +1374,25 @@ test("stop: pressed while the landing's turn runs, it lets that turn clean up an
   expect((await runs('git merge dforge/x')).deny).toBe(undefined)
 })
 
+test('stop: words typed into the turn that still runs are no leave to land, nor is the turn that begins with them; the next ones are (F3.70)', async ($, on) => {
+  const w = await endsRun($, on, { shellAnswer: DONE })
+  const merges = async () => (await shell($, { command: 'git merge --ff-only dforge/x', timeout: undefined })).deny
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop')
+  await ownerTypes($, 'What happened?')
+  expect(await merges()).toContain('the owner stopped this landing')
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await mainStep($)
+  expect(await merges()).toContain('the owner stopped this landing')
+  await turnEnd($, { ...TURN, answer: 'You stopped it.' })
+  await says($, w, 'idle')
+  await ownerTypes($, 'Merge it after all.')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await merges()).toBe(undefined)
+})
+
 test('stop: in the main checkout it reaches the landing that another session carries out there, and no other (F3.70, G3.45)', async ($, on) => {
   const w = await runSession($, on, { files: {}, detect: MAIN_COPY })
   const at = w.clock.now()
