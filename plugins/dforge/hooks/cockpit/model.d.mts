@@ -68,6 +68,7 @@ export function headingAt(rows: readonly string[], heading: string): number
 export function section(rows: readonly string[], heading: string): string[] | null
 export function askNumbersOf(rows: readonly string[], top?: readonly string[]): number[]
 export function askWordsOf(text: string): string
+export function asksWithoutPart(rows: readonly string[], askNumbers: readonly number[]): number[]
 /** A problem of a file, by line from 0. */
 export type Unread = { at: number; words: string }
 export function fieldsAt(rows: readonly string[]): Map<string, { at: number; value: string }>

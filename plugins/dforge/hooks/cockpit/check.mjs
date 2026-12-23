@@ -4,7 +4,7 @@
 // form. Pure: the mod hands it the text.
 import { KINDS as ITEM_KINDS, isItemHead, readItems, takesOf } from './deferred.mjs';
 import { approvalsOf, cutTo, ranElsewhere, stepKey } from './landing.mjs';
-import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, codeSpans, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, asksWithoutPart, codeSpans, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify', 'deferred.md': 'deferred' };
 
@@ -155,6 +155,8 @@ function designProblems(text) {
   if (status === null) problems.push({ at: 0, words: 'No "**Status:**" line: write "**Status:** not planned" under the title' });
   else if (!rows[status.at].startsWith('**Status:**')) problems.push({ at: status.at, words: 'a label in another form: write "**Status:**" at the start of the line' });
   if (plan.askNumbers.length === 0) problems.push({ at: Math.max(0, headingAt(rows, 'Asked')), words: 'No asks read: write "## Asked", and under it "1. …", one a line' });
+  const left = asksWithoutPart(rows, plan.askNumbers);
+  if (left.length > 0) problems.push({ at: headingAt(rows, 'Roadmap'), words: `${left.length === 1 ? 'ask' : 'asks'} ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} in no part of the roadmap: give ${left.length === 1 ? 'it' : 'each'} to one, or strike it out under "## Asked" with the reason` });
   return problems;
 }
 
