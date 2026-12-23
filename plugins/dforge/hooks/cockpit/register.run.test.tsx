@@ -672,6 +672,17 @@ test("run: both forms of the stop typed in one turn: the long one, held back to 
   expect([await answered($, 'stop', false), record(w)]).toEqual(['Auto run dismissed.', null])
 })
 
+test('run: the long stop typed a moment after the turn in which the short one stopped the run is a new word: it dismisses', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop', true)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([await answered($, 'stop', false), record(w)]).toEqual(['Auto run dismissed.', null])
+})
+
 test("run: `run <plan>` typed in a turn of that plan's own run says at once that it is on, and nothing of a start comes after the turn", async ($, on) => {
   const w = await started($, on)
   await says($, w, 'busy')
