@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -5846,6 +5846,7 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
     report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
+    landing === 'pr' && plan.from !== null ? await alongWhy($, mainRoot, plan, copy) : null,
     loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
     swept === null || swept.length === 0 || told === sweptWords(swept) ? null : `its commits hold ${firstOf(swept)}, which the owner had changed and not committed`,
   ].filter((one): one is string => one !== null && one !== told)
@@ -6196,14 +6197,23 @@ async function landWait($: any, mainRoot: string): Promise<string | null> {
   return claim === null ? null : landingHereWords(claim)
 }
 
-/** What stands in the way of a plan's landing whatever its report says (plan 2026-12-22-2350-what-lands, D11a): what its branch was made from, or will be, the main checkout of a worktree's, and another plan that is still to be built on that branch; null for nothing. The landing goes by it, and what is announced before a run. `on`: the branch out at `at`, for a plan with none yet. */
+/** What stands in the way of a plan's landing whatever its report says (plan 2026-12-22-2350-what-lands, D11a): what its branch was made from, or will be, what a push would take along, the main checkout of a worktree's, and another plan that is still to be built on that branch; null for nothing. The landing goes by it, and what is announced before a run. `on`: the branch out at `at`, for a plan with none yet. */
 async function inItsWay($: any, { at, path, mainRoot }: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>, plan: Plan, copy: any, on: string | null = null): Promise<string | null> {
   const base = baseWhy(plan, copy, on)
   if (base !== null) return base
+  const along = plan.landsBy === 'pull request' ? await alongWhy($, mainRoot, plan, copy) : null
+  if (along !== null) return along
   const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot, plan)
   if (main !== null) return reasonOf(main)
   const waits = plan.branch === null ? null : await builtNext($, at, path, plan.branch)
   return waits === null ? null : waitsWords(waits)
+}
+
+/** What a push of the plan's branch would take out beside it (F3.302): the commits of the default branch that the remote lacks, up to the one the branch was made from, or will be. Null for none. */
+async function alongWhy($: any, mainRoot: string, plan: Plan, copy: any): Promise<string | null> {
+  const into = copy?.defaultBranch || plan.from?.branch
+  const ran = await gitAt($, mainRoot, ['log', '--format=%h %s', `refs/remotes/origin/${into}..${plan.from?.commit ?? `refs/heads/${into}`}`, '--'])
+  return alongWords(into, ran.exitCode === 0 ? String(ran.stdout).split(/\r?\n/).filter(Boolean) : null)
 }
 
 /** The title of another plan, approved and not begun, whose Branch line names `branch` in the checkout at `at`; null for none. One in hand there is a build, which keeps the checkout by itself. */

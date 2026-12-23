@@ -778,6 +778,10 @@ for (const [name, by, report, sent, after, extra] of [
   })
 }
 
+/** Commits of the default branch that no remote has, and what is said of a push that would take them along. */
+const OWNERS = ['1a2b3c4 prices, not pushed yet', '2b3c4d5 import', '3c4d5e6 a key', '4d5e6f7 notes']
+const ALONG = '4 commits of main that the remote does not have would be pushed with it: 1a2b3c4 prices, not pushed yet, 2b3c4d5 import, 3c4d5e6 a key, and 1 more'
+const NOT_TOLD = 'git does not know main of the remote here, so what else would be pushed with it cannot be told'
 for (const [name, given, why, isMendable = false] of [
   ['the landing line was changed in the run', { act: (w: World) => put(w, D1, LANDS('pull request'), NOW + 1001) }, 'its landing line is not as you answered it'],
   ['an answer was changed in the run', { act: (w: World) => put(w, D1, ASKED_FOR(LANDS('merge'), '## Approvals\n\n1. `npm run purge`: the cache; at most 1 GB — approved\n'), NOW + 1001) }, 'line 1 of its Approvals is not as you answered it'],
@@ -793,6 +797,8 @@ for (const [name, given, why, isMendable = false] of [
   ['the checkout is on another branch', { act: (w: World) => (w.detect = detect({ branch: 'main' })) }, `this checkout is on main, not on ${HERE}`],
   ['another plan that is approved is still to be built on its branch', { act: (w: World) => put(w, SECOND, ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')), NOW + 5) }, '"Other plan" is approved and still to be built on its branch'],
   ['another build is in hand here', { act: (w: World) => put(w, SECOND, ON(HERE, BUILT_OTHER), NOW + 5) }, 'this checkout has a build in hand: "Other plan"'],
+  ["its push would take commits of the owner's along that the remote lacks (F3.302)", { by: 'pull request', refs: { along: OWNERS } }, ALONG],
+  ['git cannot say what its push would take along (F3.302)', { by: 'pull request', refs: { along: null } }, NOT_TOLD],
 ] as [string, Record<string, unknown>, string, boolean?][]) {
   test(`landing by itself: ${name}: nothing is sent, and the row says why with the buttons (D8)`, async ($, on) => {
     const w = await endsRun($, on, given)
@@ -841,6 +847,36 @@ for (const [name, text, copy, why] of [
     expect([record(w)?.state, WONT_START(w)]).toEqual(['running', [why]])
   })
 }
+
+for (const [name, text, over, range] of [
+  ['a branch made from the default one', LANDS('pull request', UNMARKED), {}, 'abc1234'],
+  ['no branch yet', LANDS_BY(UNMARKED, 'pull request'), { branch: 'main' }, 'refs/heads/main'],
+] as [string, string, Record<string, unknown>, string][]) {
+  test(`start: a pull request that would push commits of the owner's along, ${name}: the question and the line at the start say so (F3.302)`, async ($, on) => {
+    const w = await runSession($, on, { files: { [D1]: text }, tokens: 100_000, detect: detect(over) })
+    const git = branchIs(w, { along: OWNERS.slice(0, 1) })
+    const why = '1 commit of main that the remote does not have would be pushed with it: 1a2b3c4 prices, not pushed yet'
+    const pane = await asked($, w)
+    expect((await askText(pane)).join(' ')).toContain(WONT(why))
+    await pane.press({ key: 'run-start' })
+    await w.clock.advance(SETTLE)
+    expect([record(w)?.state, WONT_START(w)]).toEqual(['running', [why]])
+    expect([...new Set(git.logs)]).toEqual([`--format=%h %s refs/remotes/origin/main..${range} --`])
+  })
+}
+
+test('landing by itself: kept for what its push would take along, a press of Pull request is the word for it: the session is asked nothing of it again (F3.302)', async ($, on) => {
+  const w = await endsRun($, on, { by: 'pull request', refs: { along: OWNERS } })
+  setRuns(w, {})
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-pr')
+  expect(closes(w)).toEqual([CLOSE_HERE(PR_CLOSE)])
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(w.said().filter(one => one.includes('would be pushed'))).toEqual([])
+})
 
 test('start: the command says at once that a run of another session is on here, and starts nothing (A3.210)', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: OTHER('Other plan') }, tokens: 100_000 })
@@ -1116,6 +1152,8 @@ for (const [name, given, want] of [
   ['the default branch has moved (E3.156, D3.35)', { refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${UP_FIRST}`],
   ["it has moved here alone, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/heads/main'] } }, RULES],
   ["it has moved on the remote, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/remotes/origin/main'] } }, `${RULES} ${UP_FIRST}`],
+  ["its push would take commits of the owner's along, and no card said so (F3.302)", { by: 'pull request', key: 'land-pr', refs: { along: OWNERS } }, ASK_FIRST(ALONG)],
+  ['commits of the default branch are here alone, for a merge (F3.302)', { refs: { along: OWNERS } }, RULES],
   ['its branch was made from another one (E3.166)', { files: { [D1]: LANDS('merge').replace('**From:** main', '**From:** feat/base') } }, ASK_FIRST('its branch was made from feat/base, not from main')],
   ['another approved plan still needs the branch (E3.167)', { typed: CLOSE_HERE('merge'), files: { [SECOND]: ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')) } }, ASK_FIRST('"Other plan" is approved and still to be built on its branch')],
   ['a file that its report rests on is in no commit (E3.105)', { files: { [REPORT]: GREEN.replace('| done and checked | a |', '| done and checked | `tests/a.test.ts` passes |') }, act: (w: World) => (w.status = uncommitted('tests/a.test.ts', 'notes.md')) }, `${ASK_FIRST('tests/a.test.ts is not committed where it was built')} Not committed where it was built, and so not in the branch: notes.md. Name that in your message and leave it as it is; it holds nothing up.`],

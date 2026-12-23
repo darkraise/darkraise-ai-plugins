@@ -500,6 +500,15 @@ export function baseWhy(plan, copy, on) {
   return plan.branch === null || plan.branch === wanted ? null : 'its plan has no "From" line';
 }
 
+/** What a pull request would take along of the default branch `into`, by its `commits` that the remote lacks, each its number and its subject; null for none. `commits` null: git could not say. */
+export function alongWords(into, commits) {
+  const branch = withoutControls(into);
+  if (commits === null) return `git does not know ${branch} of the remote here, so what else would be pushed with it cannot be told`;
+  if (commits.length === 0) return null;
+  const named = commits.slice(0, 3).map(one => withoutControls(cutTo(one, SAID))).join(', ');
+  return `${commits.length} ${commits.length === 1 ? 'commit' : 'commits'} of ${branch} that the remote does not have would be pushed with it: ${named}${commits.length > 3 ? `, and ${commits.length - 3} more` : ''}`;
+}
+
 /** Why a plan's own lines never land its branch by themselves, whatever its report says; null when they do. */
 export function neverLands(plan) {
   if (plan.landsBy === null) return 'its plan has no "Lands by" line';

@@ -734,6 +734,9 @@ nobody there, when nothing speaks against it:
   to be built on it.
 - Its commits hold no change of yours that was uncommitted as the run began, and
   nothing that the run made is left uncommitted.
+- For a pull request, the default branch it was made from had no commits that the
+  remote lacks, since the push would take them along. The card names them, the
+  question before the run does too, and `Pull request`, pressed, sends them as well.
 
 The checkout has to be free: the cockpit waits up to 45 minutes for
 another session's landing or for text you have not sent. When the default branch has
