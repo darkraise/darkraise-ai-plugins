@@ -130,9 +130,9 @@ const runOf = step => {
 const stepWith = needle => steps.find(step => (runOf(step) ?? '').includes(needle));
 const shellOf = step => (/^ {8}shell:\s*(\S+)/m.exec(step)?.[1] === 'bash' ? ['-eo', 'pipefail'] : ['-e']);
 
-test('A17: the macos job runs on a macOS 15 machine on every push and pull request', t => {
+test('A17: the macos job runs on macos-15 on every push and pull request', t => {
   assert.notEqual(macos, '', 'validate.yml has a macos job');
-  assert.match(macos, /^ {4}runs-on: macos-15-intel$/m);
+  assert.match(macos, /^ {4}runs-on: macos-15$/m);
   assert.match(macos, /^ {4}needs: scope$/m);
   assert.match(macos, /^ {4}if: needs\.scope\.outputs\.run == 'true'$/m);
   assert.doesNotMatch(macos, /continue-on-error/);
