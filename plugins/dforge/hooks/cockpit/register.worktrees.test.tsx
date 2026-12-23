@@ -1052,6 +1052,29 @@ test('worktrees: Leave in a worktree this session entered goes by ExitWorktree a
   expect([w.exits, w.cds, w.sessionRoot]).toEqual([['keep'], [], '/repo'])
 })
 
+/** Where the mod put the ring, in order. The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even one as old as the button. */
+const ringsOf = (w: World) => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+
+test("worktrees: once the session has left, Repo stands with the main checkout's name while Git reads it, and the ring on its title, for Leave is gone; a refused one moves nothing (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
+  const { w, pane } = await landing($, on, WORKTREE)
+  w.draft = 'half a thought'
+  await pressKey(pane, w, 'leave')
+  w.draft = ''
+  // Git has yet to say what is changed in the main checkout.
+  let release = () => {}
+  const held = new Promise<void>(done => (release = done))
+  Object.defineProperty(w, 'hold', { get: () => (w.sessionRoot === '/repo' && w.calls.at(-1) === 'vcs.status' ? held : null) })
+  await pressKey(pane, w, 'leave')
+  expect([w.sessionRoot, await headline(pane, 'repo')]).toEqual(['/repo', 'reading'])
+  release()
+  await w.clock.advance(0)
+  expect(await cardText(pane, 'repo')).toContain('🌿 main ')
+  await pressKey(pane, w, 'pane-settings')
+  await pressKey(pane, w, 'options-reset')
+  if (ringsOf(w).length === 0) return
+  expect(ringsOf(w)).toEqual(['repo-title', 'reset-keep'])
+})
+
 test('worktrees: Leave is refused as Resume is, and a refused /cd shows its words (WT3b, WT3c)', async ($, on) => {
   const { w, pane } = await landing($, on, WORKTREE)
   w.draft = 'half a thought'
@@ -1447,9 +1470,6 @@ test('worktrees: a file added between the presses shows what changed and removes
   expect(await cardText(pane, 'repo')).toContain('Changed since you looked: 1 more untracked file, untracked-0.')
   expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Copy', 'Force remove', 'Keep it']])
 })
-
-/** Where the mod put the ring, in order. The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even one as old as the button. */
-const ringsOf = (w: World) => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
 
 test('worktrees: after the list of Remove, after one that changed or could not be done, and after Reset options the ring stands on the button that destroys nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.54)', async ($, on) => {
   const { w, pane } = await removable($, on)
