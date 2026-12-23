@@ -1,7 +1,6 @@
-// The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
-// plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-22-2330-programme/mockups/mockgen.py --fixture <it>`
-// writes it from the generator of the approved mockups.
+// The cockpit's cards as runs: every card is compared, text and colour, with the pictures that
+// plugins/dforge/hooks/cockpit/mock.fixture.mjs gives (the plugin's tests read it too): those of today,
+// and of each card that has moved to the new layout the new ones. Their files say which generator writes them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -11,7 +10,11 @@ import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
+import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
+import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
+import { mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import TODAY from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -71,7 +74,6 @@ test('wrap keeps whole words and never returns an empty row', () => {
 
 // ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
 
-const { default: MOCK } = await import('../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs');
 const SIZES = [[56, 52], [40, 36]];
 // A run's look as the mockups name it: its colour or "d" for dim, "bold".
 const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : ''].filter(Boolean).join(' ');
@@ -114,7 +116,7 @@ function assertCard(card, mock, label) {
 function assertState(key, make) {
   for (const [outer, width] of SIZES) {
     const label = `${key}@${outer}`;
-    const mock = MOCK[key][String(outer)];
+    const mock = mockOf(key, outer);
     const { header, cards } = make(width);
     const mockCards = mock.filter(one => one.kind === 'card');
     const mockHeader = mock.find(one => one.kind === 'header');
@@ -613,7 +615,7 @@ test('the Agents card: under a minute, a description left out, one type left ove
 /** The waiting rows of a state against its mockup, at the pane's whole width. */
 function assertWaiting(key, waiting) {
   for (const [outer] of SIZES) {
-    const mock = MOCK[key][String(outer)].find(one => one.kind === 'waiting');
+    const mock = mockOf(key, outer).find(one => one.kind === 'waiting');
     assert.deepEqual(waitingRows(waiting, outer).map(drawn), mock.rows.map(merged), `${key}@${outer}`);
   }
 }
@@ -720,7 +722,7 @@ test('H3: the step an answer ended with: its Resume, the open question, and no b
 });
 
 test('H4: what only watches has one dim row', () => {
-  for (const [outer] of SIZES) assert.deepEqual([drawn(watchingRow('comments on an artifact', outer))], MOCK.H4[String(outer)].find(one => one.kind === 'watching').rows.map(merged));
+  for (const [outer] of SIZES) assert.deepEqual([drawn(watchingRow('comments on an artifact', outer))], mockOf('H4', outer).find(one => one.kind === 'watching').rows.map(merged));
   assert.equal(text(watchingRow('a description that goes on and on past the end', 24)), '◦ watching: a descripti…');
 });
 
@@ -764,7 +766,7 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
 ]) {
   test(`${key}: ${what}`, () => {
     assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, noteEnd: endOf(run), run, choices: chosen(choices), now: NOW, ...over })] }));
-    const status = MOCK[key]['56'].find(one => one.kind === 'status');
+    const status = mockOf(key, 56).find(one => one.kind === 'status');
     // The longest reason is cut by each in its own words.
     // The plan kept to follow a run is named by its title, which the plan says.
     if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW, null, run.record.then === undefined ? null : 'Next plan'), status.text);
@@ -841,7 +843,7 @@ for (const [key, ask] of [
 ]) {
   test(`${key}: the auto run's question`, () => {
     for (const outer of [56, 40]) {
-      const [, ...rows] = MOCK[key][String(outer)][0].rows;
+      const [, ...rows] = mockOf(key, outer)[0].rows;
       assert.deepEqual(askRows(ask, outer).map(drawn), rows.map(merged), `${key}@${outer}`);
     }
   });
@@ -1056,19 +1058,41 @@ test('wrapParts lays as many parts on a row as fit, two spaces between, and cuts
   assert.deepEqual(rows(5), ['one two', 'three', 'four']);
 });
 
-test('every glyph of every state is one cell wide and in Cascadia Mono, Windows Terminal\'s default font', () => {
-  // The glyphs beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
-  const inFont = new Set([...'●○◦◉◎◆◇◈▲■▪⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─·…−—•▶⇡◌']);
-  const drawnText = Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.icon ?? '', one.place ?? '', ...[one.head ?? [], ...(one.rows ?? [])].flat().map(cell => (Array.isArray(cell) ? cell[0] : cell.button))]);
-  const others = new Set(drawnText.join('').match(/[^\x20-\x7e]/gu));
-  assert.deepEqual([...others].filter(glyph => !inFont.has(glyph)), []);
-  for (const glyph of inFont) assert.equal(cellWidth(glyph), 1, glyph);
+const recordsOf = pictures => Object.values(pictures).flatMap(byWidth => Object.values(byWidth).flat());
+const cellsOf = one => [one.head ?? [], ...(one.rows ?? [])].flat().flatMap(cell => (Array.isArray(cell) ? [cell] : [[cell.button, ''], ...(cell.runs ?? [])]));
+const RECORDS = [...recordsOf(TODAY), ...recordsOf(LAYOUT)];
+
+test('every sign of every state is a mark in Cascadia Mono, Windows Terminal\'s default font, or an icon of the table', () => {
+  // The marks beyond ASCII that the pane may draw, each looked up in CascadiaMono.ttf.
+  const marks = new Set([...'●○◦◉◎◆◇◈▲■▪▤█⬢◔◑◕◷⌂λΣ≡×✓→↑↓▸▾◂❯▰▱┃┊─│╭╮╰╯·…’−—•▶⇡◌']);
+  const icons = new Set(SETS.flatMap(set => Object.keys(ICONS).map(iconsOf(set))));
+  const drawnText = RECORDS.flatMap(one => [one.icon ?? '', one.place ?? '', one.title ?? '', ...cellsOf(one).map(([cell]) => cell)]).join('');
+  const signs = new Set(drawnText.match(/[^\x20-\x7e]/gu));
+  assert.deepEqual([...signs].filter(sign => !marks.has(sign) && !icons.has(sign)), []);
+  for (const mark of marks) assert.equal(cellWidth(mark), 1, mark);
+  for (const name of Object.keys(ICONS)) assert.ok(/[!-~]/.test(iconsOf('plain')(name)) || marks.has(iconsOf('plain')(name)), `${name}: its plain shape is one of the font's`);
+});
+
+test('an icon is one sign: two cells as a picture, one in the other sets, and the pictures of a set have its icons (plan 2026-12-23-0010-cockpit-layout, D1)', () => {
+  assert.equal(Object.keys(ICONS).length, 23);
+  const cells = { picture: 2, nerd: 1, plain: 1 };
+  for (const set of SETS) {
+    for (const name of Object.keys(ICONS)) {
+      const sign = iconsOf(set)(name);
+      assert.deepEqual([[...sign].length, cellWidth(sign)], [1, cells[set]], `${name}, ${set}`);
+      if (set === 'nerd') assert.match(sign, /[\uf000-\uf2e0]/, `${name}: a place of the Nerd Font's`);
+    }
+    const drawnCards = Object.entries(LAYOUT).filter(([state]) => state.endsWith(` ${set}`) || (set === 'picture' && !state.includes(' '))).flatMap(([, byWidth]) => Object.values(byWidth).flat()).filter(one => one.kind === 'card');
+    assert.ok(drawnCards.length > 0, set);
+    for (const one of drawnCards) assert.equal(one.icon, iconsOf(set)(one.key), `${one.key}, ${set}`);
+  }
+  assert.equal(iconsOf()('plans'), '📋', 'the picture when no set is named');
 });
 
 test('every colour the cards name is in both palettes, as a hex colour', () => {
   for (const palette of [PALETTES.dark, PALETTES.light]) for (const color of Object.values(palette)) assert.match(color, /^#[0-9a-f]{6}$/);
   assert.deepEqual(Object.keys(PALETTES.dark), Object.keys(PALETTES.light));
-  const named = new Set(Object.values(MOCK).flatMap(byWidth => Object.values(byWidth).flat()).flatMap(one => [one.color, ...[one.head ?? [], ...(one.rows ?? [])].flat().flatMap(cell => (Array.isArray(cell) ? cell[1].split(' ') : []))]));
+  const named = new Set(RECORDS.flatMap(one => [one.color, ...cellsOf(one).flatMap(([, look]) => look.split(' '))]));
   for (const name of named) if (name && !/^(d|bold|#.*|on:.*)$/.test(name)) assert.ok(name in PALETTES.dark, name);
   assert.equal(paletteFor('light-daltonized'), PALETTES.light);
   for (const theme of ['dark', 'auto', null]) assert.equal(paletteFor(theme), PALETTES.dark);

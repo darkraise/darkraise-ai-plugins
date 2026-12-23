@@ -1,10 +1,8 @@
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-// The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
-// it): every card, header, question and settings row of its states at 56 and 40.
-import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
+import { mockOf } from './mock.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
@@ -2098,7 +2096,7 @@ for (const columns of WIDTHS) {
     const { w, pane: first } = await defers($, on, files, branches)
     await first.unmount()
     const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
-    const isDrawn = (state: string) => expectCard(pane, 'terminal', MOCK[state]![String(columns)]!.find((one: any) => one.kind === 'card'), state)
+    const isDrawn = (state: string) => expectCard(pane, 'terminal', mockOf(state, columns).find((one: any) => one.kind === 'card'), state)
     await pressKey(pane, w, 'deferred')
     await pressKey(pane, w, 'deferred-plan')
     await isDrawn('DF11')
