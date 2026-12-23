@@ -15,10 +15,12 @@ export type Outcome = { kind: 'land' | 'closed' | 'kept' | 'open'; by: LandsBy |
 export const LANDINGS_FOLDER: string
 export function landingName(mainRoot: string, piece: string): string
 export function landingText(record: Landing): string
-export function landingFrom(text: string): Landing | null
+export function landingFrom(kept: string | Record<string, unknown>): Landing | null
 /** `at` is counted from 0. */
 export function approvalsOf(text: string): (Approval & { at: number })[]
 export function answersTaken<T extends Landing>(before: T | null, text: string, facts: { root: string; piece: string; path: string; title: string }, was?: string | null): T
+export function answersLost(text: string, facts: { root: string; piece: string; path: string; title: string }, was?: string | null): Landing
+export function usesLostWords(record: Landing, isBroken: boolean): string | null
 export function answersChanged(record: Landing | null, text: string): string | null
 export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]

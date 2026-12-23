@@ -22,10 +22,10 @@ const isApproval = one => typeof one === 'object' && one !== null && Number.isFi
 const FIELDS = { landing: ['by', 'into'], asked: ['by', 'into'], moved: ['by', 'into'], landed: ['by', 'into'], waiting: ['why'], 'not landed': ['why'], kept: ['why'], open: ['why'], 'pull request': [], left: [] };
 const isLanding = value => typeof value === 'object' && value !== null && Object.hasOwn(FIELDS, value.state) && Number.isFinite(value.at) && FIELDS[value.state].every(name => isText(value[name]));
 
-/** A landing's file as read; null for one that is empty, half written or something else. */
-export function landingFrom(text) {
+/** A landing's file as read, its text or what that holds; null for one that is empty, half written or something else. */
+export function landingFrom(kept) {
   try {
-    const record = JSON.parse(text);
+    const record = typeof kept === 'string' ? JSON.parse(kept) : kept;
     if (!(isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval))) return null;
     const read = { ...record };
     for (const name of ['branch', 'worktree']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
@@ -143,6 +143,27 @@ export function answersTaken(before, text, { root, piece, path, title }, was = n
   const isChanged = one => changed.has(keyOf(one));
   const approvals = changed.size === 0 ? kept : [...kept.filter(one => !isChanged(one)), ...taken.filter(isChanged)].sort((a, b) => a.n - b.n);
   return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, approvals };
+}
+
+/**
+ * The same with no file to go by, although a step of the plan's may have run
+ * (plan 2026-12-22-2340-where-data-lives, D14): it was cut off, or it is gone
+ * from a build that has begun. Nobody knows what was used, so each step counts
+ * as used, as often as its line lets it. What this very write approves, `was`
+ * being the text before it, cannot have run yet: a new line, or a higher count.
+ */
+export function answersLost(text, facts, was = null) {
+  const before = was === null ? null : new Map(stepsOf(was).filter(one => one.answer === 'approved').map(one => [keyOf(one), one.times]));
+  const usedUp = one => (before === null ? one.times : before.has(keyOf(one)) ? (before.get(keyOf(one)) ?? one.times) : 0) ?? 0;
+  const taken = answersTaken(null, text, facts);
+  return { ...taken, approvals: taken.approvals.map(one => ({ ...one, used: usedUp(one) })) };
+}
+
+/** What the owner is told of a file that answersLost made; null where that holds no step back. `isBroken`: one was there, and cut off. */
+export function usesLostWords({ title, approvals }, isBroken) {
+  if (!approvals.some(one => one.answer === 'approved' && one.used > 0)) return null;
+  const why = isBroken ? 'could not be read' : 'is not there, though its build has begun';
+  return `the file with your answers to "${withoutControls(title)}" ${why}, so nobody knows which of its approved steps have run. Each counts as used, so an auto run leaves it to you. To allow one again, raise the count on its line, as from once to twice.`;
 }
 
 /** The file with one more use of the approval at `index`. */

@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -1284,13 +1284,13 @@ async function heardWork($: any, e: { agentId?: string }, named: string, write: 
   if (called.deny !== undefined) return called
   const made = works === null ? null : madeWork(named, works, await worksAt($, await currentRoot($)).catch(() => works))
   if (made !== null) await setHandoff($, kept => ({ ...kept, piece: made })).catch(() => undefined)
-  if (made !== null && !before.some(one => one.piece === made)) await takeAnswers($, await currentRoot($), planIn(made)).catch(() => undefined)
+  if (made !== null && !before.some(one => one.piece === made)) await hearAnswers($, await currentRoot($), planIn(made))
   const said: string[] = []
   for (const { at, piece, times, text: was, phases } of before) {
     const words = await (async () => {
       const now = await pieceNow($, at, piece)
       if (now.times === times) return null
-      await takeAnswers($, at, planIn(piece), { was }).catch(() => undefined)
+      await hearAnswers($, at, planIn(piece), was)
       const { begun, ended } = phases === null ? { begun: null, ended: [] } : marksMade(phases, now.phases)
       if (begun !== null || ended.length > 0) return marked($, at, piece, begun, ended)
       await setHandoff($, kept => ({ ...kept, piece }))
@@ -3583,7 +3583,7 @@ async function act($: any): Promise<void> {
       wish = null
       const isPressed = due === pressedWish
       pressedWish = null
-      refusedNow = null
+      refusedNow = saidAfter = null
       await grant($, due, step).catch((error: unknown) => {
         if (step.isOver) return
         const why = whyNot(error)
@@ -3592,6 +3592,7 @@ async function act($: any): Promise<void> {
         else if (due.kind === 'new') say($, `New session not started: ${why}`)
         else notStarted($, why)
       })
+      if (saidAfter !== null) say($, saidAfter)
       if (isPressed && refusedNow !== null && !step.isOver) await showRefused($, refusedNow)
     } else if (isNoteDue) {
       await goOnFromNote($, step).catch((error: unknown) => step.isOver || dropPress($, whyNot(error)))
@@ -3872,6 +3873,8 @@ const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once tha
 const say = ($: any, text: string): void => $.ui.log(text)
 /** Why the grant in hand started nothing: a press in the pane's question shows it there too. */
 let refusedNow: string | null = null
+/** What the owner is told once the grant in hand is over: a clear takes along what is said before it. */
+let saidAfter: string | null = null
 function notStarted($: any, why: string): void {
   refusedNow = why
   say($, `Auto run not started: ${why}`)
@@ -4162,7 +4165,7 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
   if (isOver()) return
   if (ownerFiles === null) return void notStarted($, NO_CHANGES)
-  await takeAnswers($, at, path, { isFirst: true }).catch(() => undefined)
+  saidAfter = await takeAnswers($, at, path, { isFirst: true }).catch(() => null)
   const planned = plannedSessions(plan.plan)
   const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
   // Claimed before the clear: two sessions that start at once make one run.
@@ -4762,17 +4765,25 @@ const landingFile = async ($: any, mainRoot: string, piece: string): Promise<str
 /** A plan's file as it stands; null for none, or one that cannot be read. */
 const readLanding = ($: any, file: string): Promise<Landing | null> => $.fs.read(file).then(landingFrom).catch(() => null)
 const landingAt = async ($: any, mainRoot: string, path: string): Promise<Landing | null> => readLanding($, await landingFile($, mainRoot, pieceName(path)))
+/** The file with the answers to the plan at `path`, asked from the checkout at `at`. Where Git does not say whose worktree that is it rejects: under another name nobody would find what was used. */
+const answersFile = async ($: any, at: string, path: string): Promise<string> => landingFile($, (await spotOf($, at)).main, pieceName(path))
 
-/** Changes a plan's file with compare-and-set, for every session writes it: `change` answers the new one, undefined to leave it. The file as it then stands. */
-async function changeLanding($: any, file: string, change: (record: Landing | null) => Landing | undefined): Promise<Landing | null> {
+/**
+ * Changes a plan's file with compare-and-set, for every session writes it:
+ * `change` gets what stands there, and whether that is a file which cannot be
+ * read, `isBroken`; it answers the new one, undefined to leave it. The file as
+ * it then stands.
+ */
+async function changeLanding($: any, file: string, change: (record: Landing | null, isBroken: boolean) => Landing | undefined): Promise<Landing | null> {
   for (let round = 0; round < WRITE_TRIES; round += 1) {
-    const stat = await $.fs.stat(file).catch(() => null)
-    const before = stat === null ? null : landingFrom(await $.fs.read(file))
-    const next = change(before)
+    const kept = await lookKept($, file)
+    if (kept.version === null) throw new Refused(`${file} cannot be read.`)
+    const before = kept.value === null ? null : landingFrom(kept.value)
+    const next = change(before, kept.is !== 'none' && before === null)
     if (next === undefined || same(next, before)) return before
-    const written = await $.fs.write(file, landingText(next), { ifVersion: stat?.version ?? 0 })
+    const isSet = await putKept($, file, next, kept.version)
     landingsSeen.delete(file)
-    if (written?.isSet) return next
+    if (isSet) return next
   }
   throw new Error("a landing's file is busy")
 }
@@ -4791,28 +4802,40 @@ async function isRuns($: any): Promise<boolean> {
  * write, for only what the write changed is theirs. `isFirst`: only when none
  * were taken yet, as at a start of a plan that no such session has written; from
  * there on it has its file, so that a line the run adds is no first answer.
+ * Answers what the owner is told where nobody knows any more which steps have
+ * run (plan 2026-12-22-2340-where-data-lives, D14), null for nothing.
  */
-async function takeAnswers($: any, at: string, path: string, { isFirst = false, was = null }: { isFirst?: boolean; was?: string | null } = {}): Promise<void> {
-  if (await isRuns($)) return
+async function takeAnswers($: any, at: string, path: string, { isFirst = false, was = null }: { isFirst?: boolean; was?: string | null } = {}): Promise<string | null> {
+  if (await isRuns($)) return null
   const text = await $.fs.read(`${at}/${path}`).catch(() => null)
-  if (text === null) return
+  if (text === null) return null
   const plan = parsePlan(text)
-  const mainRoot = await mainAt($, at)
-  const facts = { root: await realOf($, mainRoot), piece: pieceName(path), path, title: plan.title }
-  await changeLanding($, await landingFile($, mainRoot, facts.piece), before => {
+  const facts = { root: (await spotOf($, at)).main, piece: pieceName(path), path, title: plan.title }
+  let lost: string | null = null
+  await changeLanding($, await answersFile($, at, path), (before, isBroken) => {
+    lost = null
     if (before !== null) return isFirst ? undefined : answersTaken(before, text, facts, was)
     // A plan that is over gets none, and one that answers nothing needs none before a run.
     if (plan.approved === null || plan.closed !== null || plan.landed !== null) return undefined
-    const taken = answersTaken(null, text, facts)
+    const isLost = isBroken || plan.marked
+    const taken = isLost ? answersLost(text, facts, was) : answersTaken(null, text, facts)
+    lost = isLost ? usesLostWords(taken, isBroken) : null
     return !isFirst && taken.landsBy === null && taken.approvals.length === 0 ? undefined : taken
   })
+  return lost
+}
+
+/** The same after a write that was heard: the owner is there, and is told at once. */
+async function hearAnswers($: any, at: string, path: string, was: string | null = null): Promise<void> {
+  const lost = await takeAnswers($, at, path, { was }).catch(() => null)
+  if (lost !== null) say($, lost)
 }
 
 /** The approved steps of a run's plan that are not used up, for its next session's first prompt (D7); null for a plan with none to approve. */
 async function approvedAt($: any, at: string, path: string): Promise<ReturnType<typeof approvalsLeft> | null> {
   const text = await $.fs.read(`${at}/${path}`)
   if (approvalsOf(text).length === 0) return null
-  return approvalsLeft(await landingAt($, await mainAt($, at), path), text)
+  return approvalsLeft(await readLanding($, await answersFile($, at, path)), text)
 }
 
 /** The calls whose uses are counted under what else the cockpit does with them, and the owner's own dialog. */
@@ -4838,7 +4861,9 @@ async function countUse($: any, e: { tool: string; [field: string]: unknown }): 
   if (!isInRun && approvalsOf(text).length === 0) return null
   let verdict = null as ReturnType<typeof verdictOf>
   const isCounted = await (async () => {
-    await changeLanding($, await landingFile($, await mainAt($, at), pieceName(path)), record => {
+    await changeLanding($, await answersFile($, at, path), (record, isBroken) => {
+      // A file that is cut off counts nothing (plan 2026-12-22-2340-where-data-lives, D14).
+      if (isBroken) throw new Refused('the uses of its approved steps cannot be read.')
       verdict = verdictOf(record, text, e)
       return verdict !== null && 'use' in verdict ? withUse(record!, verdict.use) : undefined
     })

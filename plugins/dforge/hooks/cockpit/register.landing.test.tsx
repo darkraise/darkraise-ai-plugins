@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, world, CLEAN, makesWorktree, LANDINGS,
 } from './register.fixture'
 
 
@@ -263,9 +263,10 @@ test('approvals: a line that a run changed approves nothing, and a use that cann
   w.failWrite = true
   expect((await rm($)).deny).toContain('could not be counted')
   w.failWrite = false
-  // Nor does one whose count cannot be read; what no line speaks of runs all the same.
+  // Nor does one whose count cannot be read, changed by another session as it is; what no line speaks of runs all the same.
+  put(w, landingAt(), landingText(w))
   w.failRead.add(landingAt())
-  expect((await rm($)).deny).toContain('could not be counted')
+  expect((await waited(w, rm($))).deny).toContain('could not be counted')
   expect((await rm($, { command: 'npm run purge' })).deny).toContain('could not be counted')
   expect((await charge($)).deny).toContain('could not be counted')
   expect((await shell($, { command: 'npm test', timeout: undefined })).deny).toBe(undefined)
@@ -276,6 +277,116 @@ test('approvals: a line that a run changed approves nothing, and a use that cann
   expect((await rm($, { command: 'npm run purge' })).deny).toContain('was rejected')
   expect((await rm($)).deny).toContain('is not approved as it stands')
   expect([w.ran, usesOf(w)]).toEqual([[], [0, 0, 0]])
+})
+
+// ---- The file of answers cut off, or gone from a build that has begun (plan 2026-12-22-2340-where-data-lives, D14) ----
+
+const LOST = (why: string) => `the file with your answers to "${CSV}" ${why}, so nobody knows which of its approved steps have run. Each counts as used, so an auto run leaves it to you. To allow one again, raise the count on its line, as from once to twice.`
+const USED_UP = (n: number, times: number) => NOT_AGAIN(n, `is used up, ${times} of ${times}: a use that was cut off counts too, so look at what it did and never repeat it.`)
+/** What a full disk, or a terminal that dies as it writes, leaves of the file. */
+const cutOff = (w: World, text = landingText(w).slice(0, 150)) => put(w, landingAt(), text)
+const landingText = (w: World) => w.files[landingAt()]!.text
+/** What has to wait for a file that cannot be read: the clock goes on meanwhile. */
+async function waited(w: World, work: Promise<any>): Promise<any> {
+  await w.clock.advance(1000)
+  return work
+}
+const stopsRun = async ($: any, w: World) => {
+  await answered($, 'stop')
+  await turnEnd($, { ...TURN, answer: 'Stopped.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+
+for (const [what, text] of [['cut off', undefined], ['zeros', '\0'.repeat(200)], ['no such record', '{}']] as const) {
+  test(`approvals: a file of answers that is ${what} after a use allows no second one, in that run and in one started anew, and the owner is told (A3.16, F3.35)`, async ($, on) => {
+    const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+    await says($, w, 'busy')
+    await mainStep($)
+    expect((await rm($)).deny).toBe(undefined)
+    cutOff(w, text)
+    // The run itself knows no count any more: no line's step starts, and every other call does.
+    for (const step of [() => rm($), () => charge($)]) expect((await waited(w, step())).deny).toContain('could not be counted')
+    expect((await shell($, { command: 'npm test', timeout: undefined })).deny).toBe(undefined)
+    await stopsRun($, w)
+    await answered($, 'stop')
+    expect(record(w)).toBe(null)
+    // Told in the conversation that the run starts in: what was said before the clear went with it.
+    let beforeClear: string[] = []
+    w.onClear = async () => void (beforeClear = [...w.logs])
+    await picks($, w, 'Auto run')
+    await turn($, w, 'The cockpit starts it.')
+    await w.clock.advance(SETTLE)
+    expect([record(w).state, usesOf(w)]).toEqual(['running', [1, 2, 1]])
+    expect([beforeClear.includes(LOST('could not be read')), w.logs.filter(one => one === LOST('could not be read')).length]).toEqual([false, 1])
+    expect(prompts(w).at(-1)).toContain("No approved step is left in the plan's Approvals")
+    await says($, w, 'busy')
+    await mainStep($)
+    expect((await rm($)).deny).toBe(USED_UP(1, 1))
+    expect(w.ran.map(one => one.tool)).toEqual(['Bash', 'Bash'])
+  })
+}
+
+test('approvals: beside a file that is cut off a write of the plan by its owner counts each step as used, but for what that write allows itself (D14)', async ($, on) => {
+  const w = await runSession($, on, { shellAnswer: DONE, files: {} })
+  await writesPlan($, w, TO_BUILD)
+  cutOff(w)
+  const raised = TO_BUILD.replace('`rm -rf data/exports/2024`:', '`rm -rf data/exports/2024`, twice:').replace('— rejected', '— approved')
+  await waited(w, writesPlan($, w, raised))
+  expect(landingRecord(w).approvals.map((one: any) => [one.times, one.used])).toEqual([[2, 1], [2, 2], [1, 0]])
+  expect(w.logs).toEqual([LOST('could not be read')])
+  // Whole again, it is told of no more, and the next raise counts from there.
+  await writesPlan($, w, raised.replace('`invoice-7`, twice', '`invoice-7`, 3 times'))
+  expect([landingRecord(w).approvals.map((one: any) => [one.times, one.used]), w.logs.length]).toEqual([[[2, 1], [3, 2], [1, 0]], 1])
+})
+
+test('approvals: a file in the middle of its writing is read once it is whole, and keeps its counts (D14)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  await rm($)
+  const whole = landingText(w)
+  cutOff(w)
+  const again = rm($)
+  await w.clock.advance(100)
+  put(w, landingAt(), whole)
+  expect((await waited(w, again)).deny).toBe(USED_UP(1, 1))
+  expect((await charge($)).deny).toBe(undefined)
+  // A program that holds it costs nothing while it stands as it was read: its counts are known, and a use goes in at that version alone.
+  w.failRead.add(landingAt())
+  await charge($)
+  w.failRead.clear()
+  expect(usesOf(w)).toEqual([1, 2, 0])
+  expect((await charge($)).deny).toBe(USED_UP(2, 2))
+})
+
+test('approvals: with no file of them though the build has begun, as once the checkout was renamed, each step counts as used, and the owner is told (A3.54)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: ASKED_FOR(LANDS('merge', PLAN_TEXT)) } })
+  expect([record(w).state, usesOf(w), w.logs]).toEqual(['running', [1, 2, 1], [LOST('is not there, though its build has begun')]])
+  await says($, w, 'busy')
+  await mainStep($)
+  expect((await rm($)).deny).toBe(USED_UP(1, 1))
+  expect((await charge($)).deny).toBe(USED_UP(2, 2))
+  expect(w.ran).toEqual([])
+})
+
+test('approvals: a step that its owner approves in the middle of a build is theirs to use, though there was no file (A3.54)', async ($, on) => {
+  const built = LANDS(null, PLAN_TEXT)
+  const w = await runSession($, on, { files: { [D1]: built } })
+  await writesPlan($, w, ASKED_FOR(built))
+  expect([usesOf(w), w.logs]).toEqual([[0, 0, 0], []])
+})
+
+test("approvals: a worktree's stand in the main checkout's file, also while Git does not answer (R8)", async ($, on) => {
+  const w = world(on, { files: {}, status: CLEAN, sessionRoot: WORKTREE, options: { openAtStart: 'never' } })
+  makesWorktree(w)
+  stands(w, WORKTREE)
+  w.engine = $
+  await sessionStart($, START)
+  w.failVcs = true
+  await edits($, w, `${WORKTREE}/${D1}`, TO_BUILD, { tool: 'Write', file_path: `${WORKTREE}/${D1}`, content: TO_BUILD })
+  w.failVcs = false
+  expect([usesOf(w), Object.keys(w.files).filter(path => path.startsWith(LANDINGS)).length]).toEqual([[0, 0, 0], 1])
 })
 
 test("approvals: in the owner's own session a use is counted, and nothing is refused (D5)", async ($, on) => {
