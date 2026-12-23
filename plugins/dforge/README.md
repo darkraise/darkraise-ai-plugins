@@ -618,10 +618,11 @@ first four errors of any other kind it waits, 1, 5, 15 and 30 minutes, then an
 hour each time, and tries again; the line and the card say when, and nearly
 seven hours of nothing but errors stop it. It waits out a 5-hour or 7-day usage
 limit by itself, once, and goes on from the note in a fresh session at its reset,
-unless you typed in the session meanwhile or went on with the plan in another one,
-or the plan's text has changed since: another session may have gone on with it then,
-so the run stays stopped and tells you; a full context goes on once in a fresh
-session by itself, and a second in a row stops. At every stop the row under the stop
+unless you typed in the session meanwhile, or went on with the plan in another Claude
+Code session by a line that names it (`Continue …`, `Build …`), or the plan's text has
+changed since: another session may have gone on with it then, so the run stays stopped
+and tells you; a full context goes on once in a fresh session by itself, and a second in
+a row stops. At every stop the row under the stop
 says how to go on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. The Plans card adds the latest things that the run did by itself
 before: tried again, was asked for its closing line, was sent back for its note, went

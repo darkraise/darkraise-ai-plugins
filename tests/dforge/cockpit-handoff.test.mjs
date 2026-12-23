@@ -442,6 +442,10 @@ test('work: the piece a prompt starts on: a note, a plan or a design of this che
   assert.equal(promptWork(`Continue from /d/work/shop/${NOTE}: phase 3, write it.`, ROOT), FOLDER);
   for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Continue from /c/work/shop/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
   assert.equal(promptWork('Build docs/dforge/plans/2026-05-01-a.md (dforge:using-dforge).', ROOT), 'docs/dforge/plans/2026-05-01-a.md');
+  // The name alone, as the cockpit's own lines say it: a folder in work/ has the hour in it, an older plan none.
+  assert.equal(promptWork('Continue 2026-12-22-2351-runs-and-sessions', ROOT), 'docs/dforge/work/2026-12-22-2351-runs-and-sessions');
+  assert.equal(promptWork('`Continue 2026-05-01-a.b`.', ROOT), 'docs/dforge/plans/2026-05-01-a.b.md');
+  for (const text of ['Continue the plan', 'Continue 2026-05-01', 'Continue 2026-05-01-a and look at the tests', 'Look at 2026-05-01-a', 'Plan 2026-05-01-a']) assert.equal(promptWork(text, ROOT), null, text);
   assert.deepEqual([planIn(FOLDER), pieceOf(PLAN), planIn('docs/dforge/plans/a.md'), pieceOf('docs/dforge/plans/a.md')], [PLAN, FOLDER, 'docs/dforge/plans/a.md', 'docs/dforge/plans/a.md']);
 });
 

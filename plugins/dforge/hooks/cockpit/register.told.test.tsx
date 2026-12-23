@@ -135,6 +135,9 @@ test('another session: its run of the plan that the owner goes on with is told, 
   expect([left.state, left.kind, auto, waitsIn, takenUp]).toEqual(['stopped', 'limit', undefined, undefined, undefined])
   expect(left.did.at(-1)).toMatchObject({ act: 'refused', why: 'you went on with it in another session.' })
   expect(await hears($, w, `Build ${D1}`)).toEqual(NOTHING)
+  // By its name alone too, as the card and the start's line give it.
+  theirWait(w)
+  expect(await hears($, w, 'Continue 2026-12-10-export-csv')).toEqual(ASKS_FIRST(WAITS_NO_MORE))
   // Nothing of it is a row of the transcript.
   expect(w.said()).toEqual([])
 })
