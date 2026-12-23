@@ -483,11 +483,11 @@ export default {
  },
  "X8": {
   "56": [
-   {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/customers/acme/projects/webshop/shop     ",""],["Copied","green"]],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"],["           ",""],["fetched 2h ago","d"]]]},
+   {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/customers/acme/projects/webshop/shop     ",""],{"button":"Copy","runs":[["Copied","green"]]}],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"],["           ",""],["fetched 2h ago","d"]]]},
    {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/customers/acme/projects/webshop/shop   ",""],{"button":"Copy","runs":null}],[["× ","red bold"],["Not copied: no clipboard here. The folder is",""]],[["  D:/work/customers/acme/projects/webshop/shop",""]],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"],["           ",""],["fetched 2h ago","d"]]]}
   ],
   "40": [
-   {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/projects/webshop/shop    ",""],["Copied","green"]],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"]],[["                      ",""],["fetched 2h ago","d"]]]},
+   {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/projects/webshop/shop    ",""],{"button":"Copy","runs":[["Copied","green"]]}],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"]],[["                      ",""],["fetched 2h ago","d"]]]},
    {"kind":"card","key":"repo","title":"acme/shop","titleColor":"blue","icon":"📦","color":"blue","head":[["● dirty","yellow bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↑2 ","green bold"],["ahead  ",""],["↓5 ","yellow bold"],["behind",""]],[["📁 …/projects/webshop/shop  ",""],{"button":"Copy","runs":null}],[["× ","red bold"],["Not copied: no clipboard here. The",""]],[["  folder is D:/work/customers/acme/",""]],[["  projects/webshop/shop",""]],[["● ","yellow bold"],["3 modified","yellow"],["  ",""],["? ","gray bold"],["1 untracked","gray"]],[["                      ",""],["fetched 2h ago","d"]]]}
   ]
  },
@@ -1622,7 +1622,7 @@ export default {
   ],
   "40": [
    {"kind":"card","key":"repo","title":"acme/orders","titleColor":"blue","icon":"📦","color":"blue","head":[["✓ clean","green bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["detached ","d"],["@a1b2c3d","cyan"],["  ",""],["↑2 ","green bold"],["unpublished",""]],[["📁 D:/work/acme/orders      ",""],{"button":"Copy","runs":null}],[["✓ no changes","green"]]]},
-   {"kind":"card","key":"repo","title":"acme/orders","titleColor":"blue","icon":"📦","color":"blue","head":[["✓ clean","green bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["a1b2c3d","cyan"]],[["↑128 ","green bold"],["unpublished",""]],[["📁 D:/work/acme/orders      ",""],{"button":"Copy","runs":null}],[["✓ no changes","green"]]]}
+   {"kind":"card","key":"repo","title":"acme/orders","titleColor":"blue","icon":"📦","color":"blue","head":[["✓ clean","green bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["detached ","d"],["@a1b2c3d","cyan"]],[["↑128 ","green bold"],["unpublished",""]],[["📁 D:/work/acme/orders      ",""],{"button":"Copy","runs":null}],[["✓ no changes","green"]]]}
   ]
  },
  "O1": {

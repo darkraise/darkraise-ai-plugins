@@ -231,7 +231,7 @@ test('settings: zeros in place of the file: the defaults hold, one line says so,
   const pane = await paneOf($)
   expect(await headline(pane, 'context')).toBe('380k of 500k')
   await pressSlowly(pane, w, 'repo-title')
-  expect(await label(pane, 'repo-title')).toBe('▸ Repo')
+  expect(await label(pane, 'repo-title')).toBe('▸ acme/orders')
   expect(optionsSet(w)).toEqual({ collapsed: ['repo'] })
   expect(asides(w)).toEqual([[`${SETTINGS}.broken-<then>-s1`, ZEROS]])
   const [aside] = Object.keys(w.files).filter(path => path.includes('.broken-'))
@@ -258,12 +258,12 @@ test('settings: a broken file that is mended is read again, and one line is said
   put(w, SETTINGS, '{"collapsed":["repo"]}')
   await w.clock.advance(1000)
   const pane = await paneOf($)
-  expect([await label(pane, 'repo-title'), w.logs.length]).toEqual(['▸ Repo', 1])
+  expect([await label(pane, 'repo-title'), w.logs.length]).toEqual(['▸ acme/orders', 1])
   put(w, SETTINGS, '')
   await w.clock.advance(3000)
   put(w, SETTINGS, '{"collapsed":["re')
   await w.clock.advance(3000)
-  expect([await label(pane, 'repo-title'), w.logs.length]).toEqual(['▸ Repo', 2])
+  expect([await label(pane, 'repo-title'), w.logs.length]).toEqual(['▸ acme/orders', 2])
 })
 
 test('settings: of two sessions that mend the file the first one counts, and the other leaves no copy', async ($, on) => {
@@ -369,7 +369,7 @@ for (const [name, args, stands] of [['the Deferred list', 'deferred', 'deferred'
     await waited(w, said)
     // The settings are looked at each second meanwhile.
     await w.clock.advance(5000)
-    expect([await said, await headline(pane, 'plans'), await label(pane, 'repo-title'), w.logs]).toEqual(['Cockpit opened.', stands, '▸ Repo', []])
+    expect([await said, await headline(pane, 'plans'), await label(pane, 'repo-title'), w.logs]).toEqual(['Cockpit opened.', stands, '▸ acme/orders', []])
     expect(optionsSet(w)).toEqual({ collapsed: ['plans', 'repo'], budget: 35 })
     // Folding it again is what the file holds, and needs no write.
     await pressSlowly(pane, w, 'plans-title')
@@ -456,7 +456,7 @@ test('project: one that does not use dforge gets no folder, and its fetch time l
   const pane = await opened($)
   await w.clock.advance(2 * MINUTE)
   expect([w.fetches.length, inState(w)]).toEqual([1, []])
-  expect(await repoRows(pane)).toContain('◷ fetched 2m ago')
+  expect(await repoRows(pane)).toContain('fetched 2m ago')
 })
 
 test('project: in a worktree whose main checkout Git does not name nothing is kept, and it is asked again at the next look (R8)', async ($, on) => {
@@ -1078,7 +1078,7 @@ test('taking over: the pick, the sizes of every checkout of the project, a remov
   const pane = await opened($)
   // It shows at the first look, whatever becomes of the file.
   expect(await shownTitle(pane)).toBe('Other plan')
-  expect(await repoRows(pane)).toContain('◷ fetched 1h ago')
+  expect(await repoRows(pane)).toContain('fetched 1h ago')
   await w.clock.advance(1000)
   expect([pickedOf(w), fetchedOf(w), sizesOf(w).map((one: any) => one.plan)]).toEqual([{ '/repo': SECOND }, { '/repo/.git': NOW - HOUR }, [D1, SECOND]])
   expect(await planner($)).toContain('the last 2 phases built in this repository took 70k tokens in the middle and 90k at most')

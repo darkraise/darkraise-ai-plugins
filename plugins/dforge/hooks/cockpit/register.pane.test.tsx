@@ -429,7 +429,7 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
   expect(await headline(pane, 'context')).toBe('380k of 500k')
-  expect(await label(pane, 'repo-title')).toBe('▸ Repo')
+  expect(await label(pane, 'repo-title')).toBe('▸ acme/orders')
   expect(await label(pane, 'plans-title')).toBe('▾ Plans')
   expect((await rowText(pane, 'account')).some(row => row.startsWith('5h'))).toBe(true)
   expect(w.calls).toContain('open dforge-cockpit')
@@ -452,7 +452,7 @@ test('control characters from a plan, a note, the account and git are stripped',
   expect(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(drawn)).toBe(false)
   expect((await rowText(pane, 'plans'))[0]).toBe('Export orders')
   expect(await headline(pane, 'account')).toBe('Max')
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ main  /)
+  expect((await rowText(pane, 'repo'))[0]).toMatch(/^🌿 main  /)
 })
 
 test('a report that cannot be parsed says so in Plans', async ($, on) => {
@@ -671,7 +671,7 @@ test('a repository answer about a root the session has left is dropped', async (
   await ticked
   expect(await pane.find({ key: 'repo' })).toBe(undefined)
   await w.clock.advance(1000)
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ moved  /)
+  expect((await rowText(pane, 'repo'))[0]).toMatch(/^🌿 moved  /)
 })
 
 test('UX-9: a plan file is read again only when its mtime changes, in the pane and at a step', async ($, on) => {

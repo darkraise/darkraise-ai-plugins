@@ -680,12 +680,15 @@ test('repoFrom: a reading of every Repo state', () => {
     unpublished: 2,
   };
   assert.deepEqual(repoFrom(REPO, WORKING, status), {
-    repo: { name: 'acme/orders', branch: 'main', revision: 'a1b2c3d4e5f6', unpublished: 2, counts: { conflict: 1, modified: 2, added: 1, deleted: 1, untracked: 1 }, track: null, fetch: null },
+    repo: { name: 'acme/orders', path: 'C:/src/orders', branch: 'main', revision: 'a1b2c3d4e5f6', unpublished: 2, counts: { conflict: 1, modified: 2, added: 1, deleted: 1, untracked: 1 }, track: null, fetch: null },
     state: null,
   });
   const detached = repoFrom(REPO, { ...WORKING, branch: null }, { changes: [], unpublished: 0 }).repo;
   assert.equal(detached.branch, null);
   assert.equal(detached.revision, 'a1b2c3d4e5f6');
+  // The folder as the pane shows and copies it, in one spelling on every system.
+  const rooted = root => repoFrom(REPO, { ...WORKING, root }, status).repo.path;
+  assert.deepEqual(['C:\\src\\orders\\', '/home/dev/orders', undefined].map(rooted), ['C:/src/orders', '/home/dev/orders', null]);
 });
 
 test('repoFrom: the name is the engine\'s, else owner/name from the origin, else the root folder', () => {

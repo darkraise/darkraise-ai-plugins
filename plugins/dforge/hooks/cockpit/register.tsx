@@ -2492,6 +2492,7 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   'Pull request': { key: 'land-pr' },
   'It is merged': { key: 'land-merged' },
   Leave: { key: 'leave' },
+  Copy: { key: 'copy' },
   Remove: { key: 'remove' },
   'Force remove': { key: 'remove-force' },
   'Keep it': { key: 'remove-keep' },
@@ -2522,15 +2523,16 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
         const label = one.button
         if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
         const { key: name, hotkey } = BUTTONS[label]!
-        // An item of the Deferred list is its own words: no two of them share a label.
-        if (label === 'Pick') {
+        const own = one.at === undefined ? name : `${name}-${one.at}`
+        // One in words of its own: an item of the Deferred list, and Copied.
+        if (one.text !== `[ ${label} ]`) {
           return (
-            <Button key={`${name}-${one.at}`} label={label} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
-              <Text>{one.text}</Text>
+            <Button key={own} label={label} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+              {drawRuns(table, own, [one])}
             </Button>
           )
         }
-        return <Button key={one.at === undefined ? name : `${name}-${one.at}`} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
       })}
     </Box>
   )

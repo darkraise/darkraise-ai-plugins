@@ -1057,6 +1057,10 @@ const withoutEnd = (row: Cell[]): Cell[] => {
   return text === '' ? withoutEnd(row.slice(0, -1)) : [...row.slice(0, -1), [text, last[1]]]
 }
 
+// The checkout of the pictures stands in a folder of its own, that of the tests in /repo: the blanks before Copy take the cells that are left.
+const inRepo = (rows: any[][]): any[][] =>
+  rows.map(row => row.map(item => (Array.isArray(item) ? [item[0].replace(/D:\/work\/acme\/orders( +)$/, `/repo${' '.repeat('D:/work/acme/orders'.length - '/repo'.length)}$1`), item[1]] : item)))
+
 /** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
 export async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
   const key = mock.key as string
@@ -1083,7 +1087,7 @@ export async function expectCard(pane: any, surface: Surface, mock: any, where: 
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
-  const drawn: any[][] = surface === 'desktop' && MOVED.has(key) ? onDesktop(mock.rows) : mock.rows
+  const drawn: any[][] = inRepo(surface === 'desktop' && MOVED.has(key) ? onDesktop(mock.rows) : mock.rows)
   expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : drawn.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
 }
 

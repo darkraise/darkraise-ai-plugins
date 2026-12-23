@@ -11,10 +11,10 @@ import type { Run as RunRecord } from './run.mjs'
  * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
  * `kind` says what they are, for a surface that draws it otherwise than as this text (plan 2026-12-23-0010-cockpit-layout, Interfaces):
  * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run; each part of a `stack`, with
- * its share; the `gap` between a row's two ends.
+ * its share; the `gap` between a row's two ends; a `rule` across the card.
  */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack'; share?: number; mark?: number }
-/** `titleColor` is the card's colour, or '' for a title of its own (Account's email), drawn in the ink. */
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack' | 'rule'; share?: number; mark?: number }
+/** `titleColor` is the card's colour, or '' for a title that is drawn in the ink (Account's email). */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | number | null }
@@ -115,10 +115,12 @@ export type RemovalStep =
   | { kind: 'kept'; why: string }
 /** The left-over branches of dforge's, and which default branches git was asked of (WT4m). */
 export type Strays = { base: string; isHere: boolean; isFetched: boolean; branches: readonly { branch: string; hasWorktree: boolean }[] }
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[]; strays?: Strays | null }, width: number): Card
+/** The folder that Copy was pressed for, and why it is not on the clipboard, null when it is. */
+export type Copied = { path: string; refusal: string | null }
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[]; strays?: Strays | null; copied?: Copied | null }, width: number, ic?: IconsOfSet): Card
 export function sizeText(bytes: number): string
 export function staysWords(of: { base: string | null; hasRemote: boolean; isAsked: boolean }): string
-export function goesWith(seen: Seen, width: number): { rows: Run[][]; button: 'Remove' | 'Force remove' }
+export function goesWith(seen: Seen, width: number, ic?: IconsOfSet): { rows: Run[][]; button: 'Remove' | 'Force remove' }
 export function changedSince(before: Seen, now: Seen): string | null
 export const RESUME_LINE: string
 export function resumeRows(): Run[]

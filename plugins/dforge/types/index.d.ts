@@ -227,6 +227,8 @@ export type CockpitEngine = { model: string | null; effort: string | number | nu
 export type CockpitRepo = {
   repo: {
     name: string
+    /** The checkout's folder, null when the engine names none. */
+    path?: string | null
     branch?: string | null
     revision?: string | null
     unpublished?: number

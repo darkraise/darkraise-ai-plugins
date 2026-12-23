@@ -162,7 +162,7 @@ test('D7: a turn\'s end and a session\'s start answer while the repository is st
   await Promise.all([started, ended, reading])
   await w.clock.advance(0)
   expect({ hasStarted, asked, hasEnded }).toEqual({ hasStarted: true, asked: 1, hasEnded: true })
-  expect((await rowText(pane, 'repo'))[0]).toBe('⬢ acme/orders')
+  expect([await label(pane, 'repo-title'), (await rowText(pane, 'repo'))[0]]).toEqual(['▾ acme/orders', '🌿 feat/export-csv  ↑3 ahead  ↓5 behind'])
 })
 
 test('D8: a request does not wait for what the cockpit does beside it', async ($, on) => {
