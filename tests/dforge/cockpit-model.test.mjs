@@ -1229,6 +1229,35 @@ test('check: a report is held against the asks of its plan', () => {
   assert.deepEqual(told('verify', reportOf([ONE])), [], 'with no plan known its asks are not asked for');
 });
 
+// A mark that is not read counts as none: the phase is built again, or a run stops for want of progress (D3.12).
+test('check: a phase whose mark is in another form is told, with the right ones', () => {
+  const plan = heading => `# T\n\n**Asked:** 1. a\n\n## What there is\n\n### Phase 1: not of this plan (Done)\n\n## Phases\n\n### Phase 1: One (done)\n\n${heading}\n`;
+  for (const mark of ['(Done)', '(done, abc1234)', '— done', '- done', '(done).', '**(done)**', '(done) ✓', '(in progress)', '(done) 538a494)', '(deferred: 1)', '(deferred: item 1)', '(building abc1234)', '(built)', '(finished)', '✅', '(done) (abc1234)']) {
+    const [one, ...others] = told('plan', plan(`### Phase 2: Two ${mark}`));
+    assert.match(one, /^13: a mark that is not read, so phase 2 counts as not begun: end its heading with "\(done\)", "\(deferred 1\)" or "\(building from <sha7>\)"/, mark);
+    assert.deepEqual(others, [], mark);
+  }
+  for (const heading of ['### Phase 2: Two', '### Phase 2: Two (done)', '### Phase 2: Two (building)', '### Phase 2: Two (building from HEAD)', '### Phase 2: Two (building from abc1234)', '### Phase 2: Two (deferred 1)', '### Phase 2: Two (deferred items 1 and 2)', '### Phase 2: The queue (started by the cockpit)', '### Phase 2: Say what is done', '### Phase 2: Docs — building the site', '### Phase 2: Undone work (a second look)']) assert.deepEqual(told('plan', plan(heading)), [], heading);
+});
+
+// The card said "panel done", in green, of a plan whose line said "not run" (C3.25, E3.09).
+test('a Panel line that says that nobody has read the plan is no panel, and the owner is told before it is built', () => {
+  const plan = (panel, phases = '### Phase 1: One') => `# T\n\n**Asked:** 1. a\n${panel === null ? '' : `**Panel:** ${panel}\n`}**Approved:** 2026-12-22\n**Lands by:** keep\n\n## Phases\n\n${phases}\n`;
+  for (const panel of ['not run; the owner approved the mockups and the plan directly', 'none before the build (a removal, no design question open)', 'nobody could be reached', 'self-reviewed', '**not run**: the reviewer gave no answer', 'no panel: a small fix', 'skipped', '- (left out at the owner\'s word)', '-', null]) {
+    assert.equal(parsePlan(plan(panel)).panel, null, String(panel));
+    const [one, ...others] = told('plan', plan(panel), { isOwnerHere: true });
+    assert.match(one, /^\d: no reviewer has read this plan: say so to the owner before it is built/, String(panel));
+    assert.deepEqual(others, []);
+    assert.deepEqual(told('plan', plan(panel)), [], 'in a run nobody is told');
+    assert.deepEqual(told('plan', plan(panel, '### Phase 1: One (done)'), { isOwnerHere: true }), [], 'nor once it is being built');
+  }
+  assert.deepEqual(told('plan', plan('-').replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is on its way to its panel');
+  for (const panel of ['requirements, design; judge opus', "the design was read by the programme's reviewer and judge", 'No findings: requirements, design; judge opus', 'requirements; no judge (no findings)']) {
+    assert.equal(parsePlan(plan(panel)).panel, 'done', panel);
+    assert.deepEqual(told('plan', plan(panel), { isOwnerHere: true }), [], panel);
+  }
+});
+
 test('check: the words the model is given, and none when all is read', () => {
   assert.equal(checkWords('docs/dforge/work/x/plan.md', []), null);
   const words = checkWords('docs/dforge/work/x/plan.md', [{ line: 3, words: 'One' }, { line: 9, words: 'Two' }]);

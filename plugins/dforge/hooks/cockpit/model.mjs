@@ -191,8 +191,11 @@ export function askWordsOf(text) {
   return [...(label === null ? [] : underLabel(top, label)), ...(section(rows, 'Asked') ?? [])].join(' ').replace(/\s+/g, ' ').trim();
 }
 
+// A line that says that nobody has read the plan, and mostly why (plan 2026-12-22-2350-what-lands, D11).
+const NO_PANEL = /^[\W_]*(?:not|none|nobody|never|skipped|left out|self-reviewed|no (?:panel|review\w*|agents?|one))\b/i;
+
 function parsePanel(value) {
-  if (value === null || isPlaceholder(value)) return null;
+  if (value === null || isPlaceholder(value) || NO_PANEL.test(value)) return null;
   const match = /(?<!\d)(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
   return match ? { confirmed: Number(match[1]), refuted: Number(match[2]) } : 'done';
 }
