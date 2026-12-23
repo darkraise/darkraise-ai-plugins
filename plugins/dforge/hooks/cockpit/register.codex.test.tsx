@@ -255,6 +255,6 @@ test('codex: the Plans card asks for no Continue of a phase that Codex has in ha
   const w = world(on, { files: { [D1]: inCodex(HALF_BUILT) }, startedAt: NOW })
   await sessionStart($, START)
   const card = await cardText(await paneOf($), 'plans')
-  expect(card).toContain(`Its Run line says "${SINCE}".`)
+  expect(card).toContain('auto run in Codex since 11:58')
   expect(card).not.toContain('Say: Continue')
 })

@@ -1785,7 +1785,7 @@ test("worktrees: half removed and with a branch that no default branch holds, bo
   gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
   await pressKey(pane, w, 'remove')
   const text = await unwrapped(pane)
-  expect([text.includes(spaceless(`Delete the rest by hand: ${RM_FOLDER}`)), text.includes(spaceless('Its branch is kept: not in main here')), gits(w).at(-1)]).toEqual([true, true, `worktree remove ${RM_FOLDER}`])
+  expect([text.includes(spaceless(`Delete the rest by hand: ${RM_FOLDER}`)), text.includes(spaceless('Its branch is kept: its commits are not in main')), gits(w).at(-1)]).toEqual([true, true, `worktree remove ${RM_FOLDER}`])
 })
 
 test("worktrees: a folder whose .git file went in a removal cut off shows nothing of the main checkout's as its own, at either press (D1, D8)", async ($, on) => {
