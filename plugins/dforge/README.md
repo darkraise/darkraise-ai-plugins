@@ -93,7 +93,8 @@ request ]`. A press is your word on the report as it stands. It is refused, with
 the reason under the buttons, while this session works, holds unsent text or runs
 an auto run; while the main checkout is not on its default branch, has a build in
 hand or has tracked changes; and while another session lands a plan into the same
-main checkout (press again to land all the same). It is refused once, too, when
+main checkout (press the same button again to land all the same). While a press is
+being sent its row says `sending…`, and no other lands anything. It is refused once, too, when
 you wrote into the main checkout's copy of the plan while the worktree built it:
 the landing takes that copy away, so the card names your words first, and a Close
 that you type asks you about them. Otherwise a session in the worktree first goes
@@ -120,10 +121,10 @@ last those that a build makes again (`node_modules`, `dist` and the like); its
 background sessions; and its branch. Of each sort twenty are named at most: where
 Git ignores more, the rarest kinds are, and the others are counted by folder.
 When Git does not answer, or a session you have open stands in the folder, the
-card says that in place of a list. `Keep it` takes the press back. The second
-press, `Remove`, or `Force remove` when untracked or changed files would go,
-reads it all again and removes nothing if anything changed. Then the cockpit runs
-`claude stop <id>` for each background session there, moves the folder aside and
+card says that in place of a list. The keys stand on `Keep it` then, which takes the
+press back. The second press, `Remove`, or `Force remove` when untracked or changed
+files would go, reads it all again and removes nothing if anything changed. Then the
+cockpit runs `claude stop <id>` for each background session there, moves the folder aside and
 back with `git worktree move` to see that nothing holds it (on Windows only:
 elsewhere a terminal standing in it is not seen, and nothing is removed while the
 sessions cannot be listed; after a stop it tries for ten seconds while the
@@ -140,13 +141,17 @@ its turn ends the cockpit starts a Claude Code background session in the
 worktree, with `claude --bg --name '<the folder's name>' --permission-mode <mode>
 '/dforge:cockpit run <the plan>'`, and the session tells you its id: you paste
 nothing. Where it cannot start one (no terminal, a background session itself, a
-session already there, or a failed start), the session ends with that line for you
-to run. The background session builds the plan as an auto run to its report, with no
-more questions, and then its branch [lands as the plan says](#after-a-runs-report);
+session already there, no list of the sessions, or a failed start), the session ends
+with that line for you to run. A start that has given no answer in 30 seconds is
+looked for among the sessions there. When none is found, whether it started is not
+known, and you get no line: a second session could come of it. The background
+session builds the plan as an auto run to its report, with no more questions, and
+then its branch [lands as the plan says](#after-a-runs-report);
 the main checkout's Plans shows its run, a session with no run yet, or `▲ no session
 builds it  [ Run in background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
-does. The mode is the permission mode of the session that planned it, or `manual`
-where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
+does. While `claude agents` cannot be read it says `▲ its session cannot be looked
+up`, and has no button. The mode is the permission mode of the session that planned
+it, or `manual` where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
 waits at each prompt until you answer it. When the session runs under a profile
 of its own (`CLAUDE_CONFIG_DIR`), the cockpit starts the background session under
 it; a line it gives names the profile in two lines, bash and PowerShell;
@@ -241,11 +246,11 @@ in `docs/dforge/plans`, and draws five cards in this order:
 
 | Card | What it shows |
 |---|---|
-| Account | Titled with the account's email (`Account` without a claude.ai login): the plan, the model and effort, Remote Control on or off, the config folder, and the usage limits with their reset times. The effort shows from the start when the settings keep one for the model; one given by `--effort` or typed in the session, from the first request. |
-| Context | The context window as a bar, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Account | Titled with the account's email (`Account` without a claude.ai login): the plan, the model and effort, Remote Control on or off, the config folder, and the usage limits with their reset times; one whose reset has passed has no bar before the next reply. The effort shows from the start when the settings keep one for the model; one given by `--effort` or typed in the session, from the first request. |
+| Context | The context window as a bar, after a compaction from the next reply on, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
-| Repo | The repository's name, the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; read by the session in a trusted workspace only, and not at all while the card is hidden. |
+| Repo | The repository's name, the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while the card is hidden. |
 
 While the session waits, a row under the header says for what and for how long:
 for a shell, an agent or other work in the background once the turn is over, or
@@ -266,8 +271,9 @@ theme. A usage bar takes one colour from how near it is to its end, the limit
 or the handoff budget: green, yellow from 50%, orange from 75%, red from 90%
 with ▲ before the figure. The headlines of Context and Account say it too, so a
 folded card warns. A progress bar goes from blue to green, and every state also
-has its own glyph or word. The pane never holds the session: it reads after a
-turn has ended and beside the model's requests.
+has its own glyph or word. A card that cannot be drawn has its name, `could not be
+drawn` and the reason, and the others stay. The pane never holds the session: it
+reads after a turn has ended and beside the model's requests.
 
 When a session writes a `plan.md`, a `design.md` or a `verify.md`, it is told
 once which lines the cockpit does not read, each with its right form; nothing is
@@ -290,9 +296,9 @@ handoff budget and when the pane opens at start (Always, With a plan, Never),
 and show the work folder, which is fixed. Fetch remote, off by default, runs
 `git fetch --quiet` of the branch's remote at once and then whenever the last
 fetch is 15 minutes old, while Repo is shown and unfolded and no turn and no
-auto run is live; it never asks a password, and a failure shows on Repo with
-git's own words. Plans left in `docs/plans`, dforge 6.0's default, are
-counted but not shown: `git mv` them to `docs/dforge/plans`.
+auto run is live; it never asks a password, is cut off after ten minutes, and a
+failure shows on Repo with git's own words. Plans left in `docs/plans`, dforge 6.0's
+default, are counted but not shown: `git mv` them to `docs/dforge/plans`.
 
 The handoff budget is the share of the context window past which a session
 hands off at its next phase end: half by default, 20% to 90% in steps of 5%
@@ -310,7 +316,8 @@ The pane lists and reads files and asks the session for its usage and the
 repository's status. With no press and no run the only processes it runs are `git
 branch --list`, for the upstream while Repo is open, when the branch, a commit, a
 push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
-`dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
+`dforge/` branch or the remote's default one may have changed, with `git diff
+--name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees; and `git fetch` when you turn fetching on. The
 only files it writes are small records: of who went on from a note or lands a plan,
@@ -564,8 +571,9 @@ Items of a branch that was kept are planned by themselves, on that branch: the
 session goes to its worktree, or switches this checkout to it, and the new plan
 decides how the whole branch lands. Nothing is sent, and a row says why, while this
 session works or holds unsent text, while an auto run is on, while the checkout has
-a build in hand, and for the items of a plan that is not finished: tell its session
-what you decide.
+a build in hand, and for an item that a plan which is not finished waits with: tell
+its session what you decide. An item of the kind `later`, put off with you or found on the
+way, is on the list as soon as its plan is drafted, and can be planned at any time.
 
 ### After a run's report
 
