@@ -4833,7 +4833,7 @@ async function liveOf($: any, here: string, path: string): Promise<Live | null> 
 }
 
 /** The files as last read, by their path, each while its time holds. */
-const landingsSeen = new Map<string, { mtimeMs: number; record: Landing | null }>()
+const landingsSeen = new Map<string, { mtimeMs: number; record: Landing }>()
 let landingsReadAt = 0
 
 /**
@@ -4856,8 +4856,10 @@ async function readLandings($: any, everyMs = 0): Promise<void> {
     const file = `${folder}/${name}`
     const kept = landingsSeen.get(file)
     const record = kept?.mtimeMs === mtimeMs ? kept.record : await readLanding($, file)
+    // One that cannot be read now is asked for again at the next look.
+    if (record === null) continue
     landingsSeen.set(file, { mtimeMs, record })
-    if (record === null || folderKey(record.root) !== folderKey(here)) continue
+    if (folderKey(record.root) !== folderKey(here)) continue
     if (isSpent(record, now)) {
       await $.fs.remove(file).catch(() => undefined)
       continue
