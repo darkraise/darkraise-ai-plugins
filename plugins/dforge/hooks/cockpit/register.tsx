@@ -5180,7 +5180,7 @@ async function takeMerge($: any): Promise<void> {
   holdMerge($, file, over.version)
   await tellClosing($)
   // Of a claim pressed over a second time the owner was told.
-  if (!isTold && (claim === null || !ownSessions.has(claim.session))) await tell($, mergeTakenWords(claim))
+  if (!isTold && (claim === null || !ownSessions.has(claim.session))) await tell($, mergeTakenWords(claim, now))
 }
 
 /** The claim is this turn's from here on: stamped each minute, for a turn that waits at a permission prompt takes no step (D5). */
@@ -5849,6 +5849,8 @@ const unread = (why: string): Error => new Error(`what goes with it could not be
 /** The main checkout of a worktree of dforge's. */
 const mainOfTree = (folder: string): string => slash(dirOf(dirOf(dirOf(folder))))
 
+type FileEntry = { name: string; kind: string; size: number; mtimeMs: number }
+
 /** Who stands in a worktree: the owner's open session, null for none, and the background ones, which a removal stops; null when the sessions cannot be listed. */
 async function whoStands($: any, folder: string): Promise<{ open: string | null; background: string[] } | null> {
   const list = await agentsListed($, 0)
@@ -5860,28 +5862,29 @@ async function whoStands($: any, folder: string): Promise<{ open: string | null;
 /**
  * The files of dforge's that go with a worktree and that its main checkout
  * lacks, or has in an older form (D1): the copy a landing made of them was not
- * whole. `loose`: what git does not hold there, all else stands in the branch.
- * One that is newer by its time alone is no other: the folder's copy was made
- * with the worktree, after what it was made from.
+ * whole. `loose`: what git does not hold there, for all else stands in the
+ * branch. One that is newer by its time is compared by its text: the copy that
+ * was made with the worktree is newer than what it was made from.
  */
 async function notBrought($: any, folder: string, piece: string, loose: readonly string[]): Promise<string[]> {
   const main = mainOfTree(folder)
   const top = 'docs/dforge/'
   const near = loose.filter(one => one.startsWith(top) || top.startsWith(one))
   const isLoose = (path: string): boolean => near.some(one => path === one || (one.endsWith('/') && path.startsWith(one)))
-  const textAt = (path: string): Promise<string | null> => $.fs.read(path).catch(() => null)
+  const isBrought = async (path: string, one: FileEntry, copy: FileEntry | undefined): Promise<boolean> => {
+    if (copy === undefined || one.mtimeMs - copy.mtimeMs <= COARSE_MS) return copy !== undefined
+    if (copy.size !== one.size) return false
+    const [text, other] = await Promise.all([folder, main].map(at => $.fs.read(`${at}/${path}`).catch(() => null)))
+    return text !== null && text === other
+  }
   const found: string[] = []
   const folders = near.length > 0 && (await $.fs.exists(`${folder}/${top}`)) ? [top] : []
   for (let at = folders.shift(); at !== undefined; at = folders.shift()) {
-    const [there, here] = await Promise.all([$.fs.list(`${folder}/${at}`), $.fs.list(`${main}/${at}`).catch(() => [])])
-    for (const one of there) {
+    const [there, here]: FileEntry[][] = await Promise.all([$.fs.list(`${folder}/${at}`), $.fs.list(`${main}/${at}`).catch(() => [])])
+    for (const one of there!) {
       const path = `${at}${one.name}`
       if (one.kind === 'dir') folders.push(`${path}/`)
-      if (one.kind === 'dir' || one.name === '.gitignore' || !isLoose(path)) continue
-      const copy = here.find((other: { name: string }) => other.name === one.name)
-      const isOlder = copy !== undefined && one.mtimeMs - copy.mtimeMs > COARSE_MS
-      const text = isOlder && copy.size === one.size ? await textAt(`${folder}/${path}`) : null
-      if (copy === undefined || (isOlder && (text === null || text !== (await textAt(`${main}/${path}`))))) found.push(path)
+      else if (one.name !== '.gitignore' && isLoose(path) && !(await isBrought(path, one, here!.find(other => other.name === one.name)))) found.push(path)
     }
   }
   const own = `${WORK_FOLDER}/${piece}/`

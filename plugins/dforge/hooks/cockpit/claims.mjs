@@ -63,8 +63,8 @@ export const mergeClaimWords = claim => `${holder(claim)}, since ${clock(claim.a
 /** The words a typed Close gets in its turn while another session lands (D6). */
 export const mergeTurnWords = claim => `dforge: ${holder(claim)} since ${clock(claim.at)}: land nothing now; say so and stop.`;
 /** What a closing session is told of the claim it takes over from one that never gave it back, null for one that cannot be read (plan 2026-12-22-2352-removing-pressing-showing, D5). */
-export const mergeTakenWords = claim =>
-  `dforge: ${claim === null ? 'a session was landing a plan in this checkout' : `session ${claim.session.slice(0, 8)} was landing a plan in this checkout at ${clock(claim.at)}`} and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.`;
+export const mergeTakenWords = (claim, now) =>
+  `dforge: ${claim === null ? 'a session was landing a plan in this checkout' : `session ${claim.session.slice(0, 8)} was landing a plan in this checkout at ${timeWords(claim.at, now)}`} and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.`;
 /** What it is told when another session took the claim that it holds: by the owner's second press there, or while this machine slept. */
 export const mergeLostWords = claim =>
   `dforge: session ${claim.session.slice(0, 8)} took over the landing in this checkout at ${clock(claim.at)} and may be at work in it now: look at git status before your next step, undo nothing that is not yours, and say so to the owner.`;

@@ -1083,7 +1083,7 @@ test('worktrees: who takes over a claim that lapsed is told to look for a landin
   await says($, w, 'busy')
   await mainStep($)
   await mainStep($)
-  expect(w.said().filter((one: string) => one === mergeTakenWords(old)).length).toBe(1)
+  expect(w.said().filter((one: string) => one === mergeTakenWords(old, w.clock.now())).length).toBe(1)
   await turnEnd($, { ...TURN, answer: 'Asked a question.' })
   await says($, w, 'idle')
   // A press that was refused for a session at work, and pressed again: of that one the owner was told.
