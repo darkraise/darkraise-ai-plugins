@@ -2,8 +2,8 @@
 // session is told and when, what its note must hold, how big phases were, and
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, whereOf } from './model.mjs';
-import { isPathIn, ownerFilesOf } from './run.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf, withDrive } from './model.mjs';
+import { cutText, isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 const clean = text => String(withoutControls(text));
@@ -77,7 +77,7 @@ function withoutCommands(text, files, root) {
  */
 function namesIn(text, root) {
   const base = folderKey(root);
-  const fromRoot = path => (folderKey(path.slice(0, base.length)) === base && path[base.length] === '/' ? path.slice(base.length + 1) : path);
+  const fromRoot = path => (folderKey(withDrive(path, root).slice(0, base.length)) === base && path[base.length] === '/' ? path.slice(base.length + 1) : path);
   const bare = token => fromRoot(token.replace(/^[[*_]+(?=[\w.@/])|[\].:!?*_]+$/g, '').replace(/:\d+(?:-\d+)?$/, '')).replace(/^(?:\.\/)+/, '');
   const paths = new Set();
   const folders = new Set();
@@ -141,7 +141,7 @@ export function noteLacks(text, { root, branch, head, note, plan, planText = '',
   const line = `its \`**Where:**\` line, which has to be: \`**Where:** ${clean(here)}\``;
   const lack = (words, isSoft = false) => gaps.push({ kind: 'where', words, detail: line, ...(isSoft ? { isSoft: true } : {}) });
   if (where.folder === null) lack('the folder');
-  else if (folderKey(where.folder) !== folderKey(root)) lack('the right folder');
+  else if (folderKey(withDrive(where.folder, root)) !== folderKey(root)) lack('the right folder');
   if (isGit) {
     if (where.branch === null && !where.isDetached) lack('the branch', true);
     else if (where.branch !== branch) lack('the right branch');
@@ -192,15 +192,18 @@ export function lacksRows(gaps) {
   const files = gaps.filter(one => one.kind === 'file').map(one => one.words);
   const named = files.length === 0 ? [] : [`- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${files.slice(0, FILES).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`];
   const rows = kind => [...new Set(gaps.filter(one => one.kind === kind).map(one => `- ${one.detail}`))];
-  return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next')].join('\n');
+  return [...rows('where'), ...rows('resume'), ...named, ...rows('plan'), ...rows('next'), ...rows('asked')].join('\n');
 }
+
+/** What an auto run's session asks in its last message counts as something its note lacks: the conversation is cleared, and nobody would read it (plan 2026-12-22-2351-runs-and-sessions, D4). Told once, it stops nothing. */
+export const ASKED_GAP = { kind: 'asked', words: 'the question of its last message', detail: "what your last message asks, which nobody reads: write it under the note's `## Open questions`, its options with the one you recommend first", isSoft: true };
 
 /** A note's gaps as the run's table takes them (D8): its words, and whether the run may go on without them; null for none, or with no reading. */
 export const runLacks = gaps => (gaps === null || gaps.length === 0 ? null : { words: lacksWords(gaps.some(one => !one.isSoft) ? gaps.filter(one => !one.isSoft) : gaps), isSoft: gaps.every(one => one.isSoft === true) });
 
 /** What an auto run's session is told, once, of the note it handed off with (D8). */
 export function mendPrompt(note, gaps) {
-  return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`;
+  return `The next session of this auto run has not started: the handoff note ${clean(note)} lacks\n${lacksRows(gaps)}\nPut that in, change nothing else, commit nothing, and end your last message with the note's \`Continue from …\` line again.`;
 }
 
 /**
@@ -236,7 +239,7 @@ export function workNamed(text, current = null) {
   const all = String(text).replace(/\\+/g, '/');
   const work = [...all.matchAll(WORK_NAMED)].map(([, name]) => `${WORK_FOLDER}/${name}`).filter(one => !/\/\.+$/.test(one));
   const plans = [...all.matchAll(PLAN_NAMED)].map(([, name]) => `${PLANS_FOLDER}/${name.replace(/(?:\.questions)?\.handoff$|\.verify$/, '')}.md`);
-  if (current !== null && new RegExp(`(?:^|[^\\w.-])${(current.endsWith('.md') ? current.split('/').at(-1) : '(?:plan|design|handoff).md').replace(/\./g, '\\.')}(?![\\w-])`).test(all)) (current.endsWith('.md') ? plans : work).push(current);
+  if (current !== null && new RegExp(`(?:^|[^\\w.-])${(current.endsWith('.md') ? current.split('/').at(-1) : '(?:plan|design|handoff|verify|deferred).md').replace(/\./g, '\\.')}(?![\\w-])`).test(all)) (current.endsWith('.md') ? plans : work).push(current);
   return [...new Set([...work, ...plans])].slice(0, NAMED_MOST);
 }
 
@@ -250,11 +253,16 @@ export function madeWork(text, before, after) {
   return name === undefined ? null : `${WORK_FOLDER}/${name}`;
 }
 
-/** The piece a prompt starts with, when it names one of the checkout at `root`: a folder in work/, or a plan in plans/; null for any other words. */
+/** The piece a prompt starts with, when it names one of the checkout at `root`, by its path or, after Continue, by its name alone, as the cockpit's own lines give it: a folder in work/, or a plan in plans/; null for any other words. */
 export function promptWork(text, root) {
   const found = /^`?(?:Continue(?: from)?|Build|Plan|Auto run) (.*?)(docs\/dforge\/(?:work|plans)\/[^\n]*)/.exec(String(text).replace(/\\/g, '/'));
-  if (found === null) return null;
-  const before = found[1].replace(/^["'`]/, '');
+  if (found === null) {
+    // A folder in work/ has the hour in its name, an older plan has none.
+    const [, name, hour] = /^`?Continue (\d{4}-\d\d-\d\d-(\d{4}-)?[\w.-]*\w)`?[.]?\s*$/.exec(String(text)) ?? [];
+    if (name === undefined) return null;
+    return hour === undefined ? `${PLANS_FOLDER}/${name}.md` : `${WORK_FOLDER}/${name}`;
+  }
+  const before = withDrive(found[1].replace(/^["'`]/, ''), root);
   if (!['', './'].includes(before) && folderKey(before) !== folderKey(root)) return null;
   return workNamed(found[2])[0] ?? null;
 }
@@ -264,12 +272,13 @@ export const planIn = piece => (piece.endsWith('.md') ? piece : `${piece}/plan.m
 /** The piece a plan is of, as workNamed gives it. */
 export const pieceOf = plan => (placeOf(plan).isOld ? plan : placeOf(plan).folder);
 
-/** What a change of a plan did to its phases' marks: the one now marked as being built that was not, and those now done. */
+/** What a change of a plan did to its phases' marks: the one now marked as being built that was not, and those now done or left out for an item. */
 export function marksMade(before, after) {
   const was = new Map((before ?? []).map(one => [one.n, one]));
   const isBuilding = one => one !== undefined && one.building !== null && one.building !== undefined;
   const begun = (after ?? []).filter(one => isBuilding(one) && !isBuilding(was.get(one.n))).map(one => one.n);
-  return { begun: begun.at(-1) ?? null, ended: (after ?? []).filter(one => one.done && was.get(one.n)?.done !== true).map(one => one.n) };
+  const had = new Set(settledPhases(before).map(one => one.n));
+  return { begun: begun.at(-1) ?? null, ended: settledPhases(after).filter(one => !had.has(one.n)).map(one => one.n) };
 }
 
 // ---- D1: how big the phases were ----
@@ -303,7 +312,7 @@ export function withPhase(stored, { plan, n, tokens, isDone }) {
 
 const doneSizes = entry => Object.values(entry?.phases ?? {}).filter(one => one.done === true).map(one => one.tokens);
 
-/** The middle and the largest size of the phases built in a checkout; null with none. */
+/** The middle and the largest size of the phases built in a repository; null with none. */
 export function phaseSizes(stored) {
   const sizes = sizesFrom(stored).flatMap(doneSizes).sort((a, b) => a - b);
   if (sizes.length === 0) return null;
@@ -319,7 +328,7 @@ export function sizesWords(stored, window) {
   const sizes = phaseSizes(stored);
   if (sizes === null) return null;
   const share = isTokens(window) ? ` (15% of this window is ${kTokens(window * 0.15)})` : '';
-  return `dforge: the ${sizes.count === 1 ? 'one phase' : `last ${sizes.count} phases`} built in this checkout took ${kTokens(sizes.middle)} tokens in the middle and ${kTokens(sizes.largest)} at most${share}. Size this plan's phases with that in mind.`;
+  return `dforge: the ${sizes.count === 1 ? 'one phase' : `last ${sizes.count} phases`} built in this repository took ${kTokens(sizes.middle)} tokens in the middle and ${kTokens(sizes.largest)} at most${share}. Size this plan's phases with that in mind.`;
 }
 
 // ---- D3 to D5, D10: what a session is told ----
@@ -333,7 +342,8 @@ const duePlain = ({ isTerminal, isAttended }) =>
     ? 'finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
     : 'finish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.';
 
-const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : titles.length === 2 ? `"${clean(titles[0])}" or "${clean(titles[1])}"` : `one of the ${titles.length} plans in flight here`);
+const TITLE_SAID = 120;
+const plansWords = titles => (titles.length > 2 ? `one of the ${titles.length} plans in flight here` : titles.map(title => `"${cutText(clean(title), TITLE_SAID)}"`).join(' or '));
 
 /**
  * What a session is told once past the budget (D3). `plan`: the title of the
@@ -343,7 +353,9 @@ const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : ti
 export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
   const past = `dforge: the context is past the handoff budget ${pastWords(tokens, line)}.`;
   const finish = isVerify ? 'Finish the step of Verify in hand, commit its fixes' : 'Finish the phase in hand, commit it';
-  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop. ${NOTE_DUE}`;
+  // The report alone is cheaper written here than by a session that reads the diff and every result again.
+  const last = isVerify ? ' When only the report is left, write it now instead, and stop.' : '';
+  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop.${last} ${NOTE_DUE}`;
   const plain = duePlain({ isTerminal, isAttended });
   if (others.length === 0) return `${past} ${plain[0].toUpperCase()}${plain.slice(1)}`;
   return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${plain}`;

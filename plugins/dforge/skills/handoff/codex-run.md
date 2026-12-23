@@ -2,7 +2,9 @@
 
 In Codex an auto run is one session that builds on through Codex's compaction
 to the verification report: no fresh session and no handoff budget.
-[auto-run.md](auto-run.md) holds too, but for its "How a session ends".
+[auto-run.md](auto-run.md) holds too, but for its "How a session ends". It defers
+as [deferred.md](deferred.md) says. Nothing lands by itself in Codex: after the
+report the owner says how, whatever the plan's `**Lands by:**` line names.
 
 ## Start
 
@@ -19,7 +21,8 @@ send, alone in backticks, and end the turn: only their prompt starts a run.
 On the line, write `**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under
 `**Approved:**`, beside `**Branch:**`; take the note if there is one, as
 dforge:handoff's "Resume" says, and build. A plan with no note yet is no stop:
-build from its first phase not done, and write the note at that phase's end.
+build from its first phase that is neither done, deferred nor waiting, and write
+the note at that phase's end.
 
 ## The turn
 
@@ -63,7 +66,7 @@ the start line beside it: `dforge's Codex hooks hold this auto run …`, or
 `Auto run not started: <reason>`, which starts nothing: say why and end. With
 no such line the hooks did not answer: say so once, in your first message,
 with the likely cause: not trusted (Codex asks in its start screen after an
-install or update of dforge; `codex exec` never asks), no Node, or an error in
-`<PLUGIN_DATA>/runs.log`. The run then goes by these rules alone. A dforge
+install or update of dforge; `codex exec` never asks), no Node 18 or newer, or an
+error in `<PLUGIN_DATA>/runs.log`. The run then goes by these rules alone. A dforge
 update during a run stops the hooks until they are trusted again: then the
 owner sends the start line again.

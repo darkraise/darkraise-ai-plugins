@@ -29,6 +29,11 @@ on:
 permissions:
   contents: read
 
+# The Claude Code of every job that installs it: dforge's mod (hooks modules)
+# needs 2.1.345, and the marketplace step of validate reads dforge too.
+env:
+  CLAUDE_VERSION: 2.1.345
+
 # A newer push to a pull request cancels its older run. Every other run has a
 # group of its own: a run of main can dispatch release.yml.
 concurrency:
@@ -36,12 +41,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A push or pull request runs the slice: validate, the dagents jobs when a
-  # change can reach dagents, and the Windows portability slice. The nightly
-  # schedule and a dispatch run the full scope: every Windows shard, dagents
-  # included, and then release dispatches release.yml with the validated
-  # commit. A green push slice of main releases too, unless the last full run
-  # of main failed. A nightly run whose commit a full run already validated, or that
+  # A push or pull request runs the slice: validate and the shard jobs beside
+  # it, the dagents jobs when a change can reach dagents, and the Windows
+  # portability slice. The nightly schedule and a dispatch run the full scope:
+  # every Windows shard, dagents included, and then release dispatches
+  # release.yml with the validated commit. A green push slice of main releases
+  # too, while the last full run of main is green; one that was cancelled does
+  # not count. A nightly run whose commit a full run already validated, or that
   # only release commits follow, runs nothing.
   # A record dispatch runs only the record jobs: every other job needs scope.
   scope:
@@ -56,6 +62,7 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       windows: ${{ steps.plan.outputs.windows }}
       linux: ${{ steps.plan.outputs.linux }}
+      linux_mod: ${{ steps.plan.outputs.linux_mod }}
       linux_dagents: ${{ steps.plan.outputs.linux_dagents }}
       last_full: ${{ steps.plan.outputs.last_full }}
       twins: ${{ steps.plan.outputs.twins }}
@@ -107,15 +114,13 @@ jobs:
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
-      # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.345, and the marketplace step reads dforge too. Installed
-      # once, retried, since an npx download per call ran past its bound;
-      # kept off PATH, where test-all would run the cockpit tests again.
+      # Installed once, retried, since an npx download per call ran past its
+      # bound; kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code
         timeout-minutes: 6
         run: |
           for attempt in 1 2 3; do
-            timeout 120s npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@2.1.345 && break
+            timeout 120s npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@$CLAUDE_VERSION && break
             [ "$attempt" -lt 3 ] || exit 1
           done
           # The package's postinstall links its native binary; an npm that
@@ -132,20 +137,12 @@ jobs:
             timeout 30s "$CLAUDE" plugin validate "plugins/$plugin"
           done
 
-      - name: Validate and test dflow
-        timeout-minutes: 3
-        run: |
-          timeout 60s "$CLAUDE" plugin validate plugins/dflow
-          timeout 90s "$CLAUDE" plugin test plugins/dflow
-
-      # dforge 6 is skills and agents plus the cockpit mod: validate it and
-      # test the mod; its text and parser tests run with the other node suites.
-      # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for 414 tests on 2026-12-17).
+      # dforge 6 is skills and agents plus the cockpit mod: the mod's tests run
+      # in validate-dforge-mod, its text and parser tests with the other node
+      # suites.
       - name: Validate dforge
-        timeout-minutes: 8
-        run: |
-          timeout 60s "$CLAUDE" plugin validate plugins/dforge
-          timeout 360s "$CLAUDE" plugin test plugins/dforge
+        timeout-minutes: 2
+        run: timeout 60s "$CLAUDE" plugin validate plugins/dforge
 
   # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
   # they run split over these jobs, which start beside validate.
@@ -187,6 +184,50 @@ jobs:
         env:
           DR_SPAWNED_PASS: ${{ needs.scope.outputs.scope == 'full' && '1' || '' }}
         run: timeout --kill-after=10s 1400s node scripts/test-all.mjs --shard ${{ matrix.shard }}
+
+  # The kit tests of dforge's mod, which start beside validate too. The host
+  # reads the whole mod anew for each of them, so they take longer with every
+  # test and with every line of the mod: they outgrew 180 s on GitHub's runner
+  # on 2026-12-18 (156 s for 414 tests on 2026-12-17) and 360 s on 2026-12-22.
+  # So test-mod.mjs spreads their files over these jobs, and a job warns once
+  # it takes three quarters of its limit.
+  validate-dforge-mod:
+    name: validate dforge mod (${{ matrix.shard }})
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.scope.outputs.linux_mod) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      # As in validate.
+      - name: Install Claude Code
+        timeout-minutes: 6
+        run: |
+          for attempt in 1 2 3; do
+            timeout 120s npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@$CLAUDE_VERSION && break
+            [ "$attempt" -lt 3 ] || exit 1
+          done
+          # The package's postinstall links its native binary; an npm that
+          # holds install scripts back for approval would skip it.
+          (cd "$RUNNER_TEMP/claude-code" && timeout 60s node node_modules/@anthropic-ai/claude-code/install.cjs)
+          timeout 30s "$RUNNER_TEMP/claude-code/node_modules/.bin/claude" --version
+          echo "CLAUDE=$RUNNER_TEMP/claude-code/node_modules/.bin/claude" >> "$GITHUB_ENV"
+
+      - name: Test dforge's mod
+        timeout-minutes: 8
+        run: |
+          timeout --kill-after=10s 360s node scripts/test-mod.mjs plugins/dforge --shard ${{ matrix.shard }}
+          [ "$SECONDS" -le 270 ] || printf '::warning::'
+          echo "claude plugin test plugins/dforge, shard ${{ matrix.shard }}, took ${SECONDS}s of its 360s limit"
 
   # dagents is the frozen dforge 4.x line: its jobs run only when a change can
   # reach it: dagents itself, its suites, the workflow, or a root script a
@@ -302,15 +343,13 @@ jobs:
             timeout 60s sudo apt-get install -y "${missing[@]}"
           fi
 
-      # One CLI version for every validate step: dforge's mod (hooks modules)
-      # needs 2.1.345, and the marketplace step reads dforge too. Installed
-      # once, retried, since an npx download per call ran past its bound;
-      # kept off PATH, where test-all would run the cockpit tests again.
+      # Installed once, retried, since an npx download per call ran past its
+      # bound; kept off PATH, where test-all would run the cockpit tests again.
       - name: Install Claude Code
         timeout-minutes: 6
         run: |
           for attempt in 1 2 3; do
-            timeout 120s npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@2.1.345 && break
+            timeout 120s npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund @anthropic-ai/claude-code@$CLAUDE_VERSION && break
             [ "$attempt" -lt 3 ] || exit 1
           done
           # The package's postinstall links its native binary; an npm that
@@ -383,7 +422,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
+      # Not for the slice: its suites call neither jq nor rg.
       - name: Install shell prerequisites
+        if: needs.scope.outputs.scope == 'full'
         timeout-minutes: 3
         shell: pwsh
         run: choco install jq ripgrep --yes --no-progress
@@ -391,6 +432,7 @@ jobs:
       # 46 ms a call against 17 ms (run 46580830010), and the suites call jq
       # tens of thousands of times.
       - name: Put the real jq before its shim
+        if: needs.scope.outputs.scope == 'full'
         shell: pwsh
         run: |
           $tools = 'C:\ProgramData\chocolatey\lib\jq\tools'
@@ -505,11 +547,13 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
-      # The line dforge gives macOS in place of timeout, on the perl it ships.
-      - name: dforge perl limit
+      # Every node suite of dforge: the line it gives macOS in place of timeout,
+      # its program for heavy commands and its Codex hooks meet a Mac nowhere
+      # else, and a green push of main releases.
+      - name: dforge node tests
         if: ${{ !cancelled() }}
         timeout-minutes: 2
-        run: node --test --test-name-pattern "D14" tests/dforge/skills.test.mjs
+        run: node --test tests/dforge/*.test.mjs
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.
@@ -664,11 +708,11 @@ jobs:
           if-no-files-found: error
 
   # ci-scope.mjs releases a run of main in which every job it runs passed: a
-  # full run, or a push slice while the last full run of main is not red. The
+  # full run, or a push slice while the last full run of main is green. The
   # dispatch carries the commit, and release.mjs releases nothing if main
   # moved past it.
   release:
-    needs: [scope, validate, validate-shards, dagents-changes, twins, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
+    needs: [scope, validate, validate-shards, validate-dforge-mod, dagents-changes, twins, validate-dagents, validate-dagents-shards, windows, windows-dagents, macos]
     if: ${{ !cancelled() && !inputs.record }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

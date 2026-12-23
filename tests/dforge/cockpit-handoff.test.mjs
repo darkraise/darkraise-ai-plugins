@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
-import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import { awayText, leftoverText, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { checkWords } from '../../plugins/dforge/hooks/cockpit/check.mjs';
+import { ASKED_GAP, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, rulesAgain, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { decideStart, decideStop } from '../../plugins/dforge/hooks/codex/run.mjs';
 
 const NOW = 1_800_000_000_000;
 const ROOT = 'D:/work/shop';
@@ -43,6 +46,7 @@ const words = (text, over) => lacks(text, over).map(one => one.words);
 test('note: one that has it all lacks nothing, its folder in any spelling', () => {
   assert.deepEqual(lacks(note()), []);
   assert.deepEqual(lacks(note({ where: 'd:\\Work\\Shop\\ · dforge/export · abc1234' })), []);
+  assert.deepEqual(lacks(note({ where: '/d/work/shop · dforge/export · abc1234' })), [], "Git Bash's (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.17)");
   assert.deepEqual(lacks(note({ where: `${ROOT} · detached · abc1234` }), { branch: null }), []);
   assert.deepEqual(lacks(note({ where: `${ROOT} · dforge/export` }), { head: null }), [], 'a repository with no commit');
 });
@@ -51,6 +55,7 @@ test('note: each part of the Where line, missing or wrong; a missing branch or c
   const cases = [
     [null, ['the folder', 'the branch', 'the commit'], false],
     ['D:/work/other · dforge/export · abc1234', ['the right folder'], false],
+    ['/c/work/shop · dforge/export · abc1234', ['the right folder'], false],
     ['dforge/export · abc1234', ['the folder'], false],
     [`${ROOT} · abc1234`, ['the branch'], true],
     [`${ROOT} · dforge/export`, ['the commit'], true],
@@ -93,6 +98,8 @@ test('note: every uncommitted file is named by its path, a folder it is in, or a
   assert.deepEqual(left('Uncommitted: `src/ui/run.mjs`, src/view.mjs; everything in `assets`.'), []);
   assert.deepEqual(left('Uncommitted: src/ and the files in assets/.'), []);
   assert.deepEqual(left('Uncommitted: D:\\work\\shop\\src\\ui\\run.mjs, ./src/view.mjs:12, assets/*.meta.'), []);
+  assert.deepEqual(left('Uncommitted: /d/work/shop/src/ui/run.mjs, `/d/work/shop/src/view.mjs`, /d/work/shop/assets/*.meta.'), []);
+  assert.deepEqual(left('Uncommitted: /c/work/shop/src/view.mjs'), changes, 'of another drive');
   assert.deepEqual(left('Uncommitted: run.mjs, …/view.mjs and `assets/{a,b}.png.meta`.'), []);
   assert.deepEqual(left('Uncommitted: `src/{view,ui/run}.mjs`, `assets/`'), []);
   // A file of the same name elsewhere names none here, and a word of the text no folder.
@@ -183,6 +190,11 @@ test('note: what it lacks is cut to three for the owner, and told whole to the s
   const rows = lacksRows(gaps);
   assert.match(rows, /does not name, by path or by folder \(in a command does not count\), with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
   assert.match(mendPrompt(NOTE, gaps), /^The next session of this auto run has not started: the handoff note docs\/.*handoff\.md lacks\n- uncommitted files[\s\S]*end your last message with the note's `Continue from …` line again\.$/);
+  // A question of a run's last message goes into the note, once, and stops nothing (plan 2026-12-22-2351-runs-and-sessions, D4).
+  const asked = mendPrompt(NOTE, [...gaps.slice(0, 1), ASKED_GAP]);
+  assert.match(asked, /with whose they are: a\.ts\n- what your last message asks, which nobody reads: write it under the note's `## Open questions`, its options with the one you recommend first\nPut that in, change nothing else, commit nothing, and end /);
+  assert.deepEqual(runLacks([ASKED_GAP]), { words: 'the question of its last message', isSoft: true });
+  assert.deepEqual(runLacks([...gaps.slice(0, 1), ASKED_GAP]), { words: 'a.ts', isSoft: false });
   // The owner's press (D6): on its plan or on none, with what the note of the last press lacked and the transcript.
   const press = pressPrompt({ plan: PLAN, transcript: 'C:\\x\\s1.jsonl', gaps });
   assert.match(press, /^Hand off now, with dforge:handoff: [^\n]*\nIt is on the plan docs\/\S+plan\.md: commit what stands on its own/);
@@ -234,8 +246,8 @@ test('size: nothing measured keeps nothing, twenty plans stay, and a stored valu
 test('size: the planner is told the middle and the largest', () => {
   assert.equal(sizesWords([], 1_000_000), null);
   const kept = [{ plan: 'a', phases: { 1: { tokens: 84_000, done: true }, 2: { tokens: 210_000, done: true }, 3: { tokens: 40_000, done: true } } }];
-  assert.equal(sizesWords(kept, 1_000_000), "dforge: the last 3 phases built in this checkout took 84k tokens in the middle and 210k at most (15% of this window is 150k). Size this plan's phases with that in mind.");
-  assert.match(sizesWords([{ plan: 'a', phases: { 1: { tokens: 84_000, done: true } } }], null), /^dforge: the one phase built in this checkout took 84k tokens in the middle and 84k at most\. Size/);
+  assert.equal(sizesWords(kept, 1_000_000), "dforge: the last 3 phases built in this repository took 84k tokens in the middle and 210k at most (15% of this window is 150k). Size this plan's phases with that in mind.");
+  assert.match(sizesWords([{ plan: 'a', phases: { 1: { tokens: 84_000, done: true } } }], null), /^dforge: the one phase built in this repository took 84k tokens in the middle and 84k at most\. Size/);
 });
 
 // ---- What a session is told ----
@@ -248,6 +260,9 @@ test('budget: on a plan, on none, and beside another plan in flight, each in its
     "dforge: the context is past the handoff budget (360k of 350k). Finish the phase in hand, commit it, run dforge:handoff and stop. When you write the note, dforge:handoff's note.md has what it holds.",
   );
   assert.match(budgetWords(told({ plan: 'CSV export', isVerify: true })), /Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop\./);
+  // A fresh session would read the diff and every result again to write that one file (plan 2026-12-22-2351-runs-and-sessions, D6).
+  assert.match(budgetWords(told({ plan: 'CSV export', isVerify: true })), / and stop\. When only the report is left, write it now instead, and stop\. When you write the note,/);
+  for (const other of [told({ plan: 'CSV export' }), told(), told({ others: ['CSV export'] })]) assert.doesNotMatch(budgetWords(other), /report/);
   const talk = budgetWords(told());
   assert.match(talk, /\. Finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or \/dforge:cockpit handoff does it in one press\. Do not hand off by yourself\.$/);
   for (const over of [{ isTerminal: false }, { isAttended: false }]) {
@@ -342,7 +357,7 @@ test('cut: the next session hears that it starts inside a phase, and whose the f
   const rows = freshPrompt(at({ phase: 2, ours: ['src/a.ts'], unknown: ['notes\u001b[2J.md'] }), NOTE).split('\n');
   assert.deepEqual(rows, [
     `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
-    "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone.",
+    "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here.",
     "You start inside phase 2: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says. Its uncommitted files, beside the plan's own: src/a.ts.",
     "Uncommitted too, and not known whose: notes.md. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.",
   ]);
@@ -352,6 +367,14 @@ test('cut: the next session hears that it starts inside a phase, and whose the f
   const dead = freshPrompt({ ...at({ phase: 2, ours: ['src/a.ts'], unknown: ['x.md'] }), state: 'stopped', kind: 'closed' }, NOTE);
   assert.match(dead, /not known whose: x\.md[\s\S]*\nThe last session of this run ended early\./);
   assert.doesNotMatch(dead, /You start inside/);
+});
+
+test('cut: after a session that died no note tells whose the files are: what belongs to the phase in hand is taken up and not thrown away (F3.320)', () => {
+  const dead = note => freshPrompt(run({ state: 'stopped', kind: 'closed', leftFiles: [], cutFiles: { phase: null, ours: [], unknown: ['src/half.ts'], isDead: true } }), note);
+  const row = claims =>
+    `\nUncommitted too, and not known whose: src/half.ts. Its last session died before it could say which are its own. One that belongs to the phase in hand by the plan's text${claims} is the run's: take it up, and throw none of it away. Any other is the owner's: list it with theirs in the plan's Log and leave it alone.\n`;
+  assert.ok(dead(null).includes(row('')), dead(null));
+  assert.ok(dead(NOTE).includes(row(', or that the note claims for the run,')), dead(NOTE));
 });
 
 test("cut: the files in three groups: the owner's stay out, the run's are what it wrote or was left, the rest nobody knows", () => {
@@ -404,6 +427,7 @@ test('work: the pieces a call names, whole, in any spelling, and one named alone
   assert.deepEqual(workNamed('cat docs/dforge/plans/2026-05-01-a.md docs/dforge/plans/2026-05-01-b.handoff.md docs/dforge/plans/2026-05-01-c.verify.md'), ['a', 'b', 'c'].map(one => `docs/dforge/plans/2026-05-01-${one}.md`));
   assert.deepEqual(workNamed('ls docs/dforge/work/* docs/dforge/work/../x $D/plan.md'), []);
   assert.deepEqual(workNamed('cd x; sed -i s/a/b/ plan.md', FOLDER), [FOLDER]);
+  for (const file of ['design.md', 'handoff.md', 'verify.md', 'deferred.md']) assert.deepEqual(workNamed(`cat > ${file}`, FOLDER), [FOLDER], file);
   assert.deepEqual(workNamed('cat my-plan.md plan.mdx', FOLDER), []);
   assert.deepEqual(workNamed('vi 2026-05-01-a.md', 'docs/dforge/plans/2026-05-01-a.md'), ['docs/dforge/plans/2026-05-01-a.md']);
   assert.equal(workNamed(Array.from({ length: 30 }, (_, n) => `docs/dforge/work/p${n}/`).join(' ')).length, 8);
@@ -423,8 +447,13 @@ test('a folder whose name the command builds is the new one in work/ that it nam
 
 test('work: the piece a prompt starts on: a note, a plan or a design of this checkout, and no other words', () => {
   for (const text of [`Continue from ${ROOT}/${NOTE}: phase 3, write it.`, `Continue from ${NOTE} as an auto run (dforge:handoff).`, `Build ${PLAN} (dforge:using-dforge).`, `\`Continue from d:\\work\\shop\\${NOTE.replaceAll('/', '\\')}\``, `Plan ${FOLDER}/design.md part A with dforge:planning.`]) assert.equal(promptWork(text, ROOT), FOLDER, text);
-  for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
+  assert.equal(promptWork(`Continue from /d/work/shop/${NOTE}: phase 3, write it.`, ROOT), FOLDER);
+  for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Continue from /c/work/shop/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
   assert.equal(promptWork('Build docs/dforge/plans/2026-05-01-a.md (dforge:using-dforge).', ROOT), 'docs/dforge/plans/2026-05-01-a.md');
+  // The name alone, as the cockpit's own lines say it: a folder in work/ has the hour in it, an older plan none.
+  assert.equal(promptWork('Continue 2026-12-22-2351-runs-and-sessions', ROOT), 'docs/dforge/work/2026-12-22-2351-runs-and-sessions');
+  assert.equal(promptWork('`Continue 2026-05-01-a.b`.', ROOT), 'docs/dforge/plans/2026-05-01-a.b.md');
+  for (const text of ['Continue the plan', 'Continue 2026-05-01', 'Continue 2026-05-01-a and look at the tests', 'Look at 2026-05-01-a', 'Plan 2026-05-01-a']) assert.equal(promptWork(text, ROOT), null, text);
   assert.deepEqual([planIn(FOLDER), pieceOf(PLAN), planIn('docs/dforge/plans/a.md'), pieceOf('docs/dforge/plans/a.md')], [PLAN, FOLDER, 'docs/dforge/plans/a.md', 'docs/dforge/plans/a.md']);
 });
 
@@ -434,6 +463,11 @@ test('work: the marks a change made', () => {
   assert.deepEqual(marksMade(at([true, null], [false, 'abc1234'], [false, null]), at([true, null], [true, null], [false, 'abc1235'])), { begun: 3, ended: [2] });
   assert.deepEqual(marksMade(at([true, null], [false, 'abc1234']), at([true, null], [false, 'abc1234'])), { begun: null, ended: [] });
   assert.deepEqual(marksMade(null, null), { begun: null, ended: [] });
+  // A phase left out for an item ends too (plan 2026-12-22-0422-runs-to-the-end, D3).
+  const left = [{ n: 1, done: false, building: null, deferred: [1] }];
+  assert.deepEqual(marksMade(at([false, 'abc1234']), left), { begun: null, ended: [1] });
+  assert.deepEqual(marksMade(left, left), { begun: null, ended: [] });
+  assert.deepEqual(marksMade(left, at([true, null])), { begun: null, ended: [] }, 'it had ended');
 });
 
 test('compaction: no line of the cockpit starts one', () => {
@@ -443,3 +477,48 @@ test('compaction: no line of the cockpit starts one', () => {
     assert.doesNotMatch(text, /session\.compact\(|command:\s*'compact'|['"`]\/compact/, name);
   }
 });
+
+// ---- What dforge puts into a session by itself has an upper size, whatever the files that it quotes hold (plan 2026-12-22-2351-runs-and-sessions, D8a; B3.200) ----
+
+const MOST = 25_000;
+const SKILLS = 'C:/plugins/dforge/skills';
+const manyFiles = n => Array.from({ length: n }, (_, i) => `packages/component-${String(i).padStart(4, '0')}/src/an-export-of-orders.ts`);
+const manyLeft = {
+  ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'abc1234', ownerFiles: manyFiles(1000) }),
+  leftFiles: manyFiles(2000).slice(1000),
+  cutFiles: { phase: 2, ours: manyFiles(3000).slice(2000), unknown: manyFiles(4000).slice(3000) },
+};
+const manySteps = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, command: `npm run purge -- data/exports/${i}`, tool: null, words: [], times: 2, left: 1 }));
+const manyGaps = [ASKED_GAP, ...manyFiles(1000).map(words => ({ kind: 'file', words, detail: words }))];
+const longTitle = 'A title '.repeat(20_000);
+const twoPlans = { tokens: 510_000, line: 500_000, plan: null, others: [longTitle, longTitle], isTerminal: true, isAttended: true };
+const codex = {
+  input: { session_id: 'S1', transcript_path: 'C:/codex/a.jsonl', cwd: ROOT, source: 'compact', last_assistant_message: 'x' },
+  run: { session: 'S1', plan: `${ROOT}/${PLAN}`, transcript: 'C:/codex/a.jsonl', note: `${ROOT}/${NOTE}`, state: 'on', counted: 0, done: 0, noteText: null, lastReason: null },
+  owner: { session: 'S1' },
+  plan: '# Export\n\n**Approved:** 2026-12-22\n**Closed:** -\n\n## Phases\n\n### Phase 1: Parse\n',
+  note: `# Export handoff 1\n\n## Next\n\n1. Phase 1, ${'write the parser; '.repeat(20_000)}\n`,
+  reportExists: false,
+};
+/** Every text of dforge's own by what it says, built with much to name, and the words that its first row has whole. */
+const SAID = {
+  "a run's first prompt": [freshPrompt(manyLeft, NOTE, false, manySteps, null, null, SKILLS), RUN_RULES],
+  "a run's rules after a compaction": [rulesAgain(manyLeft, { approvals: manySteps, skills: SKILLS }), RUN_RULES],
+  'a note that is sent back': [mendPrompt(NOTE, manyGaps), `the handoff note ${NOTE} lacks`],
+  'Hand off after a note that lacked something': [pressPrompt({ plan: PLAN, transcript: 'C:/t.jsonl', gaps: manyGaps }), 'start nothing else'],
+  'the lines of a plan that are not read': [checkWords(PLAN, manyFiles(1000).map((words, line) => ({ line, words, isOwners: line % 2 === 0 }))), 'Put them right when the file is otherwise done'],
+  'the commands that still run': [leftoverText(manyFiles(100).map((name, i) => ({ id: `b${i}`, name: name.repeat(100), since: 0 })), 60_000), 'these commands of yours still run'],
+  'past the budget, with plans in flight': [budgetWords(twoPlans), 'finish the phase in hand'],
+  'far past the budget, with plans in flight': [secondWords(twoPlans), 'stop inside the phase now'],
+  'after a compaction': [compactedWords({ plan: PLAN, note: NOTE, design: `${FOLDER}/design.md` }), 'read again what it was on'],
+  'a wake-up': [wakeText(manyFiles(1000).map(() => ({ kind: 'shell' })), 3_000_000), 'do not stop, restart, change or commit anything'],
+  'an owner who is away': [awayText(3_000_000, true), 'Run dforge:handoff now'],
+  "Codex, at a turn's end": [decideStop(codex).answer.reason, 'End your turn only with the report written'],
+  'Codex, after a compaction': [decideStart(codex).answer.hookSpecificOutput.additionalContext, `dforge auto run of ${ROOT}/${PLAN}`],
+};
+for (const [what, [text, words]] of Object.entries(SAID)) {
+  test(`size: ${what} stays below 25,000 characters however much there is to name, its first row whole (B3.200)`, () => {
+    assert.ok(text.length < MOST, `${text.length} characters`);
+    assert.ok(text.split('\n')[0].includes(words), text.split('\n')[0]);
+  });
+}

@@ -36,7 +36,7 @@ const stepsOf = name => jobBlock(name).split(/\n {6}- /).slice(1).map(step => `-
 // --- ci-scope ---
 // The Windows shard counts: 16 and 17 when these statements were written,
 // 9 and 8 since each shard runs two suites at a time, and 3 and 8 since
-// dforge 6 left the main suite six jobs.
+// dforge 6 left the main suite a few long jobs.
 const MAIN_SHARDS = 3;
 const DAGENTS_SHARDS = 8;
 const SHARDS_MAIN = JSON.stringify(Array.from({ length: MAIN_SHARDS }, (_, i) => i + 1));
@@ -81,7 +81,7 @@ const dagentsMatrix = outputs => {
   return key === undefined ? undefined : outputs[key];
 };
 
-const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'validate-dforge-mod', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(RELEASE_JOBS.map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
 const releaseGate = (env, needs) => spawnSync(process.execPath, [join(ROOT, 'scripts/ci-scope.mjs'), 'release'], {
   encoding: 'utf8', timeout: 60000,
@@ -159,6 +159,8 @@ test(`A15: ci-scope plan gives full for a schedule and for a scope=full dispatch
     assert.equal(result.outputs.windows, SHARDS_MAIN, name);
     assert.equal(result.notices.length, 1, `${name}: one ::notice:: saying why`);
   }
+  // With a larger count there, the last shard's suites would run nowhere.
+  assert.equal(/ --shard \$\{\{ matrix\.shard \}\}\/(\d+) /.exec(jobBlock('windows'))?.[1], String(MAIN_SHARDS), 'the job splits the suites into the shards the plan lists');
 });
 
 test(`A15: ci-scope plan gives all ${DAGENTS_SHARDS} dagents Windows shards for a schedule and for a scope=full dispatch`, { skip: 'deferred: register row 11 (docs/dforge/registers/2026-11-19-phase-0-verification.md)' }, t => {
@@ -375,7 +377,7 @@ test('A19: the dagents filter is true for dagents, its suites, the five root scr
     assert.equal(decide(file), 'true', `${file} (push)`);
     assert.equal(decide(file, 'pull_request'), 'true', `${file} (pull request)`);
   }
-  for (const file of ['tests/dforge/x.test.sh', 'tests/dflow/x.test.mjs', 'tests/ci-scope.test.mjs', 'scripts/release.mjs', 'plugins/dforge/x.md', 'plugins/dflow/x.md', 'docs/a.md']) {
+  for (const file of ['tests/dforge/x.test.sh', 'tests/dforge/x.test.mjs', 'tests/ci-scope.test.mjs', 'scripts/release.mjs', 'plugins/dforge/x.md', 'plugins/darkraise-ui/x.md', 'docs/a.md']) {
     assert.equal(decide(file), 'false', `${file} (push)`);
     assert.equal(decide(file, 'pull_request'), 'false', `${file} (pull request)`);
   }
@@ -414,8 +416,9 @@ test('A20: A29 of dagents-split fails when a tests/dagents suite runs a root scr
 });
 
 // --- the Windows slice (A18, A28) ---
-// dflow's node suites run as one job named by its first file, beside dforge 6's text checks.
-const SLICE = ['tests/dflow/board.test.mjs', 'tests/dforge/skills.test.mjs'];
+// dforge's node suites and the workflow guard's; dagents' own suites run on
+// Windows in a full run alone.
+const SLICE = [...readdirSync(join(ROOT, 'tests/dforge')).filter(name => name.endsWith('.test.mjs')).map(name => `tests/dforge/${name}`), 'tests/workflow-guard.test.mjs'];
 const listed = (cwd, ...args) => {
   const result = spawnSync(process.execPath, ['scripts/test-all.mjs', '--list', ...args], { cwd, encoding: 'utf8', timeout: 60000, env: cleanEnv() });
   assert.equal(result.status, 0, result.stderr);
@@ -444,7 +447,7 @@ test('A18: test-all --slice lists exactly the suites windowsSlice names', async 
 
 test('A18: test-all --slice runs exactly the suites windowsSlice names', t => {
   const dir = scratchDir(t, 'p0qa-slice-');
-  for (const sub of ['scripts', 'tests/dforge', 'tests/dflow']) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ['scripts', 'tests/dforge']) mkdirSync(join(dir, sub), { recursive: true });
   cpSync(join(ROOT, 'scripts/test-all.mjs'), join(dir, 'scripts/test-all.mjs'));
   const shards = readFileSync(join(ROOT, 'scripts/test-shards.mjs'), 'utf8');
   // The scratch tree holds none of the repository's suites: four node suites

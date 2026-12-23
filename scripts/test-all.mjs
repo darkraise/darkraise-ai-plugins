@@ -228,7 +228,9 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plu
   ...tscJobs('dagents'),
 ] : [
   [process.execPath, ['scripts/validate-repository.mjs'], 60],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs' && name !== 'harness-review-leftovers.acceptance.test.mjs' && name !== 'node-hooks.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
+  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests')).filter(name => name.endsWith('.test.mjs') && name !== 'workflow-guard.test.mjs' && name !== 'guard-isolation.test.mjs' && name !== 'dagents-split.acceptance.test.mjs' && name !== 'node-port-main-gap.acceptance.test.mjs' && name !== 'harness-review-leftovers.acceptance.test.mjs' && name !== 'node-hooks.acceptance.test.mjs').sort().map(name => `tests/${name}`)], 320],
+  // A job of its own, for the Windows slice.
+  [process.execPath, ['--test', 'tests/workflow-guard.test.mjs'], 60],
   // The node-port acceptance file reads Linux process counts; under Git Bash
   // it outran this job's bound without a result.
   [process.execPath, ['--test', 'tests/guard-isolation.test.mjs', 'tests/dagents-split.acceptance.test.mjs', ...(process.platform === 'win32' ? [] : ['tests/node-port-main-gap.acceptance.test.mjs'])], 1200],
@@ -236,10 +238,9 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plu
   [process.execPath, ['--test', 'tests/harness-review-leftovers.acceptance.test.mjs'], 900],
   // Its A7 suite reruns and A10's 60 s overruns outlast the root group's bound.
   [process.execPath, ['--test', 'tests/node-hooks.acceptance.test.mjs'], 1800],
-  [process.execPath, ['--test', ...readdirSync(resolve(root, 'tests/dflow')).filter(name => name.endsWith('.test.mjs')).sort().map(name => `tests/dflow/${name}`)], 600],
   ...pluginNodeJobs('dforge'),
-  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dflow'], 120]] : []),
-  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 120]] : []),
+  // The jobs of CI's three machines, with the limit that a shard has there.
+  ...(hasClaude ? ['1/3', '2/3', '3/3'].map(shard => [process.execPath, ['scripts/test-mod.mjs', 'plugins/dforge', '--shard', shard], 360]) : []),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);
 if (options.list) {

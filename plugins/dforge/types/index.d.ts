@@ -17,8 +17,22 @@ export type Plan = {
   branch: string | null
   /** Its Landed line's words: where a plan built in a worktree landed. */
   landed: string | null
-  /** `building`: the commit the phase's work started from, or true when its mark names none. */
-  phases: { n: number; name: string; done: boolean; building: string | true | null }[] | null
+  /** What dforge made its branch from; null for a build on a branch of the owner's. */
+  from: { branch: string; commit: string } | null
+  landsBy: 'merge' | 'pull request' | 'keep' | null
+  /** The link of its open pull request. */
+  pullRequest: string | null
+  /** Its Takes line's words: the deferred items it takes up. */
+  takes: string | null
+  /** The Run line of its auto run in Codex while that is on. */
+  codexRun: string | null
+  gates: { name: string; isCi: boolean }[]
+  /**
+   * `building`: the commit the phase's work started from, or true when its mark names none.
+   * `deferred`: left out, the items its mark names; `needs`: the phases it needs, all before it
+   * when absent; `waits`: it cannot be built yet, the items it waits for.
+   */
+  phases: { n: number; name: string; done: boolean; building: string | true | null; deferred?: number[]; needs?: number[]; waits?: number[] }[] | null
   marked: boolean
   sessions: { k: number; phases: number[] | 'verify'; verify?: true }[]
   problems: string[]
@@ -56,7 +70,16 @@ export type CockpitNext = {
 }
 
 export type Report =
-  | { rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap' }[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number } }
+  | {
+      rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }[]
+      unread: string[]
+      gates: { pass: number; fail: number; ci: number; none: number }
+      gateRows: { name: string; result: 'pass' | 'fail' | 'doubt' | 'ci' }[]
+      /** The commit it was written for. */
+      head: string | null
+      /** The last commit somebody else has read, and the confirmed findings left, '' for none; null for what it does not say. */
+      review: { read: string | null; open: string | null }
+    }
   | { error: string }
 
 /** The cards, the settings, the settings' Reset question, or the auto run's question. */
@@ -95,6 +118,8 @@ export type CockpitAsk = {
   unlisted: string[] | null
   /** How many files each folder in it holds that is too big to list. */
   folders: Record<string, number>
+  /** Why the plan's branch would not land by itself after the report of a first run, as things stand; null for nothing known (plan 2026-12-22-2350-what-lands, D11a). */
+  lands?: string | null
   /** Why the last press in it started nothing, shown as its last row until the next press (D4); absent when none. */
   notStarted?: string
 }
@@ -199,8 +224,6 @@ export type CockpitAccount = {
 
 export type CockpitEngine = { model: string | null; effort: string | number | null }
 
-export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
-
 export type CockpitRepo = {
   repo: {
     name: string
@@ -251,9 +274,25 @@ export type CockpitHand = {
 }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'branch' | 'owner'
 
-/** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
+/**
+ * One thing that was done with an auto run: a step of its own, the owner's Go on (`fresh`, `here`, `unstop`) or
+ * Stop, or a Go on by itself that was refused. `why`: the cause, cut, in the words of whoever gave it.
+ */
+export type CockpitDeed = {
+  at: number
+  act: 'retry' | 'nudge' | 'mend' | 'relay' | 'wait' | 'stop' | 'finish' | 'over' | 'fresh' | 'here' | 'unstop' | 'refused'
+  kind?: CockpitRunStop
+  why?: string | null
+  /** A Go on of the cockpit's own. */
+  isAuto?: true
+}
+
+/** What the API errors were that stopped a run: a failure that no waiting mends, or a request it refuses, as the host names them; or an outage that outlasted every try (plan 2026-12-22-2351-runs-and-sessions, D2). */
+export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage'
+
+/** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
   /** The plan's path from the repository root. */
   plan: string
@@ -284,14 +323,20 @@ export type CockpitRun = {
   leftFiles?: string[]
   /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
   ownerFiles: string[]
+  /** The same, never made shorter, each group with the commit from which on none of it may stand in what the run commits (plan 2026-12-22-2350-what-lands, D6); absent in an older record. */
+  theirs?: { since: string | null; files: string[] }[]
+  /** Those of `ownerFiles` that stood in the worktree made for the plan as the run began: its set-up's, or the owner's (plan 2026-12-22-2351-runs-and-sessions, D6). */
+  setUp?: string[]
   retries: number
   nudged: boolean
   /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */
   still?: number
   /** Hand-offs since every phase was built, without the report (D5). */
   after?: number
-  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). */
-  why?: 'still' | 'verify' | 'idle' | 'cuts'
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind; and of `branch`, whether the checkout was on another one than the plan names, or on the default one with none named. */
+  why?: 'still' | 'verify' | 'idle' | 'cuts' | 'away' | 'default' | CockpitApiStop
+  /** Where a hand-off stood that stopped the run as `branch`: the branch checked out, null on a detached head, and the plan's own; with none (`default`) the commit from before the plan's first one there, null where the run does not know it (plan 2026-12-22-2351-runs-and-sessions, D3). */
+  stray?: { on: string | null; plan: string | null; before?: string | null }
   /** The phase that a stop of `cuts` names. */
   phase?: number
   /** The session was told what its note lacks (D8). */
@@ -301,7 +346,7 @@ export type CockpitRun = {
   /** How many sessions were stopped inside one phase. */
   cuts?: { phase: number; n: number }
   /** The last session stopped inside this phase, null for Verify, and left these uncommitted: the run's, and those whose nobody knows. */
-  cutFiles?: { phase: number | null; ours: string[]; unknown: string[] }
+  cutFiles?: { phase: number | null; ours: string[]; unknown: string[]; /** Left by a session that died, of whose work no note tells. */ isDead?: true }
   /** A stop the cockpit carries on by itself: a usage limit's reset waited for, a full context renewed (D6, D7, D8). */
   auto?: true
   /** When an auto stop was made: only the owner's acts and a new stop change it, never a wait's stamp (D6). */
@@ -310,6 +355,8 @@ export type CockpitRun = {
   waitsIn?: string
   /** The reset of the limit this run took up by itself: a later one no later than it is a plain stop (D7). */
   takenUp?: number
+  /** How the plan's text stood as its session's last turn ended (claims.mjs's keyName of it); absent when it could not be read then. With another text nothing goes on by itself (plan 2026-12-22-2351-runs-and-sessions, D1). */
+  stood?: string
   /** A fresh session went on by itself after a full context since the last hand-off (D8). */
   renewed?: true
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */
@@ -318,6 +365,77 @@ export type CockpitRun = {
   asideAt?: string
   /** A run taken back from aside, until its next session: its own commits, after `from` up to `to`; those after `to` are another plan's (D2). */
   back?: { from: string | null; to: string }
+  /** The last twenty things done with it, the latest last (plan 2026-12-22-2351-runs-and-sessions, D7). */
+  did?: CockpitDeed[]
+}
+
+/**
+ * What one process alone knows of the run it follows, held by the host so that a fresh load of this plugin takes
+ * it up again (plan 2026-12-22-2351-runs-and-sessions, D2): never written to a file.
+ */
+export type CockpitKnown = {
+  /** The run's checkout, and its session. */
+  root: string
+  owner: string
+  /** How its last main turn ended, while that is not judged, and the work it left running. */
+  ended: { reason: string; answer: string; dueAt: number; isJudged: boolean; isWhole: boolean; stopReason: string | null; failure: string | null } | null
+  left: { id: string; kind: string; name: string; since: number; isOwn: boolean; agentId: string | null }[]
+  /** When it tries again after an API error. */
+  retryAt: number | null
+  /** The owner typed since the last turn was judged; the turn in hand began as the run's. */
+  hasOwnerTyped: boolean
+  isRunsTurn: boolean
+  /** The files that its sessions wrote, by their whole paths. */
+  files: string[]
+  /** The owner went on in its conversation once the report was there. */
+  isTakenUp: boolean
+}
+
+/** The same of the landing after a run, which has let go of that run by then: `landing` is null once it has ended. */
+export type CockpitCarried = {
+  /** The session that carries it out. */
+  session: string
+  landing: CockpitOwnLanding | null
+  /** The owner stopped it: until their next word no turn here lands. */
+  isHalted: boolean
+  /** The files that the run's sessions wrote, by their whole paths. */
+  files: string[]
+}
+
+/** The landing that a session carries out for the run it finished: from the report until it has ended, however it ended. */
+export type CockpitOwnLanding = {
+  /** Where the run built its plan, the plan's path and title there, and the main checkout. */
+  at: string
+  path: string
+  title: string
+  mainRoot: string
+  /** The run's session, and the plan kept to follow that run, which starts once the landing has ended (D13). */
+  owner: string
+  then: string | null
+  /** What the owner had uncommitted as that run began or went on, and all that its record calls theirs; what else lay uncommitted where it was built at the last look (plan 2026-12-22-2350-what-lands, D6). */
+  theirs: { since: string | null; files: string[] }[]
+  known: readonly string[]
+  loose: readonly string[]
+  by: 'merge' | 'pull request'
+  /** The default branch, which the plan's was made from. */
+  into: string
+  /** What Plans tells of it. */
+  view: CockpitLandingView
+  /** The prompt is in, and how its turn ended is not judged yet: what the session does until then is the landing's. */
+  isSent: boolean
+  /** That prompt, or the ask how it ended, is the last that went in here: after any other no turn is the landing's. */
+  hasPrompt: boolean
+  /** Its last turn's end, judged from `dueAt` on: later while that turn left work running. */
+  ended: { reason: string; answer: string; dueAt: number } | null
+  /** Asked once how it ended (D12); another session's claim was there first as its turn began. */
+  isAsked: boolean
+  isBeaten: boolean
+  /** The owner has gone on in its session since: the conversation is theirs (plan 2026-12-22-2350-what-lands, D8). */
+  isTaken: boolean
+  /** How often the branch was brought up to date (D9), since when it waits, and how many looks found the session idle with nothing to judge. */
+  moves: number
+  waitsSince: number | null
+  quiet: number
 }
 
 /** The repository's auto run as the pane draws it. */
@@ -343,9 +461,26 @@ export type CockpitAway = {
   isTold: boolean
 }
 
-/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. */
-/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
-export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
+/** An ignored entry of a worktree, by its path there: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
+export type CockpitSeenEntry = { name: string; bytes: number | null; isOver: boolean }
+
+/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
+export type CockpitSeen = {
+  status: { path: string; state: string }[]
+  ignored: CockpitSeenEntry[]
+  /** The folders at its top that an install or a build makes again. */
+  made: CockpitSeenEntry[]
+  /** How many ignored entries are not named, by the first folder they stand in, '' for the top. */
+  more: { folder: string; count: number }[]
+  /** The files of dforge's that the main checkout lacks, or has in an older form. */
+  missing: string[]
+  /** The background sessions there, which are stopped; null when the sessions could not be listed. */
+  sessions: string[] | null
+  branch: string
+  /** Why its branch stays; null when a default branch holds its commits. */
+  stays: string | null
+  isUnseen?: boolean
+}
 
 /** A landed worktree in the main checkout's Repo, and where its removal stands (D7, D8); `shown`: the list the last press showed. */
 export type CockpitRemoval = {
@@ -359,22 +494,63 @@ export type CockpitRemoval = {
     | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
     | { kind: 'held'; session: string | null }
     | { kind: 'failed'; words: string }
-    | { kind: 'kept' }
+    /** The worktree is gone: `why` its branch is not, null once it is; `left`: git's words where half of the folder stayed, and what to do. */
+    | { kind: 'kept'; why: string | null; left?: string }
   shown: CockpitSeen | null
 }
 
+/**
+ * The `dforge/` branches that are in no default branch and that no other card
+ * names (plan 2026-12-22-2352-removing-pressing-showing, D7), the newest first
+ * by name; `base`: the default branch's name; `isHere`, `isFetched`: whether
+ * git was asked of the one here, and of origin's as last fetched.
+ */
+export type CockpitStrays = { base: string; isHere: boolean; isFetched: boolean; branches: { branch: string; hasWorktree: boolean }[] }
+
+/** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
+export type CockpitLandingView =
+  | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: 'merge' | 'pull request' | 'keep'; into: string }
+  | { state: 'waiting' | 'kept' | 'open'; why: string }
+  /** `isMendable`: a session can mend what kept it from landing (plan 2026-12-22-2350-what-lands, D10). */
+  | { state: 'not landed'; why: string; isMendable?: true }
+  /** `isUnopened`: the branch is pushed, and no request is open yet. */
+  | { state: 'pull request'; isUnopened?: true }
+  | { state: 'left' }
+
+/** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */
+export type CockpitLanding = { piece: string; title: string; landing: CockpitLandingView; items?: number; refusal?: string | null }
+
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, one that starts, none, a list of sessions that could not be read, or its report; `said`, why the last start came to nothing. For any plan on a branch of dforge's: what it offers for its landing. */
 export type CockpitWorktree = {
   path: string
   view:
     | { kind: 'run'; record: CockpitRun; id: string; now: number }
     | { kind: 'session'; id: string }
     | { kind: 'none'; said?: string | null }
+    | { kind: 'unlisted' }
+    | { kind: 'starting' }
     | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
     | null
   said: string | null
   /** Land it (Merge, Pull request) or a pull request open (It is merged), and why the last press landed nothing (plan 2026-12-21-2012-worktrees, D3, D4). */
-  land?: { kind: 'land' | 'pull request'; refusal: string | null } | null
+  land?: { kind: 'land' | 'pull request'; isUnopened?: boolean; refusal: string | null } | null
+  /** Where that landing stands (plan 2026-12-22-0422-runs-to-the-end, D10). */
+  landing?: CockpitLandingView | null
 }
+
+/** The items a run left to the owner, open, by their plan (plan 2026-12-22-0422-runs-to-the-end, D14). `branch`, `folder`: a kept branch and where it is checked out, null for none. */
+export type CockpitDeferred = {
+  piece: string
+  title: string
+  list: string
+  isKept: boolean
+  branch: string | null
+  folder: string | null
+  isBuilt: boolean
+  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | 'later' | null }[]
+}
+/** The Deferred list while it stands in Plans: the page, the picks by plan and number, and why the last press did nothing. */
+export type CockpitPicking = { page: number; picks: string[]; said: string | null }
 
 declare module 'claude-code' {
   interface PluginComponents {
@@ -398,7 +574,8 @@ declare module 'claude-code' {
       watching: string | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
-      remote: CockpitRemote
+      /** Whether Remote Control is on; null until that was heard. */
+      remote: Shaped<boolean | null>
       repo: CockpitRepo | null
       minute: number
       theme: string | null
@@ -409,11 +586,20 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      known: Shaped<CockpitKnown | null>
+      carried: Shaped<CockpitCarried | null>
       worktree: CockpitWorktree | null
+      /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
+      landings: CockpitLanding[]
+      /** The plan whose landing a press is sending, by its piece (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+      sending: string | null
+      deferred: CockpitDeferred[]
+      picking: CockpitPicking | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
-      removals: CockpitRemoval[]
+      removals: Shaped<CockpitRemoval[]>
+      strays: CockpitStrays | null
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */

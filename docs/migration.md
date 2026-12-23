@@ -3,12 +3,13 @@
 Notes for moving to the current plugin names and for re-registering the
 marketplace.
 
-dforge 6.0.0 is skills and agents only: plan, UI mockup, build rules and
-verify (see [Upgrading from 5.x](../plugins/dforge/README.md#upgrading-from-5x)).
-It has no migrate skill, cockpit or settings. The older-layout steps below
-that name `/dforge:migrate`, the cockpit or `dforge-config` describe dforge
-5.x and earlier; dagents, dforge 4.17.1 renamed, carries them under its own
-names (`/dagents:migrate`, its cockpit and `dagents-config`).
+dforge 6 began again with skills and agents only: plan, UI mockup, build rules
+and verify (see [Upgrading from 5.x](../plugins/dforge/README.md#upgrading-from-5x)).
+It has no migrate skill and no `dforge-config`; its cockpit, since 6.1, is a new one
+with settings of its own. The older-layout steps below that name `/dforge:migrate`,
+the cockpit or `dforge-config` describe dforge 5.x and earlier; dagents, dforge 4.17.1
+renamed, carries them under its own names (`/dagents:migrate`, its cockpit and
+`dagents-config`).
 
 ## Re-registering the marketplace
 
@@ -20,6 +21,21 @@ registration, add the new root, and reinstall the selected supported plugins.
 Preserve plugin data when uninstalling; do not assume that removing a
 marketplace keeps its installations.
 
+## dflow is retired
+
+dflow has left the catalog. Once your copy of the marketplace is up to date,
+Claude Code drops the enabled `dflow@darkraise` from your settings and loads the
+plugin no longer. It may do so without a message, and enabling the plugin again
+has no effect. The installed copy stays, and `claude plugin list` shows it as
+disabled. Remove it with `claude plugin uninstall dflow@darkraise`, with
+`--scope project` or `--scope local` for a copy installed there. Until you do,
+dagents 1.11.0 and older may stand down beside it; a newer dagents does not.
+
+dforge takes its place for planning, building and verifying:
+`/plugin install dforge@darkraise`. A project's `.dflow/` folder and its records
+under `docs/dflow/` are left alone; delete them by hand when you no longer need
+them. The last version, 2.0.0, stays at the tag `dflow-v2.0.0`.
+
 ## dforge 4.x to dagents
 
 dforge 4.17.1 updates to dforge 5.0.0, which drops the 4.x agent workflow
@@ -28,9 +44,9 @@ continues as the dagents plugin. To keep it in a project:
 
 1. Install dagents: `/plugin install dagents@darkraise`.
 2. Disable dforge in the project:
-   `claude plugin disable dforge@darkraise --scope local`. Only one of dforge,
-   dagents and dflow may be enabled per project; the workflow guard stands
-   the others down.
+   `claude plugin disable dforge@darkraise --scope local`. Only one of the two
+   may be enabled per project: with both, the workflow guard stands dagents
+   down.
 3. Run `/dagents:migrate`. It moves `docs/dforge/` and `.dforge/` to
    `docs/dagents/` and `.dagents/`, and the home record to `~/.dagents/`. It
    copies darkmem's `dforge/` documents and workstreams to `dagents/` and
@@ -98,6 +114,8 @@ dr-superpowers repository straight to 4.0 as well (see
 uninstall the old ones.
 
 ## Retired plugins
+
+For dflow, see [dflow is retired](#dflow-is-retired).
 
 `dr-status` is retired and no longer in the catalog. Its status line runs from
 the copy it installed (by default `~/.claude/dcc-statusline/`), so it keeps

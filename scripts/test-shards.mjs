@@ -1,12 +1,3 @@
-// A Windows push runs only these suites: each has had a portability fault on
-// Windows while Linux passed (see CONTRIBUTING.md).
-export const windowsSlice = [
-  // dflow's node suites (one job, named by its first file) and dforge's text
-  // tests: what a push checks on Windows. dagents runs its own Windows jobs.
-  'tests/dflow/board.test.mjs',
-  'tests/dforge/skills.test.mjs',
-];
-
 // Suites that stand in for one platform run only on it: test-all leaves them
 // out elsewhere, and --platform-only runs just them (the macOS CI job). The
 // node-processes suites trace with strace, which only Linux has.
@@ -29,18 +20,23 @@ export const platformSuites = {
 export const windowsSeconds = {
   'tests/dforge/skills.test.mjs': 10,
   'tests/dforge/cockpit-agents.test.mjs': 10,
+  'tests/dforge/cockpit-deferred.test.mjs': 10,
   'tests/dforge/cockpit-handoff.test.mjs': 10,
+  'tests/dforge/cockpit-kept.test.mjs': 10,
   'tests/dforge/cockpit-model.test.mjs': 10,
   'tests/dforge/cockpit-run.test.mjs': 10,
   'tests/dforge/cockpit-view.test.mjs': 10,
   'tests/dforge/cockpit-worktrees.test.mjs': 10,
   'tests/dforge/codex-hooks.test.mjs': 10,
+  'tests/dforge/constraints.test.mjs': 10,
+  'tests/dforge/heavy.test.mjs': 40,
   'tests/dagents/codex-statusline.test.mjs': 15,
+  'tests/workflow-guard.test.mjs': 10,
   'tests/check-twins.test.mjs': 255,
   'tests/guard-isolation.test.mjs': 620,
-  'tests/harness-review-leftovers.acceptance.test.mjs': 400,
+  // On Windows it skips every test; on Linux, whose shards these weights split too, its lock waits take minutes.
+  'tests/harness-review-leftovers.acceptance.test.mjs': process.platform === 'win32' ? 10 : 400,
   'tests/node-hooks.acceptance.test.mjs': 385,
-  'tests/dflow/board.test.mjs': 240,
   'tests/dagents/agy-gate.test.sh': 55,
   'tests/dagents/agy-gemini-first.acceptance.test.sh': 110,
   'tests/dagents/antigravity-executor-lane.acceptance.test.sh': 210,
@@ -283,12 +279,16 @@ export const suiteParts = {
 export const pluginNodeSuites = {
   'tests/dforge/skills.test.mjs': 60,
   'tests/dforge/cockpit-agents.test.mjs': 60,
+  'tests/dforge/cockpit-deferred.test.mjs': 60,
   'tests/dforge/cockpit-handoff.test.mjs': 60,
+  'tests/dforge/cockpit-kept.test.mjs': 60,
   'tests/dforge/cockpit-model.test.mjs': 60,
   'tests/dforge/cockpit-run.test.mjs': 60,
   'tests/dforge/cockpit-view.test.mjs': 60,
   'tests/dforge/cockpit-worktrees.test.mjs': 60,
   'tests/dforge/codex-hooks.test.mjs': 60,
+  'tests/dforge/constraints.test.mjs': 60,
+  'tests/dforge/heavy.test.mjs': 120,
   'tests/dagents/codex-statusline.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
@@ -303,6 +303,12 @@ export const pluginNodeSuites = {
   'tests/dagents/next-step-registers.test.mjs': 320,
   'tests/dagents/next-step-worktrees.test.mjs': 295,
 };
+
+// What a push runs on Windows, a minute at most in all: dforge's node suites,
+// of which heavy.test.mjs and skills.test.mjs start real shells, and the workflow
+// guard's. A green push of main releases, so a fault that only Windows shows must
+// turn up here; dagents' own suites run there in a full run.
+export const windowsSlice = ['tests/workflow-guard.test.mjs', ...Object.keys(pluginNodeSuites).filter(path => path.startsWith('tests/dforge/'))];
 
 // A node --test job's first argument is the --test flag every such job shares,
 // so the job is named by its first test file instead.

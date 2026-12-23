@@ -1,8 +1,8 @@
 # State catalogue
 
-Walk this catalogue for every surface and control in the contract. Each state
-the surface can reach goes into its state matrix item; a state it cannot reach
-is named as unreachable, so the judge does not count it missing.
+Walk this catalogue for every surface and control the work touches. Each state
+a surface can reach gets its mockup; one it cannot reach is named as
+unreachable, so that nobody counts it missing.
 
 ## Data states (per surface)
 
@@ -36,7 +36,7 @@ selected or checked, invalid, read-only.
 
 ## Worst-case data
 
-Demo data is chosen to make a design look good. The proof uses data chosen to
+Demo data is chosen to make a design look good. Verify uses data chosen to
 break it:
 
 - the longest realistic names, titles and labels, and one unbroken string

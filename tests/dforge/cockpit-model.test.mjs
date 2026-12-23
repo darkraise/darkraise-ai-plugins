@@ -35,7 +35,7 @@ import {
   whereOf,
   worktreeFolder,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
   CARDS,
   DEFAULT_OPTIONS,
@@ -89,6 +89,16 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
   }
 });
 
+test('the Run line of an auto run that is on in Codex is read as it stands; one that stopped or finished is none (plan 2026-12-22-2340-where-data-lives, D13)', () => {
+  const runOf = line => parsePlan(`# T\n\n**Asked:** 1. One.\n**Approved:** 2026-12-10\n${line}\n**Branch:** dforge/t\n\n## Phases\n\n### Phase 1: One\n`).codexRun;
+  const on = 'auto run in Codex since 2026-12-19 22:00';
+  for (const line of [`**Run:** ${on}`, `**Run:** \`${on}\``, `- **Run**: ${on}  `]) assert.equal(runOf(line), on, line);
+  assert.equal(runOf('**Run:** Auto run in Codex'), 'Auto run in Codex');
+  for (const line of ['', '**Run:**', '**Run:** -', '**Run:** stopped 2026-12-19 23:10 — the owner asked', '**Run:** finished 2026-12-20 02:00', `**Run:** ${on}, finished 2026-12-20 02:00`, `**Run:** ${on} (stopped 2026-12-19 23:10)`, `Codex writes **Run:** ${on}`]) assert.equal(runOf(line), null, line);
+  // Under its first section a plan only tells of such a line.
+  assert.equal(parsePlan(`# T\n\n**Asked:** 1. One.\n\n## Log\n\n**Run:** ${on}\n`).codexRun, null);
+});
+
 test('asks are counted 1, 2, 3 in sequence, so a number inside an item is not an ask', () => {
   assert.equal(parsePlan('# T\n\n**Asked:** 1. Support Node 22. 2. Keep 3.5 working.\n').asks, 2);
   assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\nNot part of it:\n4. A step\n').asks, 3);
@@ -119,7 +129,7 @@ test('a plan with no Phases heading has no phases and says so', () => {
   assert.equal(older.title, 'Plan: migrate the importer to the queue');
   assert.equal(older.phases, null);
   assert.equal(older.marked, false);
-  assert.deepEqual(older.problems, ['No asks read: write "**Asked:** 1. …"', 'No "## Phases" heading: phases not shown.']);
+  assert.deepEqual(older.problems, ['No asks read: write "## Asked" and under it "1. …"', 'No "## Phases" heading: phases not shown.']);
   assert.deepEqual(older.sessions, []);
 });
 
@@ -728,12 +738,12 @@ test('gitDirOf and fetchHeadPaths: every FETCH_HEAD of the repository, the main 
 test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () => {
   const at = (mtimeMs, size) => ({ mtimeMs, size });
   const T = 1_000_000_000;
-  const N = T + 200_000;
+  const N = T + 700_000;
   const done = (goodAt, failedAt, over = {}) => ({ goodAt, failedAt, busyAt: null, isRunning: false, ...over });
   assert.deepEqual(fetchFrom([null, null], null, null, N), done(null, null), 'never fetched');
   assert.deepEqual(fetchFrom([at(T, 90), at(T + 5000, 80)], null, null, N), done(T + 5000, null), 'the newest file with content');
   assert.deepEqual(fetchFrom([at(T, 90)], T + 9000, null, N), done(T + 9000, null), 'the kept time survives a file emptied since');
-  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null, N), done(T, T + 60_000), 'an empty file newer and over 60 s old: a failed fetch elsewhere');
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null, N), done(T, T + 60_000), 'an empty file newer and over ten minutes old: a failed fetch elsewhere');
   assert.deepEqual(fetchFrom([at(T - 60_000, 0), at(T, 90)], null, null, N), done(T, null), 'an empty file older than the good one is no failure now');
   const own = { at: T + 61_000, words: 'terminal prompts disabled' };
   assert.deepEqual(fetchFrom([at(T + 60_000, 0)], T, { isRunning: false, failure: own }, N), done(T, T + 61_000, { own }), "this session's own failure, with git's words");
@@ -744,16 +754,16 @@ test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () =
   assert.deepEqual(fetchFrom([at(T, 90)], null, { isRunning: false, failure: noStart }, N), done(T, T + 5000, { own: noStart }), 'a failure that left FETCH_HEAD alone');
 });
 
-test('fetchFrom: an empty FETCH_HEAD under 60 s old is a fetch still running, unless it is this session\'s own (F2, D1)', () => {
+test('fetchFrom: an empty FETCH_HEAD under ten minutes old, as long as the cockpit gives its own, is a fetch still running, unless it is this session\'s own (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', () => {
   const at = (mtimeMs, size) => ({ mtimeMs, size });
   const T = 1_000_000_000;
   const done = (goodAt, failedAt, busyAt, over = {}) => ({ goodAt, failedAt, busyAt, isRunning: false, ...over });
   const good = at(T, 90);
-  for (const age of [20_000, 59_000]) {
+  for (const age of [20_000, 61_000, 599_000]) {
     const empty = at(T + 100_000, 0);
     assert.deepEqual(fetchFrom([empty, good], null, null, T + 100_000 + age), done(T, null, T + 100_000), `${age / 1000} s old: no failure, busy`);
   }
-  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, null, T + 160_000), done(T, T + 100_000, null), '60 s old: a failure elsewhere');
+  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, null, T + 700_000), done(T, T + 100_000, null), 'ten minutes old: a failure elsewhere');
   const own = { at: T + 100_500, words: 'terminal prompts disabled' };
   assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, { isRunning: false, failure: own }, T + 101_000), done(T, T + 100_500, null, { own }), "this session's failure, its file 1 s old");
   assert.deepEqual(
@@ -765,7 +775,7 @@ test('fetchFrom: an empty FETCH_HEAD under 60 s old is a fetch still running, un
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownElse), done(T, T + 100_000, T + 300_000), 'a failure from elsewhere shown stays while a new attempt runs');
   const shownOwn = { ...shownElse, failedAt: own.at, own };
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownOwn), done(T, own.at, T + 300_000, { own }), 'its words too');
-  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 360_000, shownElse), done(T, T + 300_000, null), 'once 60 s old it is the newest failure');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 900_000, shownElse), done(T, T + 300_000, null), 'once ten minutes old it is the newest failure');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), at(T + 305_000, 90)], null, null, T + 310_000, shownElse), done(T + 305_000, null, null), 'once filled it is a good fetch');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_000, null, T + 301_000, shownElse), done(T + 300_000, null, null), 'a kept time as new as the empty file: a good fetch with no refs, no failure and not busy');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_500, null, T + 301_000), done(T + 300_500, null, null), 'a kept time newer than the empty file');
@@ -783,8 +793,9 @@ test("fetchWords: git's own words for a failed fetch, or why there are none (D5)
   assert.equal(fetchWords({ stderr: https, exitCode: 128 }, ASK), "could not read Username for 'https://git.example-company.com': terminal prompts disabled");
   const ssh = '\nssh: connect to host git.example-company.com port 22: Connection refused\r\nfatal: Could not read from remote repository.\n';
   assert.equal(fetchWords({ stderr: ssh, exitCode: 128 }, ASK), 'ssh: connect to host git.example-company.com port 22: Connection refused');
-  assert.equal(fetchWords({ rejectedAfterMs: 60_000 }, ASK), 'no answer in 60 s');
-  assert.equal(fetchWords({ rejectedAfterMs: 61_250 }, ASK), 'no answer in 60 s');
+  assert.equal(FETCH_TIMEOUT_MS, 600_000, 'the most that the host gives a program (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)');
+  assert.equal(fetchWords({ rejectedAfterMs: 600_000 }, ASK), 'no answer in 10 minutes', 'the limit that ran out');
+  assert.equal(fetchWords({ rejectedAfterMs: 601_250 }, ASK), 'no answer in 10 minutes');
   assert.equal(fetchWords({ rejectedAfterMs: 40 }, ASK), 'git could not start');
   assert.equal(fetchWords({ stderr: '  \n', exitCode: 1 }, ASK), 'git ended with code 1');
   assert.equal(fetchWords({ stderr: `error: cannot run ${ASK}\n`, exitCode: 128 }, ASK), 'git ended with code 128', 'only the askpass line');
@@ -967,6 +978,10 @@ test("noteStands: the folder, then the branch, the plan's before the note's, the
   const UNKNOWN = { kind: 'unknown' };
   assert.deepEqual(at('D:/work/shop · main · abc1234'), HERE);
   assert.deepEqual(at('d:\\Work\\Shop · main · abc1234', { worktrees: 4 }), HERE, 'one folder, two spellings');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { worktrees: 4 }), HERE, 'a drive as Git Bash writes it (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.17)');
+  assert.deepEqual(at('/d/work/other · main · abc1234'), { kind: 'folder', folder: 'd:/work/other' }, 'which any shell of Windows finds');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { root: '/srv/d/work/shop' }), { kind: 'folder', folder: '/d/work/shop' }, 'where no path has a drive it is a folder');
+  assert.deepEqual(at('/D/work/shop · main · abc1234', { root: '/d/work/shop' }), { kind: 'folder', folder: '/D/work/shop' });
   assert.deepEqual(at('D:/work/other · main · abc1234'), { kind: 'folder', folder: 'D:/work/other' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234'), { kind: 'branch', branch: 'dforge/x', now: 'main' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234', { branch: null }), { kind: 'branch', branch: 'dforge/x', now: null });
@@ -1025,7 +1040,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
   assert.deepEqual(form(`Plan ${design} part A1 with dforge:planning.`), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan ${design} with dforge:planning.`, false), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan d:\\Work\\shop\\${design.replace(/\//g, '\\')} with dforge:planning.`.replace('\\design.md', '/design.md')), { kind: 'plan', path: design });
-  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
+  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`, `Continue /d/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
   for (const text of [
     `Plan F2 and F3 of ${plan.replace('plan.md', 'verify.md')} with dforge:planning.`,
     `Plan ${design} part A1 with dforge:planning. Then push it.`,
@@ -1033,6 +1048,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
     `Please build ${plan}`,
     `Continue ${plan} and push it`,
     `Build D:/work/other/${plan}`,
+    `Build /c/work/shop/${plan}`,
     'Build docs/dforge/work/../../../x/plan.md',
     'Build docs/dforge/work/../plan.md',
     'Build docs/plans/x/plan.md',
@@ -1070,11 +1086,18 @@ test('reader: asks in a list under the label or under "## Asked", with gaps and 
   assert.deepEqual(asks('**Asked:** 1. Node 22. 2. b\n4. d'), [1, 2, 4]);
   assert.deepEqual(asks('**Asked:** 1. Support Node\n22. 2. Keep it'), [1, 2], 'a number that a line only happens to begin with');
   assert.deepEqual(asks('**Asked:** see below\n\n## Asked\n\n1. One'), [1]);
+  assert.deepEqual(asks('**Asked (changed by the owner at approval: 2024 stays):** 1. One 2. Two'), [1, 2], 'a word on the label');
   assert.deepEqual(asks('**Asked:** 2. Two 3. Three'), [2, 3]);
   assert.deepEqual(asks('**Asked:**\n\n1. One\n\n2. Two\n\n   more of it\n\n5. Five\n\n**Approved:** -'), [1, 2, 5], 'a blank line between the asks');
   assert.deepEqual(asks('**Asked:** 1. One\n\n2. Two'), [1, 2]);
   assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\nWhat was read: 3. the code 4. the tests'), [1, 2], 'a paragraph after them');
   assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\n1. A step\n2. Another'), [1, 2]);
+  // Under "## Asked" a real session noted what the other part takes: the "2." of its "part 2." is no ask, or the report would owe it a row and the branch be kept.
+  assert.deepEqual(asks('## Asked\n\n1. One\n3. Three\n\n(Asks 4 and 5, the import, are part 2. Ask 2 was dropped.)'), [1, 3]);
+  assert.deepEqual(asks('## Asked\n\n1. One\n3. Three\nThe rest is part 2.'), [1, 3], 'right under the list');
+  assert.deepEqual(asks('## Asked\n\n1. One\n\nThe rest is part 2. It comes\nlater, as part 3.'), [1]);
+  assert.deepEqual(asks('## Asked\n\nFrom the talk of May 2.\n\n1. One\n\n~~2. Two~~ — dropped: no use\n\n3. Three,\n   on two lines\n'), [1, 3], 'a dropped one between blank lines');
+  assert.deepEqual(asks('## Asked\n\nThe owner said: 1. One 2. Two'), [1, 2], 'a list in one line');
 });
 
 test('reader: a fenced example gives no heading, field or phase; a fence that stays open hides nothing', () => {
@@ -1102,8 +1125,8 @@ test('reader: an approval and a closing count only when they begin with a date, 
 });
 
 test('reader: a plan with no asks read says so', () => {
-  assert.deepEqual(headed('**Asked:** the register, rows 1-12').problems, ['No asks read: write "**Asked:** 1. …"']);
-  assert.deepEqual(headed('**Approved:** 2026-12-20').problems, ['No asks read: write "**Asked:** 1. …"']);
+  assert.deepEqual(headed('**Asked:** the register, rows 1-12').problems, ['No asks read: write "## Asked" and under it "1. …"']);
+  assert.deepEqual(headed('**Approved:** 2026-12-20').problems, ['No asks read: write "## Asked" and under it "1. …"']);
 });
 
 test('reader: Sessions are read from every line, and one that also verifies keeps its phases', () => {
@@ -1146,6 +1169,28 @@ test('report: what does not read counts as not verified and is named', () => {
   assert.deepEqual(report.unread, ['2', '3', '1', 'x']);
   assert.equal(reportSummary(report).finished, false);
   assert.deepEqual(asksWithoutRow([1, 2, 7, 9], report), [7, 9]);
+});
+
+// `| A3 | … | gap |` among the asks was read as ask 3, whose own row said "done and checked".
+test('report: an acceptance line among the asks answers the ask of its number only when no other row does', () => {
+  const read = rows => parseReport(reportOf(rows)).rows.map(row => [row.label, row.n, row.isLine ?? false, row.result]);
+  const line = (label, result = 'done and checked') => `| ${label} | Line | ${result} | c |`;
+  assert.deepEqual(read([ONE, TWO, line('A1'), line('**A2** UI', 'gap'), line('A9: Escape', 'not verified')]), [
+    ['1', 1, false, 'done and checked'],
+    ['2', 2, false, 'done and checked'],
+    ['A1', null, true, 'done and checked'],
+    ['A2 UI', null, true, 'gap'],
+    ['A9: Escape', 9, true, 'not verified'],
+  ]);
+  assert.deepEqual(parseReport(reportOf([ONE, line('A1', 'gap')])).unread, [], 'such a row reads');
+  const closes = (...rows) => isClosed(askedPlan(1, 2), parseReport(reportOf(rows)));
+  assert.equal(closes(ONE, TWO, line('A1'), line('A9')), true);
+  assert.equal(closes(ONE, TWO, line('A1', 'gap')), false);
+  // What closed before goes on closing: an ask that has the line of its number alone, and asks that are called so themselves.
+  assert.equal(closes(ONE, line('A2')), true);
+  assert.deepEqual(asksWithoutRow([1, 2, 7], parseReport(reportOf([ONE, line('A2')]))), [7]);
+  assert.equal(closes(line('A1'), line('A2: Two')), true);
+  assert.deepEqual(read([line('A1'), line('A2: Two', 'gap')]), [['A1', 1, false, 'done and checked'], ['A2: Two', 2, false, 'gap']]);
 });
 
 test('report: only the first table under Asked items holds the asks; one that cannot be read is an error', () => {
@@ -1195,13 +1240,16 @@ test('check: a label in another form is named with its line and the right one', 
     assert.match(first.words, /write "\*\*Asked:\*\*"/, label);
   }
   assert.match(told('plan', plan('**Asked:** 1. a\n**Design** x'))[0], /^4: .*"\*\*Design:\*\*"/);
+  // What the owner changed at the approval stands on that label: the reader takes it, and nobody is sent to take it out.
+  assert.deepEqual(told('plan', plan('**Asked (changed by the owner at approval: 2024 stays):** 1. a\n**Approved:** -')), []);
+  for (const label of ['- **Asked (2024 stays):**', '**Asked (2024 stays)**:', '**asked (2024 stays):**']) assert.match(told('plan', plan(`${label} 1. a`))[0], /^3: a label in another form/, label);
 });
 
 test('check: what the reader leaves out of a plan, by line', () => {
   const text = '# T\n\n**Asked:** all of it\n**Approved:** yes\n**Closed:** done\n\n## Phases\n\n### Phase 1 - a\n\n#### Phase 2: b\n\n## Sessions\n\nTwo.\n';
   const said = told('plan', text);
   assert.deepEqual(said.map(one => one.split(':')[0]), ['3', '4', '5', '9', '11', '13']);
-  assert.match(said[0], /No asks read: write "\*\*Asked:\*\* 1\. …"/);
+  assert.match(said[0], /No asks read: write "## Asked" and under it "1\. …"/);
   assert.match(said[1], /not approved.*2026-12-20/);
   assert.match(said[3], /write "### Phase 1: /);
   assert.match(said[5], /Session 1: phases 1-2 · Session 2: Verify/);
@@ -1216,6 +1264,25 @@ test('check: a design needs its status and its asks', () => {
   assert.match(told('design', '# T\n\n## Asked\n\n1. a\n')[0], /No "\*\*Status:\*\*" line/);
 });
 
+// The owner lost four of 22 asks so: every part landed clean, and no list had them (C3.69, E3.37).
+test('check: an ask of a design that no part of its roadmap takes is told', () => {
+  const design = (roadmap, asked = '1. a\n2. b\n3. c\n4. d') => `# T\n**Status:** partly planned — 1 of 2 parts\n\n## Asked\n\n${asked}\n\n## Roadmap\n\n${roadmap}\n\n## Next\n\nPart 9.\n`;
+  const table = (...cells) => `| Part | Asks | Areas it changes | Depends on | Folder |\n|---|---|---|---|---|\n${cells.map((asks, i) => `| ${i + 1} | ${asks} | src/ | - | - |`).join('\n')}`;
+  const [one, ...others] = told('design', design(table('1, 2', '4')));
+  assert.match(one, /^11: no part of the roadmap takes ask 3: give each to one, or strike it out under "## Asked" with the reason/);
+  assert.deepEqual(others, []);
+  assert.match(told('design', design(table('2')))[0], /^11: no part of the roadmap takes ask 1, 3, 4/);
+  // The forms that real roadmaps have.
+  for (const cells of [['1, 2', '3, 4'], ['1-3', '4'], ['1 to 4'], ['1 and 2', '3', "4's button"], ['1 (Codex), 2', 'from 3 (A2) the skill files', '9 (4)'], ['1', 'all the others'], ['1, 2; one merge at a time (3)', '4']]) assert.deepEqual(told('design', design(table(...cells))), [], cells.join(' | '));
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n~~3. c~~ — dropped: not wanted\n4. d')), [], 'one that is struck out');
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n3. ~~c~~ dropped: not wanted\n4. d')), [], 'or behind its number');
+  assert.deepEqual(told('design', design('One plan; no parts.')), []);
+  assert.deepEqual(told('design', design(table('<the asks it takes>'))), [], "a row of the template's that nobody has filled");
+  assert.match(told('design', design(table('1, 2, 4', '-')))[0], /takes ask 3/, 'a part that takes none');
+  assert.deepEqual(told('design', design('| Part | What |\n|---|---|\n| 1 | the reader |')), [], 'a table with no asks');
+  assert.deepEqual(told('design', design(table('1')).replace('## Roadmap', '## Ways')), [], 'and one that is no roadmap');
+});
+
 test('check: a report is held against the asks of its plan', () => {
   const plan = askedPlan(1, 2, 3);
   assert.deepEqual(told('verify', reportOf([ONE, TWO, '| 3 | Three | gap | c |']), { plan }), []);
@@ -1226,6 +1293,58 @@ test('check: a report is held against the asks of its plan', () => {
   assert.match(said[4], /No gate read/);
   assert.match(told('verify', '# Verification: x\n')[0], /^1: No "## Asked items" table/);
   assert.deepEqual(told('verify', reportOf([ONE])), [], 'with no plan known its asks are not asked for');
+});
+
+// A mark that is not read counts as none: the phase is built again, or a run stops for want of progress (D3.12).
+test('check: a phase whose mark is in another form is told, with the right ones', () => {
+  const plan = heading => `# T\n\n**Asked:** 1. a\n\n## What there is\n\n### Phase 1: not of this plan (Done)\n\n## Phases\n\n### Phase 1: One (done)\n\n${heading}\n`;
+  for (const mark of ['(Done)', '(done, abc1234)', '— done', '- done', '(done).', '**(done)**', '(done) ✓', '(in progress)', '(done) 538a494)', '(deferred: 1)', '(deferred: item 1)', '(building abc1234)', '(built)', '(finished)', '✅', '(done) (abc1234)']) {
+    const [one, ...others] = told('plan', plan(`### Phase 2: Two ${mark}`));
+    assert.match(one, /^13: a mark that is not read, so phase 2 counts as not begun: end its heading with "\(done\)", "\(deferred 1\)" or "\(building from <sha7>\)"/, mark);
+    assert.deepEqual(others, [], mark);
+  }
+  for (const heading of ['### Phase 2: Two', '### Phase 2: Two (done)', '### Phase 2: Two (building)', '### Phase 2: Two (building from HEAD)', '### Phase 2: Two (building from abc1234)', '### Phase 2: Two (deferred 1)', '### Phase 2: Two (deferred items 1 and 2)', '### Phase 2: The queue (started by the cockpit)', '### Phase 2: Say what is done', '### Phase 2: Docs — building the site', '### Phase 2: Undone work (a second look)']) assert.deepEqual(told('plan', plan(heading)), [], heading);
+});
+
+// The card said "panel done", in green, of a plan whose line said "not run" (C3.25, E3.09).
+test('a Panel line that says that nobody has read the plan is no panel, and the owner is told before it is built', () => {
+  const plan = (panel, phases = '### Phase 1: One') => `# T\n\n**Asked:** 1. a\n${panel === null ? '' : `**Panel:** ${panel}\n`}**Approved:** 2026-12-22\n**Lands by:** keep\n\n## Phases\n\n${phases}\n`;
+  for (const panel of ['not run; the owner approved the mockups and the plan directly', 'none before the build (a removal, no design question open)', 'nobody could be reached', 'self-reviewed', '**not run**: the reviewer gave no answer', 'no panel: a small fix', 'skipped', '- (left out at the owner\'s word)', '-', null]) {
+    assert.equal(parsePlan(plan(panel)).panel, null, String(panel));
+    const [one, ...others] = told('plan', plan(panel), { isOwnerHere: true });
+    assert.match(one, /^\d: no reviewer has read this plan: say so to the owner before it is built/, String(panel));
+    assert.deepEqual(others, []);
+    assert.deepEqual(told('plan', plan(panel)), [], 'in a run nobody is told');
+    assert.deepEqual(told('plan', plan(panel, '### Phase 1: One (done)'), { isOwnerHere: true }), [], 'nor once it is being built');
+  }
+  assert.deepEqual(told('plan', plan('-').replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is on its way to its panel');
+  for (const panel of ['requirements, design; judge opus', "the design was read by the programme's reviewer and judge", 'No findings: requirements, design; judge opus', 'requirements; no judge (no findings)']) {
+    assert.equal(parsePlan(plan(panel)).panel, 'done', panel);
+    assert.deepEqual(told('plan', plan(panel), { isOwnerHere: true }), [], panel);
+  }
+});
+
+// The landing goes by the asked rows: a difference that stands in the UI table alone went to main under "done and checked" (G3.121).
+test('check: a screen that is not as approved is held against its ask, and a plan with UI lines needs a UI row', () => {
+  const plan = parsePlan('# T\n\n**Asked:** 1. Retry. 2. Sort. 3. Print.\n\n## Acceptance\n\n- A1 UI (asked 1): the error state has a Retry button — driven\n- A2 (asked 2): test `sorts`\n- A3 UI (asked 1, 3): the empty state\n- A10 UI (UX-4 focus): Escape\n');
+  assert.deepEqual(plan.uiLines, [{ name: 'A1', asks: [1] }, { name: 'A3', asks: [1, 3] }, { name: 'A10', asks: [] }]);
+  assert.equal(parsePlan(D1).uiLines, undefined, 'only a plan that has some');
+  const says = (rows, ask1 = 'done and checked', asks = [`| 1 | Retry | ${ask1} | a |`]) => told('verify', `${reportOf([...asks, TWO, '| 3 | Print | done and checked | c |'])}${rows === null ? '' : `\n## UI\n\n| Line | Flow and state | Screenshot | Matches the mockup |\n|---|---|---|---|\n${rows.join('\n')}\n`}`, { plan });
+  assert.deepEqual(says(['| A1 | the load fails | evidence/a.png | yes |', '| A3 | empty | - | tests only: no such width |']), []);
+  const [one, ...others] = says(['| A1, UX-1 to UX-3 | the load fails | evidence/a.png | no: the Retry button is missing |', '| A3 | empty | evidence/b.png | yes |']);
+  assert.match(one, /^21: "no" for A1, UX-1 to UX-3, and its ask reads "done and checked": fix the screen, or write "gap" there, or "not verified" when only the owner's yes is missing/);
+  assert.deepEqual(others, []);
+  // The ask says it already, whichever of the two words it has.
+  for (const result of ['gap', 'not verified']) assert.deepEqual(says(['| A1 | x | - | **no**: the button is missing |'], result), [], result);
+  // An acceptance line among the asks says it for its ask only when that one has no row of its own.
+  const NO = ['| A1 | x | - | no: the button is missing |'];
+  assert.equal(says(NO, '', [ONE, '| A1 | the button | gap | a |']).length, 1);
+  assert.deepEqual(says(NO, '', ['| A1 | the button | gap | a |']), []);
+  assert.equal(says(['| A10 | focus | - | No: Escape leaves it |']).length, 1, 'a line that names no ask is held against all');
+  assert.deepEqual(says(['| A10 | focus | - | no: Escape leaves it |'], 'gap'), []);
+  assert.deepEqual(says(['| A1 | x | a.png | nothing differs |']), [], 'another word that begins so');
+  for (const none of [null, []]) assert.match(says(none)[0], /No row under "## UI", and the plan marks A1, A3, A10 as UI: one row each, with its screenshot, or "tests only: <why>"/);
+  assert.deepEqual(told('verify', reportOf([ONE, TWO]), { plan: askedPlan(1, 2) }), [], 'a plan with no screen');
 });
 
 test('check: the words the model is given, and none when all is read', () => {

@@ -1,16 +1,17 @@
 # Built in the background
 
 On `Background` (§5) a background session builds the plan in its own worktree,
-as an auto run to the report. The cockpit starts it when the turn that made the
+as an auto run to the report; after the report it lands the branch as the plan's
+`**Lands by:**` line says. The cockpit starts it when the turn that made the
 worktree ends, and tells you what to say; this session starts nothing.
 
 In the dialog `Background` has the description that the cockpit's line under
 dforge:planning gives, word for word: any other is sent back.
 
-1. **A part waits for its parents.** A design's part starts only when every part
-   it `Depends on` has its report. Its report is its `verify.md` in its live
-   folder: the worktree its main-checkout copy names in `**Worktree:**` while it
-   has one, else the main checkout. A part that waits gets no worktree; say which part it
+1. **A part waits for its parents.** A design's part starts only when every part it
+   `Depends on` has its report. Its report is its `verify.md` in its live folder:
+   the worktree its main-checkout copy names in `**Worktree:**` while it has one,
+   else the main checkout. A part that waits gets no worktree; say which part it
    waits for and where its report will be, and end there.
 2. **The worktree.** Take [worktree.md](worktree.md)'s "Make it", steps 1-4, as
    for `New worktree`.
@@ -33,9 +34,9 @@ dforge:planning gives, word for word: any other is sent back.
    - for a design's part, each roadmap part with no plan whose `Depends on`
      parts all have reports, read as step 1 says, as `Plan <the design's path>
      part <n> with dforge:planning.`
-4. **The cockpit's line, last.** Only when its words give it: alone in
-   backticks, the last line of the message; with a profile its two lines, bash, then PowerShell, each alone, the
-   last two.
+4. **The cockpit's line, last.** Only when its words give it: alone in backticks,
+   the last line of the message; with a profile its two lines, bash, then
+   PowerShell, each alone, the last two.
 
-Nothing more is asked: the background session asks nothing, and its run stops
-only for what dforge:handoff's auto-run.md says.
+Nothing more is asked: the background session asks nothing, defers what only the
+owner can settle, and stops only for what dforge:handoff's auto-run.md says.

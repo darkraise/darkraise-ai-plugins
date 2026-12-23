@@ -3,7 +3,7 @@
 // prompt cache expires: it is woken while work runs, and hands off when its
 // owner has not answered. Pure.
 import { duration, withoutControls } from './meter.mjs';
-import { folderKey } from './model.mjs';
+import { folderKey, insideOf } from './model.mjs';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -75,7 +75,7 @@ const OVER = ['completed', 'failed', 'killed', 'idle'];
  * workflow's agents never are.
  */
 export function keepRunning(agents, list, askedAt) {
-  const status = new Map(list.map(one => [one.id, one.status]));
+  const status = new Map(list.map(one => [one?.id, one?.status]));
   return keep(agents, one => one.isWorkflow === true || one.startedAt >= askedAt || (status.has(one.id) && !OVER.includes(status.get(one.id))));
 }
 
@@ -206,8 +206,8 @@ export function plainPath(path) {
 
 /** Whether a file has to stay as it is while a judge reads the checkout at `root`: all of it but a work's `evidence/`. */
 export function isHeldFile(path, root) {
-  const [file, folder] = [folderKey(path), `${folderKey(root)}/`];
-  return file.startsWith(folder) && !/^docs\/dforge\/(?:.+\/)?evidence\//.test(file.slice(folder.length));
+  const file = insideOf(folderKey(path), root);
+  return file !== null && !/^docs\/dforge\/(?:.+\/)?evidence\//.test(file);
 }
 
 /** What the session reads when it would change such a file. */
@@ -266,9 +266,11 @@ function readStays(text, keys) {
  * of an answer: the ones `kept`, each with its reason, and the ones to be
  * `stopped`. A line counts by the id or the exact name. When one names nothing
  * on the list nothing is stopped, since what was meant to stay cannot be
- * brought back: all are kept, and `unknown` says what the line named. What the
- * answer `before` the list named is kept too; its words that name nothing were
- * written without the list and count for nothing.
+ * brought back: all are kept, and `unknown` says what the line named. A command
+ * whose id the answer names in other words is kept as well: in doubt it runs on
+ * (plan 2026-12-22-2351-runs-and-sessions, D8). What a line of the answer
+ * `before` the list named is kept too; its words that name nothing were written
+ * without the list and count for nothing.
  */
 export function settleLeftover(work, answer, before = '') {
   const keysOf = one => [one.id, unmarked(nameOf(one.name))].filter(key => key !== '');
@@ -284,7 +286,8 @@ export function settleLeftover(work, answer, before = '') {
     for (const key of read.named) whys.set(key, nameOf(read.why.replace(/^[\s–—:;.-]+/, '').replace(/[\s.]+$/, '')));
     if (read.unknown !== null && hasList) unknown.push(nameOf(read.unknown));
   }
-  const isNamed = one => keysOf(one).some(key => whys.has(key));
+  const words = new Set(String(answer).match(/[\w-]+/g) ?? []);
+  const isNamed = one => words.has(one.id) || keysOf(one).some(key => whys.has(key));
   const withWhy = one => ({ ...one, why: keysOf(one).map(key => whys.get(key)).find(why => why !== undefined) ?? '' });
   const isAllKept = unknown.length > 0;
   return { kept: work.filter(one => isAllKept || isNamed(one)).map(withWhy), stopped: work.filter(one => !isAllKept && !isNamed(one)), unknown };
@@ -381,9 +384,10 @@ const kindOf = kind => (kind === 'subagent' ? 'agent' : kind);
 export const workWords = work =>
   countsOf(work.map(one => ({ kind: kindOf(one.kind) }))).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
 
-/** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
+/** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. A server that was forgotten is waited for until a line names it. */
 export function wakeText(work, idleMs) {
-  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
+  const stays = work.every(one => kindOf(one.kind) === 'agent') ? '' : ' A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.';
+  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.${stays}`;
 }
 
 // A fenced block, closed or not, and a code span.
@@ -391,25 +395,34 @@ const FENCED = /^ *(`{3,}|~{3,})[\s\S]*?(?:^ *\1[`~]* *$|$(?![\s\S]))/gm;
 const CODE = /(`+)[^`][\s\S]*?\1/g;
 const ASKS = /[^\s?？](?:？|\?+!*(?=$|[\s)\]"'*_”’».,:;…]))/u;
 
+const withoutCode = text => text.replace(FENCED, '').replace(CODE, 'x');
+
 /** An answer that asks its reader something: a question mark at the end of a word, outside code. */
-export const asksOwner = answer => ASKS.test(String(answer).replace(FENCED, '').replace(CODE, 'x'));
+export const asksOwner = answer => ASKS.test(withoutCode(String(answer)));
+
+// What an answer only quotes, in one line: a test's title, a step's words. An apostrophe opens nothing.
+const QUOTED = /"[^"\n]*"|[“„][^“”\n]*[“”]|«[^»\n]*»|(?<![\p{L}\p{N}])['‘][^'‘’\n]*['’](?![\p{L}\p{N}])/gu;
+
+/** Whether an answer that hands off asks something above its last line, the prompt of the next session: nobody reads it there (plan 2026-12-22-2351-runs-and-sessions, D4). */
+export function asksAbove(answer) {
+  const rows = String(answer).split(/\r?\n/);
+  let last = rows.length - 1;
+  while (last >= 0 && /^\s*(?:(?:```|~~~).*)?$/.test(rows[last])) last -= 1;
+  return ASKS.test(withoutCode(rows.filter((_, index) => index !== last).join('\n')).replace(QUOTED, 'x'));
+}
 
 /** What the model is told when its question has stood open for `idleMs`: in chat, or in a dialog that was closed for it. */
 export function awayText(idleMs, isDialog) {
   return `dforge: the owner has not answered for ${Math.round(idleMs / MINUTE)} minutes, and the prompt cache expires soon. ${isDialog ? 'The question was closed. ' : ''}Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.`;
 }
 
-const isUnder = (path, folder) => {
-  const [inner, outer] = [folderKey(path), folderKey(folder)];
-  return inner === outer || inner.startsWith(`${outer}/`);
-};
-
 /**
  * The Claude sessions of `claude agents --json`, its text or its list, that
- * stand in `folder` or under it (plan 2026-12-21-2012-worktrees): `id` is the
- * short one that claude attach and claude stop take: a background session's
- * own `id`, which outlives its conversation (each clear gives a new
- * sessionId), else the first eight of `sessionId`. Only this profile's are listed.
+ * stand in `folder` or under it, but in no worktree inside it (plan
+ * 2026-12-21-2012-worktrees): `id` is the short one that claude attach and
+ * claude stop take: a background session's own `id`, which outlives its
+ * conversation (each clear gives a new sessionId), else the first eight of
+ * `sessionId`. Only this profile's are listed.
  */
 export function sessionsIn(agentsJson, folder) {
   let list = agentsJson;
@@ -422,6 +435,6 @@ export function sessionsIn(agentsJson, folder) {
   }
   if (!Array.isArray(list)) return [];
   return list
-    .filter(one => typeof one?.cwd === 'string' && typeof one.sessionId === 'string' && isUnder(one.cwd, folder))
+    .filter(one => typeof one?.cwd === 'string' && typeof one.sessionId === 'string' && insideOf(one.cwd, folder) !== null)
     .map(one => ({ id: typeof one.id === 'string' && one.id !== '' ? one.id : one.sessionId.slice(0, 8), sessionId: one.sessionId, kind: String(one.kind ?? ''), status: String(one.status ?? ''), cwd: one.cwd }));
 }

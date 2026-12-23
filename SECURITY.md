@@ -31,36 +31,35 @@ scope:
 Problems in Claude Code, Codex, Discord or darkmem themselves belong with their
 maintainers.
 
-## API keys and API-billed judges
+## What dforge does by itself
 
-dforge's auto runs can rule through developer API keys
-(`DFORGE_ANTHROPIC_API_KEY`, `DFORGE_OPENAI_API_KEY`,
-`DFORGE_AGENTROUTER_API_KEY`). Each is unused until its budget cap is set
-above 0.
+dforge's skills are words to a model. On Claude Code its cockpit also acts, with
+your rights and in your permission mode:
 
-- A key lives in your shell profile, so every process the session starts
-  can read it, not only dforge's scripts; or in `~/.dforge/api-keys.json`,
-  saved from the cockpit's settings with permissions only you can read
-  (mode 0600; on Windows, the folder's permissions). The cockpit never holds
-  a whole saved key: it shows the last four characters, and passes a typed
-  key to `dforge-config` on standard input, never as an argument.
-- What dforge's scripts guarantee: each judge runs with a scrubbed
-  environment holding only the one key it needs (Codex in a fresh
-  `CODEX_HOME`), with the known variables that would route the key or the
-  prompt to another endpoint or provider cleared (the list is in
-  `scripts/run-api-judge`; a proxy variable is kept); a reply that contains
-  a key value is discarded; no key value is printed, logged or passed as a
-  command-line argument. A judge
-  CLI's own output, which can echo its key in an error, is held only in a
-  private temporary directory that is removed when the run ends.
-- What they do not: a Codex judge can read any file you can read, the shell
-  profile and `~/.dforge/api-keys.json` that hold the keys included. The Anthropic judge reads the
-  worktree and the directories added to its run, ignored files included. The
-  scrubbed environment and the reply scan stop an accidental leak, not a
-  judge steered to look for a key.
-- AgentRouter is a third party. The ruling prompt, and every file its judge
-  reads, pass through it. It is off until both `apiBudgetAgentRouter` and
-  its key are set; setting the cap is the consent.
-- Only `scripts/decide` filters what it sends: it refuses evidence files that
-  git ignores or that sit under a `.git` directory. The judges get whatever
-  their prompt names and whatever they choose to read.
+- In an auto run you started it clears the conversation and starts the next
+  session; for a plan you send to a worktree it starts a background session. Into
+  a session that has waited for 50 minutes it sends a short prompt of its own.
+- After a run's report it lands the plan's branch as the plan says: a merge into
+  the default branch on this machine, or a push of that branch with a pull
+  request. It never pushes the default branch, and sends nothing to a service of
+  its own.
+- It stops commands that a finished session left running. On your press it
+  removes a landed worktree, its background sessions and its branch.
+- It holds a few rules itself. While a judge reads, the session's editing tools
+  are refused. In a run it refuses a step of the plan's Approvals that you rejected,
+  that is used up or that is typed otherwise; `git push`, `gh pr create`,
+  `gh pr merge`, `gh release create` and `npm publish` where the Approvals do not name
+  them; and a question dialog while nobody is at the prompt. It knows a command by its
+  text alone.
+
+A heavy check runs through `hooks/heavy.mjs`, a program that a session starts: it
+runs the one command it is given, and ends that with all it started when its time
+is over, when it is stopped, or when the shell it came from is gone.
+
+Every other rule, such as to delete or pay for nothing you did not approve, is
+words: under `bypassPermissions`, and in Codex with approvals off, nothing else
+stands behind it.
+
+dforge 5 could save API keys in `~/.dforge/api-keys.json`, and read others from
+`DFORGE_*_API_KEY` in your shell profile. dforge 6 uses neither: delete both, and
+revoke the keys you no longer use.

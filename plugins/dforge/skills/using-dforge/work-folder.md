@@ -4,22 +4,25 @@ One piece of work has one folder, one plan, one branch and one handoff note.
 
 ## The folder
 
-`docs/dforge/work/<YYYY-MM-DD-HHMM>-<short-name>/` under the repository root.
-Its name is `<piece>` everywhere, its date and time too, and a branch or a
-worktree takes it whole: the date and time, read from the clock by a command
-(`date +%Y-%m-%d-%H%M`), then two to four words of the request in `a-z0-9-`. Make it with its first file: `mkdir -p
-docs/dforge/work`, then the folder itself without `-p`. When that fails on a
-taken name add `-2`: two sessions never share a folder. Its files, each only
-when it is needed:
+`docs/dforge/work/<YYYY-MM-DD-HHMM>-<short-name>/` under the repository root. Its
+name is `<piece>` everywhere, its date and time too, and a branch or a worktree
+takes it whole: the date and time, read from the clock by a command (`date
++%Y-%m-%d-%H%M`), then two to four words of the request in `a-z0-9-`. Make it with
+its first file: `mkdir -p docs/dforge/work`, then the folder itself without `-p`.
+When that fails on a taken name add `-2`: two sessions never share a folder. Its
+files, each only when it is needed:
 
-- `design.md` (dforge:brainstorming), `plan.md` (dforge:planning), `mockups/`
-  (dforge:ui), `handoff.md` (dforge:handoff), `verify.md` (dforge:verifying);
-- `evidence/`: the panel's findings, drive scripts, screenshots.
+- `design.md` (dforge:brainstorming) and `plan.md` (dforge:planning), both by
+  [contract.md](contract.md), `mockups/` (dforge:ui), `handoff.md` (dforge:handoff),
+  `deferred.md` (what is left open, dforge:handoff's deferred.md), `verify.md`
+  (dforge:verifying);
+- `evidence/`: the findings of panel and review as they come, the gates' output,
+  drive scripts, screenshots.
 
-Work that has a folder keeps it: what comes later goes in beside what is there.
-A design that gives several plans keeps its own folder, and each part gets one,
-named in the design's roadmap ([parts.md](../planning/parts.md)). The part's plan carries the asks it took over and
-names the design's folder; its worktree gets a copy of that `design.md` to read.
+Work that has a folder keeps it: what comes later goes in beside what is there. A
+design that gives several plans keeps its own folder, and each part gets one, named
+in the design's roadmap ([parts.md](../planning/parts.md)); a part's worktree gets a
+copy of that `design.md` to read.
 
 **The old layout.** A plan in `docs/dforge/plans/` is read, built, handed off
 (`<plan>.handoff.md`) and verified (`<plan>.verify.md`) there until it is closed;
@@ -43,6 +46,11 @@ plan without the line is free. A `**Worktree:**` line beside it names the folder
 of a worktree dforge made, under the main checkout, the first line of `git
 worktree list`; alone, as dforge 6.7 wrote it, it means that folder. Outside Git
 there is no line, and what follows does not apply.
+
+A line to paste that starts `claude` sets this session's profile where it has one of
+its own, or another account answers: `CLAUDE_CONFIG_DIR='<it>' command claude '…'`,
+in PowerShell `$env:CLAUDE_CONFIG_DIR='<it>'; claude.exe '…'`, with no
+quote of any kind in `…`.
 
 ## Before you build
 
@@ -90,12 +98,9 @@ open plan names, say that the new one carries that plan's commits. The owner's
 uncommitted changes come along as they are; where Git refuses the switch for
 them, name the files and ask. Stash and commit nothing of theirs.
 
-Then write the line, note in the Log what the branch was made from, and write the
-`**Where:**` line of a note that is there anew. A build in hand is never moved:
-it stays on the branch it is on, `main` too, and its line names that one.
-
-## A time limit on macOS
-
-macOS has perl and no `timeout`. A command in the background that can hang
-(dforge:using-dforge, "Nobody waits for a long command") gets its 45 minutes so:
-`perl -e '$t=shift; $p=fork//die; if(!$p){exec @ARGV or die} $SIG{ALRM}=sub{kill TERM=>$p; exit 124}; alarm $t; waitpid $p,0; exit($?&127 ? 128+($?&127) : $?>>8)' 2700 gh run watch …`
+Then write the line, and under it `**From:** <branch> at <sha7>`, what you made the
+branch from: only a branch made from the default branch lands by itself. A build on
+a branch of the owner's gets no such line: nothing of it lands. Its plan's Log gets
+`Built from <sha7>` instead, for Verify's diff begins there. Write the `**Where:**`
+line of a note that is there anew. A build in hand is never moved: it stays on the
+branch it is on, `main` too, and its line names that one.

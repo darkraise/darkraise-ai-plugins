@@ -1,11 +1,13 @@
 // The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
-import { billingLabel, modelName } from './account.mjs';
+import { billingLabel, effortText, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
+import { pickKey } from './deferred.mjs';
+import { goOnPrompt } from './landing.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
-import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf } from './model.mjs';
-import { CHANGE_STATES } from './repo.mjs';
+import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
+import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
@@ -157,6 +159,17 @@ function card(key, headline, rows, width, color = COLORS[key], icon = ICONS[key]
   };
 }
 
+const BROKEN_ROWS = 3;
+/** The card that `build` makes. One that throws, for the host may send a value it cannot take, has its name and the reason: it takes no other card down (plan 2026-12-22-2352-removing-pressing-showing, D7). */
+export function builtCard(key, build, width) {
+  try {
+    return build();
+  } catch (error) {
+    const why = wrapWhole(String(error?.message ?? error), width).slice(0, BROKEN_ROWS);
+    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], ICONS[key][0]);
+  }
+}
+
 /** Parts laid on rows, as many on a row as fit `width`, two spaces between. */
 export function wrapParts(parts, width) {
   const rows = [];
@@ -237,29 +250,25 @@ const buttonRows = (labels, width) => (labels.length === 0 ? [] : wrapParts(labe
 // ---- Account ----
 
 const WINDOWED = ['five_hour', 'seven_day'];
+// Its last figure is of the window before: the host tells the next one with the next reply.
+const hasReset = (limit, now) => typeof limit.resetsAt === 'number' && limit.resetsAt <= now;
 
 // One rate limit: its bar, warning as it nears 100%, with ┊ at the window's elapsed
 // share; then the time to its reset and the forecast.
 function limitRows(limit, now, width) {
+  if (hasReset(limit, now)) return [[run(`${limitLabel(limit.kind).padEnd(3)} `, loud('gray')), dim('has reset since the last reply')]];
   const elapsed = windowElapsed(limit.kind, limit.resetsAt, now);
   const meter = meterRow(limitLabel(limit.kind), limit.percent / 100, 'heat', width, elapsed === null ? [] : [{ at: elapsed, glyph: '┊', name: 'gray' }]);
   if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [meter];
   const reset = [dim(`    ◷ ${duration(limit.resetsAt - now) || 'under a minute'}`)];
   const forecast = limitForecast(limit.kind, limit.percent, limit.resetsAt, now);
   if (forecast === 'pace') reset.push(run('  on pace', tone('green')));
-  else if (typeof forecast === 'number') reset.push(run(`  out in ${duration(forecast)}`, tone('orange')));
+  else if (typeof forecast === 'number') reset.push(run(`  out in ${duration(forecast) || 'under a minute'}`, tone('orange')));
   return [meter, reset];
 }
 
-// Remote Control as the cockpit can see it, on or off: a device attached, or
-// the all-sessions setting on. No device is named (D8).
-function remotePart(clients, setting) {
-  if (clients.length > 0 || setting === 'true') return [run('◉ ', loud('green')), run('remote on', tone('green'))];
-  return [dim('◎ remote off')];
-}
-
-// An effort as a level's name ("high effort") or a number ("effort 42").
-const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
+// Remote Control, with no device named (D8); no word of it before it was heard.
+const remoteParts = isOn => (isOn === null ? [] : [isOn ? [run('◉ ', loud('green')), run('remote on', tone('green'))] : [dim('◎ remote off')]]);
 
 /**
  * The Account card (C1, C2, C7, D1A): titled with the email when there is one,
@@ -277,7 +286,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     const hasEffort = engine.effort !== null && engine.effort !== undefined && engine.effort !== '';
     rows.push(...wrapParts(hasEffort ? [model, [run('▲ ', tone('yellow')), run(effortText(engine.effort), tone('yellow'))]] : [model], width));
   } else rows.push([dim('λ model after the first request')]);
-  rows.push(...wrapParts([remotePart(remote?.clients ?? [], remote?.setting ?? null), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
+  rows.push(...wrapParts([...remoteParts(remote), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
   const isShowingLimits = showLimits && account.isRead;
   if (isShowingLimits) {
     if (!hasReply) rows.push([dim('◷ limits after the first reply')]);
@@ -288,7 +297,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
   const plan = account.plan ?? billingLabel(account.billing);
   const text = plan ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
   const look = plan === null ? { dim: true } : loud(color);
-  const nearest = isShowingLimits && hasReply ? ordered.reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
+  const nearest = isShowingLimits && hasReply ? ordered.filter(one => !hasReset(one, now)).reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
   if (nearest !== null && heatOf(nearest.percent / 100) === 'red') {
     const warning = `▲ ${limitLabel(nearest.kind)} ${Math.round(nearest.percent)}%`;
     if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color, undefined, title);
@@ -501,7 +510,9 @@ function sessionRow(plan, current, isReported) {
   if (!plan.marked) return sessions.length > 0 ? row('Sessions', `: ${sessions.map(one => `${one.k}: ${sessionWhat(one)}`).join(' · ')}`) : null;
   const session = sessionOf(sessions, current);
   if (current === 'built') {
-    return [run('✓ ', loud('green')), run('All phases built', tone('green')), ...(isReported ? [] : [dim(` · next: Verify${session ? ` (session ${session.k})` : ''}`)])];
+    const left = plan.phases.filter(phase => phase.deferred !== undefined).length;
+    const words = left === 0 ? 'All phases built' : `Built, ${counted(left, 'phase')} deferred`;
+    return [run('✓ ', loud('green')), run(words, tone('green')), ...(isReported ? [] : [dim(` · next: Verify${session ? ` (session ${session.k})` : ''}`)])];
   }
   if (session === null) return null;
   const isVerifyNext = sessions.find(one => one.k === session.k + 1)?.phases === 'verify';
@@ -544,11 +555,21 @@ function elsewhereRows(plan, path, stands, width, wt, land) {
 function leftRows(plan, path, width) {
   const building = buildingPhases(plan.phases);
   const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
+  // One that Codex builds is no plan to go on with here while its run is on.
+  if (plan.codexRun) return [[run(`▲ ${words}`, loud('yellow'))], ...wrap(`Its Run line says "${withoutControls(plan.codexRun)}". Go on here only once that run is over.`, width - 2).map(text => [run(`  ${text}`)])];
   return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
 }
 
 // What was not read of a file.
 const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
+
+// A phase left out for an item (plan 2026-12-22-0422-runs-to-the-end, D3): what holds it beside its name, else on a row below.
+function deferredPhaseRows({ n, name, deferred }, width) {
+  const words = `deferred${deferred.length === 0 ? '' : `, item${deferred.length === 1 ? '' : 's'} ${deferred.join(', ')}`}`;
+  const head = [run('▪ ', loud('yellow')), run(`${n} ${name}`)];
+  const inline = [...head, dim(`${SEPARATOR}${words}`)];
+  return runsWidth(inline.map(clean)) <= width ? [inline] : [head, [dim(`  ${words}`)]];
+}
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
 function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
@@ -563,9 +584,10 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   if (plan.marked) {
     rows.push(progressRow(plan.phases.filter(phase => phase.done).length, plan.phases.length, width));
     const inHand = currentPhases(plan.phases);
-    const { shown, before, after } = phaseWindow(plan.phases, current);
+    const { shown, before, after } = phaseWindow(plan.phases, current ?? stuckOf(plan.phases)?.phases[0] ?? null);
     for (const phase of shown) {
       if (phase.done) rows.push([run('✓ ', loud('green')), dim(`${phase.n} ${phase.name}`)]);
+      else if (phase.deferred !== undefined) rows.push(...deferredPhaseRows(phase, width));
       else if (inHand.includes(phase.n)) rows.push([run(`▸ ${phase.n} ${phase.name}`, loud('yellow'))]);
       else rows.push([dim('○ '), run(`${phase.n} ${phase.name}`)]);
     }
@@ -579,6 +601,12 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   if (session !== null) rows.push(session);
   if (isLeft) rows.push(...leftRows(plan, path, width));
   return rows;
+}
+
+// The headline over a branch that is not landed and that nothing lands by itself any more (plan 2026-12-22-2350-what-lands, D10): a report that is all green would hide it. Null for any other, and where the count of what is kept warns by itself.
+function unlandedHead(landing, counts) {
+  if (counts === null || !(landing?.state === 'not landed' || (counts.finished && ['kept', 'open'].includes(landing?.state)))) return null;
+  return [run('▲ not landed', loud('yellow')), dim(SEPARATOR), run(`${counts.done} of ${counts.total}`, loud(counts.finished ? 'green' : 'yellow'))];
 }
 
 // The card's headline: what matters first, in its colour, then the approval.
@@ -729,6 +757,45 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
 
+// What the cockpit does with a run by itself, as the card of one that stopped tells it.
+const DEEDS = { retry: 'tried again', nudge: 'asked for its closing line', mend: 'sent back for its note', fresh: 'went on by itself' };
+const isOwners = ({ act, isAuto }) => ['fresh', 'here', 'unstop'].includes(act) && isAuto !== true;
+
+/**
+ * A stopped run's second line (plan 2026-12-22-2351-runs-and-sessions, D7), of
+ * what was done with it since its owner last acted on it: why it did not go on
+ * by itself, else the latest things that it did, as many as two rows hold. None
+ * for your own stop, and for a wait that ends by itself.
+ */
+function didRows(record, now, width) {
+  if (record.state !== 'stopped' || record.kind === 'owner' || isLimitWait(record) || !Array.isArray(record.did)) return [];
+  const own = record.did.slice(record.did.findLastIndex(isOwners) + 1);
+  const refused = own.findLast(one => one.act === 'refused');
+  // Its first sentence: how to go on stands on the button beside it.
+  if (refused !== undefined) return inThree(`did not go on by itself, ${agoText(now - refused.at)}: ${String(refused.why).replace(/\.(\s.*)?$/s, '')}`, width).map(one => [run(`  ${one}`)]);
+  // The same thing in a row is one, as old as its last time.
+  const said = [];
+  own.forEach(({ at, act }, i) => {
+    if (DEEDS[act] === undefined) return;
+    if (own[i - 1]?.act === act) Object.assign(said.at(-1), { at, times: said.at(-1).times + 1 });
+    else said.push({ act, at, times: 1 });
+  });
+  let text = '';
+  for (const { act, at, times } of said.reverse()) {
+    const words = `${DEEDS[act]}${times === 1 ? '' : ` ×${times}`}, ${agoText(now - at)}`;
+    const longer = text === '' ? words : `${words} · ${text}`;
+    if (text !== '' && wrap(longer, width).length > 2) break;
+    text = longer;
+  }
+  return text === '' ? [] : wrap(text, width).map(one => [dim(`  ${one}`)]);
+}
+
+// Text in three rows at most, the last one cut.
+function inThree(text, width) {
+  const rows = wrap(text, width);
+  return rows.length <= 3 ? rows : [...rows.slice(0, 2), cutText(`${rows[2]} …`, width)];
+}
+
 /** The run's buttons in Plans: none where another session has it. */
 export function runButtons(autoRun) {
   if (autoRun === 'offer') return ['Auto run'];
@@ -757,14 +824,15 @@ function runRows(autoRun, plan, choices, now, width) {
     ? { mark: null, words: [`${counted(plannedSessions(plan), 'session')}${plan.marked ? ' left' : ''}`], color: null, why: null }
     : runState(autoRun, choices, now);
   const look = isOffer ? { dim: true } : loud(color);
-  const parts = words.map(word => [run(width < NARROW - 4 ? word.replace('session ', '') : word, look)]);
+  const isDone = !isOffer && autoRun.record.state === 'finished';
+  // A narrow pane drops the word for its sessions, and where the run is over that leaves Dismiss its room.
+  const short = word => (isDone ? word.replace(/ sessions?$/, '') : word.replace('session ', ''));
+  const parts = words.map(word => [run(width < NARROW - 4 ? short(word) : word, look)]);
   if (mark !== null) parts[0].unshift(run(`${mark} `, look));
   const buttons = buttonRows(runButtons(autoRun), width);
 
   const joined = parts.flatMap((part, index) => (index === 0 ? part : [dim(SEPARATOR), ...part]));
-  const reasons = why === null ? [] : wrap(why, width - 2);
-  if (reasons.length > 3) reasons.splice(2, reasons.length, cutText(`${reasons[2]} …`, width - 2));
-  const reasonRows = reasons.map(text => [run(`  ${text}`)]);
+  const reasonRows = [...(why === null ? [] : inThree(why, width - 2).map(text => [run(`  ${text}`)])), ...(isOffer || autoRun.isAside ? [] : didRows(autoRun.record, now, width - 2))];
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 
@@ -820,37 +888,57 @@ function reportRows(report, reportPath, path, plan, choices, width) {
  * plan's run is on; `others`: how many more handoffs are here; `next`: the step
  * the last answer ended with. `isLeft`: its phases marked building were so before this
  * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
- * another branch or in a worktree (U1, U2, P3, P3b).
+ * another branch or in a worktree (U1, U2, P3, P3b). `landing`: where the
+ * landing of its branch stands, told under its run with Land it; `landings`,
+ * those of other plans, and `deferred`, the items a run left to the owner,
+ * `own` of them this plan's (plan 2026-12-22-0422-runs-to-the-end, D11, D14).
  */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land = null }, width) {
+export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land: offered = null, landing: known = null, landings = [], deferred = null }, width) {
   const shown = error ? last : plan;
+  // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
+  const [land, landing] = autoRun?.record?.state === 'running' ? [null, null] : [offered, known];
   const rows = [];
+  const told = toldRows(landing, deferred?.own ?? 0, stands !== 'here' && shown?.worktree ? `${shown.worktree}/${path}` : path, width);
+  // Where its landing has rows, Land it stands with them; a pull request open here is told there too.
+  const isTold = land !== null && (told.length > 0 || (land.kind === 'pull request' && stands === 'here'));
   if (error) {
     const room = Math.max(1, width - cellWidth(`× : ${error}`));
     rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land }, width));
+  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land: isTold ? null : land }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
+  rows.push(...told, ...(isTold ? landRows(land, width, false) : []));
+  const below = belowRows(landings, deferred, hasList(told), width);
+  // The plan's own item count stands with it; the rows of other plans come after everything of its own.
+  const isAlone = landings.length === 0;
+  if (isAlone) rows.push(...below);
   if (note || others > 0) rows.push(rule('blue', width));
   if (note) rows.push(...noteRows(note, noteEnd, width));
   if (others > 0) rows.push(...othersRows(others, width));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
-  if (land !== null && stands === 'here') rows.push(...landRows(land, width));
+  // One that this checkout built keeps it while another branch is out (D11); a worktree's stands with its folder.
+  if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
+  if (!isAlone) rows.push(rule('magenta', width), ...below);
   if (next !== null) rows.push(...nextRows(next, width));
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width, wt, land);
-  if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
+  const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
+  const unlanded = error ? null : unlandedHead(landing, counts);
+  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
+  // A run that has finished gives way to what became of its branch.
+  const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
+  if (isCollapsed && isRunFirst) return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
 }
 
-/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); `others` and `next` as plansCard's. */
-export function noPlansCard({ oldPlans, others = 0, next = null }, width) {
+/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); the rest as plansCard's. */
+export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null }, width) {
   const rows = [[dim('No plan.')]];
   if (oldPlans > 0) {
     const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
     rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
   }
+  rows.push(...belowRows(landings, deferred, false, width));
   if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
   if (next !== null) rows.push(...nextRows(next, width));
   return card('plans', 'none', rows, width);
@@ -880,7 +968,7 @@ function wtDetail(parts, width, joiner = SEPARATOR) {
 }
 
 // A mark, then words wrapped under it, indented two.
-const saidRows = (mark, look, text, width) => wrap(withoutControls(text), width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
+const saidRows = (mark, look, text, width) => wrapWhole(text, width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
 
 // "lead: what" on one row when it fits, else the words under the lead.
 function wtLead(lead, look, what, width) {
@@ -911,23 +999,171 @@ function worktreeRows(wt, land, width) {
     const lead = wtParts([[run(`◷ background session ${wt.id}`)], [run('no run yet')]], width).map(row => row.map(one => ({ ...one, dim: true })));
     return [...lead, ...wtDetail([`claude attach ${wt.id}`, 'shows why'], width, ' ')];
   }
-  if (wt.kind === 'none') return [[run('▲ no session builds it', loud('yellow'))], ...(wt.said ? saidRows('  ', {}, wt.said, width) : [[run('  '), button('Run in background')]])];
+  if (wt.kind === 'unlisted') return [[run('▲ its session cannot be looked up', loud('yellow'))], ...wtDetail(['claude agents could not be read'], width)];
+  if (wt.kind === 'starting') return [[dim('◷ its background session starts…')]];
+  if (wt.kind === 'none') return [[run('▲ no session builds it', loud('yellow'))], ...(wt.said ? saidRows('× ', loud('red'), wt.said, width) : []), [run('  '), button('Run in background')]];
   if (land?.kind === 'pull request') return landRows(land, width);
   const { done, total, gatesPass, gatesTotal } = wt.summary;
   const counts = [run(`${done} of ${total}`), ...(gatesTotal > 0 ? [dim(SEPARATOR), run(`gates ${gatesPass} of ${gatesTotal}`)] : [])];
   return [...wtParts([[run('✓ verification report', loud('green'))], counts], width), ...(land === null ? [] : landRows(land, width))];
 }
 
-// Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); a refusal under them.
-function landRows({ kind, refusal = null }, width) {
-  const refused = refusal === null ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
+// In place of a landing's buttons while a press on one of them is at work.
+const SENDING = dim('sending…');
+
+const requestWords = isUnopened => (isUnopened ? 'branch pushed: open its pull request' : 'pull request opened, not merged yet');
+
+// Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); the last press's refusal under them, until the next.
+function landRows({ kind, isUnopened = false, refusal = null, isSending = false }, width, isRuled = true) {
+  const refused = refusal === null || isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
   if (kind === 'pull request') {
-    const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
-    const ask = [run('  Merged on the remote?'), run('  '), button('It is merged')];
+    const said = wrap(requestWords(isUnopened), width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
+    const ask = [run('  Merged on the remote?'), run('  '), isSending ? SENDING : button('It is merged')];
     return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
   }
-  const keys = [button('Merge'), run('  '), button('Pull request')];
-  return [rule('magenta', width), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
+  const keys = isSending ? [SENDING] : [button('Merge'), run('  '), button('Pull request')];
+  return [...(isRuled ? [rule('magenta', width)] : []), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
+}
+
+// ---- Runs to the end: a landing by itself, and what was left to the owner (plan 2026-12-22-0422-runs-to-the-end) ----
+
+// What a landing says (D8-D12): its mark, its words, and what comes after a colon.
+const LANDING_SAID = {
+  landing: ({ by, into }) => ['●', 'green', 'landing', by === 'merge' ? `merge into ${into}` : `pull request to ${into}`],
+  asked: () => ['●', 'green', 'landing', 'asked once more how it ended'],
+  moved: ({ into }) => ['●', 'green', 'landing', `${into} has moved, the gates run again`],
+  waiting: ({ why }) => ['◷', 'yellow', 'waits to land', why],
+  landed: ({ by, into }) => ['✓', 'green', by === 'merge' ? `merged into ${into}` : 'pull request merged'],
+  'pull request': ({ isUnopened }) => ['⇡', 'cyan', requestWords(isUnopened)],
+  'not landed': ({ why }) => ['▲', 'yellow', 'not landed', why],
+  kept: ({ why }) => ['▪', 'yellow', 'branch kept', why],
+  open: ({ why }) => ['▲', 'yellow', 'branch kept', why],
+  left: () => ['✓', 'green', 'finished, branch kept'],
+};
+// The states that need the owner, first; then those that go on, and those that are over (UX-5).
+const LANDING_ORDER = ['not landed', 'open', 'kept', 'pull request', 'waiting', 'landing', 'asked', 'moved', 'landed', 'left'];
+const LANDING_KEYS = {
+  'not landed': ['Merge', 'Pull request', 'Dismiss'],
+  kept: ['Merge', 'Pull request', 'Dismiss'],
+  open: ['Dismiss'],
+  'pull request': ['It is merged', 'Dismiss'],
+  landed: ['Dismiss'],
+  left: ['Dismiss'],
+};
+/** Of how many other plans the landing is shown. */
+const LANDINGS_SHOWN = 3;
+// The states of a plan that is finished: its items are what a new plan takes.
+const isFinished = landing => landing !== null && ['kept', 'landed', 'left'].includes(landing.state);
+
+const plainText = text => String(withoutControls(text ?? ''));
+
+// A row with its button at its end, else the button on a row below.
+function besideRows(head, last, width) {
+  const room = width - runsWidth(head) - cellWidth(last.text);
+  return room > 0 ? [[...head, run(' '.repeat(room)), last]] : [head, [last]];
+}
+
+const deferredRows = (words, width) => besideRows([run('▪ ', loud('yellow')), run(words)], button('Deferred'), width);
+const finishedRows = (n, width) => deferredRows(`finished, with ${counted(n, 'deferred item')}`, width);
+const hasList = rows => rows.some(row => row.some(one => one.button === 'Deferred'));
+/** How many items are deferred here, and in how many plans. */
+const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
+
+// The landing of the plan on show, under its run (DF2-DF4, DF6, DF7): with items, why the branch is kept stands under their count; without, the prompt that goes on with the plan at `path`.
+function toldRows(landing, items, path, width) {
+  if (landing === null) return [];
+  const hasItems = items > 0 && isFinished(landing);
+  const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
+  const words = [lead, what].filter(Boolean).map(plainText).join(': ');
+  if (hasItems) return [...finishedRows(items, width), ...wrap(words, width - 2).map(text => [run(`  ${text}`)])];
+  const own = landing.state === 'kept' ? '▲' : mark;
+  return what === undefined ? saidRows(`${own} `, loud(color), words, width) : [...wtLead(`${own} ${lead}`, loud(color), plainText(what), width), ...stepRows(goOnPrompt(landing, path), width)];
+}
+
+// Another plan's landing (DF1, DF6, DF8): its title gives way to what happened, one button beside it, several below.
+function landingRows({ piece, title, landing, items = 0, refusal = null, isSending = false }, isListed, width) {
+  const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
+  const labels = LANDING_KEYS[landing.state] ?? [];
+  const keys = labels.map(label => button(label, piece));
+  const tail = `${SEPARATOR}${lead}${what === undefined ? '' : ':'}`;
+  const isBeside = width >= NARROW - 4 && keys.length === 1;
+  const room = Math.max(TITLE_LEAST, width - 2 - cellWidth(tail) - (isBeside ? cellWidth(keys[0].text) + 1 : 0));
+  const text = `${cutText(plainText(title), room)}${tail}${what === undefined ? '' : ` ${plainText(what)}`}`;
+  const head = [run(`${mark} `, loud(color)), run(text)];
+  const isOne = keys.length === 1 && runsWidth(head) + 1 + cellWidth(keys[0].text) <= width;
+  const rows = isOne ? besideRows(head, keys[0], width) : saidRows(`${mark} `, loud(color), text, width);
+  if (isSending) rows.push([run('  '), SENDING]);
+  else if (!isOne && keys.length > 0) rows.push(...wrapParts(keys.map(one => [one]), width - 2).map(row => [run('  '), ...row]));
+  if (refusal !== null && !isSending) rows.push(...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width));
+  return items > 0 && !isListed && isFinished(landing) ? [...rows, ...finishedRows(items, width)] : rows;
+}
+
+/**
+ * What stands of other plans (D11, D14): their landings, three at most, then
+ * how many more, and last the count of what is deferred here, unless a row
+ * above opens the list already: a card has one button for it.
+ */
+function belowRows(landings, deferred, isListed, width) {
+  const sorted = [...landings].sort((a, b) => LANDING_ORDER.indexOf(a.landing.state) - LANDING_ORDER.indexOf(b.landing.state));
+  const rows = [];
+  for (const one of sorted.slice(0, LANDINGS_SHOWN)) rows.push(...landingRows(one, isListed || hasList(rows), width));
+  if (sorted.length > LANDINGS_SHOWN) rows.push([dim(`  +${sorted.length - LANDINGS_SHOWN} more`)]);
+  if (deferred !== null && deferred.items > 0 && !isListed && !hasList(rows)) rows.push(...deferredRows(deferredWords(deferred), width));
+  return rows;
+}
+
+const itemsIn = groups => groups.flatMap(group => group.items.map(item => ({ group, item })));
+/** Whether `f` is the Deferred list's where no button has it (UX-1): with Plans folded, and with the handoffs in the plan's place. */
+export function deferredKey({ view, hidden, collapsed, isOpen, isList, items }) {
+  if (view !== 'cards' || hidden.includes('plans')) return false;
+  return collapsed.includes('plans') ? isOpen || items > 0 : !isOpen && isList && items > 0;
+}
+
+/** How many pages the Deferred list has, five items to a page (UX-4). */
+export const deferredPages = groups => Math.max(1, Math.ceil(itemsIn(groups).length / LISTED));
+
+// One item (UX-2): the button of its first row, the rest of its words, none cut, and its kind where it fits.
+function pickRows(piece, { n, what, kind }, isPicked, width) {
+  const lead = `[${isPicked ? 'x' : ' '}] ${n} `;
+  const indent = ' '.repeat(cellWidth(lead));
+  const [first = '', ...rest] = wrapWhole(plainText(what), width - indent.length);
+  const rows = [[{ text: `${lead}${first}`, button: 'Pick', at: pickKey(piece, n) }], ...rest.map(text => [run(`${indent}${text}`)])];
+  if (kind === null) return rows;
+  const last = rows[rows.length - 1];
+  if (runsWidth(last) + cellWidth(`${SEPARATOR}${kind}`) <= width) last.push(dim(`${SEPARATOR}${kind}`));
+  else rows.push([dim(`${indent}${kind}`)]);
+  return rows;
+}
+
+/**
+ * The Deferred list in the place of the plan (D14, DF10, DF11), five items to
+ * a page under their plans. `picks` are pickKey's, kept from page to page;
+ * `said`: why a press did nothing.
+ */
+export function deferredCard({ groups, page, picks, said = null }, width) {
+  const all = itemsIn(groups);
+  const pages = deferredPages(groups);
+  const from = (page % pages) * LISTED;
+  const shown = all.slice(from, from + LISTED);
+  const rows = [];
+  if (all.length === 0) rows.push([dim('Nothing deferred.')]);
+  else rows.push([run(deferredWords({ items: all.length, plans: groups.length }), { bold: true }), ...(from === 0 ? [] : [dim(` · ${from + 1}${shown.length > 1 ? `-${from + shown.length}` : ''}`)])]);
+  shown.forEach(({ group, item }, index) => {
+    if (index === 0 || shown[index - 1].group !== group) {
+      const tail = group.isKept ? `${SEPARATOR}on its kept branch` : '';
+      rows.push([run(cutText(plainText(group.title), Math.max(TITLE_LEAST, width - cellWidth(tail))), loud('blue')), dim(tail)]);
+    }
+    rows.push(...pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width));
+  });
+  const keys = buttonRows([...(all.length > 0 ? ['Plan them'] : []), 'Close list', ...(pages > 1 ? ['More'] : [])], width);
+  if (picks.length > 0) {
+    const count = `${picks.length} picked`;
+    const last = keys[keys.length - 1];
+    if (runsWidth(last) + 3 + cellWidth(count) <= width) last.push(dim(`   ${count}`));
+    else keys.push([dim(count)]);
+  }
+  rows.push(...keys, ...(said === null ? [] : saidRows('× ', loud('red'), said, width)));
+  return card('plans', [run('deferred', loud('blue'))], rows, width);
 }
 
 // Repo in a linked worktree: its name and Leave (WT3), a refusal under them.
@@ -952,37 +1188,62 @@ export function sizeText(bytes) {
 
 const IGNORED_COUNTED = '20,000';
 const named = (names, shown) => `${names.slice(0, shown).join(', ')}${names.length > shown ? `, and ${names.length - shown} more` : ''}`;
-const itemRows = (mark, look, text, width) => wrap(withoutControls(text), width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
+// A name is never cut: a long one goes on in the next row.
+const itemRows = (mark, look, text, width) => wrapWhole(text, width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
 const untrackedOf = status => status.filter(one => one.state === 'untracked').map(one => one.path);
 const changedOf = status => status.filter(one => one.state !== 'untracked').map(one => one.path);
-
-/**
- * What goes with a worktree that Remove takes away (D7, WT4b, WT4c): its
- * untracked and changed files, three named; its ignored entries with their
- * size, five named; its background sessions; its branch. `button` is Force
- * remove when untracked or changed files would go. `isUnseen`: on Linux and
- * macOS, where a terminal standing in the folder is not seen.
- */
-export function goesWith({ status, ignored, sessions, branch, isUnseen = false }, width) {
-  const [untracked, changed] = [untrackedOf(status), changedOf(status)];
-  const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
-  const button = untracked.length + changed.length > 0 ? 'Force remove' : 'Remove';
-  if (untracked.length + changed.length + ignored.length + sessions.length === 0) return { rows: [...wrap('Goes with it: its branch, nothing else.', width - 2).map(text => [run(`  ${text}`)]), ...unseen], button };
-  const rows = [[run('  Goes with it:')]];
-  if (untracked.length > 0) rows.push(...itemRows('? ', loud('yellow'), `${untracked.length} untracked: ${named(untracked, 3)}`, width));
-  if (changed.length > 0) rows.push(...itemRows('● ', loud('yellow'), `${changed.length} changed: ${named(changed, 3)}`, width));
-  if (ignored.length > 0) rows.push(...itemRows('◌ ', { dim: true }, `ignored: ${named(ignored.map(one => `${one.name} ${one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`), 5)}`, width));
-  for (const id of sessions) rows.push(...itemRows('■ ', tone('blue'), `background session ${id} will be stopped`, width));
-  rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
-  return { rows: [...rows, ...unseen], button };
+const entryWords = one => `${one.name} ${one.bytes === null ? 'size not read' : one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`;
+// "1,985 more in src/, 12 in lib/": the entries with no name of their own in the list, by the folder they stand in.
+function countWords(more) {
+  const counts = more.slice(0, NAMED).map(({ folder, count }, index) => `${String(count).replace(/\B(?=(?:\d{3})+$)/g, ',')}${index === 0 ? ' more' : ''} ${folder === '' ? 'at the top' : `in ${folder}`}`);
+  const others = more.slice(NAMED);
+  if (others.length > 0) counts.push(`${others.reduce((sum, one) => sum + one.count, 0)} in ${counted(others.length, 'other folder')}`);
+  return counts.length === 0 ? '' : `, and ${counts.join(', ')}`;
+}
+// What a build makes again: every name, and one size for them all.
+function madeWords(made) {
+  const isOver = made.some(one => one.isOver || one.bytes === null);
+  return `a build makes again: ${made.map(one => one.name).join(', ')}, ${isOver ? 'over ' : ''}${sizeText(made.reduce((sum, one) => sum + (one.bytes ?? 0), 0))}`;
 }
 
-const sameSeen = seen => JSON.stringify({
-  status: [...seen.status].map(one => `${one.state} ${one.path}`).sort(),
-  ignored: [...seen.ignored].map(one => `${one.name} ${one.isOver ? 'over' : one.bytes}`).sort(),
-  sessions: [...seen.sessions].sort(),
-  branch: seen.branch,
-});
+/** Why the branch of a removed worktree stays (plan 2026-12-22-2352-removing-pressing-showing, D2): no default branch holds its commits, as far as git here knows, or nobody could say. */
+export function staysWords({ base, hasRemote, isAsked }) {
+  if (base === null) return 'the default branch is not known here';
+  if (!isAsked) return `whether ${base} has its commits could not be asked`;
+  return `not in ${base}${hasRemote ? ` here nor in origin/${base} as last fetched` : ''} (a squash reads so too)`;
+}
+
+/**
+ * What goes with a worktree that Remove takes away (D7, WT4b, WT4c, WT4j; plan
+ * 2026-12-22-2352-removing-pressing-showing, D1, D2), what nobody can bring
+ * back first: its untracked and its changed files, twenty of each named;
+ * dforge's files that the main checkout lacks; its ignored entries, then those
+ * that a build makes again; its background sessions, null when they could not
+ * be listed; and its branch, or why that stays. `button` is Force remove when
+ * untracked or changed files would go. `isUnseen`: on Linux and macOS, where a
+ * terminal standing in the folder is not seen.
+ */
+export function goesWith({ status, ignored, made = [], more = [], missing = [], sessions, branch, stays = null, isUnseen = false }, width) {
+  const [untracked, changed] = [untrackedOf(status), changedOf(status)];
+  const rows = [];
+  const add = (mark, look, text) => rows.push(...itemRows(mark, look, text, width));
+  if (untracked.length > 0) add('? ', loud('yellow'), `${untracked.length} untracked: ${named(untracked, NAMED)}`);
+  if (changed.length > 0) add('● ', loud('yellow'), `${changed.length} changed: ${named(changed, NAMED)}`);
+  if (missing.length > 0) add('▲ ', loud('yellow'), `the main checkout lacks, or has older: ${named(missing, NAMED)}`);
+  if (ignored.length > 0) add('◌ ', { dim: true }, `ignored: ${ignored.map(entryWords).join(', ')}${countWords(more)}`);
+  if (made.length > 0) add('◌ ', { dim: true }, madeWords(made));
+  if (sessions === null) add('▲ ', loud('yellow'), 'who stands in it could not be listed: no session is stopped');
+  for (const id of sessions ?? []) add('■ ', tone('blue'), `background session ${id} will be stopped`);
+  const isBare = rows.length === 0;
+  const head = !isBare ? [[run('  Goes with it:')]] : wrap(`Goes with it: ${stays === null ? 'its branch, nothing else' : 'nothing but the folder'}.`, width - 2).map(text => [run(`  ${text}`)]);
+  if (stays !== null) add('▲ ', loud('yellow'), `its branch stays: ${stays}`);
+  else if (!isBare) rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
+  const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
+  return { rows: [...head, ...rows, ...unseen], button: untracked.length + changed.length > 0 ? 'Force remove' : 'Remove' };
+}
+
+const sizesOf = entries => (entries ?? []).map(one => `${one.name} ${one.isOver ? 'over' : one.bytes}`).sort();
+const sameSeen = ({ status, ignored, made, more = [], missing = [], sessions, branch, stays = null }) => JSON.stringify([status.map(one => `${one.state} ${one.path}`).sort(), sizesOf(ignored), sizesOf(made), more, missing, sessions && [...sessions].sort(), branch, stays]);
 
 /** What came between the two readings of a Remove (WT4d): words, or null when nothing changed. */
 export function changedSince(before, now) {
@@ -991,7 +1252,7 @@ export function changedSince(before, now) {
   const add = (list, one, many) => list.length > 0 && words.push(`${list.length} more ${list.length === 1 ? one : many}, ${named(list, 3)}`);
   add(fresh(untrackedOf(now.status), untrackedOf(before.status)), 'untracked file', 'untracked files');
   add(fresh(changedOf(now.status), changedOf(before.status)), 'changed file', 'changed files');
-  add(fresh(now.sessions, before.sessions), 'session', 'sessions');
+  add(fresh(now.sessions ?? [], before.sessions ?? []), 'session', 'sessions');
   if (words.length > 0) return `${words.join('; ')}.`;
   return sameSeen(before) === sameSeen(now) ? null : 'the list is not the same.';
 }
@@ -999,12 +1260,15 @@ export function changedSince(before, now) {
 // The landed worktrees in the main checkout's Repo (WT4), and the one a Remove is on (WT4b-WT4i).
 function removalRows(removals, width) {
   const listed = removals.filter(one => one.step.kind === 'listed');
+  // One goes at a time: meanwhile a press on another does nothing, and its button says so (plan 2026-12-22-2352-removing-pressing-showing, D3).
+  const isAtWork = removals.some(one => one.step.kind === 'reading' || one.step.kind === 'removing');
+  const own = (label, piece) => (isAtWork ? dim(label) : button(label, piece));
   const rows = listed.length === 0 ? [] : [[run('⌂ ', tone('blue')), run('landed, to remove:')]];
   listed.forEach(({ piece }) => {
-    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', piece)]);
-    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', piece)]);
+    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), own('Remove', piece)]);
+    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), own('Remove', piece)]);
   });
-  for (const { piece, step } of removals.filter(one => one.step.kind !== 'listed')) {
+  for (const { piece, branch, step } of removals.filter(one => one.step.kind !== 'listed')) {
     const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
     if (step.kind === 'reading') rows.push(...head, [dim('  ◷ reading what goes with it…')]);
     else if (step.kind === 'removing') rows.push(...head, [dim(`  ◷ removing…${step.size ? ` (${sizeText(step.size)})` : ''}`)]);
@@ -1016,10 +1280,22 @@ function removalRows(removals, width) {
       rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
     } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), 'Its branch is kept: git branch -d says it is not merged. Delete it with -D once its pull request is merged.', width), ...keyRows('OK'));
+      const gone = step.left ? saidRows('▲ ', loud('yellow'), `${piece} is half removed: ${step.left}`, width) : saidRows('✓ ', loud('green'), `${piece} removed`, width);
+      const stays = step.why === null ? [] : saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width);
+      rows.push(...gone, ...stays, [run('  '), own('OK', piece)]);
     }
   }
   return rows;
+}
+
+// The left-over branches that have a row of their own.
+const STRAYS_SHOWN = 4;
+/** The `dforge/` branches that are in no default branch and in no other card (plan 2026-12-22-2352-removing-pressing-showing, D7, WT4m), by the default branches that git was asked of: the one here, origin's as last fetched, or both. */
+function strayRows({ base, isHere, isFetched, branches }, width) {
+  const where = isHere ? `${base} here${isFetched ? ' or as last fetched' : ''}` : `origin/${base} as last fetched`;
+  const rows = saidRows('▸ ', tone('green'), `not in ${where}:`, width);
+  for (const { branch, hasWorktree } of branches.slice(0, STRAYS_SHOWN)) rows.push(...wrapWhole(`${branch}${hasWorktree ? ', in a worktree' : ''}`, width - 4).map((one, index) => [run(`${index === 0 ? '  ' : '    '}${one}`)]));
+  return branches.length > STRAYS_SHOWN ? [...rows, [dim(`  and ${branches.length - STRAYS_SHOWN} more`)]] : rows;
 }
 
 // ---- Repo ----
@@ -1073,7 +1349,7 @@ function fetchParts(repo, now, width) {
  * its upstream, the changes by state and the last fetch. `state` is repoFrom's;
  * `failed` keeps the reading, stale.
  */
-export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [] }, width) {
+export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [], strays = null }, width) {
   if (state === 'none' || repo === null) return card('repo', 'none', [[dim('Not a git repository.')]], width);
   const name = [run('⬢ ', tone('blue')), run(repo.name, { bold: true })];
   if (state === 'untrusted') return card('repo', 'not read', [name, ...wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)])], width);
@@ -1091,7 +1367,8 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
   else rows.push(...wrapParts([where, ...track], width), ...wrapParts(below, width));
   rows.push(...failure);
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
-  if (removals.length > 0) rows.push(rule('blue', width), ...removalRows(removals, width));
+  const last = [...removalRows(removals, width), ...(strays === null ? [] : strayRows(strays, width))];
+  if (last.length > 0) rows.push(rule('blue', width), ...last);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);
 }
@@ -1100,13 +1377,14 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
 
 /** What is still to build and the sessions it takes: "Phases 3-4, then Verify · 2 sessions". */
 export function leftWords(plan) {
-  const left = (plan.phases ?? []).filter(phase => !phase.done).map(phase => phase.n);
+  const settled = settledPhases(plan.phases);
+  const left = (plan.phases ?? []).filter(phase => !settled.includes(phase)).map(phase => phase.n);
   const phases = left.length > 0 ? `${phaseWords(left)}, then Verify` : plan.phases?.length > 0 ? 'Verify' : '';
   return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
 }
 
 const START_WORDS = [
-  'It builds phase by phase, hands off to fresh sessions, then verifies. It never pushes or merges.',
+  "It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges: after the report the branch lands as the plan's line says.",
   'Where a choice is yours it takes the recommended option and goes on; the report lists each one and what it affected.',
   'Your uncommitted changes are left alone.',
 ];
@@ -1121,7 +1399,9 @@ function freshWords({ kind, why }) {
   if (kind === 'note') return "The last session's handoff note lacks something. A fresh one works from what it says, the commits and the changes.";
   if (kind === 'progress' && why === 'cuts') return 'That phase filled three sessions. A fresh one goes on inside it from the note.';
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
+  if (kind === 'stuck') return 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
+  if (kind === 'branch') return why === 'away' ? "The last session handed off on another branch than the plan's. A fresh one first looks where its commits went, then goes on from the note." : "What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.";
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }
 
@@ -1181,13 +1461,12 @@ export function askRows(ask, width) {
   if (ask.choices.length > 0) {
     rows.push([], [run(`${choiceWords(ask.choices.length)} made for you so far`, loud('yellow'))], ...ask.choices.map(one => [run(`  ${one.n} ${one.name}`)]));
   }
-  if (ask.mode === 'bypassPermissions') {
-    rows.push([]);
-    add('▲ In this mode no prompt stops a push or a deletion: only its rules do.', tone('yellow'));
-  } else if (WAITING_MODES.includes(ask.mode)) {
-    rows.push([]);
-    add('▲ In this mode it waits for you at each permission prompt.', tone('yellow'));
-  }
+  const warnings = [
+    ...(ask.lands ? [`As things stand its branch will not land by itself: ${withoutControls(ask.lands)}.`] : []),
+    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a deletion: only its rules do.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
+  ];
+  if (warnings.length > 0) rows.push([]);
+  for (const one of warnings) add(`▲ ${one}`, tone('yellow'));
   const buttons = isFirst ? ['Start'] : isWhose(ask) ? ["The run's work", 'Mine'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session'];
   rows.push([], ...buttonRows([...buttons, 'Cancel'], width));
   // A press that started nothing says why, until the next press (D4).

@@ -7,9 +7,10 @@ import test from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const json = path => JSON.parse(readFileSync(resolve(root, path), 'utf8'));
-test('Claude offers five maintained plugins', () => {
-  assert.deepEqual(json('.claude-plugin/marketplace.json').plugins.map(p => p.name).sort(),
-    ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge']);
+test('Claude offers four maintained plugins, and learns that dflow is gone', () => {
+  const catalog = json('.claude-plugin/marketplace.json');
+  assert.deepEqual(catalog.plugins.map(p => p.name).sort(), ['dagents', 'darkraise-ui', 'darkraise-win32ui', 'dforge']);
+  assert.deepEqual(catalog.renames, { dflow: null });
 });
 test('Codex root discovery offers only supported plugins', () => {
   assert.ok(existsSync(resolve(root, '.agents/plugins/marketplace.json')), 'dedicated Codex catalog is required');
@@ -70,6 +71,35 @@ test('repository validator rejects broken distribution contracts', async t => {
   }
 });
 
+test('renames says what became of a name that left the catalog: gone, or a plugin under its new name', async t => {
+  const { validateRepository } = await import('../scripts/validate-repository.mjs');
+  const dir = mkdtempSync(resolve(tmpdir(), 'dr-catalog-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(resolve(dir, '.claude-plugin'));
+  const found = renames => {
+    writeFileSync(resolve(dir, '.claude-plugin/marketplace.json'), JSON.stringify({ ...json('.claude-plugin/marketplace.json'), renames }));
+    return validateRepository(dir).filter(error => error.startsWith('claude: renames'));
+  };
+  assert.deepEqual(found({ gone: null, old: 'dforge', older: 'old' }), []);
+  assert.deepEqual(found({ dforge: null }), ['claude: renames lists dforge, which is in the catalog']);
+  assert.deepEqual(found({ old: 'no-such-plugin' }), ['claude: renames old to no-such-plugin, which is neither in the catalog nor renamed itself']);
+});
+
+test('a Claude-only plugin is in no Codex catalog and has no Codex manifest', async t => {
+  const { validateRepository } = await import('../scripts/validate-repository.mjs');
+  const dir = mkdtempSync(resolve(tmpdir(), 'dr-catalog-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const path of ['.claude-plugin', '.agents/plugins', ...json('.claude-plugin/marketplace.json').plugins.map(p => p.source)]) {
+    cpSync(resolve(root, path), resolve(dir, path), { recursive: true });
+  }
+  const errors = () => validateRepository(dir, { claudeOnly: ['darkraise-ui'] });
+  assert.deepEqual(errors(), ['codex: incorrect catalog membership', 'darkraise-ui: Claude-only plugin has a Codex manifest']);
+  const codex = json('.agents/plugins/marketplace.json');
+  writeFileSync(resolve(dir, '.agents/plugins/marketplace.json'), JSON.stringify({ ...codex, plugins: codex.plugins.filter(p => p.name !== 'darkraise-ui') }));
+  rmSync(resolve(dir, 'plugins/darkraise-ui/.codex-plugin'), { recursive: true });
+  assert.deepEqual(errors(), []);
+});
+
 for (const plugin of ['dagents']) {
   test(`${plugin} ships /${plugin}:cockpit as a command file that names the unloaded mod`, () => {
     const text = readFileSync(resolve(root, `plugins/${plugin}/commands/cockpit.md`), 'utf8');
@@ -84,17 +114,20 @@ for (const plugin of ['dagents']) {
 }
 
 // A mod cannot register a name with a colon, so a command it registered would
-// be unnamespaced: every command ships as a file and the mod answers it.
-test('no plugin mod registers a command of its own', () => {
-  const offenders = readdirSync(resolve(root, 'plugins')).flatMap(plugin => {
+// be unnamespaced: every command ships as a file and the mod answers it. One
+// stands beside its file, dforge's /cockpit: Claude Code holds a command that
+// ships as a file back until the turn is over, and a stop has to be heard in
+// the turn that it is to stop (F3.70 in docs/constraints/dforge.md).
+const REGISTERED = ['plugins/dforge/hooks/cockpit/register.tsx'];
+test('no plugin mod registers a command of its own, but for the one that a stop in the middle of a turn needs', () => {
+  const found = readdirSync(resolve(root, 'plugins')).flatMap(plugin => {
     const hooks = resolve(root, 'plugins', plugin, 'hooks');
     if (!existsSync(hooks)) return [];
     return readdirSync(hooks, { recursive: true })
       .filter(file => /\.(?:ts|tsx|mjs)$/.test(file) && !/\.test\./.test(file))
-      .filter(file => readFileSync(join(hooks, file), 'utf8').includes('command.register('))
-      .map(file => `plugins/${plugin}/hooks/${file}`);
+      .flatMap(file => [...readFileSync(join(hooks, file), 'utf8').matchAll(/\bcommand\s*\??\.\s*register\(/g)].map(() => `plugins/${plugin}/hooks/${file}`.replaceAll('\\', '/')));
   });
-  assert.deepEqual(offenders, []);
+  assert.deepEqual(found, REGISTERED);
 });
 
 test('bundled-link check ignores links inside fenced code blocks', async () => {
@@ -236,13 +269,16 @@ test('the cockpit\'s module mirrors of dagents JSON files match them', async () 
   }
 });
 
+// What a clone would have: no worktree, wherever it stands, and none of the plans, which Git ignores; a checkout in use has hundreds of megabytes of both.
+const isOfTheRepository = src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.?worktrees)([\\/]|$)|^docs[\\/]dforge([\\/]|$)/.test(relative(root, src));
+
 test('a namespaced plugin resolves references within its own tree', async t => {
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'ns-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   writeFileSync(resolve(dir, 'plugins/dagents/reference/stray.md'), 'see dagents:no-such-skill and dagents:brainstorming\n');
-  const names = ['darkraise-ui', 'darkraise-win32ui', 'dflow', 'dforge', 'dagents'];
+  const names = ['darkraise-ui', 'darkraise-win32ui', 'dforge', 'dagents'];
   const errors = validateRepository(dir, { names });
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:1: unresolved dagents reference no-such-skill'), errors.join('\n'));
   assert.ok(!errors.some(e => e.includes('dagents reference brainstorming')), errors.join('\n'));
@@ -252,7 +288,7 @@ test('the .dagents scratch directory is not swept', async t => {
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'sweep-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   mkdirSync(resolve(dir, '.dagents'), { recursive: true });
   writeFileSync(resolve(dir, '.dagents/x.md'), 'dcc-darkraise\n');
   assert.ok(!validateRepository(dir).some(e => e.startsWith('.dagents/')));
@@ -275,24 +311,13 @@ test('dagents spells dforge only where it must, and names only its 1.x version',
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'dagents-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   assert.deepEqual(validateRepository(dir), []);
   writeFileSync(resolve(dir, 'plugins/dagents/reference/stray.md'), 'see docs/dforge/plans\nsince dagents 3.0\nsince dforge 3.0\n');
   const errors = validateRepository(dir);
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:1: dforge name in dagents'), errors.join('\n'));
   assert.ok(errors.includes('plugins/dagents/reference/stray.md:2: dagents version other than 1.x'), errors.join('\n'));
   assert.ok(!errors.some(e => e.startsWith('plugins/dagents/reference/stray.md:3')), errors.join('\n'));
-});
-
-test('the two workflow-guard copies are byte-identical', async t => {
-  const { validateRepository } = await import('../scripts/validate-repository.mjs');
-  const copies = ['dagents', 'dflow'].map(p => readFileSync(resolve(root, `plugins/${p}/scripts/workflow-guard.mjs`), 'utf8'));
-  assert.ok(copies.every(c => c === copies[0]));
-  const dir = mkdtempSync(resolve(tmpdir(), 'guard-copy-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
-  writeFileSync(resolve(dir, 'plugins/dflow/scripts/workflow-guard.mjs'), copies[0] + '\n// drift\n');
-  assert.ok(validateRepository(dir).includes('plugins/dflow/scripts/workflow-guard.mjs: differs from plugins/dagents/scripts/workflow-guard.mjs'));
 });
 
 // A18 (2026-11-20 parallel-session handoff spec): handoffs are keyed files, and

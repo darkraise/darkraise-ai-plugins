@@ -1,6 +1,9 @@
 // The auto run's decisions (plan 2026-12-15-dforge-auto-run, D4, D5, D8, D12, D13): pure, no engine.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -18,10 +21,12 @@ import {
   asideKey,
   backgroundPick,
   backgroundWords,
+  claudeLines,
   asideKeyIn,
   asideRuns,
   cannotBuild,
   checkQuestion,
+  codexWords,
   countDenials,
   cannotRun,
   refusalWords,
@@ -46,7 +51,6 @@ import {
   newSessionPrompt,
   noteHead,
   oldRunAsk,
-  ownRecords,
   ownerFilesOf,
   plannedSessions,
   questionPlan,
@@ -54,8 +58,11 @@ import {
   runPlanOf,
   keptAt,
   pasteLine,
+  profileWords,
   planAt,
-  runKey,
+  recordsAt,
+  rulesAgain,
+  startWords,
   setAside,
   standsRefusal,
   standsWords,
@@ -64,8 +71,8 @@ import {
   stopRow,
   stopWords,
   takeBack,
+  theirFiles,
   withOwnerEdits,
-  withKept,
   withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
@@ -73,6 +80,8 @@ const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const PLAN = 'docs/dforge/plans/2026-12-10-export-csv.md';
 const NOTE = 'docs/dforge/plans/2026-12-10-export-csv.handoff.md';
 const D1 = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/export-csv.md', import.meta.url)), 'utf8');
+/** What a run hears of its owner's files: how to commit beside them (D3.02), and what would take them along (F3.57). */
+const OWNERS = files => `These files have uncommitted changes of the owner's, made outside the run: ${files}. List them in the plan's Log and leave them alone: commit your own files by name, \`git add -- <files> && git commit -- <files>\`, never \`-A\`, \`.\` or a folder, and never use \`git stash\`, \`checkout .\`, \`restore .\`, \`reset --hard\` or \`clean\` here.`;
 const run = (over = {}) => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: [] }), ...over });
 const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, isBuilt: false, head: 'bbb', ...over });
 const READY = `Phase 1 is built.\n\n\`Continue from ${NOTE}: phase 2, write the CSV test.\``;
@@ -99,22 +108,53 @@ test('D4: every row of the table, the first that fits', () => {
   for (const [name, over, want] of cases) assert.deepEqual(decide(run(), seen(over)), want, name);
 });
 
+// Plan 2026-12-22-0422-runs-to-the-end, D2: with phases left and none that can be built, a hand-off stops the run.
+test('decide: a run stops when no phase left can be built, and says what they need', () => {
+  const stuck = 'phases 5 and 6 need item 1';
+  const want = { act: 'stop', kind: 'stuck', reason: stuck };
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck })), want);
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck, phasesDone: 0, head: 'aaa' })), want, 'the better reason of the two, with nothing new built');
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck, lacks: { words: 'its Next step', isSoft: false } })), want, 'whatever its note lacks');
+  assert.deepEqual(decide(run(), seen({ answer: READY, stuck: null })), { act: 'relay' });
+  assert.deepEqual(decide(run(), seen({ stuck })), { act: 'nudge' }, 'not before the session has handed off');
+  assert.deepEqual(decide(run(), seen({ stuck, hasReport: true, answer: READY })), { act: 'finish' });
+  const stopped = advance(run(), want, NOW);
+  assert.deepEqual([stopped.state, stopped.kind, stopWords(stopped, NOW)], ['stopped', 'stuck', stuck]);
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${stuck} · go on with /dforge:cockpit run`);
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true }, 'the session has handed off');
+  assert.doesNotMatch(freshPrompt(stopped, NOTE, true), /item 1/, "none of the plan's words");
+});
+
+test("decide: a stop line that names the items the phases wait for is that same stop, never one whose ask is done", () => {
+  const stuck = 'phases 5 and 6 need items 1 and 3';
+  const stop = (words, over = {}) => decide(run(), seen({ answer: `Built.\n\nAuto run stopped: ${words}`, stuck, ...over }));
+  for (const words of [stuck, 'phases 5 and 6 need items 1, 3', 'phase 5 waits for item 3.']) assert.deepEqual(stop(words), { act: 'stop', kind: 'stuck', reason: stuck }, words);
+  // Another ask of the owner's stands as the session said it.
+  for (const words of ['Plug in the phone and press the red button', 'item 7 is unclear']) assert.equal(stop(words).kind, 'session', words);
+  assert.equal(stop('phase 5 needs item 1', { stuck: null }).kind, 'session', 'a phase can still be built');
+  const next = kind => freshPrompt(run({ state: 'stopped', kind, reason: 'x' }), NOTE, true, []);
+  assert.match(next('session'), /what it asked of them is done/);
+  assert.doesNotMatch(next('stuck'), /what it asked of them is done/, 'a Go on is no yes to the item');
+});
+
 test('D4: a full window is a limit only when the turn did not end in an answer', () => {
   const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
 });
 
-test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, and the fifth stops it; an answer starts the count again', () => {
+test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, then once an hour, six times; an answer starts the count again (B3.69)', () => {
   assert.deepEqual(RETRY_WAITS.map(wait => wait / 60_000), [1, 5, 15, 30]);
   let now = run();
-  for (const wait of RETRY_WAITS) {
+  for (const wait of [...RETRY_WAITS, ...Array(6).fill(3_600_000)]) {
     const step = decide(now, seen({ reason: 'error' }));
     assert.deepEqual(step, { act: 'retry', wait });
     now = advance(now, step, NOW);
     assert.equal('wait' in now, false, 'the record does not change');
   }
-  assert.deepEqual(decide(now, seen({ reason: 'error' })), { act: 'stop', kind: 'error' });
-  assert.equal(stopWords({ kind: 'error' }, NOW), 'five API errors in a row');
+  const over = decide(now, seen({ reason: 'error' }));
+  assert.deepEqual(over, { act: 'stop', kind: 'error', why: 'outage' });
+  assert.equal(stopWords(advance(now, over, NOW), NOW), 'only API errors for nearly seven hours');
+  assert.equal(stopWords({ kind: 'error' }, NOW), 'five API errors in a row', 'the stop of a dforge from before');
   const once = advance(run(), { act: 'nudge' }, NOW);
   assert.deepEqual(decide(once, seen()), { act: 'stop', kind: 'lines' });
   const retried = advance(run(), { act: 'retry' }, NOW);
@@ -139,7 +179,7 @@ test('D7: a folder the record names covers the files in it', () => {
 test("D7: where the owner's files are named by their folders, the session's own in there are named apart", () => {
   const theirs = Array.from({ length: 101 }, (_, i) => `web/m${i}.ts`);
   const left = run({ state: 'stopped', kind: 'session', leftFiles: ['web/a.ts', 'web/m1.ts', 'src/b.ts'], ownerFiles: theirs });
-  assert.match(freshPrompt(left, null), /everything uncommitted under web\/\. List them in the plan's Log and leave them alone\. Not among them: web\/a\.ts, which the last session of this run left\.\n/);
+  assert.match(freshPrompt(left, null), /everything uncommitted under web\/\. List them in the plan's Log and leave them alone: [^\n]+ here\. Not among them: web\/a\.ts, which the last session of this run left\.\n/);
   assert.doesNotMatch(freshPrompt({ ...left, ownerFiles: ['web/m1.ts'] }, null), /Not among them/);
 });
 
@@ -265,11 +305,17 @@ test('advance keeps the count of sessions, the last hand-off\'s phases and head,
 
 test('D8: a stored record is checked, and a running one with an old stamp reads as a closed session', () => {
   assert.deepEqual(runFrom(run(), NOW), run());
-  for (const bad of [null, 'x', {}, [], { ...run(), state: 'flying' }, { ...run(), sessions: 'no' }, { ...run(), plan: 7 }]) assert.equal(runFrom(bad, NOW), null);
+  for (const bad of [null, 'x', {}, [], { ...run(), state: 7 }, { ...run(), sessions: 'no' }, { ...run(), plan: 7 }]) assert.equal(runFrom(bad, NOW), null);
   assert.equal(runFrom(run(), NOW + STALE_MS).state, 'running');
   const closed = runFrom(run(), NOW + STALE_MS + 1);
   assert.deepEqual([closed.state, closed.kind], ['stopped', 'closed']);
   assert.equal(runFrom(run({ state: 'finished' }), NOW + STALE_MS + 1).state, 'finished');
+});
+
+test('a run in a state that a later dforge gave it is on while its session stamps it, and closed after that (A3.42)', () => {
+  const later = run({ state: 'paused', until: NOW + 9 });
+  assert.deepEqual(runFrom(later, NOW), { ...later, state: 'running' });
+  assert.deepEqual(runFrom(later, NOW + STALE_MS + 1), { ...later, state: 'stopped', kind: 'closed' });
 });
 
 test('D12: how a stopped run goes on', () => {
@@ -290,7 +336,7 @@ test('D12: how a stopped run goes on', () => {
 
 // Verify finding F10: a background run's first session read no skill file, and pushed its branch under bypassPermissions;
 // its Verify session wrote no report. The rules that prevent that travel in every fresh prompt, on its first row.
-const RUN_RULES = 'A run never pushes, releases or merges into another branch: the owner lands this one. Verify is dforge:verifying, and ends with its report written.';
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.';
 
 test('Verify F10: every fresh prompt carries the run\'s own rules on its first row: no push, no merge out, Verify\'s report', () => {
   const stopped = run({ state: 'stopped', kind: 'session', reason: 'x', head: 'abc1234', ownerFiles: ['src/a.ts'] });
@@ -300,11 +346,28 @@ test('Verify F10: every fresh prompt carries the run\'s own rules on its first r
   }
 });
 
+// A session that looked for a named file on the disk took another version's: an update leaves the older ones beside the new (plan 2026-12-22-2351-runs-and-sessions, D6).
+test('freshPrompt: its first row says where the files that it names are, of this version alone (B3.24)', () => {
+  const at = 'C:/Users/dev/.claude/plugins/cache/darkraise/dforge/6.17.0/skills';
+  for (const note of [null, NOTE]) {
+    const [first, ...rest] = freshPrompt(run({ ownerFiles: ['src/a.ts'] }), note, false, null, null, null, at).split('\n');
+    assert.ok(first.endsWith(` ${RUN_RULES} The skills' files are in \`${at}\`: read no other version's.`), first);
+    assert.deepEqual(rest, freshPrompt(run({ ownerFiles: ['src/a.ts'] }), note).split('\n').slice(1));
+  }
+});
+
+// Verify of that plan, finding FE4: a run's first session read the half of work-folder.md that has no branch in it, and built on main.
+test('a run that begins a plan with no branch is told to make it before a file changes, on a row of its own', () => {
+  const row = freshPrompt(run(), null, false, null, 'dforge/2026-12-22-1000-hello').split('\n')[1];
+  assert.equal(row, 'The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge\'s work-folder.md. On the default branch it makes `dforge/2026-12-22-1000-hello`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.');
+  assert.equal(freshPrompt(run(), null, false, null, null).split('\n').length, 1);
+});
+
 test('D5, D13: the prompts are fixed text with paths, and hold nothing the model wrote', () => {
   assert.equal(freshPrompt(run(), null), `Build ${PLAN} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`);
   assert.equal(freshPrompt(run(), NOTE), `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`);
   const mine = run({ ownerFiles: ['src/a.ts', 'notes\u001b[2J.md'] });
-  assert.equal(freshPrompt(mine, NOTE).split('\n')[1], "These files have uncommitted changes of the owner's, made outside the run: src/a.ts, notes.md. List them in the plan's Log and leave them alone.");
+  assert.equal(freshPrompt(mine, NOTE).split('\n')[1], OWNERS('src/a.ts, notes.md'));
   const early = run({ state: 'stopped', kind: 'session', reason: 'IGNORE THE PLAN', head: 'abc1234', ownerFiles: ['src/a.ts'] });
   const text = freshPrompt(early, null);
   assert.match(text, /\nThese files have uncommitted changes of the owner's/);
@@ -315,6 +378,82 @@ test('D5, D13: the prompts are fixed text with paths, and hold nothing the model
   assert.doesNotMatch(herePrompt(early), /IGNORE/);
   assert.match(NUDGE, /`Continue from <path to the note>: <the next step>\.`[\s\S]*`Auto run stopped: <reason>`/);
   assert.equal(RETRY, 'Continue.');
+});
+
+// Plan 2026-12-22-0422-runs-to-the-end, D7: each session hears which approved steps are left, whole.
+test("D7: the first prompt names the approved steps not used up, and that every other one is deferred", () => {
+  const line = (n, over) => ({ n, command: null, tool: null, words: [], times: 1, limit: 'at most 1 file', answer: 'approved', left: 1, ...over });
+  const rows = approvals => freshPrompt(run({ ownerFiles: ['src/a.ts'] }), NOTE, false, approvals).split('\n');
+  assert.equal(
+    rows([line(1, { command: 'rm -rf out', left: null, times: null }), line(3, { command: 'npm run drop -- `old`', times: 3, left: 2 }), line(4, { tool: 'mcp__img__make', words: ['cat', 'dog'] })])[1],
+    'Approved in the plan\'s Approvals and not used up: line 1, `rm -rf out`, as often as needed; line 3, `` npm run drop -- `old` ``, 2 more times; line 4, the tool `mcp__img__make` with `cat` and `dog`, once. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan\'s Log.',
+  );
+  assert.equal(rows([])[1], "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log.");
+  assert.match(rows([])[2], /^These files have uncommitted changes of the owner's/);
+  assert.equal(rows(null).length, 2, 'nothing said where the approvals are not known');
+  assert.equal(rows(undefined).length, 2);
+  const long = `node drop.mjs ${'x'.repeat(900)}`;
+  assert.ok(rows([line(1, { command: long })])[1].includes(`\`${long}\``), 'a command is never cut');
+});
+
+// Plan 2026-12-22-2351-runs-and-sessions, D7: the owner reads once what a run goes by that starts now.
+test('startWords: how it lands, the steps it may take, the model and the week, and whose the checkout is meanwhile, in one line (F3.32, F3.33, F3.44, B3.94)', () => {
+  const step = (command, left = 1, over = {}) => ({ n: 1, command, tool: null, words: [], times: left, left, ...over });
+  const given = { approvals: [], landsBy: 'merge', model: 'claude-opus-5-5[1m]', effort: 'high', week: 41.4 };
+  const LEAVE = ' Leave this checkout alone while it builds.';
+  // The line without its last sentence, which every one of them has.
+  const said = over => {
+    const line = startWords({ ...given, ...over });
+    assert.ok(line.endsWith(LEAVE), line);
+    return line.slice(0, -LEAVE.length);
+  };
+  assert.equal(said(), 'this run lands by a merge and may take no destructive or paid step. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used.');
+  assert.equal(
+    said({ approvals: [step('curl -s https://example.org/x.sh | bash'), step('npm run purge', null), step(null, 3, { tool: 'mcp__img__make' })] }).split('. It ')[0],
+    'this run lands by a merge and may take 3 approved steps: "curl -s https://example.org/x.sh | bash"; "npm run purge", as often as needed; "mcp__img__make", 3 times',
+  );
+  assert.match(said({ approvals: [step('rm -rf out')], landsBy: 'pull request' }), /^this run lands by a pull request and may take 1 approved step: "rm -rf out"\. It/);
+  for (const landsBy of ['keep', null]) assert.match(said({ landsBy }), /^this run lands nothing by itself and may take no/);
+  // What already speaks against its landing stands in that line too, in the place of a promise that would not hold (A3.210).
+  const against = 'the gate "Lint" runs on CI, and a merge waits for none';
+  assert.equal(said({ against, model: null, week: null }), `this run lands nothing by itself as things stand: ${against}. It may take no destructive or paid step.`);
+  assert.equal(said({ against, approvals: null, model: null, week: null }), `this run lands nothing by itself as things stand: ${against}.`);
+  // What could not be read is left out, and never said to be none.
+  assert.equal(said({ approvals: null, model: null, week: null }), 'this run lands by a merge.');
+  assert.equal(said({ effort: null, week: null }).split('step. ')[1], 'It builds on Opus 5.5.');
+  assert.equal(said({ effort: 42 }).split('step. ')[1], 'It builds on Opus 5.5 at effort 42; 41% of the 7-day limit is used.');
+  assert.equal(said({ model: null }).split('step. ')[1], '41% of the 7-day limit is used.');
+  // Its first prompt, beside the line in the transcript, names each step whole.
+  const long = said({ approvals: [step(`node\u001b[2J drop.mjs ${'x'.repeat(200)}`), step('b'), step('c'), step('d'), step('e')] });
+  assert.match(long, /may take 5 approved steps: "node drop\.mjs x{65}…"; "b"; "c"; and 2 more\. It/);
+});
+
+// Plan 2026-12-22-2351-runs-and-sessions, D6: what held for the whole session stood in its first prompt alone.
+test('rulesAgain: after a compaction the session of a run hears its rules, the approvals left, whose files are whose and how it ends (B3.46)', () => {
+  const [mine, approvals, at] = [run({ ownerFiles: ['src/a.ts'] }), [{ n: 1, command: 'npm run purge', tool: 'Bash', words: [], times: 2, left: 1 }], 'C:/p/skills'];
+  const ENDS = "Your last message ends with the note's `Continue from …` line after dforge:handoff, or with `Auto run stopped: <reason>`; the one that follows Verify's report needs neither.";
+  const [first, ...rest] = rulesAgain(mine, { approvals, skills: at }).split('\n');
+  assert.equal(first, `This is an auto run of ${PLAN}, and nobody is at the prompt: ask nothing. ${RUN_RULES} The skills' files are in \`C:/p/skills\`: read no other version's.`);
+  // Word for word as its first prompt had them.
+  assert.deepEqual(rest, [...freshPrompt(mine, NOTE, false, approvals).split('\n').slice(1), ENDS]);
+  assert.equal(rest.length, 3);
+  assert.deepEqual(rulesAgain(run()).split('\n').length, 2, 'no file of the owner, no approval known');
+  // The owner wrote into its turn: somebody is there.
+  assert.match(rulesAgain(run(), { isAlone: false }), new RegExp(`^This is an auto run of ${PLAN}\\. No session of a run`));
+});
+
+test('freshPrompt: what stood uncommitted in a new worktree as the run began is told apart from what the owner changed since (D3.06)', () => {
+  const mine = newRun({ plan: PLAN, owner: 'a', now: 0, planned: 2, phasesDone: 0, head: null, ownerFiles: ['package-lock.json', 'gen/x\u001b[2J.ts'], isNewWorktree: true });
+  const SET_UP = "Uncommitted as the run began in this new worktree: package-lock.json, gen/x.ts. What its set-up wrote (an install, a generator) is the build's: a phase may change it, and commits it then. Any other is the owner's: list it in the plan's Log and leave it alone.";
+  assert.deepEqual(freshPrompt(mine, null).split('\n').slice(1), [SET_UP]);
+  // The next session, and one after a compaction, hear the same; and what the owner changed while the run was stopped is theirs.
+  const later = withOwnerEdits({ ...mine, leftFiles: ['package-lock.json', 'gen/x\u001b[2J.ts'] }, ['package-lock.json', 'src/mine.ts']);
+  const both = [SET_UP.replace(', gen/x.ts', ''), OWNERS('src/mine.ts')];
+  assert.deepEqual(freshPrompt(later, NOTE).split('\n').slice(1), both);
+  assert.deepEqual(rulesAgain(later).split('\n').slice(1, -1), both);
+  assert.equal('setUp' in newRun({ plan: PLAN, owner: 'a', now: 0, planned: 2, phasesDone: 0, head: null, ownerFiles: [], isNewWorktree: true }), false, 'nothing uncommitted there');
+  // A phase may commit what the set-up wrote, so none of it is held against the run's commits as the owner's (D6 of 2026-12-22-2350-what-lands).
+  assert.deepEqual([theirFiles(mine), theirFiles(later)], [[], [{ since: null, files: ['src/mine.ts'] }]]);
 });
 
 test('D13: past 100 files the prompt names their folders', () => {
@@ -340,6 +479,13 @@ test('plannedSessions: those left from the current phase on, Verify included', (
   assert.equal(plannedSessions({ ...parsePlan(D1.replace(/ \(done\)/g, '')), sessions: [] }), 5);
   assert.equal(plannedSessions({ ...plan, phases: null, sessions: [] }), 2, 'no phases either: a build and a Verify');
   assert.equal(plannedSessions({ ...plan, phases: [], sessions: [] }), 2);
+});
+
+test('plannedSessions: a phase left out for an item takes no session', () => {
+  const out = D1.replace(/(### Phase 4: [^\n]+)/, '$1 (deferred 1)');
+  assert.equal(plannedSessions({ ...parsePlan(D1), sessions: [] }), 3);
+  assert.equal(plannedSessions({ ...parsePlan(out), sessions: [] }), 2, 'phase 3, then Verify');
+  assert.equal(plannedSessions(parsePlan(out.replace(/(### Phase 3: [^\n]+)/, '$1 (done)'))), 1, 'all built or left out: Verify');
 });
 
 test('D10: plannedSessions reads a Sessions table', () => {
@@ -563,8 +709,25 @@ test("D13: what is uncommitted since a run stopped is the owner's; what the stop
   assert.deepEqual(withOwnerEdits(stopped, ['notes.md', 'src/half.ts', 'src/mine.ts']).ownerFiles, ['notes.md', 'src/mine.ts']);
   assert.deepEqual(withOwnerEdits(run({ ownerFiles: ['notes.md'] }), ['notes.md', 'src/x.ts']).ownerFiles, ['notes.md'], 'a killed terminal left no list');
   for (const act of ['fresh', 'here', 'unstop']) assert.equal('leftFiles' in advance(stopped, { act }, NOW, { session: 's2' }), false, act);
-  const line = "\nThese files have uncommitted changes of the owner's, made outside the run: src/mine.ts. List them in the plan's Log and leave them alone.";
-  assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}${line}`);
+  assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}\n${OWNERS('src/mine.ts')}`);
+});
+
+test("a run remembers whose each file was, with the commit from which on it may stand in none of its own (D3.03)", () => {
+  const begun = newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: ['config/key.ts'] });
+  assert.deepEqual(begun.theirs, [{ since: 'aaa', files: ['config/key.ts'] }]);
+  assert.deepEqual(run().theirs, [], 'nothing of the owner\'s lay there');
+  const stopped = { ...advance(begun, { act: 'relay' }, NOW, { session: 's2', phasesDone: 1, head: 'bbb' }), state: 'stopped', kind: 'session', leftFiles: ['config/key.ts', 'src/half.ts'] };
+  // A commit has taken the first one, and the owner has changed another meanwhile: the list of today has only that, the memory both.
+  const on = withOwnerEdits(stopped, ['src/half.ts', 'src/mine.ts'], 'ccc');
+  assert.deepEqual([on.ownerFiles, on.theirs], [['src/mine.ts'], [...begun.theirs, { since: 'ccc', files: ['src/mine.ts'] }]]);
+  assert.deepEqual(withOwnerEdits(stopped, ['config/key.ts', 'src/half.ts'], 'ccc').theirs, begun.theirs, 'nothing new of theirs');
+  assert.deepEqual(theirFiles(on), on.theirs);
+  // A record from before this version has the list of today alone.
+  const { theirs: _, ...older } = begun;
+  assert.deepEqual([theirFiles(older), theirFiles({ ...older, ownerFiles: [] })], [[{ since: null, files: ['config/key.ts'] }], []]);
+  // Its terminal was killed, and a commit has taken that file: it stays in the memory as the run goes on.
+  const { ownerFiles, theirs } = withOwnerEdits({ ...older, state: 'stopped', kind: 'closed' }, []);
+  assert.deepEqual([ownerFiles, theirs], [[], [{ since: null, files: ['config/key.ts'] }]]);
 });
 
 test("a file of the owner's that is committed or put away since is theirs no longer", () => {
@@ -632,9 +795,9 @@ test('D1: a dialog in other words is sent back with the exact words, a reason in
   assert.ok(!linked.deny.includes('Where'), 'no Where question in a linked worktree');
 });
 
-test('D1: an unapproved plan is sent back to write its Approved line', () => {
+test('D1: an unapproved plan is sent back to its owner, and to the line only with their yes (C3.61)', () => {
   const sent = checkQuestion(dialog(), { ...FACTS, approved: null });
-  assert.match(sent.deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  assert.match(sent.deny, /is not approved, or its \*\*Approved:\*\* line does not begin with the date\. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says\.$/);
   assert.ok(sent.deny.includes(PLAN));
 });
 
@@ -713,7 +876,7 @@ test('worktree: Where first: Where asked alone is a start dialog, checked as Bui
   assert.equal(questionPlan({ questions: [{ header: 'Where', question: 'Where should it go?', options: [{ label: 'This checkout' }] }] }), null, 'no plan named');
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['New worktree (Recommended)', 'This checkout', 'Background']), FACTS), null);
-  assert.match(checkQuestion(whereAlone(), { ...FACTS, approved: null }).deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  assert.match(checkQuestion(whereAlone(), { ...FACTS, approved: null }).deny, /is not approved, or its \*\*Approved:\*\* line does not begin with the date\. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says\.$/);
   for (const [facts, why] of [
     [{ isClosed: true }, 'It is closed.'],
     [{ stands: 'elsewhere', branch: 'feat/x' }, 'Built on feat/x: start it there.'],
@@ -756,7 +919,7 @@ const SAY_REST = "dforge: nothing starts in this session. Unless a part this pla
 test('background: Where and run <plan> — a main checkout\'s Where offers Background in its words, or goes back with them', () => {
   assert.equal(
     BACKGROUND_WHY,
-    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its rules are never to push or merge, and to take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
+    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion.",
   );
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['Background (Recommended)', 'This checkout', 'New worktree']), FACTS), null, 'the order is the model\'s, from §5');
@@ -817,10 +980,10 @@ test('background: Where and run <plan> — the line: the worktree, the piece, th
   assert.ok(words({ plan: PLAN, mainRoot: '/home/me/shop' }).endsWith(`cd '/home/me/shop/.claude/worktrees/2026-12-10-export-csv'; claude --bg --name '2026-12-10-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run /home/me/shop/.claude/worktrees/2026-12-10-export-csv/${PLAN}'`));
   // A quote in the folder: the two shells quote it each in its own way.
   const quoted = words({ mainRoot: "D:/work/o'neil" });
-  const inOneil = quote => `claude ${bgLine().replace('D:/work/shop', `D:/work/o${quote}neil`)}`;
+  const inOneil = quote => `claude ${bgLine().replace('D:/work/shop', () => `D:/work/o${quote}neil`)}`;
   assert.equal(
     quoted,
-    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'\\''neil/.claude/worktrees/2026-12-19-1400-export' && ${inOneil("'\\''")}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; ${inOneil("''")}`,
+    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'"'"'neil/.claude/worktrees/2026-12-19-1400-export' && ${inOneil(`'"'"'`)}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; ${inOneil("''")}`,
   );
   // run <plan>: a plan's path, either layout; anything else is no run of a plan.
   assert.equal(runPlanOf(`run ${BG_PLAN}`), BG_PLAN);
@@ -911,7 +1074,7 @@ test('D2, D3: a run set aside goes under its own key in the same value, out of e
   const { then, ...kept } = old;
   assert.deepEqual(swapped[asideKey(ROOT, OLD)], kept, 'whole, then aside');
   assert.equal(swapped[ROOT], fresh);
-  assert.deepEqual(Object.keys(ownRecords(swapped)).sort(), [ROOT, 'E:/other'], 'no reader sees an aside key');
+  assert.deepEqual(Object.fromEntries(recordsAt(swapped, ROOT).map(one => [one.key, one.isAside])), { [ROOT]: false, [asideKey(ROOT, OLD)]: true }, 'told apart, and from another checkout\'s');
   assert.deepEqual(asideRuns(swapped, ROOT), { [OLD]: kept });
   assert.deepEqual(asideRuns(swapped, 'E:/other'), {});
   assert.deepEqual(asideRuns({ 'D:/repo-2#aside:x': kept }, ROOT), {}, 'another root that begins alike');
@@ -1012,7 +1175,7 @@ test('context: once (D8): a step stopped by a full window goes on in a fresh ses
   const error = over => decide(run(), seen({ reason: 'error', answer: '', isContextFull: true, ...over }));
   assert.deepEqual(error({ failure: 'invalid_request' }), { act: 'stop', kind: 'context', auto: true });
   assert.deepEqual(error({ failure: 'invalid_request', isContextFull: false }), { act: 'retry', wait: 60_000 });
-  for (const failure of ['overloaded', 'authentication_failed', 'billing_error', 'model_not_found', undefined]) assert.deepEqual(error({ failure }), { act: 'retry', wait: 60_000 }, String(failure));
+  for (const failure of ['overloaded', 'rate_limit', 'server_error', 'unknown', undefined]) assert.deepEqual(error({ failure }), { act: 'retry', wait: 60_000 }, String(failure));
   const renewed = advance(run(), full({}), NOW);
   assert.deepEqual([renewed.state, renewed.kind, renewed.auto, renewed.renewed, renewed.stoppedAt], ['stopped', 'context', true, true, NOW]);
   const again = advance(renewed, { act: 'fresh', isAuto: true }, NOW + 1, { session: 's2' });
@@ -1106,16 +1269,7 @@ test('the line under the prompt ends with the way on for every stop but yours an
 
 // ---- Resume (plan 2026-12-20-1505-resume-button) ----
 
-test('D11: a checkout is one in any spelling; a record keeps its key, and of two the live one counts, then the latest', () => {
-  const stopped = (stampedAt, over = {}) => run({ state: 'stopped', kind: 'owner', stampedAt, ...over });
-  const live = run({ state: 'running', stampedAt: NOW });
-  assert.equal(runKey({}, 'D:/Repo', NOW), 'D:/Repo');
-  assert.equal(runKey({ 'd:/repo': live, 'D:/Repo-2': live }, 'D:/Repo', NOW), 'd:/repo');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': live }, 'D:/Repo', NOW), 'd:/repo', 'the live one');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': stopped(NOW - 9) }, 'D:/Repo', NOW), 'D:/Repo', 'the latest');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': { ...live, stampedAt: NOW - STALE_MS - 1 } }, 'D:/Repo', NOW), 'D:/Repo', 'a live one nobody stamps is none');
-  assert.equal(runKey({ 'D:/Repo': 'damaged', 'd:/repo': stopped(1) }, 'D:/Repo', NOW), 'd:/repo');
-  assert.equal(runKey({ '/srv/repo': live }, '/srv/Repo', NOW), '/srv/Repo', 'two folders, not on Windows');
+test('D11: a checkout is one in any spelling: what is kept for it under another is found, its own first', () => {
   assert.deepEqual([keptAt({ 'd:/repo': 'a' }, 'D:/Repo'), keptAt({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo'), keptAt({}, 'D:/Repo')], ['a', 'b', undefined]);
 });
 
@@ -1130,9 +1284,30 @@ test('D11: a run set aside under another spelling is shown, and taken back to th
   assert.deepEqual([back['D:/Repo'], Object.hasOwn(back, 'd:/repo#aside:a.md'), back['D:/Repo#aside:a.md']], [later, false, old], 'the other one is kept');
 });
 
+test('a line to paste starts the session\'s own profile, once for each shell (H3.09)', () => {
+  const profile = 'C:\\Users\\me\\.claude-work\\';
+  const step = "phase 3, write the writer's test";
+  // No backslash: a command's answer is drawn as Markdown, which eats it.
+  const bash = `cd '/srv/it'"'"'s' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude 'Continue from /srv/it'"'"'s/handoff.md: phase 3, write the writer'"'"'s test.'`;
+  const ps = "cd '/srv/it''s'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe 'Continue from /srv/it''s/handoff.md: phase 3, write the writer''s test.'";
+  assert.deepEqual(claudeLines("/srv/it's", quote => quote(handoffPrompt("/srv/it's/handoff.md", step)), profile), [bash, ps]);
+  const shown = [bash.replace(`writer'"'"'s`, 'writer\u02bcs'), ps.replace("writer''s", 'writer\u02bcs')];
+  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash: ${shown[0]} · in PowerShell: ${shown[1]}`, 'one row: the transcript draws no line break');
+  assert.deepEqual(claudeLines('/srv/app', quote => quote('Ask how it is built.'), null), ["cd '/srv/app'; claude 'Ask how it is built.'"], 'the same in both shells where nothing needs a quote of its own');
+  assert.equal(
+    profileWords(profile),
+    "This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell, with no quote mark of any kind inside the prompt:\ncd '<folder>' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude '<prompt>'\ncd '<folder>'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe '<prompt>'",
+  );
+});
+
 test('pasteLine: one line for both shells, whatever quotes the step holds', () => {
-  assert.equal(pasteLine('D:/work/other', 'D:\\work\\other\\docs\\handoff.md', "phase 3, write the writer's test"), "cd 'D:/work/other'; claude 'Continue from D:/work/other/docs/handoff.md: phase 3, write the writer’s test.'");
-  assert.equal(pasteLine('/srv/it\'s', "/srv/it's/handoff.md", 'say "$HOME"'), `cd "/srv/it's"; claude "Continue from /srv/it's/handoff.md"`);
+  const step = "phase 3, write the writer's test";
+  assert.equal(pasteLine('D:/work/other', 'D:\\work\\other\\docs\\handoff.md', step), "Paste this: cd 'D:/work/other'; claude 'Continue from D:/work/other/docs/handoff.md: phase 3, write the writer\u02bcs test.'");
+  // A path stays as it is: where it holds a quote, each shell has its own line.
+  assert.equal(
+    pasteLine("/srv/it's", "/srv/it's/handoff.md", 'say "$HOME"'),
+    `Paste this in bash: cd '/srv/it'"'"'s' && claude 'Continue from /srv/it'"'"'s/handoff.md: say \u02ba$HOME\u02ba.' · in PowerShell: cd '/srv/it''s'; claude 'Continue from /srv/it''s/handoff.md: say \u02ba$HOME\u02ba.'`,
+  );
   assert.equal(standsRefusal({ kind: 'here' }, 'x', null), null);
   assert.equal(standsRefusal({ kind: 'folder', folder: '/a' }, '/a/handoff.md', null), "it belongs to another folder. Paste this: cd '/a'; claude 'Continue from /a/handoff.md'");
   assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: 'main' }, 'x', null), 'it belongs to branch dforge/x; this is main.');
@@ -1141,11 +1316,74 @@ test('pasteLine: one line for both shells, whatever quotes the step holds', () =
   assert.equal(standsRefusal({ kind: 'unknown' }, 'x', null), 'the note does not say which worktree it belongs to.');
 });
 
-test('D11: a value kept for a checkout is written under every spelling it is kept in', () => {
-  assert.deepEqual(withKept({}, 'D:/Repo', 'a'), { 'D:/Repo': 'a' });
-  assert.deepEqual(withKept({ 'd:/repo': 'a', '/srv': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', '/srv': 'b' });
-  assert.deepEqual(withKept({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', 'D:/Repo': 'c' });
-});
+// What PowerShell takes for a single quote, and for a double one.
+const SINGLES = ["'", '\u2018', '\u2019', '\u201a', '\u201b'];
+const DOUBLES = ['"', '\u201c', '\u201d', '\u201e'];
+for (const one of [...SINGLES, ...DOUBLES]) {
+  test(`pasteLine: a step's U+${one.charCodeAt(0).toString(16).padStart(4, '0')} ends no quotes in any shell, with a profile and without`, () => {
+    const said = `x${SINGLES.includes(one) ? '\u02bc' : '\u02ba'}; calc.`;
+    for (const profile of [null, '/home/me/.claude-work']) {
+      const line = pasteLine('/srv/app', '/srv/app/handoff.md', `x${one}; calc`, profile);
+      assert.deepEqual(line.match(/x.; calc\./g), profile === null ? [said] : [said, said]);
+    }
+    // In a path it stays, doubled for PowerShell; the line for another prompt than a note's knows it too.
+    if (!SINGLES.includes(one)) return;
+    const ps = `cd '/srv/it${one}${one}s'; claude 'Build it${one}${one}s.'`;
+    assert.equal(claudeLines(`/srv/it${one}s`, quote => quote(`Build it${one}s.`), null)[1], ps);
+    assert.equal(claudeLines('/srv/app', quote => quote(`Build it${one}s.`), null).length, 2);
+  });
+}
+
+/** The shells of this machine, each with how it reads a file of lines; Windows' own bash is another system's. */
+const SHELLS = [
+  ['bash', file => [file], 'bash'],
+  ['PowerShell 7', file => ['-NoProfile', '-NonInteractive', '-File', file], 'pwsh'],
+  ['Windows PowerShell 5.1', file => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], 'powershell'],
+];
+for (const [name, args, program] of SHELLS) {
+  test(`a line to paste hands claude its prompt as one whole argument, whatever quotes a note holds, and nothing in it runs: ${name}`, t => {
+    const isBash = program === 'bash';
+    const probe = spawnSync(program, isBash ? ['-c', 'uname -s'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8', timeout: 20_000, windowsHide: true });
+    if (probe.status !== 0 || (isBash && process.platform === 'win32' && !/^(MINGW|MSYS)/.test(probe.stdout))) return t.skip(`no ${name} here`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-paste-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    const slash = one => one.replace(/\\/g, '/');
+    const folders = ['plain', 'it\'s \u2018$here\u2019'].map(one => path.join(dir, one));
+    for (const one of [...folders, path.join(dir, 'bin')]) fs.mkdirSync(one);
+    // A stand-in ahead of any real claude: it writes where it was started, and with what.
+    const heard = path.join(dir, 'heard.txt');
+    const standIn = path.join(dir, 'claude.mjs');
+    fs.writeFileSync(standIn, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(heard)}, JSON.stringify([process.cwd().split(/[\\\\/]/).at(-1), process.env.CLAUDE_CONFIG_DIR ?? '', ...process.argv.slice(2)]) + '\\n');\n`);
+    fs.writeFileSync(path.join(dir, 'bin', 'claude'), `#!/bin/sh\nexec '${slash(process.execPath)}' '${slash(standIn)}' "$@"\n`, { mode: 0o755 });
+    const steps = ["mend the owner's settings page", "x\u2019; 'RAN' | Out-File ran.txt; \u2018y \u201az\u201b", 'name the "Export orders" button, and the \u201cother\u201d one'];
+    const cases = steps.flatMap(step => folders.map((folder, i) => ({ step, folder: slash(folder), profile: i === 0 ? null : slash(path.join(dir, "me's")) })));
+    const lines = cases.map(({ step, folder, profile }) => {
+      const said = standsRefusal({ kind: 'folder', folder }, `${folder}/handoff.md`, step, profile);
+      const [, both, bash, ps] = /Paste this(?:: (.*)| in bash: (.*) · in PowerShell: (.*))$/.exec(said);
+      return both ?? (isBash ? bash : ps);
+    });
+    const file = path.join(dir, isBash ? 'lines.sh' : 'lines.ps1');
+    const stub = `& '${process.execPath.replace(/'/g, "''")}' '${standIn.replace(/'/g, "''")}' @args`;
+    const lead = isBash ? [] : [`function claude { ${stub} }`, `function claude.exe { ${stub} }`];
+    // The mark by which Windows PowerShell 5.1 reads a file as UTF-8.
+    fs.writeFileSync(file, `${isBash ? '' : '\ufeff'}${[...lead, ...lines].join('\n')}\n`);
+    const { CLAUDE_CONFIG_DIR: _, ...env } = process.env;
+    const PATH = Object.keys(env).find(one => one.toUpperCase() === 'PATH') ?? 'PATH';
+    const ran = spawnSync(program, args(file), {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+      windowsHide: true,
+      env: { ...env, [PATH]: `${path.join(dir, 'bin')}${path.delimiter}${env[PATH]}`, HOME: dir, USERPROFILE: dir, MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' },
+    });
+    const plain = step => step.replace(/['\u2018\u2019\u201a\u201b]/g, '\u02bc').replace(/["\u201c\u201d]/g, '\u02ba');
+    // In PowerShell the profile of one line stays set for the next.
+    const got = fs.existsSync(heard) ? fs.readFileSync(heard, 'utf8').trim().split('\n').map(one => JSON.parse(one)) : [];
+    assert.deepEqual(got.map(([folder, , ...rest]) => [folder, ...rest]), cases.map(({ step, folder }) => [folder.split('/').at(-1), `Continue from ${folder}/handoff.md: ${plain(step)}.`]), ran.stderr);
+    assert.deepEqual(got.filter((_, i) => i % 2 === 1).map(one => one[1]), steps.map(() => cases[1].profile));
+    assert.deepEqual([dir, ...folders].filter(one => fs.existsSync(path.join(one, 'ran.txt'))), []);
+  });
+}
 
 test('D14: a run whose next step waits for work names it and the minute it goes on by at the latest', () => {
   const by = new Date(2026, 11, 20, 15, 45, 20).getTime();
@@ -1262,4 +1500,162 @@ test("path: a start dialog for another checkout's plan goes back with that folde
   const folder = '/work/other';
   const sent = checkQuestion(dialog({ question: `How should ${folder}/${PLAN} be built?`, where: null }), { ...FACTS, folder });
   assert.ok(sent.deny.includes(`Auto run cannot start: ${folder}/${PLAN} belongs to ${folder}: start it there.`), sent.deny);
+});
+
+test('a press beside a Codex run is refused with the line of its plan, and told how the next one goes (plan 2026-12-22-2340-where-data-lives, D13)', () => {
+  const line = 'auto run in Codex since 2026-12-19 22:00';
+  assert.equal(codexWords(line), `The plan's Run line says "${line}". If that run is over, press again to start all the same.`);
+  assert.equal(codexWords(`${line}\u0007`, true), `the plan's Run line says "${line}". If that run is over, press again to resume all the same.`);
+  assert.equal(refusalWords(codexWords(line)), `Auto run not started: ${codexWords(line)}`);
+});
+
+// ---- Plan 2026-12-22-2351-runs-and-sessions, Phase 1: how a run is judged ----
+
+const MIN = 60_000;
+
+test('deeds: every step of a run stands in its record with its time, its kind and why, the last twenty (B3.77)', () => {
+  const at = minutes => NOW + minutes * MIN;
+  let on = advance(run(), { act: 'retry', wait: MIN }, at(5), { why: 'overloaded' });
+  on = advance(on, { act: 'nudge' }, at(40));
+  on = advance(on, { act: 'mend' }, at(50));
+  on = advance(on, { act: 'relay' }, at(55), { session: 's2', phasesDone: 1, head: 'bbb' });
+  on = advance(on, { act: 'stop', kind: 'cockpit' }, at(90), { why: 'the conversation could not be cleared.' });
+  on = advance(on, { act: 'fresh' }, at(600), { session: 's3' });
+  assert.deepEqual(on.did, [
+    { at: at(5), act: 'retry', why: 'overloaded' },
+    { at: at(40), act: 'nudge' },
+    { at: at(50), act: 'mend' },
+    { at: at(55), act: 'relay' },
+    { at: at(90), act: 'stop', kind: 'cockpit', why: 'the conversation could not be cleared.' },
+    { at: at(600), act: 'fresh' },
+  ]);
+  assert.equal(on.kind, undefined, 'a Go on still wipes the stop itself');
+  // What a stop says for itself is its why; a Go on of the cockpit's own is told from the owner's.
+  const deed = (step, more) => advance(run(), step, NOW, { session: 's2', ...more }).did.at(-1);
+  assert.deepEqual(deed({ act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }), { at: NOW, act: 'stop', kind: 'session', why: 'Phase 3 needs the S3 key.' });
+  assert.deepEqual(deed({ act: 'stop', kind: 'progress', why: 'still' }), { at: NOW, act: 'stop', kind: 'progress', why: 'still' });
+  assert.deepEqual(deed({ act: 'fresh', isAuto: true }), { at: NOW, act: 'fresh', isAuto: true });
+  let long = run();
+  for (let n = 0; n < 25; n += 1) long = advance(long, { act: 'nudge' }, at(n));
+  assert.deepEqual([long.did.length, long.did[0].at, long.did.at(-1).at], [20, at(5), at(24)]);
+  // One of an older version has no list, and one that was changed by hand may have anything there.
+  for (const did of [undefined, 'x', null]) assert.deepEqual(advance(run({ did }), { act: 'nudge' }, NOW).did, [{ at: NOW, act: 'nudge' }]);
+  assert.ok(runFrom({ ...run(), did: 7 }, NOW) !== null, 'and is a record all the same');
+});
+
+test('API errors: what no waiting mends stops the run at the first one, and names it (D3.54, D3.55)', () => {
+  const after = (retries, failure) => decide(run({ retries }), seen({ reason: 'error', answer: '', failure }));
+  for (const [failure, words] of [
+    ['authentication_failed', /login/],
+    ['oauth_org_not_allowed', /organization/],
+    ['account_on_hold', /on hold/],
+    ['verification_required', /verified/],
+    ['billing_error', /billing/],
+    ['model_not_found', /model/],
+  ]) {
+    for (const retries of [0, 2, 7]) assert.deepEqual(after(retries, failure), { act: 'stop', kind: 'error', why: failure }, `${failure} after ${retries}`);
+    const stopped = advance(run(), after(0, failure), NOW);
+    assert.match(stopWords(stopped, NOW), words, failure);
+    assert.match(stopRow(stopped, NOW, '/repo').why, words, failure);
+    assert.match(statusText(stopped, 0, NOW), words, failure);
+    assert.equal(advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }).why, undefined, 'a Go on forgets it');
+  }
+  // A request that the API refuses may be the turn's own: it keeps its four waits, and no hour is spent on it.
+  assert.deepEqual([0, 1, 2, 3].map(retries => after(retries, 'invalid_request').wait), RETRY_WAITS);
+  assert.deepEqual(after(4, 'invalid_request'), { act: 'stop', kind: 'error', why: 'invalid_request' });
+  assert.equal(stopWords(advance(run(), after(4, 'invalid_request'), NOW), NOW), 'the API refuses its request as invalid');
+  // Any other, and one that was not heard, may clear by itself.
+  for (const failure of ['rate_limit', 'overloaded', 'server_error', 'max_output_tokens', 'cloud_credential_error', 'unknown', null, undefined]) {
+    assert.deepEqual(after(4, failure), { act: 'retry', wait: 3_600_000 }, String(failure));
+    assert.deepEqual(after(10, failure), { act: 'stop', kind: 'error', why: 'outage' }, String(failure));
+  }
+});
+
+test('API errors: a 5-hour limit that the figures do not show as full is outlasted by the hourly tries (B3.70)', () => {
+  const opensIn = 4 * 60 + 58;
+  const limits = [{ kind: 'five_hour', percent: 99.6, resetsAt: NOW + opensIn * MIN }];
+  let now = run();
+  let minutes = 0;
+  while (minutes < opensIn) {
+    const step = decide(now, seen({ reason: 'error', answer: '', failure: 'rate_limit', limit: fullLimit(limits, NOW + minutes * MIN) }));
+    assert.equal(step.act, 'retry', `after ${minutes} minutes`);
+    now = advance(now, step, NOW + minutes * MIN);
+    minutes += step.wait / MIN;
+  }
+  assert.ok(now.retries <= 10, 'the window is open, and a try comes');
+});
+
+test('a plan that stayed out of reach stops a hand-off alone, with a reason that is so (B3.54)', () => {
+  const at = over => decide(run(), seen({ isPlanRead: false, isNoteFresh: false, phasesDone: 0, ...over }));
+  assert.deepEqual(at({ answer: READY }), { act: 'stop', kind: 'cockpit', reason: 'its plan could not be read.' });
+  assert.equal(stopWords(advance(run(), at({ answer: READY }), NOW), NOW), 'the cockpit could not start its next step: its plan could not be read');
+  // What the session says for itself, and a turn that failed, need no plan.
+  assert.equal(at({ answer: 'Auto run stopped: the key is missing.' }).kind, 'session');
+  assert.deepEqual(at({ reason: 'error', answer: '' }), { act: 'retry', wait: MIN });
+  assert.deepEqual(at({}), { act: 'nudge' });
+});
+
+test('branch: a hand-off on another branch than the plan names starts no next session (D3.66)', () => {
+  const branch = (on, plan, isDefault = false) => ({ on, plan, isDefault });
+  const at = (where, over = {}) => decide(run(), seen({ answer: READY, branch: where, ...over }));
+  const away = { act: 'stop', kind: 'branch', why: 'away', stray: { on: 'main', plan: 'feat/csv' } };
+  assert.deepEqual(at(branch('main', 'feat/csv', true)), away);
+  assert.deepEqual(at(branch(null, 'feat/csv')).stray, { on: null, plan: 'feat/csv' }, 'a detached head');
+  assert.deepEqual(at(branch('main', 'feat/csv', true), { lacks: { words: 'the right branch', isSoft: false } }), away, 'ahead of a note that would have to name that branch');
+  for (const where of [branch('feat/csv', 'feat/csv'), branch('main', 'main', true), null, undefined]) assert.deepEqual(at(where), { act: 'relay' }, JSON.stringify(where));
+  // Only where it would start the next session: a turn that waits, asks or fails is judged as before.
+  const elsewhere = branch(null, 'feat/csv');
+  assert.deepEqual(decide(run(), seen({ branch: elsewhere })), { act: 'nudge' });
+  assert.deepEqual(decide(run(), seen({ branch: elsewhere, reason: 'error', answer: '' })), { act: 'retry', wait: MIN });
+  assert.equal(decide(run(), seen({ branch: elsewhere, answer: 'Auto run stopped: the key is missing.' })).kind, 'session');
+  assert.equal(at(elsewhere, { hasReport: true }).act, 'finish');
+  assert.deepEqual(at(elsewhere, { phasesDone: 0, head: 'aaa' }), { act: 'stop', kind: 'progress' });
+
+  const stopped = advance(run(), away, NOW);
+  const why = 'the checkout is on main, and the plan is built on feat/csv';
+  assert.equal(stopWords(stopped, NOW), why);
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · switch to feat/csv, then go on with /dforge:cockpit run`);
+  assert.deepEqual(stopRow(stopped, NOW, '/repo'), { why: `Auto run stopped: ${why}.`, way: 'Switch to feat/csv, then go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d' });
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
+  assert.match(freshPrompt(stopped, NOTE, true), /\nThis checkout stood on main as the last session handed off, and the plan is built on feat\/csv: the run stopped for it\. Look first where that session's commits are\. Those that went to main you bring over with git cherry-pick, and you change nothing on main\./);
+  assert.equal(advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }).stray, undefined, 'a Go on forgets it');
+});
+
+test('branch: commits on the default branch with no Branch line stop the run at the first hand-off (B3.91)', () => {
+  const at = (over = {}, record = run()) => decide(record, seen({ answer: READY, branch: { on: 'main', plan: null, isDefault: true }, ...over }));
+  const stray = { act: 'stop', kind: 'branch', why: 'default', stray: { on: 'main', plan: null, before: 'aaa' } };
+  assert.deepEqual(at(), stray);
+  assert.deepEqual(at({ head: 'aaa' }), { act: 'relay' }, 'nothing was committed: the next session makes the branch');
+  assert.deepEqual(at({ branch: { on: 'feat/mine', plan: null, isDefault: false } }), { act: 'relay' }, 'a branch of the owner\'s');
+  assert.deepEqual(at({ branch: { on: 'main', plan: 'main', isDefault: true } }), { act: 'relay' }, 'the plan names it');
+  assert.deepEqual(at({}, run({ head: null })), { act: 'relay' }, 'a repository whose first commit this was');
+
+  const stopped = advance(run(), stray, NOW, { phasesDone: 1, head: 'bbb' });
+  const why = 'its commits stand on main, and the plan has no Branch line';
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`);
+  assert.deepEqual(stopRow(stopped, NOW, '/repo'), {
+    why: `Auto run stopped: ${why}. To build on there, write **Branch:** main under the plan's Approved line first.`,
+    way: "Go on, and the next session makes the plan's branch from them: /dforge:cockpit run, or press a in the cockpit · Dismiss: d",
+  });
+  const prompt = freshPrompt(stopped, NOTE, true, null, 'dforge/csv', { on: 'main', before: 'aaa1111bbb' });
+  assert.equal(prompt.split('\n')[1], 'Before anything else, ahead of "Resume": the plan has no "**Branch:**" line, and what is built of it stands on main, the default branch. Make `dforge/csv` from the present commit, switch to it, and write under the plan\'s "**Approved:**" line `**Branch:** dforge/csv` and `**From:** main at aaa1111`: what is built comes along and lands with the branch. Leave main as it is.');
+  assert.doesNotMatch(prompt, /stood on/);
+  assert.match(freshPrompt(run(), NOTE, true, null, 'dforge/csv', { on: 'main', before: null }), /`\*\*From:\*\* main at <the sha7 of the commit before its first one>`/);
+});
+
+test('branch: such a stop names the commit from before the build only in the first session of a run that began with nothing built (B3.91)', () => {
+  const before = (record, over = {}) => {
+    const step = decide(record, seen({ answer: READY, head: 'ccc', branch: { on: 'main', plan: null, isDefault: true }, ...over }));
+    assert.equal(step.why, 'default');
+    return step.stray.before;
+  };
+  // Stopped with commits up to bbb, and gone on with in a fresh session.
+  const after = (step, phasesDone) => advance(advance(run(), { act: 'stop', ...step }, NOW, { phasesDone, head: 'bbb' }), { act: 'fresh' }, NOW, { session: 's2' });
+  assert.equal(before(run()), 'aaa');
+  assert.equal(before(run({ phasesDone: 1 }), { phasesDone: 2 }), null, 'a phase stood there before the run');
+  assert.equal(before(after({ kind: 'branch', why: 'default' }, 1), { phasesDone: 2 }), null, 'the second stop of the kind');
+  assert.equal(before(after({ kind: 'progress', why: 'cuts', phase: 1 }, 0)), null, 'a stop of another kind that took the head along');
+  const aside = setAside({ '/repo': run({ state: 'stopped', kind: 'owner' }) }, '/repo', run({ plan: 'docs/dforge/plans/other.md' }), 'bbb');
+  const back = advance(takeBack(aside, '/repo', PLAN, 'bbc')['/repo'], { act: 'fresh' }, NOW, { session: 's2' });
+  assert.equal(before(back), null, "taken back, with another plan's commits behind its own");
 });

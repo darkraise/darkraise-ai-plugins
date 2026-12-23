@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -56,6 +56,8 @@ test('the engine\'s list drops an agent that ended unheard, and none that starte
   assert.deepEqual(keepRunning(agents, list, 5000).running.map(one => one.id), ['new', 'run']);
   const same = spawn(NO_AGENTS, 'run');
   assert.equal(keepRunning(same, list, 5000), same);
+  // One that is no object costs only itself (G3.200).
+  assert.equal(keepRunning(same, [null, 7, ...list], 5000), same);
 });
 
 test('the kept count is checked as it is read back: the transcript can be edited', () => {
@@ -135,6 +137,17 @@ test('asksOwner: a question mark at the end of a word, outside code', () => {
   for (const answer of ['Done.', '', 'It is at https://example.com/a?b=1 now.', 'Run `grep -E "a?"` first.', 'Added:\n\n```js\nconst a = b ? c : d; // why?\n```\n', '~~~\nready?\n~~~', 'An open fence:\n```\nready?', 'The ? key opens help.']) assert.equal(asksOwner(answer), false, answer);
 });
 
+test('asksAbove: of a hand-off, what stands above its last line asks, and not what is only quoted there (B3.35, D3.83)', () => {
+  const line = '`Continue from docs/x/handoff.md: phase 3, answer "what now?" in the export?`';
+  const ends = [line, line.replaceAll('`', ''), `**${line.replaceAll('`', '')}**`, `\`\`\`\n${line.replaceAll('`', '')}\n\`\`\`\n`];
+  for (const end of ends) {
+    assert.equal(asksAbove(`Phase 2 is done. Should the old export table be dropped, or kept for a release?\n\n${end}`), true, end);
+    for (const above of ['Phase 2 is done.', 'The test "does it export?" passes.', 'Its title is “Which delimiter?” now.', "The step 'what now?' is the owner's.", '`a ? b : c` is gone, and so is\n\n```js\nwhy?\n```']) assert.equal(asksAbove(`${above}\n\n${end}`), false, `${above} / ${end}`);
+  }
+  assert.equal(asksAbove(line), false);
+  assert.equal(asksAbove(`Do you want "both"?\n\n${line}`), true, 'the mark is not in the quotes');
+});
+
 test('awayText: the minutes are the real ones, and a closed dialog says that it was closed', () => {
   const rest = 'Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.';
   assert.equal(awayText(50 * MIN + 20 * SEC, false), `dforge: the owner has not answered for 50 minutes, and the prompt cache expires soon. ${rest}`);
@@ -149,10 +162,10 @@ test('wakeText: the minutes and the counts are the real ones, and no command or 
   const work = [one('shell', 'deploy --token s3cret'), one('agent', 'Build phase 3'), one('shell', 'npm test'), one('monitor', 'logs')];
   assert.equal(
     wakeText(work, 100 * MIN + 20 * SEC),
-    'dforge: still waiting after 100 minutes (1 agent, 2 shells, 1 monitor). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.',
+    'dforge: still waiting after 100 minutes (1 agent, 2 shells, 1 monitor). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that. A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.',
   );
   // The turn ends some seconds after the request that the cache counts from.
-  assert.match(wakeText([one('agent')], 50 * MIN - 20 * SEC), /^dforge: still waiting after 50 minutes \(1 agent\)\. /);
+  assert.match(wakeText([one('agent')], 50 * MIN - 20 * SEC), /^dforge: still waiting after 50 minutes \(1 agent\)\. .* If it looks stuck, say that\.$/);
 });
 
 test('the wake-ups show with what is waited for between turns, and not in a turn', () => {
@@ -300,4 +313,15 @@ test('leftover: the rows the owner reads', () => {
 test('leftover: what the first answer named runs on too, and a name of its that fits nothing counts for nothing', () => {
   const { kept, stopped, unknown } = settleLeftover(LEFT, 'Stays: vite — you use it', 'Stays: bsa6k8nt7 — it waits for CI\nStays: the old server — x\n\nContinue from D:/r/handoff.md: go on.');
   assert.deepEqual([kept.map(one => [one.id, one.why]), stopped.map(one => one.id), unknown], [[['bsa6k8nt7', 'it waits for CI'], ['b77', 'you use it']], ['bj8o5nge1'], []]);
+});
+
+test('leftover: a command whose id the answer names in other words than the line runs on too: in doubt nothing is stopped (F3.74)', () => {
+  for (const said of ['The watch (bsa6k8nt7) keeps running, CI needs four more hours.', 'bsa6k8nt7 stays: the owner asked for it.', 'Leaving `bsa6k8nt7` running, for CI is not done.']) {
+    assert.deepEqual(settled(said), { kept: [['bsa6k8nt7', '']], stopped: ['bj8o5nge1', 'b77'], unknown: [] }, said);
+  }
+  assert.deepEqual(leftoverRows(settleLeftover(LEFT, 'b77 stays up for you.')), ['stopped what was left running: gh run watch, npm test', 'left running: vite']);
+  // Words that name no id say nothing of which one is meant, and a part of one is another word.
+  for (const said of ['The watch has to run on, it needs four more hours.', 'bsa6k8nt and b770 stay.']) assert.deepEqual(settled(said).stopped, LEFT.map(one => one.id), said);
+  // Before the list was read an id only says what ran: it is asked about.
+  assert.deepEqual(settleLeftover(LEFT, '', 'The watch runs as bsa6k8nt7.').stopped.map(one => one.id), LEFT.map(one => one.id));
 });
