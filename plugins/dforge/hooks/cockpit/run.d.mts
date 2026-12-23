@@ -126,12 +126,9 @@ export function oldRunAsk(run: Run, oldTitle: string | null, newTitle: string, n
 export function withThen(run: Run, plan: string): Run
 export function dueThen(run: Run): string | null
 export function asideKey(root: string, plan: string): string
-export function runKey(runs: Readonly<Record<string, unknown>>, root: string, now: number): string
 export function keptAt<T>(map: Readonly<Record<string, T>>, root: string): T | undefined
-export function withKept<T>(map: Readonly<Record<string, T>>, root: string, value: T): Record<string, T>
 export function asideKeyIn(runs: Readonly<Record<string, unknown>>, root: string, plan: string): string | null
 export function recordsAt(runs: Readonly<Record<string, unknown>>, root: string): { key: string; isAside: boolean; record: unknown }[]
-export function ownRecords<T>(runs: Readonly<Record<string, T>>): Record<string, T>
 export function asideRuns<T>(runs: Readonly<Record<string, T>>, root: string): Record<string, T>
 export function setAside(runs: Readonly<Record<string, unknown>>, root: string, next: Run, head?: string | null): Record<string, unknown>
 export function takeBack(runs: Readonly<Record<string, unknown>>, root: string, plan: string, head?: string | null): Record<string, unknown> | null
