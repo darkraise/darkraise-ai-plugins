@@ -282,14 +282,17 @@ function withNote(run, seen, step) {
  * Where a hand-off stands that must start no next session (plan
  * 2026-12-22-2351-runs-and-sessions, D3): on another branch than the plan
  * names, or, with none named, on the default one with a commit of the run's
- * on it, `before` being the last one ahead of that. Null where it may go on,
- * and where Git does not say.
+ * on it, `before` being the last one ahead of the build. Only the first
+ * session of a run that began with nothing built knows that one: the head of
+ * any other lies past commits of the plan, or of another. Null where it may go
+ * on, and where Git does not say.
  */
 function strayed(run, { branch = null, head }) {
   if (branch === null) return null;
   const { on, plan, isDefault } = branch;
   if (plan !== null) return on === plan ? null : { act: 'stop', kind: 'branch', why: 'away', stray: { on, plan } };
-  return isDefault && run.head !== null && head !== run.head ? { act: 'stop', kind: 'branch', why: 'default', stray: { on, plan, before: run.head } } : null;
+  const isFirst = run.phasesDone === 0 && run.sessions.length === 1;
+  return isDefault && run.head !== null && head !== run.head ? { act: 'stop', kind: 'branch', why: 'default', stray: { on, plan, before: isFirst ? run.head : null } } : null;
 }
 
 /** Whether a hand-off is one inside its phase (plan 2026-12-20-2304-handoff-in-time, D4): the session was told to stop there, in a phase still in hand or in Verify, and not after all at a phase's end. */

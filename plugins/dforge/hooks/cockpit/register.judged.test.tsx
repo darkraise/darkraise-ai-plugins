@@ -632,6 +632,16 @@ test('branch: a session that committed on main with no Branch line stops the run
   expect([record(w).state, record(w).sessions.length]).toEqual(['running', 3])
 })
 
+test('branch: with phases built on main before the run its Go on names no commit for the From line, for the present one lies behind them (B3.91)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: PLAN_TEXT }, detect: commitsOn('main', 0) })
+  await handsOffOn($, w, 'main', BUILT(PLAN_TEXT))
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'branch'])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain('`**From:** main at <the sha7 of the commit before its first one>`')
+})
+
 for (const [what, text, at, isOn] of [
   ['on a branch of the owner\'s with no line', PLAN_TEXT, ['feat/mine', {}], true],
   ['on main, which the plan names', ON('main', PLAN_TEXT), ['main', {}], true],
