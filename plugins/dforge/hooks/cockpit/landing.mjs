@@ -185,8 +185,8 @@ export function approvalsLeft(record, text) {
 const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
 const BEFORE = 200;
 
-// Whether a shell line runs `command` among others, or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
-function isWithin(line, command, isSo = () => true) {
+// Whether `command` stands in a shell line as it is written, among others or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
+function beginsIn(line, command, isSo = () => true) {
   for (let at = line.indexOf(command); at >= 0; at = line.indexOf(command, at + 1)) {
     if (!/^(?:$|[\s;&|)<>}"'])/.test(line.slice(at + command.length, at + command.length + 1))) continue;
     // A line cut short does not begin where it was cut.
@@ -194,6 +194,31 @@ function isWithin(line, command, isSo = () => true) {
   }
   return false;
 }
+
+// What a shell takes for the same words, for `bare`: one space between them, no quotes round a plain word, no `./` before a path. Quotes that keep something from the shell stay, with all that is in them.
+const WORDS = /(?<![^\s;&|(])(["'])([\w./:=+ -]+)\1(?![^\s;&|)])|"[^"]*"|'[^']*'|[ \t]+|(?<![^\s;&|(])(?:\.\/)+(?=[\w.*])/g;
+// For `rm` its flags too, and no slash behind a path, which means something to other commands.
+const RM = /(?<![^\s;&|(])rm [^;&|\n]*/g;
+function bareRm(text) {
+  const flags = text.replace(/^rm((?: (?:-[rRf]{1,2}|--recursive|--force))+)(?= )/, (_, said) => {
+    const short = said.replace(/--([rf])\w+/g, '-$1');
+    return `rm -${/r/i.test(short) ? 'r' : ''}${short.includes('f') ? 'f' : ''}`;
+  });
+  return flags.replace(/([^\s/:])\/+(?="?(?:\s|$))/g, '$1');
+}
+
+// A shell line in the one form that all its spellings share (plan 2026-12-22-2350-what-lands, D9).
+function bare(line) {
+  const words = line.trim().replace(WORDS, (one, _, plain) => {
+    if (plain === undefined) return /^[ \t]/.test(one) ? ' ' : one.startsWith('.') ? '' : one;
+    const word = plain.replace(/^(?:\.\/)+(?=[\w.])/, '');
+    return word.includes(' ') ? `"${word}"` : word;
+  });
+  return words.replace(RM, bareRm);
+}
+
+// Whether a shell line runs `command`, in whichever spelling.
+const isWithin = (line, command, isSo) => beginsIn(line, command, isSo) || beginsIn(bare(line), bare(command), isSo);
 
 // Every text of a tool's input, whatever holds it.
 const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
@@ -216,8 +241,9 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   const lines = [...now, ...kept.filter(one => !now.some(line => keyOf(line) === keyOf(one)))].filter(one => one.command !== null || one.tool !== null);
   if (lines.length === 0) return null;
   const command = isText(input.command) ? input.command.trim() : null;
+  const plain = command === null ? null : bare(command);
   const said = textsIn(input);
-  const isIt = line => (line.command !== null ? line.command === command : isTool(line, tool) && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
+  const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
   const its = lines.filter(isIt);
   if (its.length === 0) return besideLine(lines, command, tool);
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
