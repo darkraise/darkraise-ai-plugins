@@ -709,7 +709,7 @@ session settles it as such a choice. It works in your permission mode, so
 in a mode that asks, it waits for you at each prompt. `default` and
 `acceptEdits` ask even when a session reads dforge's own skill files, unless a
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
-`bypassPermissions` no prompt stops a deletion: only its rules do.
+`bypassPermissions` no prompt stops a deletion, only a deny rule of your settings does.
 
 The cockpit says what it is doing, in Plans, on the card above the input or in the line
 under it, whichever [stands](#where-it-stands); a notification,
