@@ -1383,3 +1383,13 @@ test('API errors: a 5-hour limit that the figures do not show as full is outlast
   }
   assert.ok(now.retries <= 10, 'the window is open, and a try comes');
 });
+
+test('a plan that stayed out of reach stops a hand-off alone, with a reason that is so (B3.54)', () => {
+  const at = over => decide(run(), seen({ isPlanRead: false, isNoteFresh: false, phasesDone: 0, ...over }));
+  assert.deepEqual(at({ answer: READY }), { act: 'stop', kind: 'cockpit', reason: 'its plan could not be read.' });
+  assert.equal(stopWords(advance(run(), at({ answer: READY }), NOW), NOW), 'the cockpit could not start its next step');
+  // What the session says for itself, and a turn that failed, need no plan.
+  assert.equal(at({ answer: 'Auto run stopped: the key is missing.' }).kind, 'session');
+  assert.deepEqual(at({ reason: 'error', answer: '' }), { act: 'retry', wait: MIN });
+  assert.deepEqual(at({}), { act: 'nudge' });
+});

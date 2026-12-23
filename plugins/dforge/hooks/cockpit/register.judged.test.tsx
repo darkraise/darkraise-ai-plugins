@@ -2,8 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { Given, World } from './register.fixture'
 import {
-  PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, HOUR, LONG, passes, MINUTE, READY, record, prompts, SETTLE, turn, builds, started, answered, asked,
-  fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf,
+  FOLDER, PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, HOUR, LONG, passes, MINUTE, NEXT_PROMPT, READY, record, prompts, SETTLE, turn, builds, started,
+  answered, asked, fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -142,4 +142,53 @@ test('API errors: a login that has run out stops the run at once, with its cause
   await pane.press({ key: 'run-here' })
   await w.clock.advance(SETTLE)
   expect([record(w).state, record(w).why, prompts(w).at(-1)]).toEqual(['running', undefined, 'Go on with the auto run. What stopped it was: an API error.'])
+})
+
+const HOLDS: [string, (w: World) => void][] = [
+  ['its folder cannot be listed', w => void w.failList.add(`/repo/${FOLDER}`)],
+  ['plan.md alone cannot be read', w => void w.failRead.add(`/repo/${D1}`)],
+]
+const frees = (w: World) => {
+  w.failList.clear()
+  w.failRead.clear()
+}
+for (const [what, holds] of HOLDS) {
+  test(`held plan: ${what} for two seconds as a session hands off: the run goes on (B3.54)`, async ($, on) => {
+    const w = await started($, on)
+    await turn($, w, READY, 'answer', () => {
+      builds(w)
+      holds(w)
+    })
+    await w.clock.advance(SETTLE)
+    frees(w)
+    await w.clock.advance(10 * SETTLE)
+    expect([record(w).state, record(w).sessions.length, prompts(w).at(-1)]).toEqual(['running', 2, NEXT_PROMPT])
+  })
+
+  test(`held plan: ${what} at a limit's reset: the run is taken up all the same (B3.54)`, async ($, on) => {
+    const w = await waits($, on)
+    await passes(w, 3 * MINUTE)
+    // Saved anew with the same words, so that it has to be read again.
+    put(w, D1, PLAN_TEXT, w.clock.now())
+    holds(w)
+    // The first beat past the reset, and two seconds more.
+    const { resetsAt } = record(w)
+    while (record(w).stampedAt < resetsAt) await w.clock.advance(SETTLE)
+    await w.clock.advance(2 * SETTLE)
+    expect([record(w).state, w.clears]).toEqual(['stopped', 1])
+    frees(w)
+    await w.clock.advance(10 * SETTLE)
+    expect([record(w).state, w.clears, w.logs]).toEqual(['running', 2, []])
+  })
+}
+
+test('held plan: one that stays out of reach stops the run at a hand-off, and that is what is said of it (B3.54, D3.55)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    w.failRead.add(`/repo/${D1}`)
+  })
+  await w.clock.advance(10 * SETTLE)
+  expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'cockpit', 1])
+  expect(deeds(w)).toEqual([{ act: 'stop', kind: 'cockpit', why: 'its plan could not be read.' }])
 })

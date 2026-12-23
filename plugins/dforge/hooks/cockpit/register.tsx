@@ -2940,6 +2940,19 @@ async function planAt($: any, at: string, path: string, isNow = false): Promise<
 /** The same for a start or a Go on: the branch is asked now, however slow. */
 const planNow = ($: any, at: string, path: string): Promise<PlanAt | null> => planAt($, at, path, true)
 
+/** The waits before a plan that another program holds is read again. */
+const HELD_WAITS = [500, 2000, 5000]
+/** The same where a run hangs on it with nobody there to ask again: one that is held for a moment is waited for; null when it stays out of reach (plan 2026-12-22-2351-runs-and-sessions, D2). */
+async function planSoon($: any, at: string, path: string): Promise<PlanAt | null> {
+  for (const wait of [...HELD_WAITS, null]) {
+    const plan = await planNow($, at, path)
+    // One that is listed and cannot be read has no text.
+    if (plan !== null && plan.text !== '') return plan
+    if (wait !== null) await $.clock.sleep(wait)
+  }
+  return null
+}
+
 /** The title of the plan that is being built in this checkout and stands in the way of starting this one (D15); null when none does. */
 async function blockerAt($: any, at: string, plan: PlanAt): Promise<string | null> {
   const { found } = await plansIn($, at, (await listPieces($, at, true)).listings)
@@ -3697,13 +3710,14 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   const run = await readRun($, at)
   if (run === null || run.owner !== owner) return letGo($)
   if (run.state === 'finished') return
-  const plan = await planAt($, at, run.plan)
+  const plan = await planSoon($, at, run.plan)
   const figures = await $.session.usage().catch(() => null)
   const { tokens, window } = figures?.context ?? {}
   const stuck = plan === null ? null : stuckOf(plan.plan.phases)
   const seen = {
     reason,
     answer,
+    isPlanRead: plan !== null,
     hasReport: plan?.isReported ?? false,
     isClosed: plan !== null && plan.plan.closed !== null,
     limit: fullLimit(limitsFrom(figures), await $.clock.now()),
@@ -3727,7 +3741,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   const failed = reason === 'answer' ? {} : { ending: { reason, text: String(withoutControls(answer)).slice(0, ENDING_TEXT), limits: limitsFrom(figures).map(({ kind, percent }) => ({ kind, percent })) } }
   let cutFiles: Pick<CockpitRun, 'cutFiles'> = {}
   // One that could not be read says nothing: what an earlier turn left counts no more.
-  const stood = plan === null || plan.text === '' ? undefined : stoodOf(plan.text)
+  const stood = plan === null ? undefined : stoodOf(plan.text)
   const keep = (now: CockpitRun): CockpitRun => withoutUnset({ ...turnOver(withSpent(now, spent)), ...failed, ...cutFiles, stood })
   if (isOver()) return
   // A stopped run stays stopped, unless its last turn brought the report, or closed its plan.
@@ -3970,7 +3984,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     }
     return refuse(`${stopWords(left, 0)}.`)
   }
-  const plan = await planNow($, at, before.plan)
+  const plan = await (isAuto ? planSoon($, at, before.plan) : planNow($, at, before.plan))
   if (plan === null) return refuse(`${before.plan} cannot be read.`)
   const over = oversOf([plan])
   if (over.size > 0) {
