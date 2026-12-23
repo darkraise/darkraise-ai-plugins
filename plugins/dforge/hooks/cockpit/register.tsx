@@ -4620,12 +4620,19 @@ async function backgroundRun($: any, written: string): Promise<string | null> {
   return started.isStarted ? startedWords(started) : `Auto run not started: ${started.why}.`
 }
 
+/** Why no session can be started for a plan that is built elsewhere. A session that ended while it made the worktree leaves the folder without the plan (plan 2026-12-22-2352-removing-pressing-showing, D4): the words that finish it. */
+async function noPlace($: any, path: string, plan: Plan | null): Promise<string> {
+  const mainRoot = await mainRootOf($, await currentRoot($))
+  const isThere = plan !== null && plan.worktree !== null && (await $.fs.exists(`${worktreeFolder({ worktree: plan.worktree }, mainRoot)}/.git`).catch(() => false))
+  return isThere ? `its worktree is there without the plan: its making broke off. Say here: finish the worktree of ${pieceName(path)}, as "Make it" in dforge:planning's worktree.md says from step 2 on` : `${path} has no worktree here`
+}
+
 /** Run in background (WT1e, UX-3): the same start for the shown plan; its answer stands in place of the button. */
 async function pressBackground($: any): Promise<void> {
   const shown = (await read($, snapshotAtom))?.shown ?? null
   if (shown === null) return
   const place = await worktreeOf($, shown.path)
-  const words = place === null ? `Background session not started: ${shown.path} has no worktree here.` : startedWords(await startBackground($, shown.path, place.worktree))
+  const words = place === null ? `Background session not started: ${await noPlace($, shown.path, shown.plan)}.` : startedWords(await startBackground($, shown.path, place.worktree))
   const before = await read($, worktreeAtom)
   await update($, worktreeAtom, () => ({ path: shown.path, view: before?.path === shown.path ? before.view : null, said: words }))
   await readWorktree($, true).catch(() => undefined)

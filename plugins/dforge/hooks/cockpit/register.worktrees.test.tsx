@@ -825,6 +825,18 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
 })
 
+test('worktrees: Run in background on a worktree whose making broke off before the plan was copied says how to finish it (A3.45)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  delete w.files[`${WORKTREE}/${D1}`]
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  await pressKey(pane, w, 'run-background')
+  expect(await cardText(pane, 'plans')).toContain(`Background session not started: its worktree is there without the plan: its making broke off. Say here: finish the worktree of ${BG_PIECE}, as "Make it" in dforge:planning's worktree.md says from step 2 on.`)
+  expect(w.bgCalls).toEqual([])
+})
+
 test('worktrees: Merge in the main checkout sends its Close into the conversation under 75% of the budget (WT2b, UX-1)', async ($, on) => {
   const { w, pane } = await landing($, on, '/repo', { tokens: 370_000 })
   expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
