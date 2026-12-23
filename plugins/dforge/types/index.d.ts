@@ -362,8 +362,26 @@ export type CockpitAway = {
   isTold: boolean
 }
 
-/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
-export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
+/** An ignored entry of a worktree, by its path there: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
+export type CockpitSeenEntry = { name: string; bytes: number | null; isOver: boolean }
+
+/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
+export type CockpitSeen = {
+  status: { path: string; state: string }[]
+  ignored: CockpitSeenEntry[]
+  /** The folders at its top that an install or a build makes again. */
+  made: CockpitSeenEntry[]
+  /** How many ignored entries are not named, by the first folder they stand in, '' for the top. */
+  more: { folder: string; count: number }[]
+  /** The files of dforge's that the main checkout lacks, or has in an older form. */
+  missing: string[]
+  /** The background sessions there, which are stopped; null when the sessions could not be listed. */
+  sessions: string[] | null
+  branch: string
+  /** Why its branch stays; null when a default branch holds its commits. */
+  stays: string | null
+  isUnseen?: boolean
+}
 
 /** A landed worktree in the main checkout's Repo, and where its removal stands (D7, D8); `shown`: the list the last press showed. */
 export type CockpitRemoval = {
@@ -377,7 +395,7 @@ export type CockpitRemoval = {
     | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
     | { kind: 'held'; session: string | null }
     | { kind: 'failed'; words: string }
-    | { kind: 'kept' }
+    | { kind: 'kept'; why: string }
   shown: CockpitSeen | null
 }
 
@@ -461,7 +479,7 @@ declare module 'claude-code' {
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
-      removals: CockpitRemoval[]
+      removals: Shaped<CockpitRemoval[]>
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */

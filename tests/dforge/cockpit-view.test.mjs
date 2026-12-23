@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-22-0422-runs-to-the-end/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-22-2352-removing-pressing-showing/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,6 +38,7 @@ import {
   resumeRows,
   stopRows,
   repoCard,
+  staysWords,
   switcherText,
   tokenParts,
   waitingRows,
@@ -1116,15 +1117,18 @@ test('WT3-WT3c: Repo in a linked worktree, with Leave and its refusals', () => {
 
 const SEEN = {
   status: ['notes.txt', 'tmp/run.log', 'a.txt', 'b.txt'].map(path => ({ path, state: 'untracked' })),
-  ignored: [{ name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }, { name: 'node_modules/', bytes: 0, isOver: true }, { name: '.env', bytes: 1024, isOver: false }],
+  missing: ['verify.md', 'evidence/export.png'],
+  ignored: [{ name: '.env', bytes: 1024, isOver: false }, { name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }],
+  made: [{ name: 'dist/', bytes: 15 * 1024 ** 2, isOver: false }, { name: 'node_modules/', bytes: 330 * 1024 ** 2, isOver: true }],
   sessions: [BG],
   branch: `dforge/${WP}`,
 };
+const NO_MAIN = staysWords({ base: 'main', hasRemote: true, isAsked: true });
 
-test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', () => {
+test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', () => {
   const main = (removals, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals }, width);
-  const one = step => width => ({ cards: [main([{ piece: WP, step }], width)] });
-  assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, step: { kind: 'listed' } })), width)] }));
+  const one = step => width => ({ cards: [main([{ piece: WP, branch: `dforge/${WP}`, step }], width)] });
+  assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, branch: `dforge/${piece}`, step: { kind: 'listed' } })), width)] }));
   assertState('WT4b', one({ kind: 'seen', seen: SEEN, changed: null }));
   assertState('WT4u', one({ kind: 'seen', seen: { ...SEEN, isUnseen: true }, changed: null }));
   assertState('WT4c', one({ kind: 'seen', seen: { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` }, changed: null }));
@@ -1135,7 +1139,12 @@ test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', 
   assertState('WT4g', one({ kind: 'reading' }));
   assertState('WT4gr', one({ kind: 'removing', size: 1.2 * 1024 ** 3 }));
   assertState('WT4h', one({ kind: 'failed', words: "git worktree remove: fatal: '…/2026-12-21-0930-export-csv' is a main working tree" }));
-  assertState('WT4i', one({ kind: 'kept' }));
+  assertState('WT4i', one({ kind: 'kept', why: NO_MAIN }));
+  const empty = { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` };
+  const built = [{ name: '.env', bytes: 90, isOver: false }, { name: 'local.db', bytes: 4.8 * 1024 ** 2, isOver: false }, { name: 'src/a.o', bytes: 2048, isOver: false }];
+  assertState('WT4j', one({ kind: 'seen', seen: { ...empty, ignored: built, more: [{ folder: 'src/', count: 1985 }, { folder: 'lib/', count: 12 }], sessions: null, stays: NO_MAIN }, changed: null }));
+  assertState('WT4k', one({ kind: 'seen', seen: { ...empty, stays: staysWords({ base: 'main', hasRemote: false, isAsked: true }) }, changed: null }));
+  assertState('WT4l', one({ kind: 'failed', words: `fatal: working trees containing submodules cannot be moved or removed. By hand: git worktree remove --force .claude/worktrees/${WP}` }));
 });
 
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end): its UI section's DF1-DF12 ----

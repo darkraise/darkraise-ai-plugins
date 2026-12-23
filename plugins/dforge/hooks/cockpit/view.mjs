@@ -6,7 +6,7 @@ import { MOST_WAKES } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
-import { CHANGE_STATES } from './repo.mjs';
+import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
@@ -911,7 +911,7 @@ function wtDetail(parts, width, joiner = SEPARATOR) {
 }
 
 // A mark, then words wrapped under it, indented two.
-const saidRows = (mark, look, text, width) => wrap(withoutControls(text), width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
+const saidRows = (mark, look, text, width) => wrapWhole(text, width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
 
 // "lead: what" on one row when it fits, else the words under the lead.
 function wtLead(lead, look, what, width) {
@@ -1123,37 +1123,62 @@ export function sizeText(bytes) {
 
 const IGNORED_COUNTED = '20,000';
 const named = (names, shown) => `${names.slice(0, shown).join(', ')}${names.length > shown ? `, and ${names.length - shown} more` : ''}`;
-const itemRows = (mark, look, text, width) => wrap(withoutControls(text), width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
+// A name is never cut: a long one goes on in the next row.
+const itemRows = (mark, look, text, width) => wrapWhole(text, width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
 const untrackedOf = status => status.filter(one => one.state === 'untracked').map(one => one.path);
 const changedOf = status => status.filter(one => one.state !== 'untracked').map(one => one.path);
-
-/**
- * What goes with a worktree that Remove takes away (D7, WT4b, WT4c): its
- * untracked and changed files, three named; its ignored entries with their
- * size, five named; its background sessions; its branch. `button` is Force
- * remove when untracked or changed files would go. `isUnseen`: on Linux and
- * macOS, where a terminal standing in the folder is not seen.
- */
-export function goesWith({ status, ignored, sessions, branch, isUnseen = false }, width) {
-  const [untracked, changed] = [untrackedOf(status), changedOf(status)];
-  const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
-  const button = untracked.length + changed.length > 0 ? 'Force remove' : 'Remove';
-  if (untracked.length + changed.length + ignored.length + sessions.length === 0) return { rows: [...wrap('Goes with it: its branch, nothing else.', width - 2).map(text => [run(`  ${text}`)]), ...unseen], button };
-  const rows = [[run('  Goes with it:')]];
-  if (untracked.length > 0) rows.push(...itemRows('? ', loud('yellow'), `${untracked.length} untracked: ${named(untracked, 3)}`, width));
-  if (changed.length > 0) rows.push(...itemRows('● ', loud('yellow'), `${changed.length} changed: ${named(changed, 3)}`, width));
-  if (ignored.length > 0) rows.push(...itemRows('◌ ', { dim: true }, `ignored: ${named(ignored.map(one => `${one.name} ${one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`), 5)}`, width));
-  for (const id of sessions) rows.push(...itemRows('■ ', tone('blue'), `background session ${id} will be stopped`, width));
-  rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
-  return { rows: [...rows, ...unseen], button };
+const entryWords = one => `${one.name} ${one.bytes === null ? 'size not read' : one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`;
+// "1,985 more in src/, 12 in lib/": the entries with no name of their own in the list, by the folder they stand in.
+function countWords(more) {
+  const counts = more.slice(0, NAMED).map(({ folder, count }, index) => `${String(count).replace(/\B(?=(?:\d{3})+$)/g, ',')}${index === 0 ? ' more' : ''} ${folder === '' ? 'at the top' : `in ${folder}`}`);
+  const others = more.slice(NAMED);
+  if (others.length > 0) counts.push(`${others.reduce((sum, one) => sum + one.count, 0)} in ${counted(others.length, 'other folder')}`);
+  return counts.length === 0 ? '' : `, and ${counts.join(', ')}`;
+}
+// What a build makes again: every name, and one size for them all.
+function madeWords(made) {
+  const isOver = made.some(one => one.isOver || one.bytes === null);
+  return `a build makes again: ${made.map(one => one.name).join(', ')}, ${isOver ? 'over ' : ''}${sizeText(made.reduce((sum, one) => sum + (one.bytes ?? 0), 0))}`;
 }
 
-const sameSeen = seen => JSON.stringify({
-  status: [...seen.status].map(one => `${one.state} ${one.path}`).sort(),
-  ignored: [...seen.ignored].map(one => `${one.name} ${one.isOver ? 'over' : one.bytes}`).sort(),
-  sessions: [...seen.sessions].sort(),
-  branch: seen.branch,
-});
+/** Why the branch of a removed worktree stays (plan 2026-12-22-2352-removing-pressing-showing, D2): no default branch holds its commits, as far as git here knows, or nobody could say. */
+export function staysWords({ base, hasRemote, isAsked }) {
+  if (base === null) return 'the default branch is not known here';
+  if (!isAsked) return `whether ${base} has its commits could not be asked`;
+  return `not in ${base}${hasRemote ? ` here nor in origin/${base} as last fetched` : ''} (a squash reads so too)`;
+}
+
+/**
+ * What goes with a worktree that Remove takes away (D7, WT4b, WT4c, WT4j; plan
+ * 2026-12-22-2352-removing-pressing-showing, D1, D2), what nobody can bring
+ * back first: its untracked and its changed files, twenty of each named;
+ * dforge's files that the main checkout lacks; its ignored entries, then those
+ * that a build makes again; its background sessions, null when they could not
+ * be listed; and its branch, or why that stays. `button` is Force remove when
+ * untracked or changed files would go. `isUnseen`: on Linux and macOS, where a
+ * terminal standing in the folder is not seen.
+ */
+export function goesWith({ status, ignored, made = [], more = [], missing = [], sessions, branch, stays = null, isUnseen = false }, width) {
+  const [untracked, changed] = [untrackedOf(status), changedOf(status)];
+  const rows = [];
+  const add = (mark, look, text) => rows.push(...itemRows(mark, look, text, width));
+  if (untracked.length > 0) add('? ', loud('yellow'), `${untracked.length} untracked: ${named(untracked, NAMED)}`);
+  if (changed.length > 0) add('● ', loud('yellow'), `${changed.length} changed: ${named(changed, NAMED)}`);
+  if (missing.length > 0) add('▲ ', loud('yellow'), `the main checkout lacks, or has older: ${named(missing, NAMED)}`);
+  if (ignored.length > 0) add('◌ ', { dim: true }, `ignored: ${ignored.map(entryWords).join(', ')}${countWords(more)}`);
+  if (made.length > 0) add('◌ ', { dim: true }, madeWords(made));
+  if (sessions === null) add('▲ ', loud('yellow'), 'who stands in it could not be listed: no session is stopped');
+  for (const id of sessions ?? []) add('■ ', tone('blue'), `background session ${id} will be stopped`);
+  const isBare = rows.length === 0;
+  const head = !isBare ? [[run('  Goes with it:')]] : wrap(`Goes with it: ${stays === null ? 'its branch, nothing else' : 'nothing but the folder'}.`, width - 2).map(text => [run(`  ${text}`)]);
+  if (stays !== null) add('▲ ', loud('yellow'), `its branch stays: ${stays}`);
+  else if (!isBare) rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
+  const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
+  return { rows: [...head, ...rows, ...unseen], button: untracked.length + changed.length > 0 ? 'Force remove' : 'Remove' };
+}
+
+const sizesOf = entries => (entries ?? []).map(one => `${one.name} ${one.isOver ? 'over' : one.bytes}`).sort();
+const sameSeen = ({ status, ignored, made, more = [], missing = [], sessions, branch, stays = null }) => JSON.stringify([status.map(one => `${one.state} ${one.path}`).sort(), sizesOf(ignored), sizesOf(made), more, missing, sessions && [...sessions].sort(), branch, stays]);
 
 /** What came between the two readings of a Remove (WT4d): words, or null when nothing changed. */
 export function changedSince(before, now) {
@@ -1162,7 +1187,7 @@ export function changedSince(before, now) {
   const add = (list, one, many) => list.length > 0 && words.push(`${list.length} more ${list.length === 1 ? one : many}, ${named(list, 3)}`);
   add(fresh(untrackedOf(now.status), untrackedOf(before.status)), 'untracked file', 'untracked files');
   add(fresh(changedOf(now.status), changedOf(before.status)), 'changed file', 'changed files');
-  add(fresh(now.sessions, before.sessions), 'session', 'sessions');
+  add(fresh(now.sessions ?? [], before.sessions ?? []), 'session', 'sessions');
   if (words.length > 0) return `${words.join('; ')}.`;
   return sameSeen(before) === sameSeen(now) ? null : 'the list is not the same.';
 }
@@ -1175,7 +1200,7 @@ function removalRows(removals, width) {
     if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), button('Remove', piece)]);
     else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), button('Remove', piece)]);
   });
-  for (const { piece, step } of removals.filter(one => one.step.kind !== 'listed')) {
+  for (const { piece, branch, step } of removals.filter(one => one.step.kind !== 'listed')) {
     const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
     if (step.kind === 'reading') rows.push(...head, [dim('  ◷ reading what goes with it…')]);
     else if (step.kind === 'removing') rows.push(...head, [dim(`  ◷ removing…${step.size ? ` (${sizeText(step.size)})` : ''}`)]);
@@ -1187,7 +1212,7 @@ function removalRows(removals, width) {
       rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
     } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), 'Its branch is kept: git branch -d says it is not merged. Delete it with -D once its pull request is merged.', width), ...keyRows('OK'));
+      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width), ...keyRows('OK'));
     }
   }
   return rows;

@@ -108,17 +108,25 @@ cockpit a session in a worktree never moves itself or merges from there: it give
 the `cd '<the main checkout>'; claude 'Close …'` line the report ends with.
 
 In the main checkout, Repo lists each landed worktree under `⌂ landed, to
-remove:` with `[ Remove ]`. The first press shows what goes with it: its
-untracked and changed files, its ignored entries with their size, its background
-sessions and its branch, and removes nothing; `Keep it` takes that back. The
-second press, `Remove`, or `Force remove` when untracked or changed files would
-go, reads it all again and removes nothing if anything changed. Then the cockpit
-runs `claude stop <id>` for each background session there, moves the folder
-aside and back with `git worktree move` to see that nothing holds it (on Windows
-only: elsewhere a terminal standing in it is not seen; after a stop it tries for
-ten seconds while the session lets go), then `git worktree remove
-<folder>`, with `--force` only for Force remove, and `git branch -d
-dforge/<name>`. A branch `-d` refuses stays: `-D` is yours.
+remove:` with `[ Remove ]`. The first press shows what goes with it, and removes
+nothing: its untracked and changed files; dforge's own files there that the main
+checkout lacks or has in an older form; its ignored entries with their size, and
+last those that a build makes again (`node_modules`, `dist` and the like); its
+background sessions; and its branch. Of each sort twenty are named at most: where
+Git ignores more, the rarest kinds are, and the others are counted by folder.
+When Git does not answer, or a session you have open stands in the folder, the
+card says that in place of a list. `Keep it` takes the press back. The second
+press, `Remove`, or `Force remove` when untracked or changed files would go,
+reads it all again and removes nothing if anything changed. Then the cockpit runs
+`claude stop <id>` for each background session there, moves the folder aside and
+back with `git worktree move` to see that nothing holds it (on Windows only:
+elsewhere a terminal standing in it is not seen, and nothing is removed while the
+sessions cannot be listed; after a stop it tries for ten seconds while the
+session lets go), then `git worktree remove <folder>`, with `--force` only for
+Force remove. The branch goes as well, by `git branch -D dforge/<name>`, when Git
+says that your default branch, here or on the remote as last fetched, has its
+commits. Else it stays, and so it does after a squash: the list says it
+beforehand, and that command is yours to run.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is
