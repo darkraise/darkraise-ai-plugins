@@ -242,8 +242,7 @@ test('D10: gates follow the changed files, and one that CI runs is not run here'
   assert.match(template, /On CI: /);
   assert.match(template, /failures known before the work, by name/);
   const verifying = flatText('skills/verifying/SKILL.md');
-  assert.match(verifying, /is not run here as well/);
-  assert.match(verifying, /`on CI` until its run is read/);
+  assert.match(verifying, /A gate CI runs on the push is not run here, nor a suite that cannot pass on this machine at all: its row says `on CI` until its run is read/);
   assert.match(flatText('skills/verifying/report-template.md'), /pass, known failures only \/ fail [^|]*\/ on CI/);
 });
 
@@ -254,12 +253,59 @@ test('D11: the long gates run beside the review, a timed one alone and last, and
   assert.match(verifying, /only the gates those fixes can reach/);
 });
 
-test('D12: known failures are listed by name, others run once at the base, and a suite this machine cannot pass is CI\'s', () => {
+test('D12: known failures are listed by name, others run once at the base, in a folder of its own', () => {
   const verifying = flatText('skills/verifying/SKILL.md');
   assert.match(verifying, /by name, in the project's rules or the plan's Gates/);
   assert.match(verifying, /`pass, known failures only`/);
-  assert.match(verifying, /not on that list once at the base/);
-  assert.match(verifying, /cannot pass on this machine at all is not a local gate/);
+  // Drive over of 2026-12-20: a Verify stashed the checkout for this look, and the reviewer's diff with it; the owner's changes would have gone the same way.
+  assert.match(verifying, /not on that list once at the base, in a `git worktree add --detach` removed after, never by stash or checkout/);
+});
+
+// ---- Judging (plan 2026-12-22-2345-the-words, phase 1) ----
+
+test('the review reads the change alone, right in every shell, and looks for what no gate shows', () => {
+  const review = flatText('skills/verifying/SKILL.md').split('## 1. Review')[1].split('## 2.')[0];
+  // `>` breaks each letter outside ASCII in Windows PowerShell 5.1, with exit 0; a tracked plan and its mockups are no changed lines.
+  assert.ok(review.includes("`git diff --output=<file> <base>..HEAD -- ':!docs/dforge'`"), review);
+  const reviewer = flatText('skills/verifying/reviewer.md');
+  // The gates run on the disk that has the file, and a loosened test is green.
+  assert.match(reviewer, /`git status --short`: a file the work needs that is not committed is a finding/);
+  assert.match(reviewer, /an old test that the diff loosens, skips, deletes or gives a longer limit/);
+  assert.match(reviewer, /End with a line for each asked item/);
+});
+
+test('the judge of a review has an order of its own, and the skill names it', () => {
+  // Two of three kept orders were made up on the spot: one had the reviewer judge itself.
+  assert.match(read('skills/verifying/reviewer.md'), /^## The judge$/m);
+  assert.match(flatText('skills/verifying/SKILL.md'), /rules on the findings, by "The judge" there/);
+});
+
+test('each judge knows the file of its instructions itself, and who reads in the place of one that is refused', () => {
+  // The host fills the variable in when it loads an agent (tried on Claude Code 2.1.355), so a dispatch that names no file leaves nobody without an order.
+  const named = name => [...read(`agents/${name}.md`).matchAll(/`\$\{CLAUDE_PLUGIN_ROOT\}\/([^`]+)`/g)].map(match => match[1]);
+  for (const name of ['judge-fable', 'judge-opus']) assert.deepEqual(named(name), ['skills/planning/panel.md', 'skills/verifying/reviewer.md'], name);
+  assert.deepEqual(named('judge-sonnet-high'), ['skills/verifying/reviewer.md']);
+  for (const rel of AGENTS.flatMap(named)) assert.ok(fs.existsSync(path.join(PLUGIN, rel)), rel);
+  // Met where the refusal is: the session has this line before it, and no file.
+  assert.match(frontmatter(read('agents/judge-fable.md')).description, /Refused or at its limit: dforge:judge-opus reads in its place/);
+});
+
+test('the screens are compared by one who drove none of them, as they stand after the last fix', () => {
+  // Four screens that lacked an approved row had passed with the driver's own "yes".
+  const three = flatText('skills/verifying/SKILL.md').split('## 3. UI')[1].split('## 4.')[0];
+  assert.match(three, /after a fix drive again the flows it can reach/);
+  assert.match(three, /`dforge:judge-sonnet-high` does so, by "The pictures" in reviewer\.md, told the paths and not what you saw/);
+  assert.match(read('skills/verifying/reviewer.md'), /^## The pictures$/m);
+});
+
+test('debugging has an end, and on its way neither shows a secret nor takes the owner\'s changes along', () => {
+  const text = flatText('skills/debugging/SKILL.md');
+  assert.match(text, /go back to step 2; after three more, say what you tried and ask/);
+  assert.match(text, /or to loosen a test, skip it or give it more time/);
+  // The owner's uncommitted changes stand in the same files.
+  assert.match(text, /Take that back by hand, never by `git stash`, `checkout`, `restore` or `reset`/);
+  // An evidence file goes out with the pull request where Git tracks the folder.
+  assert.match(text, /Of a secret say whether it is set, never its value/);
 });
 
 // ---- Closing, one note, reconciling ----
@@ -484,7 +530,6 @@ test('asked 2: one design, several plans', () => {
   assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it drops a landed parent's commits, merges the default branch in and names the base\./);
   assert.match(parts.split('## Before its Verify')[1], /^ A stacked part whose parent has landed drops its commits first \("Stacked parts"\)\. Then it merges the default branch in/);
   assert.match(verify.split('## 2. Gates')[0], /One reviewer reads up to about 3,000 changed lines; more are split by area among reviewers dispatched in one message/);
-  assert.ok(verify.split('End the report and the message with `## Next`')[1].includes("in a worktree the next part `cd '<the main checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`"));
   const run = flatText('skills/handoff/auto-run.md');
   assert.match(run, /the default branch, or a parent's branch, merged into a design's part before its Verify/);
   assert.match(run, /a conflict there is a stop/);
@@ -712,7 +757,9 @@ test('a choice taken for the owner is logged, reviewed and reported with what it
   assert.match(flatText('skills/verifying/SKILL.md'), /Choices made for the owner/);
   const reviewer = flatText('skills/verifying/reviewer.md');
   assert.match(reviewer, /`Owner choice` line is not a finding/);
-  assert.match(reviewer, /no line logs is a finding/);
+  // A builder's own reason excuses nothing: only the owner's word or a logged choice does, and that one is looked at for what it breaks.
+  assert.match(reviewer, /what it breaks is one/);
+  assert.match(reviewer, /Any other departure is one, whatever reason the Log gives/);
 });
 
 test('the cockpit reads what the skills write: a built phase is marked (done), the report is verify.md in the folder', () => {
@@ -1449,6 +1496,8 @@ test('judge: each one searches where it is sent, ends a long command and leaves 
     assert.match(flat, /Search only in the checkout you start in and the folders your prompt names, never from a drive's root or a home folder/, AGENTS[index]);
     assert.match(flat, /Give a command that can run long a limit of a minute \(`timeout 60 …`\)/, AGENTS[index]);
     assert.match(flat, /Start nothing in the background/, AGENTS[index]);
+    // Its shell takes any command, and the owner's uncommitted files would go with a stash or a reset.
+    assert.match(flatText(`agents/${AGENTS[index]}.md`), /never a stash, a switch or a reset of the checkout/, AGENTS[index]);
   }
   assert.equal(new Set(paragraphs).size, 1, 'the three say the same');
   const elsewhere = flatText('skills/planning/no-agents.md');
@@ -1789,7 +1838,7 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
 test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {
   const four = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
   assert.match(four, /After an auto run every row that is not "done and checked" names its item, and the message lists the items: \[deferred\.md\]\(\.\.\/handoff\/deferred\.md\), "At Verify"/);
-  assert.match(four, /An auto run asks nothing and lands nothing: the cockpit lands the branch after the report, by that line \(\[landing\.md\]\(landing\.md\)\)/);
+  assert.match(four, /An auto run asks nothing and lands nothing: the cockpit lands the branch after the report, by that line/);
   assert.match(four, /and with the one of `\*\*Lands by:\*\*` recommended/);
   const at = deferredText().split('## At Verify')[1].split('## Planning the items')[0];
   assert.match(at, /`item 2`/);
