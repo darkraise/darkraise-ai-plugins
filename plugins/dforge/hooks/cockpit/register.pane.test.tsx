@@ -14,7 +14,7 @@ import {
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
   manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons, NEXT_START, pageTitle,
+  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons, NEXT_START, pageTitle, LANDS,
 } from './register.fixture'
 
 
@@ -1369,7 +1369,8 @@ for (const [key, what, given, over] of [
   ['R2g', 'Go on, at the session cap', {}, { state: 'stopped', kind: 'cap', sessions: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}` })), leftFiles: [] }],
 ] as [string, string, Given, Record<string, unknown> | null][]) {
   test(`${key}: the question, ${what}`, async ($, on) => {
-    const w = await withRun($, on, over, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 2) }, ...given })
+    // The pictures are of a plan that lands: its line says so.
+    const w = await withRun($, on, over, { files: { ...MIDWAY, [D1]: LANDS('merge', withChoices(PLAN_TEXT, 2)) }, ...given })
     for (const columns of WIDTHS) {
       const pane = await $.ui.mount({ ...PANE(columns), surface: 'terminal' })
       await pane.press({ key: 'run-ask' })

@@ -4,7 +4,7 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitDesign, CockpitDesigning, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree, OpenAtStart, CockpitHanded } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentName, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
@@ -5436,6 +5436,7 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
     unlisted: run === null || open === null ? null : unknownFiles(run, open.files),
     folders: open?.folders ?? {},
     lands: run === null && plan !== null ? await landsNot($, at, path, plan.plan) : null,
+    landsBy: plan?.plan.landsBy ?? null,
   }
 }
 
@@ -8060,7 +8061,7 @@ async function busyRefusal($: any, isBeforeNote = false): Promise<string | null>
   if (isTurnLive) return WORKING
   await dropEnded($).catch(() => undefined)
   const [agent] = agentTotals(await agentsNow($)).running
-  if (agent !== undefined) return `${nameOf(agent.description || agent.type)} still runs.`
+  if (agent !== undefined) return `${agentName(agent)} still runs.`
   const [task] = isBeforeNote ? [] : otherWork()
   if (task !== undefined) return `a background command still runs (${nameOf(task.name)}).`
   // The command that asks may still stand in the box.

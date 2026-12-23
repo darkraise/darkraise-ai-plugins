@@ -15,6 +15,7 @@ export type Account = {
 }
 
 export function accountKey(configDir: string, home: string): string
+export const ACCOUNT_COLORS: readonly string[]
 export function accountColor(key: string): string
 export function billingLabel(billing: string | null | undefined): string | null
 export function modelName(id: string, isShort?: boolean): string

@@ -2,7 +2,7 @@
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, modelName } from './account.mjs';
-import { MOST_WAKES, nameOf, waitAge, workWords } from './agents.mjs';
+import { MOST_WAKES, agentName, waitAge, workWords } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
 import { asksLeft } from './landing.mjs';
@@ -457,12 +457,10 @@ export function shellsCard({ running, watching, kept, now, isCollapsed }, width,
  */
 export function agentsCard({ totals, now, kept = 0, isAlone = false, isCollapsed = false }, width, ic = iconsOf()) {
   const { count, types } = totals;
-  // The judges are dforge's own: the name alone says it, seven cells shorter.
-  const kindOf = one => one.type.replace(/^dforge:/, '');
-  const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(kindOf(one)), since: one.startedAt })).sort((a, b) => a.since - b.since);
+  const running = totals.running.map(one => ({ name: agentName(one), since: one.startedAt })).sort((a, b) => a.since - b.since);
   const rows = [...namedRows('agents', running, now, width), ...moreRows(running)];
   if (isAlone && kept > 0) rows.push(warmRow(kept, width, ic));
-  const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(kindOf(one)), KIND), count: one.count, hue: HUES[index] }));
+  const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(agentName(one), KIND), count: one.count, hue: HUES[index] }));
   const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
   if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
   const cells = stackedRuns(kinds.map(one => one.count), width);
@@ -769,11 +767,14 @@ function treeRow({ worktree }, width, ic) {
 /** Whether a branch stands unlanded with nothing to land it by itself any more, which its headline says: a report that is all green would hide it (G3.84). A count that is not whole warns by itself. */
 const isUnlanded = (landing, counts) => landing?.state === 'not landed' || (counts !== null && counts.done === counts.total && ['kept', 'open'].includes(landing?.state));
 
+// Whether another of `list` has the title of `one`: its folder then tells the two apart.
+const hasTwin = (list, one) => list.some(other => other !== one && other.title === one.title);
+
 // Other plans' landings, those that need the owner first, three at most: each whole, with its buttons and what the last press was refused for.
-function otherLandingRows(landings, width, ic) {
+function otherLandingRows(landings, width, ic, shown = null) {
   const sorted = [...landings].sort((a, b) => LANDING_ORDER.indexOf(a.landing.state) - LANDING_ORDER.indexOf(b.landing.state));
   const rows = sorted.slice(0, LANDINGS_SHOWN).flatMap(one => {
-    const { icon, words, look } = withoutControls(otherPlan(one));
+    const { icon, words, look } = withoutControls(otherPlan(one.title === shown || hasTwin(landings, one) ? { ...one, title: `${one.title} (${one.piece})` } : one));
     const keys = one.isSending ? [SENDING] : (LANDING_KEYS[one.landing.state] ?? []).map(label => button(label, one.piece));
     return [...besideRows(icon, look, words, keys, width, ic), ...(one.refusal == null || one.isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${one.refusal}`, width))];
   });
@@ -854,7 +855,7 @@ export function plansCard(input, width, ic = iconsOf()) {
   if (next !== null) rows.push(...nextRows(next, width, ic));
   rows.push(...reportedRows(countsOf(facts, shown), width, ic));
   // The status's own button opens the list already: a card has one for it.
-  const beside = [...otherLandingRows(landings, width, ic), ...(status.buttons.includes('Deferred') ? [] : deferredRows(deferred, width, ic)), ...designRows({ designs, isBeside: true }, width, ic)];
+  const beside = [...otherLandingRows(landings, width, ic, shown?.title), ...(status.buttons.includes('Deferred') ? [] : deferredRows(deferred, width, ic)), ...designRows({ designs, isBeside: true }, width, ic)];
   if (beside.length > 0) rows.push(rule('magenta', width), ...beside);
   return card('plans', plansHead(status, facts, width, ic), rows, width, COLORS.plans, ic('plans'));
 }
@@ -906,7 +907,8 @@ export function deferredCard({ groups, page, picks, said = null }, width, ic = i
     if (items.length === 0) return [];
     const tail = group.isKept ? `${SEPARATOR}on its kept branch` : '';
     const title = cutText(plainText(group.title), Math.max(TITLE_LEAST, width - cellWidth(tail)));
-    return [[[run(title, loud('blue')), dim(tail)], ...items.flatMap(({ item }) => pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width))]];
+    const folder = hasTwin(groups, group) ? wrapWhole(plainText(group.piece), width).map(text => [dim(text)]) : [];
+    return [[[run(title, loud('blue')), dim(tail)], ...folder, ...items.flatMap(({ item }) => pickRows(group.piece, item, picks.includes(pickKey(group.piece, item.n)), width))]];
   });
   const buttons = [...(all.length > 0 ? ['Plan them'] : []), 'Close list', ...(at.isPaged ? ['More'] : [])].map(label => button(label));
   const rows = all.length === 0 ? [[dim('Nothing deferred.')]] : ruled(blocks, 'magenta', width);
@@ -1193,9 +1195,9 @@ export function leftWords(plan) {
   return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
 }
 
-// What a start does, only as far as it holds: a branch that will not land by itself is told below, and changes there must be.
-const startWords = ({ lands, changes }) => [
-  `It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges${lands ? '.' : ": after the report the branch lands as the plan's line says."}`,
+// What a start does, only as far as it holds: a landing where the plan's line asks for one and nothing known stands against it (that is told below), and changes where there are some.
+const startWords = ({ lands, landsBy, changes }) => [
+  `It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges${lands || landsBy === null || landsBy === 'keep' ? '.' : ": after the report the branch lands as the plan's line says."}`,
   'Where a choice is yours it takes the recommended option and goes on; the report lists each one and what it affected.',
   ...(changes > 0 ? ['Your uncommitted changes are left alone.'] : []),
 ];
@@ -1343,7 +1345,7 @@ export function rowsInApp(rows, handed, width) {
     if (has('Resume')) return handRowsInApp(own, has('Resume').at, handed, width);
     if (!has('Stop')) return [own];
     // Under the words of the run, as deep as what else stands under them.
-    const above = (own.length > 0 ? own : (rows[index - 1] ?? [])).map(one => one.text).join('');
+    const above = (own.some(one => one.button === undefined && !isBlankRun(one)) ? own : (rows[index - 1] ?? [])).map(one => one.text).join('');
     const lead = cellWidth(/^(?:[^\p{L}\p{N}]+ )?/u.exec(above)[0]);
     return [own, ...wrapWhole(STOP_BY_HAND, width - lead).map(text => [run(' '.repeat(lead)), run(text, tone('cyan'))])];
   });

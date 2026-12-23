@@ -103,6 +103,9 @@ export function waitAge(ms) {
 // A command may be a script: one line of it, without its control characters.
 export const nameOf = text => withoutControls(String(text).slice(0, 5 * NAME).replace(/\s+/g, ' ')).trim().slice(0, NAME);
 
+/** An agent by what it does, else by its kind. The judges are dforge's own: the name alone says it, seven cells shorter. */
+export const agentName = ({ description = '', type }) => nameOf(description) || nameOf(type.replace(/^dforge:/, ''));
+
 // ---- A command's name (plan 2026-12-20-1946-cockpit-bugs, D8) ----
 
 // So much of a command is read for its name.
@@ -322,7 +325,7 @@ function countsOf(work) {
  */
 export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 }, now) {
   if (isAsking) return null;
-  const agents = running.map(one => ({ kind: 'agent', name: one.description || one.type, since: one.startedAt }));
+  const agents = running.map(one => ({ kind: 'agent', name: agentName(one), since: one.startedAt }));
   const waits = isTurnLive ? open.filter(one => now - one.since >= OPEN_MS) : [...agents, ...left];
   if (waits.length === 0) return null;
   return {

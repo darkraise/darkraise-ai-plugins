@@ -14,6 +14,7 @@ export function endAgent(agents: Agents, id: string): Agents
 export function keepRunning(agents: Agents, list: readonly { id: string; status: string }[], askedAt: number): Agents
 export function agentTotals(agents: Agents): AgentTotals
 export function nameOf(text: string): string
+export function agentName(agent: { type: string; description?: string }): string
 export function isJudge(agent: { type: string }): boolean
 export function readingJudge(agents: Agents, now: number): CockpitAgents['running'][number] | null
 export function plainPath(path: string): string
