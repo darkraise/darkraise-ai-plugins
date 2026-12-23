@@ -11,10 +11,10 @@ so; without it none of this applies.
 
 ## How a session ends
 
-The last line of your last message is one of these two, alone on its line:
+Your last message ends with one of these two, alone on its line:
 
-- `Continue from <path to the note>: <the next step>.` after dforge:handoff, its
-  path whole. A fresh session is started for you.
+- `Continue from <path to the note>: <the next step>.` after dforge:handoff. A fresh
+  session is started for you.
 - `Auto run stopped: <reason>`: one sentence that says what the owner has to
   do or settle, and nothing of how the run goes on: the cockpit shows that.
   Never write "tell me approved", "say go on" or the like. No prompt comes
@@ -24,16 +24,12 @@ Never both: the second ends the run, whatever stands under it.
 
 Write the note before either line and after the last commit: its `**Where:**` line
 ends in the head's sha7, never in other words, since the cockpit reads it to tell a
-clean stop from a session that ended early; and leave no agent or shell running. A
-command that has to run on gets a line above the last one: `Stays: <its id> —
-<why>`. A note never says that the work is an auto run: the prompt of each session
-says so. A session that started from a `questions.handoff.md` deletes it as away.md
-says. After the last phase hand off; a session that finds none left runs
-dforge:verifying. The session that writes the report ends the run by that alone: it
-needs neither a note nor one of these lines.
-
-When the cockpit says what the note lacks, put that in and end with the same line
-again: a second note that lacks something stops the run.
+clean stop from a session that ended early; and leave no agent or shell running but
+what a `Stays:` line names. A second note that lacks something stops the run. A note
+never says that the work is an auto run: the prompt of each session says so. After
+the last phase hand off; a session that finds none left runs dforge:verifying. The
+session that writes the report ends the run by that alone: it needs neither a note
+nor one of these lines.
 
 A turn may also end with neither line while a long command or a phase's agent runs
 in the background: its end starts the next turn.
@@ -48,6 +44,11 @@ item, as [deferred.md](deferred.md) says, and the run goes on:
 - what only the owner has: a key, an account, a device, the answer to a tool with
   a prompt of its own;
 - a change to a file listed as the owner's below;
+- a step the plan does not name that lowers a protection or a check (a permission, a
+  hook, a gate's limit, a test switched off) or changes the machine outside the
+  checkout (a global install, a system setting);
+- a check still red after three fixes for three causes: commit what passes, the rest
+  is an item, `not done`, with what was tried;
 - a push, a merge or a release. Never push, merge or release in a run: after the
   report the cockpit lands the branch as the plan's `**Lands by:**` line says.
   Merging a parallel phase's `dforge-phase/…` branch is part of the build, and so
@@ -93,9 +94,9 @@ recommend and go on. Write it in the plan's `## Log`:
 ## Uncommitted changes
 
 When your prompt names files as the owner's, list them in the plan's `## Log`
-as `Owner's files: <paths>` and leave them alone: commit only the files your
-phases change. A file on an older such line that your prompt does not name and
-`git status` shows clean is theirs no longer: a phase may change it.
+as `Owner's files: <paths>` and leave them alone. A file on an older such line that
+your prompt does not name and `git status` shows clean is theirs no longer: a phase
+may change it.
 
 When it says that you start inside a phase, it sorts the uncommitted files:
 

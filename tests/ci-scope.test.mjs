@@ -253,6 +253,26 @@ test('release: a failed last full run holds a green slice back, naming the run',
   assert.match(r.stdout, /No release: full run 31 on abcdef1 failed; the next green full run releases\./);
 });
 
+test('release: a cancelled full run does not hide the red one behind it, and a slice needs a green one', t => {
+  const runs = (...conclusions) => conclusions.map((conclusion, i) => ({ ...lastFull(conclusion, `${9 - i}`.repeat(40)), databaseId: 39 - i }));
+  for (const [conclusions, why] of [
+    [['cancelled', 'failure', 'success'], 'full run 38 on 8888888 failed'],
+    [['cancelled', 'cancelled', 'timed_out', 'success'], 'full run 37 on 7777777 timed out'],
+    [['timed_out', 'success'], 'full run 39 on 9999999 timed out'],
+    [['startup_failure', 'success'], 'full run 39 on 9999999 did not start'],
+    [['cancelled'], 'no full run among the last 50 runs of main passed or failed'],
+    [[], 'no full run among the last 50 runs of main passed or failed'],
+  ]) {
+    const r = sliceRelease(t, runs(...conclusions));
+    assert.equal(r.status, 1, `${conclusions}: ${r.stdout}`);
+    assert.equal(r.stdout.trim(), `No release: ${why}; the next green full run releases.`, `${conclusions}`);
+  }
+  for (const conclusions of [['cancelled', 'success', 'failure'], ['stale', 'success']]) {
+    const r = sliceRelease(t, runs(...conclusions));
+    assert.equal(r.status, 0, `${conclusions}: ${r.stdout}`);
+  }
+});
+
 test('release: a slice whose full-run lookup fails does not release', t => {
   const r = sliceRelease(t, 'fail');
   assert.equal(r.status, 1);

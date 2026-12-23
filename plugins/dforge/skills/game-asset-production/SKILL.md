@@ -5,9 +5,6 @@ description: Use when a game needs an asset made, checked or prepared - a 3D mod
 
 # Game asset production
 
-Work through the `game-dev` CLI and end with a verified package when the result
-is used again or goes into a game.
-
 - [references/commands.md](references/commands.md): providers and jobs,
   inspect, normalize, package.
 - [references/prepare.md](references/prepare.md): texture compression,
@@ -70,11 +67,12 @@ is used again or goes into a game.
    of the file.
 6. Normalize only for a fault or an export need that the inspection found.
    Never change the source in place. Inspect and validate the output again.
-7. Build the package with its provenance, and verify it before you call it
-   ready. Into the game it goes by dforge:game-asset-vendoring.
+7. What is used again or goes into a game becomes a package with its provenance,
+   verified before you call it ready; dforge:game-asset-vendoring puts it there.
 
-A picture from the host's image tool can be a concept or a texture too, when the
-task asks for one; keep its prompt and provenance.
+A picture from the host's image tool can be a concept or a texture, when the task
+asks; keep its prompt and provenance. One the owner asks to see stands in the
+message: `![<what it shows>](<its absolute path, / not \>)`, the path under it.
 
 ## Stop
 
@@ -85,7 +83,7 @@ switch to another provider unasked.
 
 ## What is proved
 
-These are separate claims: accepted by the provider, downloaded, inspected,
-normalized, validated, packaged, imported by the engine, looked at by a person.
-Claim the ones with a receipt or a check of your own. A model is not ready for
-the game until the policy passes.
+These are separate claims, each with a receipt or a check of your own: accepted by
+the provider, downloaded, inspected, normalized, validated, packaged, imported by
+the engine, looked at by a person. A model is not ready for the game until the
+policy passes.

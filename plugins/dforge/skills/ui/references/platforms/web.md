@@ -1,9 +1,9 @@
 # Web
 
-**Status:** verified 2026-10-24 on Linux with Playwright MCP (the probe in the spec's riskiest assumption).
+**Status:** verified 2026-10-24 on Linux with Playwright MCP.
 
-- **Launch:** the profile's Harness command (a dev server) as a background
-  task; wait for its URL to answer (`curl -s -o /dev/null -w '%{http_code}'`).
+- **Launch:** the project's dev server as a background task; wait for its URL
+  to answer (`curl -s -o /dev/null -w '%{http_code}'`).
   Electron apps run through the project's Playwright runner with Playwright's
   Electron support.
 - **Drive:** Playwright MCP. Load the `mcp__playwright__*` tools with
@@ -22,8 +22,8 @@
   `browser_evaluate` of
   `document.documentElement.scrollWidth > document.documentElement.clientWidth`;
   an axe scan when the project has `axe-core` installed (`page.addScriptTag`
-  with its `axe.min.js`, then `axe.run()`), otherwise record the scan as not
-  run in `## Automated checks`.
-- **UI test runner:** when the profile names one (for example
-  `npx playwright test`), `test`-tagged statements run there, and their test
-  names are evidence.
+  with its `axe.min.js`, then `axe.run()`), else the gate's row says beside its
+  command that the scan did not run.
+- **UI test runner:** where the project has one (for example
+  `npx playwright test`), its tests drive the flows, and their names are
+  evidence.

@@ -1,8 +1,7 @@
 # Interaction rules
 
-Checkable defaults for every control and flow in a UI/UX contract. The
-contract may override a rule with its reason; the proof report then cites that
-reason on the deviation row. Sources: the Vercel Web Interface Guidelines,
+Checkable defaults for every control and flow of a mockup. The plan may
+override a rule with its reason. Sources: the Vercel Web Interface Guidelines,
 WCAG 2.2 AA, Nielsen's usability heuristics, and the copy guidance of
 Anthropic's frontend-design skill.
 
@@ -92,9 +91,9 @@ Anthropic's frontend-design skill.
 
 ## Performance
 
-- The contract states numeric budgets; on the web the defaults are LCP under
+- The plan states numeric budgets; on the web the defaults are LCP under
   2.5 s, INP under 200 ms and CLS under 0.1.
-- Lists longer than the contract's threshold are virtualized or paginated.
+- Lists longer than the plan's threshold are virtualized or paginated.
 - Images reserve their dimensions, so loading does not shift layout.
 
 ## Internationalization and theming
@@ -102,5 +101,5 @@ Anthropic's frontend-design skill.
 - No text in images; strings come from the project's string resources when
   it has them.
 - Layouts survive strings 30% longer and right-to-left text.
-- Every theme the profile names is proven, high contrast included where the
+- Every theme the mockups name is proven, high contrast included where the
   platform has it.

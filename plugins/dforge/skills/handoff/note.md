@@ -15,7 +15,7 @@ each, unless Git ignores the note already; one that is there stays
 **Where:** <this checkout's folder> · <its branch, or detached> · <sha7>
 **Resume:** with dforge:handoff. In any other folder, or on a branch that neither this nor the plan names, change nothing anywhere: say where this is, and stop.
 
-<the owner's standing rules for this work, one line each>
+<the owner's standing rules for this work, in their words, one line each: those of the note before this one too>
 
 ## Asked
 
@@ -29,6 +29,7 @@ each, unless Git ignores the note already; one that is there stays
 
 - The plan: <path>; phases done; the next phase.
 - What is pushed. Each uncommitted file, whose it is, and what it holds.
+- What still runs: its id or its log, what it is, and what its end means.
 - The files the next step reads, each with the part that matters.
 - The old conversation's transcript: <the path the cockpit gives>.
 - Other checkouts, sample data, keys and caps the work uses (where, not the secrets).
@@ -71,7 +72,8 @@ each, unless Git ignores the note already; one that is there stays
   neither, those two carry the talk.
 - Name every uncommitted file, by its path or a folder it is in, the owner's too;
   one that only a command names does not count.
-- In Verify name the gates and the findings that are done, and those that are left.
+- In Verify name the gates and the findings that are done, those that still run, and
+  those that are left.
 - The next session can open the transcript for what the note left out: to
   search it, never to read it whole. With no path from the cockpit the line goes.
 - `## Open questions` has every question to the owner that stands open, with all

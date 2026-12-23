@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RUN_TITLES } from '../scripts/ci-scope.mjs';
 
+const root = fileURLToPath(new URL('../', import.meta.url));
 const yml = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
 const job = name => new RegExp(`\\n  ${name}:\\n((?:    .*\\n|\\n)+)`).exec(yml)?.[1] ?? '';
 const needsOf = name => {
@@ -22,7 +23,6 @@ test('every job exists and needs scope', () => {
 test('A20: the twins step fails on a fail: decision, a missing range or an anchor outside the clone', () => {
   const body = /\n {8}run: \|\n((?: {10}.*\n)+)/.exec(job('twins'))?.[1].replace(/^ {10}/gm, '');
   assert.ok(body, 'the twins step has a run block');
-  const root = fileURLToPath(new URL('../', import.meta.url));
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const step = twins => spawnSync('bash', ['-c', body], { cwd: root, encoding: 'utf8', timeout: 90000, env: { ...process.env, TWINS: twins, TO: head } });
   const cases = [
@@ -79,6 +79,23 @@ test('every job runs on GitHub\'s runners, and the Linux suites run as shard job
   assert.equal(condition(job('validate-dagents-shards')), condition(job('validate-dagents')), 'the dagents shards run when validate-dagents does');
 });
 
+// The mod's tests outgrew this step's limit twice in four days, and no green run before had said how near they were.
+test('the step that tests the mod says how long it took, and warns past three quarters of its limit, while there is still room', () => {
+  const step = job('validate').split(/\n {6}- /).find(text => text.startsWith('name: Validate dforge\n')) ?? '';
+  const body = /\n {8}run: \|\n((?: {10}.*(?:\n|$))+)/.exec(step)?.[1].replace(/^ {10}/gm, '') ?? '';
+  const limit = Number(/^timeout (\d+)s "\$CLAUDE" plugin test plugins\/dforge$/m.exec(body)?.[1]);
+  assert.ok(limit > 0, `a limit around the tests: ${body}`);
+  // Its own lines, as GitHub runs them, with a `timeout` that starts nothing and moves bash's clock on: by a minute for what comes before the tests.
+  const said = seconds => {
+    const r = spawnSync('bash', ['-ec', `timeout() { case "$*" in *"plugin test"*) SECONDS=$((SECONDS + ${seconds})) ;; *) SECONDS=$((SECONDS + 60)) ;; esac; }\n${body}`], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, CLAUDE: 'claude' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout.trim();
+  };
+  const words = `claude plugin test plugins/dforge took \\d+s of its ${limit}s limit`;
+  assert.match(said(0.75 * limit - 5), new RegExp(`^${words}$`));
+  assert.match(said(0.75 * limit + 5), new RegExp(`^::warning::${words}$`));
+});
+
 test('the Windows jobs follow the scope', () => {
   assert.deepEqual(needsOf('windows'), ['scope']);
   assert.deepEqual(needsOf('windows-dagents'), ['scope', 'dagents-changes']);
@@ -117,6 +134,15 @@ test('the macos job runs the dagents smoke suite under bash 3.2 and BSD sed', ()
     assert.ok(at > assertStep, `${suite} runs after the assertion`);
   }
   assert.doesNotMatch(block, /continue-on-error/);
+});
+
+test('the macos job runs every node suite of dforge on a push too, so that what only a Mac shows does not go out first', () => {
+  const step = job('macos').split(/\n {6}- /).find(text => text.startsWith('name: dforge node tests\n')) ?? '';
+  assert.match(step, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+  // Its line, as the shell hands it to node.
+  const { stdout } = spawnSync('bash', ['-ec', `node() { printf '%s\\n' "$@"; }\n${/^ {8}run: (.*)$/m.exec(step)?.[1]}`], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  const suites = readdirSync(new URL('./dforge/', import.meta.url)).filter(name => name.endsWith('.test.mjs')).map(name => `tests/dforge/${name}`);
+  assert.deepEqual(stdout.trim().split('\n').sort(), ['--test', ...suites].sort());
 });
 
 test('the macos job runs the core node tests, and the flock they need, only in a full run', () => {

@@ -16,6 +16,9 @@ const WINDOWS_SHARDS = Array.from({ length: 3 }, (_, i) => i + 1);
 // GitHub's Linux runner has four processors, so each plugin's suites run as
 // this many jobs beside validate and validate-dagents.
 const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };
+// How a full run ends that says something of the code. One that somebody
+// cancelled says nothing, so the release gate looks past it.
+const FULL_ENDS = { success: 'passed', failure: 'failed', timed_out: 'timed out', startup_failure: 'did not start' };
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
 const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
@@ -27,7 +30,7 @@ function git(...args) {
 }
 
 // The newest full run of main with STATUS: success for the commit the nightly
-// compares against, completed (any conclusion) for the release gate.
+// compares against, completed (any end of FULL_ENDS) for the release gate.
 function lastFullRun(repository, status = 'success') {
   const args = ['run', 'list', '--repo', repository, '--workflow', 'validate.yml', '--branch', 'main', '--status', status, '--limit', '50', '--json', 'databaseId,displayTitle,headSha,conclusion'];
   const [command, argv] = process.env.CI_SCOPE_GH ? [process.execPath, [process.env.CI_SCOPE_GH, ...args]] : ['gh', args];
@@ -40,7 +43,7 @@ function lastFullRun(repository, status = 'success') {
   } catch (error) {
     return { error: `unreadable gh output: ${oneLine(error.message)}` };
   }
-  return { run: Array.isArray(runs) ? runs.find(run => run.displayTitle === RUN_TITLES.full) : undefined };
+  return { run: Array.isArray(runs) ? runs.find(run => run.displayTitle === RUN_TITLES.full && (status === 'success' || run.conclusion in FULL_ENDS)) : undefined };
 }
 
 function onlyReleaseCommits(base, sha) {
@@ -109,8 +112,8 @@ function plan(env) {
 }
 
 // A full run releases when every job passed. A slice of main releases on the
-// same jobs, less the ones a slice never runs, unless the last completed full
-// run of main failed: the full Windows matrix runs only there.
+// same jobs, less the ones a slice never runs, while the last full run of main
+// is green: the full Windows matrix runs only there.
 function releaseBlocker({ SCOPE: scope, REF: ref, REPOSITORY: repository = '' }, needs) {
   if (scope !== 'full' && scope !== 'slice') return `scope is ${scope || 'unset'}, not full or slice`;
   if (ref !== 'refs/heads/main') return `ref is ${ref || 'unset'}, not refs/heads/main`;
@@ -127,8 +130,9 @@ function releaseBlocker({ SCOPE: scope, REF: ref, REPOSITORY: repository = '' },
   if (scope === 'full') return undefined;
   const { run, error } = lastFullRun(repository, 'completed');
   if (error) return `the last full run could not be looked up (${error})`;
-  if (run?.conclusion === 'failure') return `full run ${run.databaseId} on ${String(run.headSha).slice(0, 7)} failed; the next green full run releases`;
-  return undefined;
+  if (run?.conclusion === 'success') return undefined;
+  const why = run ? `full run ${run.databaseId} on ${String(run.headSha).slice(0, 7)} ${FULL_ENDS[run.conclusion]}` : 'no full run among the last 50 runs of main passed or failed';
+  return `${why}; the next green full run releases`;
 }
 
 function release(env) {

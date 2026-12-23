@@ -2,7 +2,7 @@
 
 An auto run asks nobody. What only the owner can settle becomes an item of the
 plan's `deferred.md`, and the run builds on what does not need it. With the owner
-there, ask them instead.
+there, ask them instead: what they leave for later is an item too.
 
 ## The item
 
@@ -23,9 +23,11 @@ used twice.
   or a device of the owner's is missing), `approval` (a step to approve),
   `only yours` (a key, an account, a choice nobody else can make), `push or
   release`, `your file` (a change to a file of theirs), `not done` (an ask or a
-  part of one that is not built).
+  part of one that is not built), `later` (put off with the owner, or found on the
+  way and worth mending: it affects nothing).
 - **Affects** names the later phases that cannot be built without it, and the
-  asks it leaves open; `nothing` when there are none.
+  asks it leaves open: `phases 5, 6; asked 2`, or `asked 2, no later phase`, or
+  `nothing`.
 - A later session plans it from these lines alone: exact commands and paths, and
   what was tried.
 
@@ -69,8 +71,9 @@ in its last column: `item 2`, or `items 1 and 3`. Write the missing ones into
 
 `your check` is for a "not verified" row where nothing is left to build and
 nothing more can be run here: the branch lands with it. Any other kind, and every
-gap, keeps the branch. Give the judge of the review these rows and their items:
-the judge confirms the kind, or it is `not done`.
+gap, keeps the branch; an item `later` has no row and keeps nothing. Give the judge of
+the review these rows and their items: the judge confirms the kind, or it is `not
+done`.
 
 Confirmed Low findings stay in the report. They are no items. Where Git tracks the
 folder, commit the report and the items on the branch, the last thing before your
@@ -78,14 +81,17 @@ message.
 
 ## Planning the items
 
-The prompt names the items the owner picked. They become one plan, as small as they
-are, in a folder of its own (dforge:planning). Under `**Approved:**` it says what it
-takes, by the names of the plans' folders: `**Takes:** 2026-05-02-0930-export 1, 3 ·
-2026-05-04-1015-import 2`; one of the old list is `docs/dforge/deferred.md 2`.
+The prompt names the items the owner picked. Look first whether each still holds, and
+name those that do not, for the owner to drop. The others become one plan, as small
+as they are, in a folder of its own (dforge:planning). Under `**Approved:**` it says
+what it takes, by the names of the plans' folders:
+`**Takes:** 2026-05-02-0930-export 1, 3 · 2026-05-04-1015-import 2`; one of the old
+list is `docs/dforge/deferred.md 2`.
 
 - Write nothing into the other plans' files: from this plan's approval on the
   cockpit shows the items as taken, and once it has landed or closed as over.
-  What it leaves undone is an item of its own.
+  What it leaves undone is an item of its own, with the owner there too: write that
+  under the plan's `## Acceptance`, for a Verify with them does not read this file.
 - Items of a branch that was kept are planned on that branch, and by themselves:
   the plan stands in that checkout, with its `**Branch:**` and `**From:**` lines as
   the first plan has them, from its first draft on. It is built there, so `Where`

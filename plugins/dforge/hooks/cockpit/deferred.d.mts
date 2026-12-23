@@ -1,6 +1,6 @@
 import type { Plan, Report } from './model.mjs'
 
-export type ItemKind = 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done'
+export type ItemKind = 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | 'later'
 /** `affects`: null when its line names no phase and no ask and does not say nothing. `dropped`: why the owner ended it by hand. */
 export type Item = { n: number; what: string; kind: ItemKind | null; why: string | null; affects: { phases: number[]; asks: number[] } | null; closing: string | null; dropped: string | null }
 export type ItemState = 'open' | 'taken' | 'over' | 'dropped'
