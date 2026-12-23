@@ -6,7 +6,7 @@ import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFi
 import { landingName } from './landing.mjs'
 // The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
 import { MOVED, mockOf } from './mock.fixture.mjs'
-import { PALETTES, paint } from './palette.mjs'
+import { APP, PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
 
@@ -978,12 +978,12 @@ export async function turnEnd($: any, input: Record<string, unknown>) {
   await clock.advance(0)
 }
 export const run = (args = ''): CommandRunInput => ({ command: 'dforge:cockpit', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
-export const PANE = (columns = 56) =>
+export const PANE = (columns = 56, placement: 'dock' | 'full' = 'dock') =>
   ({
     plugin: 'dforge',
     component: 'Pane',
     requestId: 'dforge-cockpit',
-    props: { title: 'dforge', isFocused: false, bodyColumns: columns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+    props: { title: 'dforge', isFocused: false, bodyColumns: columns, placement, scroll: { offset: 0, bodyRows: 60 }, view: {} },
   }) as const
 export type Surface = 'terminal' | 'desktop'
 export const SURFACES = ['terminal', 'desktop'] as const
@@ -1116,18 +1116,89 @@ const withoutEnd = (row: Cell[]): Cell[] => {
 const inRepo = (rows: any[][]): any[][] =>
   rows.map(row => row.map(item => (Array.isArray(item) ? [item[0].replace(/D:\/work\/acme\/orders( +)$/, `/repo${' '.repeat('D:/work/acme/orders'.length - '/repo'.length)}$1`), item[1]] : item)))
 
+// ---- The desktop: the terminal's words in the app's own elements (plan 2026-12-23-0011-cockpit-desktop, D1 to D3) ----
+
+const BARS = /[▰▱┃█─]/g
+const buttonWords = (item: any): string => `[${item.runs === null ? item.button : item.runs.map(([text]: Cell) => text).join('').trim()}]`
+/** A row of cells, of a picture or of the terminal, as its words and its buttons, blanks and bars left out; a button in words of its own by them. */
+export const plainWords = (row: any[]): string[] =>
+  row.map(item => (Array.isArray(item) ? item[0].replace(BARS, ' ') : `\n${buttonWords(item)}\n`)).join('').split('\n').flatMap(text => (text.startsWith('[') ? [text] : text.split(/\s+/).filter(Boolean)))
+/** The same of what the app draws, where the layout sets words apart: each Text by itself. */
+export function appWords(node: any): string[] {
+  if (node === null || typeof node !== 'object') return []
+  if (node.type === 'Text') return plainWords(runsIn(node))
+  return node.type === 'Button' ? plainWords(itemsIn(node)) : childrenOf(node).flatMap(appWords)
+}
+/** The rows that the app draws under keys of one prefix, as words. */
+export async function appRowsOf(pane: any, prefix: string): Promise<string[][]> {
+  const out: string[][] = []
+  for (let i = 0; ; i += 1) {
+    const row = await pane.find({ key: `${prefix}${i}` })
+    if (row === undefined) return out
+    out.push(appWords(row))
+  }
+}
+const isBlank = (row: any[]) => row.every(item => Array.isArray(item) && item[0].trim() === '')
+
+/** Every node of a drawn tree. */
+export const nodesIn = (node: any): any[] => (node === null || typeof node !== 'object' ? [] : [node, ...childrenOf(node).flatMap(nodesIn)])
+
+const THEME_KEYS = new Set<string>([...Object.values(APP)])
+/** What the app draws holds nothing of the terminal's own means: no bar in characters, no run of blanks, no colour but the theme's keys, the fill and those of `own`. */
+export function expectAppsOwn(node: any, where: string, own: string[] = []) {
+  const strings = nodesIn(node).flatMap(one => childrenOf(one).filter(child => typeof child === 'string')) as string[]
+  const colors = nodesIn(node).flatMap(one => ['color', 'borderColor', 'backgroundColor'].map(name => one.props?.[name]).filter(Boolean)) as string[]
+  expect({ where, bars: strings.filter(text => text.match(BARS)), blanks: strings.filter(text => / {2,}/.test(text)), colors: colors.filter(one => !THEME_KEYS.has(one) && one !== FILL && !own.includes(one)) }).toEqual({ where, bars: [], blanks: [], colors: [] })
+}
+
+/** The bars of a row as the app has them, in whole percent: how full, and where the mark stands. */
+const barIn = (row: any) => {
+  const width = (end: string) => nodesIn(row).filter(one => String(one.key ?? one.props?.key ?? '').endsWith(end)).map(one => Number.parseInt(one.props.width))[0] ?? null
+  return { share: width('-bar-on'), mark: width('-bar-at') }
+}
+
+/** A row's bar against that of its picture: the percent that stands beside it, else what its cells say, to the cell. */
+function expectBar(row: any, mock: any[], where: string) {
+  const text = mock.map(item => (Array.isArray(item) ? item[0] : '')).join('')
+  const cells = text.replace(/[^▰▱┃]/g, '')
+  if (cells === '') return
+  const { share, mark } = barIn(row)
+  const said = /(\d+)%/.exec(text)?.[1]
+  const near = (percent: number | null, count: number) => percent !== null && Math.abs(percent - (count / cells.length) * 100) <= 200 / cells.length
+  const at = cells.indexOf('┃')
+  expect({ where, text, share, isShare: said === undefined ? near(share, cells.replace(/[^▰]/g, '').length) : share === Math.min(100, Number(said)), isMark: at < 0 ? mark === null : near(mark, at) }).toEqual({ where, text, share, isShare: true, isMark: true })
+}
+
+/** A card of the desktop against its picture: the app's frame and elements, and the picture's words row by row. */
+async function expectAppCard(pane: any, box: any, mock: any, where: string, leave?: RegExp) {
+  const key = mock.key as string
+  const isNew = MOVED.has(key)
+  const at = { where, card: mock.title }
+  expect({ ...at, frame: box.props.borderStyle, color: box.props.borderColor, fill: box.props.backgroundColor }).toEqual({ ...at, frame: 'round', color: paint(APP, mock.color), fill: FILL })
+  const headed = await pane.find({ key: `${key}-headline` })
+  expect({ ...at, title: await label(pane, `${key}-title`), headline: headed === undefined ? [] : plainWords(runsIn(headed)) }).toEqual({ ...at, title: `${mock.collapsed ? '▸' : '▾'} ${mock.title}`, headline: plainWords(mock.head) })
+  const wanted: any[][] = mock.collapsed ? [] : inRepo(isNew ? onDesktop(mock.rows) : mock.rows).filter(row => !isBlank(row))
+  const rows = (await appRowsOf(pane, `${key}-row-`)).filter(row => leave === undefined || !leave.test(row.join(' ')))
+  expect({ ...at, rows }).toEqual({ ...at, rows: wanted.map(plainWords) })
+  // A card that is still to move to the new layout says of no run what it is.
+  if (!isNew) return
+  expectAppsOwn(box, where, [mock.color])
+  for (const [index, row] of wanted.entries()) expectBar(await pane.find({ key: `${key}-row-${index}` }), row, where)
+}
+
 /** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
 export async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
   const key = mock.key as string
   const box = await pane.find({ key })
   expect({ where, card: mock.title, drawn: box !== undefined }).toEqual({ where, card: mock.title, drawn: true })
+  if (surface === 'desktop') return expectAppCard(pane, box, mock, where, leave)
   const color = box.props.borderColor as string
   expect({ where, card: mock.title, frame: box.props.borderStyle, color, fill: box.props.backgroundColor }).toEqual({
     where,
     card: mock.title,
     frame: 'round',
     color: paint(PALETTES.dark, mock.color),
-    fill: surface === 'desktop' ? FILL : undefined,
+    fill: undefined,
   })
   const found = await pane.find({ key: `${key}-headline` })
   expect({ where, card: mock.title, title: await label(pane, `${key}-title`), drawnTitle: runsIn((await pane.find({ key: `${key}-title` })) ?? {}), headline: merged(found === undefined ? [] : runsIn(found)) }).toEqual({
@@ -1142,12 +1213,17 @@ export async function expectCard(pane: any, surface: Surface, mock: any, where: 
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
-  const drawn: any[][] = inRepo(surface === 'desktop' && MOVED.has(key) ? onDesktop(mock.rows) : mock.rows)
+  const drawn: any[][] = inRepo(mock.rows)
   expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : drawn.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
 }
 
 /** The header against the mockup's, whole: the chip, the version, the place between its arrows, Settings and Refresh, on one row. */
-export async function expectHeader(pane: any, mock: any, where: string) {
+export async function expectHeader(pane: any, surface: Surface, mock: any, where: string) {
+  if (surface === 'desktop') {
+    const header = await pane.find({ key: 'header' })
+    expect({ where, header: appWords(header) }).toEqual({ where, header: plainWords(mock.rows[0]) })
+    return expectAppsOwn(header, where)
+  }
   const row = mock.rows[0].map((item: any): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs.map(([text, look]: Cell): Cell => [text, real(look)]) }))
   expect({ where, header: mergedItems(itemsIn((await pane.find({ key: 'header' })) ?? {})) }).toEqual({ where, header: mergedItems(row) })
 }
@@ -1168,13 +1244,13 @@ export async function opened($: any, surface: Surface = 'terminal', columns = 56
  * mockup's cards this pane draws (by index), the rest come from other worlds.
  */
 export async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>, leave?: RegExp) {
-  for (const columns of WIDTHS) {
+  for (const [columns, placement] of surface === 'desktop' ? ([[56, 'full'], [40, 'dock']] as const) : ([[56, 'dock'], [40, 'dock']] as const)) {
     const mock = mockOf(key, columns)
-    const pane = await $.ui.mount({ ...PANE(columns), surface })
+    const pane = await $.ui.mount({ ...PANE(columns, placement), surface })
     if (act !== undefined && columns === WIDTHS[0]) await act(pane)
     const where = `${key}@${columns} ${surface}`
     const header = mock.find((one: any) => one.kind === 'header')
-    if (header !== undefined) await expectHeader(pane, header, where)
+    if (header !== undefined) await expectHeader(pane, surface, header, where)
     for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where, leave)
     await expectNoClock(pane, where)
     await pane.unmount()
@@ -1291,12 +1367,21 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 
 // ---- T1, T3, T4: the settings view against the mockups ----
 
-/** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
+/** A page of the desktop against its picture: the picture's words row by row, ◉ and ○ for the switches of a choice, in the app's elements. */
+async function expectAppPage(pane: any, mock: any[][], where: string, prefix: string) {
+  const glyphs = (words: string[]) => words.map(one => one.replace('(•)', '◉').replace('( )', '○'))
+  expect({ where, rows: await appRowsOf(pane, prefix) }).toEqual({ where, rows: mock.filter(row => !isBlank(row)).map(plainWords).map(glyphs) })
+  expectAppsOwn(await pane.find({ key: 'page' }), where)
+  for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
+  await expectNoClock(pane, where)
+}
+
+/** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes. */
 export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
   const mock = mockOf(key, columns).find((one: any) => one.kind === kind)
-  const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
+  if (surface === 'desktop') return expectAppPage(pane, mock.rows, `${key}@${columns} ${surface}`, kind === 'settings' ? 'settings-row-' : 'run-row-')
   const want = mock.rows.map((row: any[]) =>
-    words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
+    words(row.map((item: any): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs === null ? null : item.runs.map((one: Cell) => [one[0], real(one[1])]) }))),
   )
   const got = (await itemRowsOf(pane, kind === 'settings' ? 'settings-row-' : 'run-row-')).map(words)
   const where = `${key}@${columns} ${surface}`

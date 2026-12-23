@@ -32,6 +32,15 @@ function paletteOf(base) {
 
 export const PALETTES = Object.freeze({ dark: paletteOf(DARK), light: paletteOf(LIGHT) });
 
+const each = (names, key) => Object.fromEntries(names.map(name => [name, key]));
+
+/** The same names in the desktop app: keys of its own theme, which is light or dark by itself (plan 2026-12-23-0011-cockpit-desktop, D2). */
+export const APP = Object.freeze({
+  green: 'success', yellow: 'warning', orange: 'claude', red: 'error', blue: 'suggestion', cyan: 'planMode', magenta: 'merged', gray: 'subtle', ink: 'inverseText', track: 'promptBorder',
+  ...each(Object.keys(PALETTES.dark).filter(name => name.startsWith('flow-')), 'suggestion'),
+  ...each(Object.keys(PALETTES.dark).filter(name => name.endsWith('-rule')), 'promptBorder'),
+});
+
 /** The palette for the session's theme, as `/config` names it; dark for one that does not say light. */
 export const paletteFor = theme => (/^light/.test(theme ?? '') ? PALETTES.light : PALETTES.dark);
 
