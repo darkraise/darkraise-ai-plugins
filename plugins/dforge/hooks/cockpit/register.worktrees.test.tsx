@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, setOptions, READ_AGAIN,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, setOptions, READ_AGAIN, NOT_KNOWN, HALF_BUILT,
 } from './register.fixture'
 
 
@@ -745,6 +745,50 @@ test('worktrees: a background session starts no other: with CLAUDE_JOB_DIR set t
   expect(said).toBe(`${BG_FAILED('this session is itself a background session, and claude --bg from it reaches a hidden second service')} this line, last and alone in backticks, and say the rest as background.md says.`)
   expect(w.bgCalls).toEqual([])
 })
+
+/** The background session that `Run in background` starts in the plan's own worktree, where the last one died with the machine: `files` are uncommitted. */
+async function beginsAgain($: any, on: any, ...files: string[]) {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' }, status: files.length === 0 ? CLEAN : changed(...files) })
+  makesWorktree(w, UNMARKED, HALF_BUILT)
+  stands(w, WORKTREE)
+  setRuns(w, { [WORKTREE]: { ...DEAD, state: 'running', stampedAt: NOW - 8 * 60 * MINUTE } })
+  expect(await answered($, `run ${D1}`)).toBe(`Auto run starting: ${D1}.`)
+  await w.clock.advance(SETTLE)
+  return w
+}
+
+test('background: a run whose session died begins again at once where nothing is uncommitted (F3.320)', async ($, on) => {
+  const w = await beginsAgain($, on)
+  expect([w.clears, recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).ownerFiles, w.logs.filter(line => /waiting|whose/.test(line))]).toEqual([1, 'running', [], []])
+  expect(prompts(w)[0]!.split('\n').at(-1)).toBe(itsWork)
+})
+
+test('background: a run whose session died begins again beside its uncommitted files, and its first prompt has them as not known whose (F3.320)', async ($, on) => {
+  const w = await beginsAgain($, on, 'src/a.ts', 'src/half.ts', 'src/notes.ts')
+  expect([w.clears, recordAt(w, WORKTREE).state, w.logs.filter(line => /waiting|whose/.test(line))]).toEqual([1, 'running', []])
+  // Neither the owner's nor surely the run's: the note says which, as auto-run.md has it.
+  expect(prompts(w)[0]!.split('\n').slice(-3)).toEqual([owners('src/a.ts'), NOT_KNOWN('src/half.ts, src/notes.ts'), itsWork])
+  expect(recordAt(w, WORKTREE).ownerFiles).toEqual(['src/a.ts'])
+})
+
+test('background: a refused clear leaves the dead run as it was, to be begun again (F3.320)', async ($, on) => {
+  const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' }, status: changed('src/half.ts') })
+  const dead = { ...DEAD, state: 'stopped', kind: 'closed' }
+  setRuns(w, { '/repo': dead })
+  w.failClears = 2
+  await answered($, `run ${D1}`)
+  await w.clock.advance(5000)
+  expect([record(w), w.prompts]).toEqual([dead, []])
+})
+
+for (const [files, asks] of [[[], false], [['src/half.ts'], true]] as [string[], boolean][])
+  test(`U1: in the owner's own terminal a typed run asks whose the files are only where there are some: ${files.length}`, async ($, on) => {
+    const w = await runSession($, on, { status: files.length === 0 ? CLEAN : changed(...files) })
+    setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: [] } })
+    await answered($, `run ${D1}`)
+    await w.clock.advance(SETTLE)
+    expect([w.clears, record(w).state]).toEqual(asks ? [0, 'stopped'] : [1, 'running'])
+  })
 
 test('worktrees: after a New worktree pick the Stop moves this session in once and has it ask Build there; a failed move gives the line', async ($, on) => {
   const w = await runSession($, on)

@@ -17,7 +17,7 @@ import {
   ROOT_NOTE, OTHER_NOTE, writtenAt, writesNote, ownerTypes, handsOff, turnSays, START_PROMPT, MAKE_BRANCH, FIRST_PROMPT, NEXT_PROMPT, READY, LABELS,
   QUESTION, record, prompts, SETTLE, runSession, says, turn, builds, wholeNote, picks, isSentBack, started, answered, asked, turnWith, WATCH, CI, fullAt,
   changed, DEAD, askText, named, doneIn, RUN, paneOf, withRun, WORKTREE, recordAt, stands, startedThere, WORK, PIECE, PIECE_PLAN, PIECE_NOTE,
-  PIECE_REPORT, STUDIO, ON, HERE, put, listsOf, listedNotes, PICKED_AUTO, sends, OLD_RUN, ASIDE, oldRunSession, settles, runsOf, SPELLED, LIVE_THERE,
+  PIECE_REPORT, STUDIO, ON, HERE, put, listsOf, listedNotes, PICKED_AUTO, sends, OLD_RUN, OLD_REASON, ASIDE, oldRunSession, settles, runsOf, SPELLED, LIVE_THERE,
   bare, CLAIMS, claims, resumable, resumes, NOTE_AT, REFUSED, REFUSALS, LATE, UNLISTED, DESIGN, PLAN_NEXT, VERIFIED, next, panedWith, hasKey,
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
@@ -1377,8 +1377,8 @@ test('resume: goes on from a note of a checkout in another spelling, of one work
   setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
   await leaves($, w, [WATCH])
   await w.clock.advance(MINUTE)
-  // The pane is closed: the session's start has said that the note waits (B3.58).
-  expect(w.logs.splice(0)).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
+  // The pane is closed: the session's start has named the run that stopped, ahead of the note that waits (F3.321).
+  expect(w.logs.splice(0)).toEqual([`the auto run of "Export orders to CSV" stopped: ${OLD_REASON} · go on with /dforge:cockpit run`])
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
   expect([w.clears, w.logs, runsOf(w)]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
   // The command is answered while the engine says that the session is busy with it, and may still stand in the box, in either form.
