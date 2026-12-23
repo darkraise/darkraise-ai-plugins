@@ -366,6 +366,11 @@ export const KEEPS_FETCH = [`write ${STATE}/.gitignore`, `write ${STATE}/cockpit
 export const cockpitOf = (root = '/repo') => cockpitFile(mainOf(root))
 /** What stands in a file of the cockpit's; nothing for none. */
 export const keptIn = (w: World, path: string): Record<string, any> => JSON.parse(w.files[path]?.text ?? '{}')
+/** When each thing that dforge does by itself last came, as the project's file has it, once what is under way has settled (plan 2026-12-23-0010-cockpit-layout, D20). */
+export async function actsOf(w: World): Promise<Record<string, number>> {
+  await w.clock.advance(1000)
+  return keptIn(w, cockpitOf()).acted ?? {}
+}
 const alters = (w: World, path: string, value: Record<string, unknown>) => put(w, path, keptText({ ...keptIn(w, path), ...value }))
 /** Every such file in the world of this name, with its main checkout and what it holds. */
 const projects = (w: World, name: string): [string, Record<string, any>][] => Object.keys(w.files).flatMap(path => (path.endsWith(`/.dforge/${name}`) ? [[path.slice(0, -`/.dforge/${name}`.length), keptIn(w, path)]] : []))

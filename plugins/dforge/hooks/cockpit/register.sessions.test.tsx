@@ -17,7 +17,7 @@ import {
   PIECE_REPORT, STUDIO, ON, HERE, put, listsOf, listedNotes, PICKED_AUTO, sends, OLD_RUN, ASIDE, oldRunSession, settles, runsOf, SPELLED, LIVE_THERE,
   bare, CLAIMS, claims, resumable, resumes, NOTE_AT, REFUSED, REFUSALS, LATE, UNLISTED, DESIGN, PLAN_NEXT, VERIFIED, next, panedWith, hasKey,
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
-  heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
+  actsOf, heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
   notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, cachedBy, buttonsOf, NO_STEP,
 } from './register.fixture'
@@ -2276,6 +2276,7 @@ test('leftover: at a hand-off of the run the command named runs on, the other is
   expect([list?.startsWith(listOf('b1 · Run the gate', 'b2 · Serve the app')), again]).toEqual([true, undefined])
   expect([w.killed, w.logs.filter(one => /running/.test(one))]).toEqual([['b2'], ['stopped what was left running: Serve the app', 'left running: Run the gate (it waits for CI)']])
   expect([w.clears, prompts(w).at(-1), record(w).state]).toEqual([2, NEXT_PROMPT, 'running'])
+  expect(await actsOf(w)).toHaveProperty('leftovers')
 })
 
 test('leftover: a command of another session, or that no call was heard for, is neither listed nor stopped', async ($, on) => {
