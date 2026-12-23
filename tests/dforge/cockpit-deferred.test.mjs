@@ -538,6 +538,9 @@ test('the gates a plan names are held against the rows of its report, by name', 
   // A name in bold with its colon, a dash before "on CI", and a project without CI.
   const read = gates => parsePlan(planOf({ gates })).gates;
   assert.deepEqual(read('- **Types:** `tsc` — budget 60 s\n- Win — on CI\n- **Mac:** on CI\n'), [{ name: 'Types', isCi: false }, { name: 'Win', isCi: true }, { name: 'Mac', isCi: true }]);
+  // The command first, and where it runs behind it.
+  for (const rest of ['`npm test` — on CI', '`npm test` - on CI, after the push', '`npm test`; `npm run e2e` — **on CI**.', '`npm test` — `on CI`', '`npm test` — budget 600 s — on CI (its runner has the driver)', '`npm test` — on CI only']) assert.deepEqual(read(`- Windows slice: ${rest}\n`), [{ name: 'Windows slice', isCi: true }], rest);
+  for (const rest of ['`npm test` — on CI too', '`npm test` — on CI and here', '`npm test` — on CI\'s version', '`npm test` — budget 360 s, as on CI (about 195 s there today), alone', '`npm run on-CI`']) assert.deepEqual(read(`- Windows slice: ${rest}\n`), [{ name: 'Windows slice', isCi: false }], rest);
   for (const none of ['none', 'nothing', '**n/a**', 'None, there is no remote']) assert.deepEqual(read(`- On CI: ${none}\n`), [], none);
   assert.deepEqual(read('- On CI — none\n'), []);
   for (const some of ['nothing here runs, but the Linux suites do', 'none of the suites is run here; Linux after the push']) assert.deepEqual(read(`- On CI: ${some}\n`), [{ name: 'On CI', isCi: true }], some);
@@ -862,6 +865,8 @@ test("D8, D10: on CI counts only for a gate the plan leaves to CI, and only with
   assert.deepEqual(outcome({ by: 'pull request', ...withCi }), { kind: 'land', by: 'pull request', isOnCi: true, why: null });
   assert.deepEqual([outcome(withCi).kind, outcome(withCi).why], ['kept', 'the gate "CI" is still on CI']);
   assert.deepEqual([outcome({ by: 'keep', ...withCi }).kind, outcome({ by: null, ...withCi }).kind], ['open', 'open'], 'as before: not clean');
+  const own = { gates: `${GATES}- Windows slice: \`npm test\` — on CI\n`, gateRows: ['| Unit tests | x | pass | |', '| The types | x | pass | |', '| Windows slice | x | on CI | |'] };
+  assert.deepEqual(outcome({ by: 'pull request', ...own }), { kind: 'land', by: 'pull request', isOnCi: true, why: null }, 'its command first');
   const wrong = { by: 'pull request', gateRows: ['| Unit tests | x | on CI | |', '| The types | x | pass | |'] };
   assert.deepEqual([outcome(wrong).kind, outcome(wrong).why], ['open', 'the gate "Unit tests" was left to CI, and the plan does not leave it there']);
   assert.equal(outcome({ ...wrong, gates: `${GATES}- On CI: the Linux suites\n`, gateRows: [...wrong.gateRows, '| On CI | x | on CI | |'] }).kind, 'open');
