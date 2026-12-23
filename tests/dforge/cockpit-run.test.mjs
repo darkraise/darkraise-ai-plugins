@@ -709,9 +709,9 @@ test('D1: a dialog in other words is sent back with the exact words, a reason in
   assert.ok(!linked.deny.includes('Where'), 'no Where question in a linked worktree');
 });
 
-test('D1: an unapproved plan is sent back to write its Approved line', () => {
+test('D1: an unapproved plan is sent back to its owner, and to the line only with their yes (C3.61)', () => {
   const sent = checkQuestion(dialog(), { ...FACTS, approved: null });
-  assert.match(sent.deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  assert.match(sent.deny, /is not approved, or its \*\*Approved:\*\* line does not begin with the date\. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says\.$/);
   assert.ok(sent.deny.includes(PLAN));
 });
 
@@ -790,7 +790,7 @@ test('worktree: Where first: Where asked alone is a start dialog, checked as Bui
   assert.equal(questionPlan({ questions: [{ header: 'Where', question: 'Where should it go?', options: [{ label: 'This checkout' }] }] }), null, 'no plan named');
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['New worktree (Recommended)', 'This checkout', 'Background']), FACTS), null);
-  assert.match(checkQuestion(whereAlone(), { ...FACTS, approved: null }).deny, /is not approved: write its \*\*Approved:\*\* line first/);
+  assert.match(checkQuestion(whereAlone(), { ...FACTS, approved: null }).deny, /is not approved, or its \*\*Approved:\*\* line does not begin with the date\. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says\.$/);
   for (const [facts, why] of [
     [{ isClosed: true }, 'It is closed.'],
     [{ stands: 'elsewhere', branch: 'feat/x' }, 'Built on feat/x: start it there.'],

@@ -509,7 +509,7 @@ test('start question: plan mode and dontAsk wait, and a typed prompt drops the p
     expect(w.clears).toBe(0)
   }
   w.files[`/repo/${D1}`] = { text: UNMARKED.replace('**Approved:** 2026-12-10', '**Approved:** <filled at approval>'), mtimeMs: NOW + 1 }
-  await sentBack(`${D1} is not approved: write its **Approved:** line first, then ask it again.`)
+  await sentBack(`${D1} is not approved, or its **Approved:** line does not begin with the date. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says.`)
   w.files[`/repo/${D1}`] = { text: UNMARKED, mtimeMs: NOW + 2 }
   w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 2 }
   setRuns(w, { '/repo': { plan: SECOND, owner: 'else', stampedAt: w.clock.now(), state: 'running', planned: 2, cap: 5, sessions: [{ id: 'else' }], phasesDone: 0, head: null, ownerFiles: [], retries: 0, nudged: false } })
@@ -1985,7 +1985,7 @@ test('start question: context: only a pick the cockpit carries out tells the mod
 test('start question: sent back for what cannot be carried out: unapproved, half built, a report, closed, built elsewhere, in the way, live elsewhere', async ($, on) => {
   const second = `${WORK}/2026-12-18-0900-second/plan.md`
   const cases: [string, () => void, string, string][] = [
-    ['unapproved', () => put(w, D1, UNMARKED.replace(/\*\*Approved:\*\* [^\n]*\n/, '')), D1, `${D1} is not approved: write its **Approved:** line first`],
+    ['unapproved', () => put(w, D1, UNMARKED.replace(/\*\*Approved:\*\* [^\n]*\n/, '')), D1, `${D1} is not approved, or its **Approved:** line does not begin with the date. With the owner's yes`],
     ['half built', () => put(w, D1, UNMARKED.replace('### Phase 3: Streaming writer', '### Phase 3: Streaming writer (building from 1a2b3c4)')), D1, 'Auto run cannot start: Phase 3 is half built'],
     ['a report', () => (put(w, D1, BUILT(PLAN_TEXT)), put(w, REPORT, REPORT_TEXT)), D1, 'Auto run cannot start: It has a report.'],
     ['closed', () => put(w, D1, CLOSED(UNMARKED, '2026-12-18 — given up')), D1, 'No session can build it here: It is closed.'],
