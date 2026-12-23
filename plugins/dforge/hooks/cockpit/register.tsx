@@ -1748,13 +1748,15 @@ async function appendStop($: any, { why, way }: { why: string; way: string }): P
 /**
  * At a main turn's end: an answer that names the note this conversation wrote
  * hands off, and its row is due; one that does not name it hands nothing off (D14). Then the due row, if nothing runs.
+ * `wasPressed`: a press of Hand off asked for this turn.
  */
-async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
+async function handOff($: any, answer: string, isOver: boolean, wasPressed: boolean): Promise<void> {
   const note = await writtenNote($)
-  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
+  const isNamed = note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null
+  if (isNamed) {
     // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
     rowDue = { isOver, isStop: (await stoppedFor($, note.path)) !== null, hasLine: hasPrompt(answer, note.path) }
-    hasHandedOff = writing === null
+    hasHandedOff = !wasPressed
   }
   await showDue($)
 }
@@ -8065,6 +8067,7 @@ export const register: Register = on => {
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (e.reason === 'answer' && saysMore(e.answer)) await passEnding($)
       const said = sayEnd($, e.reason, e.answer, isJudged || lands !== null)
+      const wasPressed = writing !== null
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
@@ -8076,7 +8079,7 @@ export const register: Register = on => {
       if (lands !== null) await heardLanding($, lands, reason, said.answer).catch(() => undefined)
       else if (!isJudged && said.isNew) {
         if (asksOwner(said.answer)) questionAt = await $.clock.now()
-        await handOff($, said.answer, (await awayNow($)).isTold).catch(() => undefined)
+        await handOff($, said.answer, (await awayNow($)).isTold, wasPressed).catch(() => undefined)
       } else if (!isJudged) await showDue($).catch(() => undefined)
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) forgetNotes()
