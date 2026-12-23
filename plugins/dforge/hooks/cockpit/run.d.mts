@@ -38,7 +38,7 @@ export type Seen = {
   /** The main loop's StopFailure of the turn, its `error` (D8). */
   failure?: string | null
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: 'still' | 'verify' | 'idle' | 'cuts'; phase?: number; auto?: true }
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: CockpitRun['why']; phase?: number; auto?: true }
 /** `over`: the plan was closed, and the run's record goes. A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
 /** `isCut`: inside a phase or Verify; `cuts`, how often that phase was cut; `idle`, the cuts in a row that wrote nothing. */
 export type Relay = { act: 'relay'; still?: number; after?: number; isCut?: true; idle?: number; cuts?: { phase: number; n: number } }
@@ -48,7 +48,7 @@ export type OwnerStep = { act: 'fresh' | 'here' | 'unstop'; isAuto?: true }
 
 export const STALE_MS: number
 export const MORE_SESSIONS: number
-/** The waits before each retry after an API error, in a row. */
+/** The waits before each retry after the first API errors in a row; once an hour follows. */
 export const RETRY_WAITS: readonly number[]
 export const RETRY: string
 export const NUDGE: string

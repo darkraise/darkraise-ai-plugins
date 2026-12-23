@@ -285,6 +285,9 @@ export type CockpitDeed = {
   isAuto?: true
 }
 
+/** What the API errors were that stopped a run: a failure that no waiting mends, or a request it refuses, as the host names them; or an outage that outlasted every try (plan 2026-12-22-2351-runs-and-sessions, D2). */
+export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage'
+
 /** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
   /** The plan's path from the repository root. */
@@ -322,8 +325,8 @@ export type CockpitRun = {
   still?: number
   /** Hand-offs since every phase was built, without the report (D5). */
   after?: number
-  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). */
-  why?: 'still' | 'verify' | 'idle' | 'cuts'
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind. */
+  why?: 'still' | 'verify' | 'idle' | 'cuts' | CockpitApiStop
   /** The phase that a stop of `cuts` names. */
   phase?: number
   /** The session was told what its note lacks (D8). */

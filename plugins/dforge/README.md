@@ -484,16 +484,20 @@ you press `a` (Go on) in the Plans card. It has no session cap: it stops only
 for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
 conversation or close the terminal; when the session leaves the run's checkout;
-at a spend limit, at the fifth API error in a row, after a hand-off with
+at a spend limit, at an API error that no waiting mends (a login that has run
+out, a bill, an account on hold, a model that is not there), after a hand-off with
 nothing new, after two sessions in a row that finish no phase, leaving out
 those told to stop inside one, after two told so that wrote nothing, when one
 phase has filled three sessions, at a second note in one session that lacks
-something, and after three Verify sessions without the report. After each of the first four errors
-it waits, 1, 5, 15 and 30 minutes, and tries again; the line and the card say
-when. It waits out a 5-hour or 7-day usage limit by itself, once, and goes on
-from the note in a fresh session at its reset, unless you typed in the session
-meanwhile; a full context goes on once in a fresh session by itself, and a
-second in a row stops. At every stop the row under the stop says how to go
+something, and after three Verify sessions without the report. After each of the
+first four errors of any other kind it waits, 1, 5, 15 and 30 minutes, then an
+hour each time, and tries again; the line and the card say when, and nearly
+seven hours of nothing but errors stop it. It waits out a 5-hour or 7-day usage
+limit by itself, once, and goes on from the note in a fresh session at its reset,
+unless you typed in the session meanwhile, or the plan's text has changed since:
+another session may have gone on with it then, so the run stays stopped and tells
+you; a full context goes on once in a fresh session by itself, and a second in a
+row stops. At every stop the row under the stop says how to go
 on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key

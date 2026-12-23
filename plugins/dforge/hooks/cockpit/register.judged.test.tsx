@@ -2,8 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { Given, World } from './register.fixture'
 import {
-  PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, passes, MINUTE, READY, record, SETTLE, turn, builds, started, answered, asked, fullAt, failsWith, BUSY,
-  always, TRIES, diskIsBack, paneOf, put,
+  PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, HOUR, LONG, passes, MINUTE, READY, record, prompts, SETTLE, turn, builds, started, answered, asked,
+  fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -111,4 +111,35 @@ test('stood: a plan that could not be read as the turn ended is held against nob
   expect([record(w).kind, record(w).stood]).toEqual(['limit', undefined])
   await passes(w, 5 * MINUTE)
   expect([record(w).state, w.clears, w.logs]).toEqual(['running', 3, []])
+})
+
+test('API errors: an outage of three hours in the night, then an answer: the run goes on, and nobody is woken (B3.69, B3.70)', LONG, async ($, on) => {
+  const w = await started($, on)
+  for (const minutes of [1, 5, 15, 30, 60, 60]) {
+    // The figures say that a limit is nearly full, and the API that it is reached.
+    w.limits = [{ kind: 'five_hour', percentUsed: 99.6, resetsAt: new Date(w.clock.now() + 4 * HOUR).toISOString() }]
+    await failsWith($, w, 'rate_limit')
+    expect(record(w).state).toBe('running')
+    await passes(w, minutes * MINUTE)
+    expect(prompts(w).at(-1)).toBe('Continue.')
+  }
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, record(w).retries, w.clears, w.notices, w.logs]).toEqual(['running', 0, 2, [], []])
+  expect(deeds(w)).toEqual([...Array(6).fill({ act: 'retry', why: 'rate_limit' }), { act: 'relay' }])
+})
+
+test('API errors: a login that has run out stops the run at once, with its cause in the line, the notice and the row (D3.54, D3.55)', async ($, on) => {
+  const w = await started($, on)
+  await failsWith($, w, 'authentication_failed')
+  const why = 'the login has run out or was refused: /login'
+  expect([record(w).state, record(w).kind, record(w).why, w.prompts.length]).toEqual(['stopped', 'error', 'authentication_failed', 1])
+  expect([w.line, w.notices]).toEqual([`dforge auto run stopped: ${why} · go on with /dforge:cockpit run`, [`dforge auto run stopped: ${why} · go on with /dforge:cockpit run`]])
+  expect(stopRowsOf(w)).toEqual([[`Auto run stopped: ${why}.\n${WAY}`, WAY]])
+  await passes(w, 10 * MINUTE)
+  expect(w.prompts.length).toBe(1)
+  // Signed in again the owner goes on, in the conversation that is open.
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-here' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).why, prompts(w).at(-1)]).toEqual(['running', undefined, 'Go on with the auto run. What stopped it was: an API error.'])
 })

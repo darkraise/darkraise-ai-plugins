@@ -880,20 +880,22 @@ test('run: one nudge for a turn with neither line, a second such turn stops it',
   expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'lines', 2])
 })
 
-test('run: an API error is tried again after 1, 5, 15 and 30 minutes, and the fifth in a row stops it', LONG, async ($, on) => {
+test('run: an API error is tried again after 1, 5, 15 and 30 minutes, then six times an hour later, and the eleventh in a row stops it', LONG, async ($, on) => {
   const w = await started($, on)
-  for (const [index, minutes] of WAITS.entries()) {
+  for (const [index, minutes] of [...WAITS, ...Array(6).fill(60)].entries()) {
     await turn($, w, '', 'error')
-    expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes}m`)
+    expect(w.line).toBe(`dforge auto run · API error, tries again in ${minutes === 60 ? '1h0m' : `${minutes}m`}`)
     await passes(w, minutes * 60_000 - 2 * SETTLE)
     expect(w.prompts.length).toBe(index + 1)
     await passes(w, 2 * SETTLE)
     expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([index + 2, 'Continue.', 'dforge auto run · session 1 of 3'])
   }
+  expect(w.notices).toEqual([])
   await turn($, w, '', 'error')
-  expect([record(w).state, record(w).kind, w.line]).toEqual(['stopped', 'error', 'dforge auto run stopped: five API errors in a row · go on with /dforge:cockpit run'])
-  await passes(w, 31 * 60_000)
-  expect(w.prompts.length).toBe(5)
+  const said = 'dforge auto run stopped: only API errors for nearly seven hours · go on with /dforge:cockpit run'
+  expect([record(w).state, record(w).kind, w.line, w.notices]).toEqual(['stopped', 'error', said, [said]])
+  await passes(w, 61 * 60_000)
+  expect(w.prompts.length).toBe(11)
 })
 
 test('run: U2 and U3 count down to the next try, until a prompt the owner types ends the wait', LONG, async ($, on) => {
@@ -1116,7 +1118,6 @@ test('context: once, a relay clears it; a failed request at 95 % renews when it 
 
 for (const [what, error, agentId] of [
   ['an overloaded API', 'overloaded'],
-  ['a failed sign-in', 'authentication_failed'],
   ['no failure heard, after 5 s', null],
   ["a sub-agent's invalid request", 'invalid_request', 'a1'],
 ] as const) {
