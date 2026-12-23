@@ -68,7 +68,7 @@ export const mergeTakenWords = claim =>
 /** What it is told when another session took the claim that it holds: by the owner's second press there, or while this machine slept. */
 export const mergeLostWords = claim =>
   `dforge: session ${claim.session.slice(0, 8)} took over the landing in this checkout at ${clock(claim.at)} and may be at work in it now: look at git status before your next step, undo nothing that is not yours, and say so to the owner.`;
-const MORE_LINES = 5;
+const MORE_LINES = 10;
 const LONGEST = 120;
 const quoted = more =>
   `${more.slice(0, MORE_LINES).map(line => `"${line.length > LONGEST ? `${line.slice(0, LONGEST)}…` : line}"`).join(', ')}${more.length > MORE_LINES ? `, and ${more.length - MORE_LINES} more line${more.length === MORE_LINES + 1 ? '' : 's'}` : ''}`;

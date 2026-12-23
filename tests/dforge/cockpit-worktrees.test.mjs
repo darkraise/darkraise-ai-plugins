@@ -84,15 +84,26 @@ test("ownersLines: what the owner wrote into the main checkout's copy of a plan 
   const added = (text, from, to) => text.replace(from, () => to);
   assert.deepEqual(ownersLines(added(main, '## Phases', '7. Leave out the test orders.\n\n## Phases'), built), ['7. Leave out the test orders.']);
   assert.deepEqual(ownersLines(`${main}\nP.S. the header stays bold`, built), ['P.S. the header stays bold']);
+  assert.deepEqual(ownersLines(`${main}\nNone yet.\n\nNone of the test orders, please`, built), ['None of the test orders, please']);
   const asked = /\*\*Asked:\*\*[^\n]*/.exec(main)[0];
   assert.deepEqual(ownersLines(added(main, asked, `${asked} 9. And as PDF.`), built), ['9. And as PDF.']);
   assert.deepEqual(ownersLines(added(main, '- Check: `npm test`\n', '- Check: `npm test`\n- Later: ask Nam about the header\n'), built), ['- Later: ask Nam about the header']);
+  assert.deepEqual(ownersLines(added(main, '- [ ] Write the reader', '- [ ] Write the reader, and keep the old one'), main), [', and keep the old one']);
 });
 
-test("the words of what the main checkout's copy says more: each line quoted, five at most, a long one cut (D6)", () => {
+test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line and in a list; one that a session added or struck out in the live plan is not (A3.48)', () => {
+  const head = '# Export\n\n**Asked:** 1. Export the orders. 2. Keep the order of the columns. 3. Files of over 1M rows.\n**Approved:** 2026-12-10\n\n## Phases\n\n### Phase 1: All\n';
+  assert.deepEqual(ownersLines(head.replace('over 1M', 'over 5M'), head), ['3. Files of over 5M rows.']);
+  const list = head.replace(/\*\*Asked:\*\* .*\n/, '').replace('## Phases', '## Asked\n\n1. Export the orders.\n2. Keep the order of the columns.\n3. Files of over 1M rows.\n\n## Phases');
+  assert.deepEqual(ownersLines(list.replace('over 1M', 'over 5M'), list), ['3. Files of over 5M rows.']);
+  assert.deepEqual(ownersLines(head, head.replace(' 3. Files of over 1M rows.', ' 3. Files of over 1M rows. 4. And as PDF.')), []);
+  assert.deepEqual(ownersLines(list, list.replace('3. Files of over 1M rows.', '~~3. Files of over 1M rows.~~ dropped: not now')), []);
+});
+
+test("the words of what the main checkout's copy says more: each line quoted, ten at most, a long one cut (D6)", () => {
   assert.equal(moreWords([]), null);
   assert.equal(moreWords(['3. Leave out the test orders.', 'P.S. bold']), 'your copy of the plan in the main checkout says more: "3. Leave out the test orders.", "P.S. bold"');
-  assert.equal(moreWords(Array.from({ length: 7 }, (_, i) => `line ${i}`)), 'your copy of the plan in the main checkout says more: "line 0", "line 1", "line 2", "line 3", "line 4", and 2 more lines');
+  assert.equal(moreWords(Array.from({ length: 12 }, (_, i) => `line ${i}`)), `your copy of the plan in the main checkout says more: ${Array.from({ length: 10 }, (_, i) => `"line ${i}"`).join(', ')}, and 2 more lines`);
   assert.equal(moreWords(['x'.repeat(300)]), `your copy of the plan in the main checkout says more: "${'x'.repeat(120)}…"`);
   assert.equal(moreAgainWords(moreWords(['a b'])), 'your copy of the plan in the main checkout says more: "a b". Press again to land all the same.');
   assert.equal(moreTurnWords(['a b'], 'C:/src/orders/docs/dforge/work/x/plan.md'), 'dforge: the copy of this plan in the main checkout, C:/src/orders/docs/dforge/work/x/plan.md, says more than the one that lands: "a b". Once the branch is in, that copy goes: before your first step name these words to the owner and ask what becomes of them.');
