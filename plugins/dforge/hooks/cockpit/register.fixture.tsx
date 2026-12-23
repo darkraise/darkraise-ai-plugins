@@ -1273,7 +1273,7 @@ export const taskEnds = ($: any, id: string, status = 'completed') => $.ui.rende
 
 export const MINUTE = 60_000
 export const wakeWords = (minutes: number, what: string) =>
-  `dforge: still waiting after ${minutes} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`
+  `dforge: still waiting after ${minutes} minutes (${what}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.${/shell|monitor/.test(what) ? ' A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.' : ''}`
 /** The wake-ups: the prompts the mod sent as its own words. */
 export const wakeUps = (w: World) => w.prompts.filter(one => one.asUser === undefined).map(one => one.text)
 export const SERVER = background('b1', 'npm run dev')

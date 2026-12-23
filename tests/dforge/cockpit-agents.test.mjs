@@ -162,10 +162,10 @@ test('wakeText: the minutes and the counts are the real ones, and no command or 
   const work = [one('shell', 'deploy --token s3cret'), one('agent', 'Build phase 3'), one('shell', 'npm test'), one('monitor', 'logs')];
   assert.equal(
     wakeText(work, 100 * MIN + 20 * SEC),
-    'dforge: still waiting after 100 minutes (1 agent, 2 shells, 1 monitor). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.',
+    'dforge: still waiting after 100 minutes (1 agent, 2 shells, 1 monitor). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that. A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.',
   );
   // The turn ends some seconds after the request that the cache counts from.
-  assert.match(wakeText([one('agent')], 50 * MIN - 20 * SEC), /^dforge: still waiting after 50 minutes \(1 agent\)\. /);
+  assert.match(wakeText([one('agent')], 50 * MIN - 20 * SEC), /^dforge: still waiting after 50 minutes \(1 agent\)\. .* If it looks stuck, say that\.$/);
 });
 
 test('the wake-ups show with what is waited for between turns, and not in a turn', () => {

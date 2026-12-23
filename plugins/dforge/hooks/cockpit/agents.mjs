@@ -384,9 +384,10 @@ const kindOf = kind => (kind === 'subagent' ? 'agent' : kind);
 export const workWords = work =>
   countsOf(work.map(one => ({ kind: kindOf(one.kind) }))).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', ');
 
-/** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. */
+/** What the model is told as it is woken, `idleMs` after the last turn of its own: counts, and no command's text. A server that was forgotten is waited for until a line names it. */
 export function wakeText(work, idleMs) {
-  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.`;
+  const stays = work.every(one => kindOf(one.kind) === 'agent') ? '' : ' A command that is meant to run on, such as a dev server, you name in a line `Stays: <id> — <why>`: nothing waits for it from then on.';
+  return `dforge: still waiting after ${Math.round(idleMs / MINUTE)} minutes (${workWords(work)}). This turn only keeps the prompt cache from expiring. Look once whether the work still moves, say so in one line and end the turn. Nobody is here: do not stop, restart, change or commit anything. If it looks stuck, say that.${stays}`;
 }
 
 // A fenced block, closed or not, and a code span.

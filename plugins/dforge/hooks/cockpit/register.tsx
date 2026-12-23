@@ -1832,9 +1832,8 @@ function sayEnd($: any, reason: string, answer: string, isRuns: boolean): Said {
 function settle($: any, { kept, stopped, unknown }: Settled<Running>): void {
   const isLeft = (one: Running) => left.some(other => other.id === one.id)
   const [stays, goes] = [kept.filter(isLeft), stopped.filter(isLeft)]
-  left = left.filter(one => ![...stays, ...goes].some(other => other.id === one.id))
-  for (const one of stays) staying.add(one.id)
-  watches = [...watches, ...stays.map(watchOf)]
+  left = left.filter(one => !goes.some(other => other.id === one.id))
+  letStay(stays)
   // Nothing follows until they are gone: a fresh session would find them.
   restsUntil = Infinity
   later($, async () => {
@@ -1855,6 +1854,13 @@ function settle($: any, { kept, stopped, unknown }: Settled<Running>): void {
 }
 
 const watchOf = ({ id, kind, name }: Running) => ({ id, type: kind, description: name })
+
+/** These are only watched from now on. */
+function letStay(kept: readonly Running[]): void {
+  left = left.filter(one => !kept.some(other => other.id === one.id))
+  for (const one of kept) staying.add(one.id)
+  watches = [...watches, ...kept.map(watchOf)]
+}
 
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
@@ -7084,8 +7090,11 @@ export const register: Register = on => {
     const stopped = await next(e)
     // Another hook that holds the turn brings its end here again.
     if (stopped.block !== undefined) return stopped
-    const block = await holdEnd($, e.last_assistant_message ?? '').catch(() => null)
+    const answer = e.last_assistant_message ?? ''
+    const block = await holdEnd($, answer).catch(() => null)
     if (block !== null) return { ...stopped, block }
+    // A `Stays:` line counts at the end of any turn (plan 2026-12-22-2351-runs-and-sessions, D8), but in a live run: what the line names may be the gate that its session waits for, and it says so again where the run hands off.
+    if (!isRunOn && ending?.isSettled !== false) letStay(settleLeftover(otherWork(), '', answer).kept)
     // A Background or New worktree pick of this turn: once, whatever it says (D1, D2).
     const start = pendingStart
     pendingStart = null

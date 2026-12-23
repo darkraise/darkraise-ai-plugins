@@ -2,8 +2,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, HALF_BUILT, NOTE, NOTE_TEXT, PLAN_TEXT, READS, READY, RUN, SETTLE, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, compacts, cutRun, cutTurn, edits, judges, mainStep, passes, put,
-  record, runSession, runsFileOf, says, setRuns, started, turn, turnEnd,
+  D1, GREEN, HALF_BUILT, LANDS, LONG, MINUTE, NOTE, NOTE_TEXT, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, closes, compacts, cutRun,
+  cutTurn, described, edits, judges, landsHere, mainStep, passes, pressKey, prompts, put, record, runSession, runsFileOf, says, setRuns, started, starts, stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -178,4 +178,47 @@ test("limits: one odd entry among the host's usage limits costs only itself, and
   w.limits = [null as any, 'soon' as any, ...w.limits]
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+// ---- What runs on is not waited for (D8) ----
+
+const SERVES = described('b1', 'Start the dev server', 'npm run dev')
+/** A main turn that starts the server, or finds it running, and ends in `answer`; what held its end. */
+async function serves($: any, w: World, answer: string, isStart = true): Promise<string | undefined> {
+  await says($, w, 'busy')
+  await mainStep($)
+  if (isStart) await starts($, w, SERVES)
+  const held = await stopsWith($, [SERVES], answer)
+  await turnEnd($, { ...TURN, answer })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  return held
+}
+
+test('Stays: a server named at the end of an ordinary turn is watched, not waited for: no wake-up, and Merge goes (G3.71)', LONG, async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { ttl: '1h' })
+  expect(await serves($, w, 'The page is up at http://localhost:5173.\n\nStays: b1 — the dev server')).toBe(undefined)
+  expect([await waitText(pane), w.logs]).toEqual([[], []])
+  await passes(w, 4 * 60 * MINUTE)
+  expect([wakeUps(w), w.killed]).toEqual([[], []])
+  await pressKey(pane, w, 'land-merge')
+  expect(closes(w).length).toBe(1)
+})
+
+test('Stays: one that no line named costs one wake-up, which tells of the line, and no second (G3.71)', LONG, async ($, on) => {
+  const w = await waitsFor($, on, {}, [SERVES])
+  await passes(w, 5 * MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(5, '1 shell')])
+  expect(wakeUps(w)[0]).toContain('`Stays: <id> — <why>`')
+  await serves($, w, 'The dev server runs.\n\nStays: b1 — the dev server', false)
+  await passes(w, 30 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+})
+
+test("Stays: in a run's own turn the command is waited for all the same, till the hand-off (R8)", LONG, async ($, on) => {
+  const w = await started($, on)
+  await serves($, w, 'The gate runs; its end wakes me.\n\nStays: b1 — the gate')
+  expect(w.line).toContain('waits for 1 shell')
+  await passes(w, 45 * MINUTE)
+  expect([record(w).state, prompts(w).length, w.clears]).toEqual(['running', 1, 1])
 })
