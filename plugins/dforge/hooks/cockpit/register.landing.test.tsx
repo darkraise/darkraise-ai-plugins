@@ -646,6 +646,30 @@ test("approvals: a prompt typed into the turn of a Close leaves that turn its wa
   await nextTurn($, w)
   expect([await denied($, 'git push'), claimOf(w)]).toEqual([expect.stringContaining(NOT_SENT), null])
 })
+/** The turn of a Close that another prompt followed before it began: it has its way and the claim, and the turn after it neither. */
+async function closeHasItsTurn($: any, w: World) {
+  await nextTurn($, w)
+  for (const command of ['git push', 'gh pr create --fill']) expect(await denied($, command)).toBe(undefined)
+  expect(claimOf(w)?.session).toBe(w.sessionId)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the plan has no report yet.' })
+  await nextTurn($, w)
+  expect([await denied($, 'git push'), claimOf(w)]).toEqual([expect.stringContaining(NOT_SENT), null])
+}
+test("approvals: a Close typed between a run's turns keeps the way for its own turn, though another prompt follows before that begins (F3.301)", async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await turn($, w, 'Shall I go on?')
+  await ownerTypes($, CLOSE_HERE(PR_CLOSE))
+  await ownerTypes($, 'and tell me when it is out')
+  await closeHasItsTurn($, w)
+})
+test("approvals: a Close typed into a run's turn keeps the way for its own turn, though another prompt follows in that same turn (F3.301)", async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await nextTurn($, w)
+  await ownerTypes($, CLOSE_HERE(PR_CLOSE))
+  await ownerTypes($, 'and tell me when it is out')
+  await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
+  await closeHasItsTurn($, w)
+})
 test("approvals: a prompt of the run's own ends the way that a Close had opened (F3.301)", async ($, on) => {
   const w = await closeInRun($, on)
   await turnEnd($, { ...TURN, answer: 'Not landed: the plan has no report yet.' })
