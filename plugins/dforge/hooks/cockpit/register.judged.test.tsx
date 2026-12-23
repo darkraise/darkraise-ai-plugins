@@ -542,6 +542,12 @@ test('branch: somebody switched the checkout while a phase was built: the run st
   expect(prompts(w).at(-1)).toContain('The last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work')
 })
 
+test('branch: a commit checked out in its place stops the run too, for a detached head has a commit and no branch (D3.66)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
+  await handsOffOn($, w, null, LANDS('merge', PLAN_TEXT))
+  expect([record(w).state, record(w).sessions.length, w.notices]).toEqual(['stopped', 1, [`dforge auto run stopped: the checkout is on a detached head, and the plan is built on ${HERE} · switch to ${HERE}, then go on with /dforge:cockpit run`]])
+})
+
 test('branch: on the plan\'s own one the run goes on, and a turn that only looks at another commit is no hand-off (D3.66)', LONG, async ($, on) => {
   const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
   // Verify times the base: a detached head, and a turn that ends on the gate.
