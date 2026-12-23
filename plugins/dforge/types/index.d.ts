@@ -72,7 +72,7 @@ export type Report =
       rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }[]
       unread: string[]
       gates: { pass: number; fail: number; ci: number; none: number }
-      gateRows: { name: string; result: 'pass' | 'fail' | 'ci' }[]
+      gateRows: { name: string; result: 'pass' | 'fail' | 'doubt' | 'ci' }[]
       /** The commit it was written for. */
       head: string | null
       /** The last commit somebody else has read, and the confirmed findings left, '' for none; null for what it does not say. */

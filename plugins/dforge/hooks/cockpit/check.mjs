@@ -171,14 +171,19 @@ const SAID = 50;
 
 // The gates whose cell is in none of the forms there are, and a run of CI for another commit. A plan that lands nothing is not held to what a pass may say behind it.
 function gateProblems(plan, report, isLanding) {
+  const PASSED = 'write "pass" or "pass, known failures only", with counts in brackets at most, "pass (run <id> on <sha7>)" for CI or "pass on retry: <test>"; the rest goes beside its command';
+  const OTHER = 'begin it with "pass", "fail", "not run: <why>" or "on CI"; what more there is to say goes beside its command';
+  // The forms are long, and a real report has six such cells.
+  const told = new Set();
   const words = ({ name, result, said }) => {
     if (said === '') return `No result for the gate "${name}": write "pass", "fail", "not run: <why>" or "on CI"`;
-    const cell = `"${cutTo(said, SAID)}" for the gate "${name}"`;
-    if (result === 'fail') return `${cell}: begin it with "pass", "fail", "not run: <why>" or "on CI"; what more there is to say goes beside its command`;
-    return `${cell}: write "pass" or "pass, known failures only", with counts in brackets at most, "pass (run <id> on <sha7>)" for CI or "pass on retry: <test>"; the rest goes beside its command`;
+    const form = result === 'pass' ? PASSED : OTHER;
+    const isAgain = told.has(form);
+    told.add(form);
+    return `"${cutTo(said, SAID)}" for the gate "${name}": ${isAgain ? 'the same' : form}`;
   };
   return [
-    ...report.gateRows.filter(row => row.isUnread === true && (isLanding || row.result === 'fail')).map(words),
+    ...report.gateRows.filter(row => row.isUnread === true && (isLanding || row.result !== 'pass')).map(words),
     ...(isLanding ? ranElsewhere(plan, report) : []).map(({ name, commit }) => `the gate "${name}" ran on ${commit} and the report is for ${report.head}: read the run of that commit, or write "on CI" until there is one`),
   ];
 }

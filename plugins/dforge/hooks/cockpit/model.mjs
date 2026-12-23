@@ -1014,7 +1014,7 @@ export const isSameCommit = (a, b) => a.startsWith(b) || b.startsWith(a);
 // The commit that a named run of CI was for.
 const runCommit = said => (/\brun #?\d/i.test(said) ? /\b(?:on|at|for) ([0-9a-f]{7,40})\b/i.exec(said)?.[1] : undefined);
 
-// One gate of a report. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are.
+// One gate of a report: 'doubt' for one that neither passed nor failed by the work, or that cannot be read. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are.
 function gateRow(cells) {
   const row = { name: plain(cells[0]), result: gateResult(cells) };
   // The name of a test keeps its underscores.
@@ -1026,8 +1026,9 @@ function gateRow(cells) {
     return commit === undefined ? row : { ...row, commit };
   }
   if (row.result !== 'fail') return row;
-  if (NO_VERDICT.test(said) || isAtBase(said)) return { ...row, said };
-  return hasFailed(said) ? row : { ...row, said, isUnread: true };
+  if (NO_VERDICT.test(said) || isAtBase(said)) return { ...row, result: 'doubt', said };
+  if (/^fail/i.test(said)) return row;
+  return { ...row, result: said === '' || hasFailed(said) ? 'fail' : 'doubt', said, isUnread: true };
 }
 
 /**
@@ -1126,7 +1127,7 @@ export function readReport(text) {
   if (items.every(one => one.row.n === null)) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at, items };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
   const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
-  for (const { result } of gateRows) gates[result] += 1;
+  for (const { result } of gateRows) gates[result === 'doubt' ? 'fail' : result] += 1;
   const head = headOf(rows);
   const reviewLines = new Map(REVIEW_LINES.map(name => [name, saidBehind(rows, name)]));
   const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit, review: reviewOf(reviewLines) };
