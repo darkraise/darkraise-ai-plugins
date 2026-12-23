@@ -8,6 +8,7 @@ import { deferredCount, deferredGroups, itemNumbers, itemStates, itemsPath, pars
 import {
   LANDINGS_FOLDER,
   answersChanged,
+  answersLost,
   answersTaken,
   approvalsLeft,
   approvalsOf,
@@ -25,6 +26,7 @@ import {
   seenNow,
   stamped,
   toldIn,
+  usesLostWords,
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
@@ -260,6 +262,31 @@ test('what counts is the command or tool, the limit and the answer: a line chang
   // Taken anew by the owner's own session, the uses made stay.
   const again = answersTaken(withUse(kept, 0), planText(LINES.replace('`rm -rf build/old`:', '`rm -rf build/old`, twice:')), FACTS, planText());
   assert.deepEqual([again.approvals[0].times, again.approvals[0].used], [2, 1]);
+});
+
+test('with the file of answers cut off, or gone from a build that has begun, each approved step counts as used (plan 2026-12-22-2340-where-data-lives, D14)', () => {
+  const lost = answersLost(planText(), FACTS);
+  assert.deepEqual({ ...lost, approvals: [] }, { ...answersTaken(null, planText(), FACTS), approvals: [] });
+  assert.deepEqual(lost.approvals.map(one => one.used), [1, 2, 1, 1, 0, 1]);
+  assert.match(verdictOf(lost, planText(), shell('rm -rf build/old')).refuse, /is used up, 1 of 1: a use that was cut off counts too, so look at what it did/);
+  assert.deepEqual(approvalsLeft(lost, planText()).map(one => one.n), [5], 'what may run as often as needed still may');
+  // The owner allows a step once more by its count: in that very write, or in a later one.
+  const twice = planText(LINES.replace('`rm -rf build/old`:', '`rm -rf build/old`, twice:'));
+  for (const again of [answersLost(twice, FACTS, planText()), answersTaken(lost, twice, FACTS, planText())]) assert.deepEqual([again.approvals[0].times, again.approvals[0].used], [2, 1]);
+  // What a write brings itself cannot have run before it: a line it adds, one that was rejected, or had no answer.
+  const more = `${LINES.replace('— rejected', '— approved').replace('— approved or rejected', '— approved')}\n7. \`rm -rf dist\`: the build — approved`;
+  assert.deepEqual(answersLost(planText(more), FACTS, planText()).approvals.map(one => one.used), [1, 2, 0, 1, 0, 0, 0]);
+  assert.deepEqual(answersLost(planText(more), FACTS, planText('')).approvals.map(one => one.used), [0, 0, 0, 0, 0, 0, 0]);
+  // One that ran as often as needed, and has a count now, may have run as often as that.
+  assert.deepEqual(answersLost(planText('1. `bash drive.sh`, 3 times: real sessions — approved'), FACTS, planText()).approvals.map(one => one.used), [3]);
+});
+
+test('the owner is told that the uses of their approved steps are lost, and how one is allowed again; not where none was approved (D14)', () => {
+  const words = 'nobody knows which of its approved steps have run. Each counts as used, so an auto run leaves it to you. To allow one again, raise the count on its line, as from once to twice.';
+  const lost = answersLost(planText(), FACTS);
+  assert.equal(usesLostWords(lost, true), `the file with your answers to "Hello" could not be read, so ${words}`);
+  assert.equal(usesLostWords(lost, false), `the file with your answers to "Hello" is not there, though its build has begun, so ${words}`);
+  for (const approvals of ['', '1. `x`: y — rejected', '1. `x`, as often as needed: y — approved']) assert.equal(usesLostWords(answersLost(planText(approvals), FACTS), true), null, approvals);
 });
 
 test('the approved lines not used up, for a session\'s first prompt', () => {
