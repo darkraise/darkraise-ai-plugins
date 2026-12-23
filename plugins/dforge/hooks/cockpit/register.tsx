@@ -5718,18 +5718,20 @@ async function goneOn($: any, text: string): Promise<void> {
   if (own.ended !== null) await judgeLanding($, Object.assign(own, { ended: { ...own.ended, dueAt: 0 } }))
 }
 
-/** The landings that other sessions carry out in this main checkout, stopped by the command through their plans' files, which each reads before its next step: the words of it, null for none. */
+/** The landings that other sessions carry out in this main checkout, or that of the plan this worktree was made for, stopped by the command through their plans' files, which each reads before its next step: the words of it, null for none. */
 async function stopOthers($: any): Promise<string | null> {
   const [here, folder, now] = [await currentRoot($), await landingsFolder($), await $.clock.now()]
+  const main = await realOf($, await mainAt($, here))
   const files = ((await $.fs.list(folder).catch(() => [])) as { name: string; kind: string }[]).filter(one => one.kind === 'file' && one.name.endsWith('.json'))
   const said: string[] = []
-  for (const { name } of files) {
-    let title: string | null = null
-    await changeLanding($, `${folder}/${name}`, one => {
-      title = one !== null && folderKey(one.root) === folderKey(here) && isLandingOn(toldIn(one, now)) ? titleOf(one.title) : null
-      return title === null ? undefined : withLanding(one!, notLanded(YOU_STOPPED), now)
-    }).catch(() => (title = null))
-    if (title !== null) said.push(`The landing of "${title}" in another session is stopped: it takes no further step.`)
+  for (const file of files.map(one => `${folder}/${one.name}`)) {
+    const seen = await readLanding($, file)
+    if (seen === null || folderKey(seen.root) !== folderKey(main)) continue
+    const at = seen.worktree ? await realOf($, worktreeFolder({ worktree: seen.worktree }, main)) : main
+    if (![main, at].some(one => folderKey(one) === folderKey(here))) continue
+    let isOn = false
+    await changeLanding($, file, one => ((isOn = isLandingOn(toldIn(one, now))) ? withLanding(one!, notLanded(YOU_STOPPED), now) : undefined)).catch(() => (isOn = false))
+    if (isOn) said.push(`The landing of "${titleOf(seen.title)}" in another session is stopped: it takes no further step.`)
   }
   return said.length === 0 ? null : said.join(' ')
 }
