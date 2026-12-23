@@ -6438,8 +6438,8 @@ async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: Re
   const beside = await planBeside($, drawnIn, path)
   const over = planRefusal(beside)
   if (over !== null) return over
-  // The session has moved to another checkout since it was drawn.
   const profile = await profileOf($)
+  // The session has moved to another checkout since it was drawn.
   if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step, profile)
   const copy = await copyNow($, at)
   if (copy === undefined) return NO_BRANCH
@@ -6493,15 +6493,28 @@ let toldOf: { file: string; session: string | null } | null = null
 /** A claim made: its file, the version it stands at, and the text it took the place of. */
 type Taken = { file: string; version: number; before: string | null }
 
+/** This session's claim of the note at the whole `path`: the file for it, and its text. */
+async function claimOf($: any, path: string): Promise<{ file: string; own: string; now: number }> {
+  const home = await homeOf($)
+  if (home === '') throw new Error('no home folder is known')
+  const [session, now, real, content] = await Promise.all([$.session.id(), $.clock.now(), realOf($, path), $.fs.read(path)])
+  ownSessions.add(session)
+  return { file: `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`, own: claimText(session, now), now }
+}
+
+/** A handoff that its owner goes on with by its line is claimed as by a press, whoever had it: a Resume pressed in another session is told (plan 2026-12-22-2351-runs-and-sessions, D5). Who is at work here, elseOn says. */
+async function claimTyped($: any, text: string): Promise<void> {
+  const at = await currentRoot($)
+  const piece = /^`?Continue from /.test(text) ? promptWork(text, at) : null
+  if (piece === null) return
+  const { file, own } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
+  await $.fs.write(file, own)
+}
+
 /** Claims the note for this session (D4), so that one alone goes on from it; or why it did not. */
 async function takeNote($: any, { root: at, path, text }: ResumeTarget): Promise<Taken | { why: string }> {
   try {
-    const home = await homeOf($)
-    if (home === '') throw new Error('no home folder is known')
-    const [session, now, real, content] = await Promise.all([$.session.id(), $.clock.now(), realOf($, `${at}/${path}`), $.fs.read(`${at}/${path}`)])
-    ownSessions.add(session)
-    const file = `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`
-    const own = claimText(session, now)
+    const { file, own, now } = await claimOf($, `${at}/${path}`)
     const made = await $.fs.write(file, own, { ifVersion: 0 })
     if (made.isSet) return { file, version: made.version, before: null }
     const refused = (claim: Claim | null) => {
@@ -6638,12 +6651,21 @@ async function askResume($: any): Promise<string> {
   return why === null ? `Clearing, then: ${due.target.text}` : `Not resumed: ${why}`
 }
 
-/** For a session that starts with the pane closed, where nothing else shows it: what waits in this checkout, in one line (plan 2026-12-22-2351-runs-and-sessions, D7). Nothing once it is at work: its first prompt may well be that handoff's. `isRead`: its start has read the folders. */
+/**
+ * For a session that starts with the pane closed, where nothing else shows it:
+ * what waits in this checkout, in one line (plan
+ * 2026-12-22-2351-runs-and-sessions, D7), once no dialog of the host's stands
+ * over the start. Nothing for a session at work: its first prompt may well be
+ * that handoff's. `isRead`: its start has read the folders.
+ */
 async function sayWaiting($: any, isRead: boolean): Promise<void> {
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  const { status } = state ?? doing
+  if (status === 'waiting') return void $.clock.after(SETTLE_MS, () => void sayWaiting($, isRead).catch(() => undefined))
+  if (status !== 'idle' || isBusy() || wish !== null) return
   if (!isRead) await readFiles($, true)
   const line = await waitsHere($, await currentRoot($))
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
-  if (line !== null && wish === null && !isBusy() && (state ?? doing).status === 'idle') say($, line)
+  if (line !== null && !isBusy()) say($, line)
 }
 
 /** The handoffs that wait at `at`, else a phase that is marked as being built there; what an auto run is on with waits for nobody. */
@@ -7267,6 +7289,7 @@ export const register: Register = on => {
       say($, `${other}: this one asks you before it changes a file.`)
       beside.push(`dforge: ${other}. Say so and ask the owner before you change a file.`)
     }
+    if (isOwners) later($, () => claimTyped($, e.text))
     await heardPrompt($, e.text).catch(() => undefined)
     await heardClose($, e.text).catch(() => undefined)
     return next(beside.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...beside] })

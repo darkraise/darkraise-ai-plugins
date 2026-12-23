@@ -944,10 +944,10 @@ test('background: Where and run <plan> — the line: the worktree, the piece, th
   assert.ok(words({ plan: PLAN, mainRoot: '/home/me/shop' }).endsWith(`cd '/home/me/shop/.claude/worktrees/2026-12-10-export-csv'; claude --bg --name '2026-12-10-export-csv' --permission-mode bypassPermissions '/dforge:cockpit run /home/me/shop/.claude/worktrees/2026-12-10-export-csv/${PLAN}'`));
   // A quote in the folder: the two shells quote it each in its own way.
   const quoted = words({ mainRoot: "D:/work/o'neil" });
-  const inOneil = quote => `claude ${bgLine().replace('D:/work/shop', `D:/work/o${quote}neil`)}`;
+  const inOneil = quote => `claude ${bgLine().replace('D:/work/shop', () => `D:/work/o${quote}neil`)}`;
   assert.equal(
     quoted,
-    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'\\''neil/.claude/worktrees/2026-12-19-1400-export' && ${inOneil("'\\''")}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; ${inOneil("''")}`,
+    `${SAY_REST} end your message with these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says.\ncd 'D:/work/o'"'"'neil/.claude/worktrees/2026-12-19-1400-export' && ${inOneil(`'"'"'`)}\ncd 'D:/work/o''neil/.claude/worktrees/2026-12-19-1400-export'; ${inOneil("''")}`,
   );
   // run <plan>: a plan's path, either layout; anything else is no run of a plan.
   assert.equal(runPlanOf(`run ${BG_PLAN}`), BG_PLAN);
@@ -1251,10 +1251,11 @@ test('D11: a run set aside under another spelling is shown, and taken back to th
 test('a line to paste starts the session\'s own profile, once for each shell (H3.09)', () => {
   const profile = 'C:\\Users\\me\\.claude-work\\';
   const step = "phase 3, write the writer's test";
-  const bash = "cd '/srv/it'\\''s' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude 'Continue from /srv/it'\\''s/handoff.md: phase 3, write the writer'\\''s test.'";
+  // No backslash: a command's answer is drawn as Markdown, which eats it.
+  const bash = `cd '/srv/it'"'"'s' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude 'Continue from /srv/it'"'"'s/handoff.md: phase 3, write the writer'"'"'s test.'`;
   const ps = "cd '/srv/it''s'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe 'Continue from /srv/it''s/handoff.md: phase 3, write the writer''s test.'";
   assert.deepEqual(claudeLines("/srv/it's", quote => quote(handoffPrompt("/srv/it's/handoff.md", step)), profile), [bash, ps]);
-  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`);
+  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash: ${bash} · in PowerShell: ${ps}`, 'one row: the transcript draws no line break');
   assert.deepEqual(claudeLines('/srv/app', quote => quote('Ask how it is built.'), null), ["cd '/srv/app'; claude 'Ask how it is built.'"], 'the same in both shells where nothing needs a quote of its own');
   assert.equal(
     profileWords(profile),
