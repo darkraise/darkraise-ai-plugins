@@ -69,7 +69,8 @@ for (const surface of SURFACES) {
     await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
     await passes(w, 62 * 60_000)
     await expectState($, surface, 'X10', cards => cards.slice(1, 2))
-    setOptions(w, { hidden: ['agents'] })
+    // Folded though its owner left it open: what is hidden shows no more than its headline.
+    setOptions(w, { hidden: ['agents'], collapsed: [] })
     const pane = await $.ui.mount({ ...PANE(56), surface })
     await w.clock.advance(1000)
     const agents = async () => [await headline(pane, 'agents'), await rowText(pane, 'agents'), (await pane.find({ key: 'agents-title' }))?.text, await label(pane, 'agents-title')]

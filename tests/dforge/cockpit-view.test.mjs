@@ -707,7 +707,8 @@ test('W7: other work than commands stands among them, and the last row counts it
 test('H4: what only watches is one dim row, not counted, and beside a shell it says that it only watches where there is room', () => {
   assertState('H4', width => ({ header: header(0, 2, width), cards: [shells([], width, { watching: WATCHED })] }));
   const rows = width => rowTexts(shells([SUITE], width, { watching: WATCHED, kept: 1 }));
-  assert.deepEqual([rows(52).slice(1), rows(36).slice(1)], [[`👀 ${WATCHED} · only watching`, '🔥 cache kept warm 1 of 3 times'], [`👀 ${WATCHED}`, '🔥 cache kept warm 1 of 3 times']]);
+  const [both, alone] = [`👀 ${WATCHED} · only watching`, `👀 ${WATCHED}`].map(watches => [watches, '🔥 cache kept warm 1 of 3 times']);
+  assert.deepEqual([52, 42, 41, 36].map(width => rows(width).slice(1)), [both, both, alone, alone]);
   assert.equal(text(shells([SUITE], 52, { watching: WATCHED }).headline), '1 running');
   assert.equal(shells([], 52), null, 'nothing runs or watches');
   // Nothing is waited for: no cache is kept for it.
@@ -720,6 +721,22 @@ test('X10: folded, Shells and Agents alone name the longest, since when, and how
   // Beside a shell its own headline stands.
   assert.equal(text(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: false, isCollapsed: true }).headline), '2 running · 7 calls');
   assert.equal(text(agents(counted(TYPES), 52, undefined, { isAlone: true, isCollapsed: true }).headline), '7 calls', 'none runs');
+  assert.equal(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: true }).rows.length, 4, 'not woken yet');
+});
+
+test('M1, M8: Shells and Agents as they stand among the other cards, with each set of icons', () => {
+  const beside = (key, work, over, totals) => {
+    for (const set of SETS) for (const [outer, width] of SIZES) {
+      const [state, ic] = [set === 'picture' ? key : `${key} ${set}`, iconsOf(set)];
+      const mocks = mockOf(state, outer).filter(one => one.key === 'shells' || one.key === 'agents');
+      [shells(work, width, over, ic), agents(totals, width, ic)].forEach((card, i) => assertCard(card, mocks[i], `${state}@${outer}`));
+    }
+  };
+  beside('M1', [['Run the export tests', 250]], {}, counted([['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]]));
+  beside('M8', [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]], { watching: 'Comments on the mockup page', kept: 1 }, counted(
+    [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
+    [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
+  ));
 });
 
 test('Shells is no wider than its frame, however narrow and whatever runs', () => {
