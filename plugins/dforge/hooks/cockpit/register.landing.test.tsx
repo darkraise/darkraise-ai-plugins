@@ -193,7 +193,7 @@ test('landing: the same of a plan that a worktree built, which stays on show unt
   put(w, `${WORKTREE}/${D1}`, lines('keep'), NOW + 20)
   putLanding(w, { branch: 'dforge/export-csv', worktree: BUILT_IN })
   await w.clock.advance(2 * READ_AGAIN)
-  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringContaining('▲ not landed its landing line is not as you answered it Land it'), ['Merge', 'Pull request']])
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringMatching(/🔔 not landed its landing line is not as you answered it 🌳 worktree export-csv Land it/), ['Merge', 'Pull request']])
 })
 
 test("landing: a plan's file that a program holds at the first look at it is read at the next one (A3.18)", async ($, on) => {
@@ -231,10 +231,10 @@ test("landing: a worktree's kept plan says why in the main checkout, from its li
   put(w, `${WORKTREE}/${D1}`, lines(WT_MAIN()), NOW + 20)
   put(w, `${WORKTREE}/${REPORT}`, GAP_REPORT, NOW + 20)
   await w.clock.advance(2 * READ_AGAIN)
-  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`branchkept:ask2isnotdone❯Continue.claude/worktrees/export-csv/${D1}:ask2isnotdoneLandit`)
+  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`🔔branchkeptContinue.claude/worktrees/export-csv/${D1}:ask2isnotdone🌳worktreeexport-csvLandit`)
   put(w, `${WORKTREE}/${REPORT}`, RED_REPORT, NOW + 21)
   await w.clock.advance(READ_AGAIN)
-  expect(await cardText(pane, 'plans')).toContain('branch kept: the gate "Lint" failed')
+  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`🔔branchkeptContinue.claude/worktrees/export-csv/${D1}:thegate"Lint"failed🌳`)
   expect(await buttonsOf(pane)).toEqual([])
 })
 
@@ -2560,7 +2560,7 @@ test('deferred: the button opens the list: the main checkout, a worktree, the ol
   const old = '# Deferred\n\n## 1. ~~the first~~\n\nWhy it is left: x\n\n## 2. the second\n\nWhy it is left: y\n'
   const { w, pane } = await defers($, on, { ...ROADMAP, ...IN_TREE, 'docs/dforge/deferred.md': old }, { ...KEPT_IMPORT, 'dforge/export-csv': { folder: WORKTREE } })
   // Its own items have a row of their own, which opens the list: a card has one button for it.
-  expect(await listRows(pane)).toContain('▪ finished, with 1 deferred item')
+  expect(await listRows(pane)).toContain('✅ finished, branch kept')
   expect((await buttonsOf(pane)).filter(one => one === 'Deferred')).toEqual(['Deferred'])
   await pressKey(pane, w, 'deferred')
   expect(await headline(pane, 'plans')).toBe('6 deferred')
@@ -2616,7 +2616,7 @@ for (const columns of WIDTHS) {
 test("deferred: the plan on show counts its own items, and a landed one's row opens the list (DF1b, DF2)", async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GAP_REPORT, [ITEM_FILE]: DEFERRED([1, 'the column order', 'not done'], [2, 'the store key', 'only yours']) }, { detect: MAIN_COPY })
   await w.clock.advance(READ_AGAIN)
-  expect((await listRows(pane)).filter(row => /deferred|kept/.test(row))).toEqual(['▪ finished, with 2 deferred items', '  branch kept: ask 2 is not done'])
+  expect((await listRows(pane)).filter(row => /deferred|kept/.test(row))).toEqual(['✅ finished, branch kept'])
   expect(await buttonsOf(pane)).toEqual(['Deferred', 'Merge', 'Pull request'])
   putLanding(w)
   put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
