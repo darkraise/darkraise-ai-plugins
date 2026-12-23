@@ -827,10 +827,13 @@ test('the line under the input says of each run what its picture has', () => {
 
 test('Plans in every state that has moved, as its picture: the name, how it stands, the phases, the note, the report, what stands beside it (plan 2026-12-23-0010-cockpit-layout, D4)', () => {
   // What a picture shows beside the plan's own facts.
-  const besides = { H1b: { others: 2 }, H1c: { others: 1 }, C10: { others: 1 }, H3: { next: { text: PLAN_NEXT, isAsking: true, canResume: true } }, DF1c: { landings: [landedRow()] }, R3c: { isCollapsed: true }, X16: { designs: DESIGNS_5.slice(0, 2) } };
+  const besides = { H1b: { others: 2 }, H1c: { others: 1 }, C10: { others: 1 }, H3: { next: { text: PLAN_NEXT, isAsking: true, canResume: true } }, DF1c: { landings: [landedRow()] }, R3c: { isCollapsed: true }, X16: { designs: DESIGNS_5.slice(0, 2) },
+    DF5c: { landings: [other('Prices', { state: 'pull request', isUnopened: true })] }, DF6: { landings: [IMPORT] },
+    // What the last press was refused for goes with the next one.
+    DF6d: { landings: [IMPORT] }, DF6e: { landings: [{ ...IMPORT, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }] } };
   const others = Object.values(PLANS_AS_TODAY).flat();
   const keys = Object.keys(PLANS).filter(key => !others.includes(key) && LAYOUT[key]?.[56] !== undefined);
-  assert.ok(keys.length >= 45, `${keys.length}`);
+  assert.ok(keys.length >= 65, `${keys.length}`);
   for (const key of keys) {
     for (const set of SETS) {
       const pictures = LAYOUT[set === 'picture' ? key : `${key} ${set}`];
@@ -1197,7 +1200,7 @@ test('two blanks at least stand between the title and the headline of Plans and 
     'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree/],
     'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /pull request$/],
     'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone/],
-    'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^▲ not landed/],
+    'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^not landed$/],
     'a report': [width => plans(D3a, width, report), /^4 of 6 asks$/],
     'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
     unread: [width => plans(D1, width, { error: 'unreadable', last: parsePlan(D1) }), /^stale/],
@@ -1342,12 +1345,6 @@ test('WT1-WT1i: a plan a background session builds, seen from the main checkout'
   assertState('WT1i', width => ({ cards: [wtPlans(width, { worktree: { kind: 'none', said: 'Background session not started: error: not logged in.' } })] }));
 });
 
-test('WT2, WT2e: a worktree plan with its report stays open in its own checkout, with Land it', () => {
-  const here = (report, width) => plansCard({ plan: parsePlan(WT_TEXT), path: WT_PATH, note: null, error: null, last: null, report, reportPath: placeOf(WT_PATH).report, land: { kind: 'land' } }, width);
-  assertState('WT2', width => ({ cards: [here(CLEAN_REPORT, width)] }));
-  assertState('WT2e', width => ({ cards: [here(FAILED_GATE, width)] }));
-});
-
 test('WT2b-WT2f: the same seen from the main checkout: its report, refusals, a pull request open', () => {
   assertState('WT2b', width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'land' } })] }));
   const refused = refusal => width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'land', refusal } })] });
@@ -1480,13 +1477,6 @@ test('DF1: a landed plan has a row of its own, alone or under the next plan', ()
   assert.match(cardText(none(52, { landings: [landedRow({ landing: { state: 'landed', by: 'pull request', into: 'main' } })] })), /✅ Export CSV · pull request merged/);
 });
 
-test('DF2: finished with deferred items, the branch kept', () => {
-  const kept = { report: DF_GAP, landing: NOT_DONE, land: LAND };
-  assertState('DF2', width => ({ cards: [dfHere(width, { ...kept, deferred: { own: 2, items: 2, plans: 1 } })] }));
-  assertState('DF2b', width => ({ cards: [dfHere(width, kept)] }));
-  assertState('DF2c', width => ({ cards: [dfHere(width, { landing: { state: 'kept', why: 'no review on record' }, land: LAND })] }));
-});
-
 test('while the run still works, with its report written, nothing says that it finished and nothing offers to land it', () => {
   const over = { run: running(), report: DF_GAP, landing: NOT_DONE, land: LAND, deferred: { own: 2, items: 2, plans: 1 } };
   const said = cardText(dfHere(52, over));
@@ -1497,29 +1487,19 @@ test('while the run still works, with its report written, nothing says that it f
   assert.doesNotMatch(cardText(dfHere(52, { run: running(), land: LAND })), /Land it/);
 });
 
-test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a press on its way, a gate that failed', () => {
-  const says = (key, landing, over = {}) => assertState(key, width => ({ cards: [dfHere(width, { landing, ...over })] }));
-  says('DF3', { state: 'landing', by: 'merge', into: 'main' });
-  says('DF3b', { state: 'asked', by: 'merge', into: 'main' });
-  says('DF3c', { state: 'waiting', why: 'session 4bdef421 is landing here' });
-  says('DF4', { state: 'moved', by: 'merge', into: 'main' });
-  says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
-  says('DF5b', null, { report: DF_CI, land: { kind: 'pull request', isSending: true } });
-  // With no link of a request in the plan's line the card says what was done.
-  for (const text of [cardText(dfHere(52, { report: DF_CI, land: { kind: 'pull request', isUnopened: true } })), cardText(none(52, { landings: [landedRow({ landing: { state: 'pull request', isUnopened: true } })] }))]) {
-    assert.match(text, /branch pushed: open its pull request/);
-    assert.match(text, /It is merged/);
-    assert.doesNotMatch(text, /opened/);
+test('a landing of the plan on show at every width from 36 to 100: its reason stands once and whole, its own buttons are the same ones and are never cut, and a card has one button for the list (plan 2026-12-23-0010-cockpit-layout, D4, RM-22)', () => {
+  const [LAND_IT, MERGED] = [['Merge', 'Pull request'], ['It is merged']];
+  const own = { DF2: ['Deferred', ...LAND_IT], DF2b: LAND_IT, DF3: ['Stop'], DF3b: ['Stop'], DF3c: ['Stop'], DF4: ['Stop'], DF5: MERGED, DF5b: [], DF5c: MERGED, DF6: LAND_IT, DF6b: LAND_IT, DF6c: LAND_IT, DF6d: [], DF7: [], M4: ['Deferred', ...LAND_IT] };
+  for (const [key, buttons] of Object.entries(own)) {
+    for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+      const { rows } = plansCard(PLANS[key], width);
+      assert.deepEqual(rows.flat().filter(one => one.button).map(one => one.text), buttons.map(label => `[ ${label} ]`), `${key}@${width}`);
+      assert.ok(rows.every(row => cellWidth(text(row)) <= width), `${key}@${width}: a row too wide`);
+      const why = PLANS[key].landing?.why;
+      if (why !== undefined) assert.equal(rows.map(row => text(row).trim()).join(' ').split(why).length, 2, `${key}@${width}: ${why}`);
+    }
   }
-  const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts', isMendable: true };
-  says('DF6', conflict, { land: LAND, landings: [IMPORT] });
-  says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });
-  says('DF6c', { state: 'not landed', why: 'you stopped it' }, { land: LAND });
-  // What the last press was refused for goes with the next one.
-  says('DF6d', conflict, { land: { ...LAND, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }, landings: [IMPORT] });
-  says('DF6e', conflict, { land: LAND, landings: [{ ...IMPORT, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }] });
-  says('DF7', { state: 'open', why: 'the gate "Unit" failed' }, { report: DF_RED });
-  assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
+  assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /🔀 landing +\[ Stop \]\n {3}pull request to main/);
 });
 
 test('a worktree plan seen from the main checkout: its landing stands under its report, with Land it once', () => {
@@ -1532,11 +1512,15 @@ const headOf = card => card.headline.map(one => one.text).join('');
 test('a card that is folded still warns of a branch that is not landed, and green stands over none (G3.84)', () => {
   const NOT = { state: 'not landed', why: 'main has a conflict in src/export.ts' };
   for (const landing of [NOT, { state: 'open', why: 'the gate "Unit" failed' }, { state: 'kept', why: 'no review on record' }]) {
-    for (const over of [{}, { isCollapsed: true }]) assert.equal(headOf(dfHere(52, { landing, ...over })), '▲ not landed · 6 of 6', `${landing.state} ${JSON.stringify(over)}`);
+    for (const isCollapsed of [false, true]) {
+      const card = dfHere(52, { landing, isCollapsed });
+      assert.equal(headOf(card), isCollapsed ? `🔔 ${landing.state === 'not landed' ? 'not landed' : 'branch kept'}` : 'not landed', `${landing.state} ${isCollapsed}`);
+      assert.ok(card.headline.every(one => one.color === 'yellow'), landing.state);
+    }
   }
   // An ask that is not done has its yellow count already, and what lands or has landed is no warning.
-  assert.equal(headOf(dfHere(52, { report: DF_GAP, landing: NOT_DONE })), '5 of 6 checked');
-  for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), landing === null ? '6 of 6 asks' : '6 of 6 checked', JSON.stringify(landing));
+  assert.equal(headOf(dfHere(52, { report: DF_GAP, landing: NOT_DONE })), '5 of 6 asks');
+  for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), '6 of 6 asks', JSON.stringify(landing));
   // So does a plan that a worktree built, from the main checkout; and a run at work leads its folded card as before.
   assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing: NOT })), '▲ not landed · 6 of 6');
   assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '🚀 auto run 2 of 3');
@@ -1547,7 +1531,7 @@ test("the prompt that goes on names a worktree's plan where it was built, and st
   const there = cardText(wtPlans(200, { worktree: CHECKED, land: LAND, landing: conflict }));
   assert.match(there, /❯ Continue \.claude\/worktrees\/[^ ]+\/docs\/dforge\/work\/[^ ]+\/plan\.md: main has a conflict in a\.ts\nLand it/);
   // In the worktree's own cockpit the plan is this checkout's.
-  assert.match(cardText(wtPlans(200, { stands: 'here', report: DF_CLEAN, reportPath: placeOf(WT_PATH).report, land: LAND, landing: conflict })), /❯ Continue docs\/dforge\/work\//);
+  assert.match(cardText(wtPlans(200, { stands: 'here', report: DF_CLEAN, reportPath: placeOf(WT_PATH).report, land: LAND, landing: conflict })), / {3}Continue docs\/dforge\/work\//);
   assert.doesNotMatch(cardText(none(200, { landings: [other('Import', conflict)] })), /Continue/);
 });
 

@@ -35,11 +35,11 @@ for (const [name, text, isOpen] of [
 
 test('landing: with an ask that is not done the branch is kept and can be landed; with a failed gate it cannot (DF6, DF7, D10)', async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GAP_REPORT })
-  expect(await rowText(pane, 'plans')).toContain('▲ branch kept: ask 2 is not done')
+  expect(await rowText(pane, 'plans')).toEqual(expect.arrayContaining(['🔔 branch kept', '   is not done']))
   expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
   put(w, REPORT, RED_REPORT, NOW + 5)
   await w.clock.advance(READ_AGAIN)
-  expect(await rowText(pane, 'plans')).toContain('▲ branch kept: the gate "Lint" failed')
+  expect(await cardText(pane, 'plans')).toContain(`🔔 branch kept Continue ${D1}: the gate "Lint" failed`)
   expect(await buttonsOf(pane)).toEqual([])
 })
 
@@ -51,7 +51,7 @@ test('landing: each press for a plan of the main checkout sends its Close, and a
   expect(prompts(w)).toEqual([CLOSE_HERE('merge'), CLOSE_HERE('pull request, before the push')])
   put(w, D1, PR_OPEN(LANDS('pull request')), NOW + 5)
   await w.clock.advance(READ_AGAIN)
-  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
+  expect(await rowText(pane, 'plans')).toContain('🔀 pull request open')
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w).at(-1)).toBe(CLOSE_HERE('pull request, merged'))
@@ -848,6 +848,9 @@ for (const [name, by, report, sent, after, extra] of [
 /** Commits of the default branch that no remote has, and what is said of a push that would take them along. */
 const OWNERS = ['1a2b3c4 prices, not pushed yet', '2b3c4d5 import', '3c4d5e6 a key', '4d5e6f7 notes']
 const ALONG = '4 commits of main that the remote does not have would be pushed with it: 1a2b3c4 prices, not pushed yet, 2b3c4d5 import, 3c4d5e6 a key, and 1 more'
+/** Two commits that the report was written without; the last one of the branch may be the report's own (plan 2026-12-23-0010-cockpit-layout, RM-21). */
+const LATER = { tip: 'cccc0000', changed: ['src/export.ts'], unread: ['bbbb000', 'aaaa000'] }
+const AFTER = 'its report does not cover bbbb000, aaaa000'
 const NOT_TOLD = 'git does not know main of the remote here, so what else would be pushed with it cannot be told'
 for (const [name, given, why, isMendable = false] of [
   ['the landing line was changed in the run', { act: (w: World) => put(w, D1, LANDS('pull request'), NOW + 1001) }, 'its landing line is not as you answered it'],
@@ -855,8 +858,9 @@ for (const [name, given, why, isMendable = false] of [
   ['an ask was made smaller in the run', { act: (w: World) => put(w, D1, LANDS('merge').replace('Keep the column order of the table', 'Keep the columns'), NOW + 1001) }, 'its asks are not as you approved them'],
   ['the report names no commit', { report: FINISHED_REPORT }, 'its report names no commit', true],
   ['the report has words in its place', { report: HEADED(FINISHED_REPORT, 'see the last commit of the branch') }, 'its report names no commit', true],
-  ['code was committed after the report', { refs: { tip: 'cccc0000', changed: [`${FOLDER}/x.md`, 'src/export.ts'] } }, "its report does not cover the branch's last commit", true],
-  ['the branch is gone', { refs: { tip: '' } }, "its report does not cover the branch's last commit", true],
+  ['code was committed after the report', { refs: { tip: 'cccc0000', changed: [`${FOLDER}/x.md`, 'src/export.ts'], unread: ['bbbb000', 'aaaa000'] } }, AFTER, true],
+  ['code was committed after the report, and git cannot name it', { refs: { tip: 'cccc0000', changed: ['src/export.ts'], unread: null } }, 'its report does not cover all that its branch has', true],
+  ['the branch is gone', { refs: { tip: '' } }, `git finds no commit of its branch ${HERE}`, true],
   ['code was committed after its review', { refs: { unread: ['cccc000', 'dddd000'] } }, 'its review did not read cccc000, dddd000', true],
   ['much code was committed after its review', { refs: { unread: ['a1', 'b2', 'c3', 'd4', 'e5'] } }, 'its review did not read a1, b2, c3, and 2 more', true],
   ['git does not know the commit its review names', { refs: { unread: null } }, 'git cannot say what came after b0b1b2b3, which its review names', true],
@@ -1204,7 +1208,6 @@ const RULES = 'Read `…/planning/worktree.md`, "Close it", first, and look befo
 const PR_STEP = 'Its pull request is the step of that name in §3 of `…/verifying/landing.md`: push, open it, write its line into the plan.'
 const ASK_FIRST = (...doubts: string[]) => `${RULES} The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`
 const UP_FIRST = 'main has commits that the branch lacks: first bring the branch up to date as §2 of `…/verifying/landing.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why.'
-const AFTER = "its report does not cover the branch's last commit"
 
 /** What the plan's file keeps of a run that was begun beside a changed file of the owner's. */
 const BESIDE_THEIRS = { theirs: [{ since: 'aaa', files: ['config/key.ts'] }] }
@@ -1212,11 +1215,11 @@ const SWEPT_NOTE = 'its commits hold config/key.ts, which the owner had changed 
 
 for (const [name, given, want] of [
   ['nothing is seen against it: the rules alone, by their whole path (E3.154, E3.164)', {}, RULES],
-  ['code was committed after the report (E3.104)', { refs: { tip: 'cccc0000', changed: ['src/export.ts'], unread: ['cccc000'] } }, ASK_FIRST(AFTER)],
+  ['code was committed after the report (E3.104)', { refs: LATER }, ASK_FIRST(AFTER)],
   ['code was committed after the review that its report names, and the report covers it (E3.04)', { refs: { unread: ['1a2b3c4', '2b3c4d5'] } }, ASK_FIRST('its review did not read 1a2b3c4, 2b3c4d5')],
   ["only the plan's own folder was (E3.104)", { refs: { tip: 'cccc0000', changed: [REPORT] } }, RULES],
-  ['a typed Close, the same (E3.104)', { typed: CLOSE_HERE('merge'), refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
-  ['the card has told the owner of it already', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] }, act: (w: World) => putLanding(w, { landing: { ...TO_MEND(AFTER), at: w.clock.now() } }) }, RULES],
+  ['a typed Close, the same (E3.104)', { typed: CLOSE_HERE('merge'), refs: LATER }, ASK_FIRST(AFTER)],
+  ['the card has told the owner of it already', { refs: LATER, act: (w: World) => putLanding(w, { landing: { ...TO_MEND(AFTER), at: w.clock.now() } }) }, RULES],
   ['the default branch has moved (E3.156, D3.35)', { refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${UP_FIRST}`],
   ["it has moved here alone, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${PR_STEP}`],
   ["it has moved on the remote, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/remotes/origin/main'] } }, `${RULES} ${PR_STEP} ${UP_FIRST}`],
@@ -1243,7 +1246,7 @@ for (const [name, given, want] of [
 test('close: a look that takes longer than five seconds is given up, and the session is told to look itself (E3.104, E3.156)', async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { status: CLEAN })
   putLanding(w)
-  branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  branchIs(w, { ...LATER, lacks: ['refs/heads/main'] })
   await w.clock.advance(READ_AGAIN)
   await pressKey(pane, w, 'land-merge')
   await says($, w, 'busy')
@@ -1277,7 +1280,7 @@ test('close: a plan whose files stand on its branch alone, another one being out
   // Git took the plan's folder along as the checkout went back to main.
   for (const path of [D1, REPORT]) delete w.files[`/repo/${path}`]
   w.detect = MAIN_COPY
-  const git = branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  const git = branchIs(w, { ...LATER, lacks: ['refs/heads/main'] })
   const inner = w.onProc!
   const files: Record<string, string> = { [D1]: LANDS('merge'), [REPORT]: GREEN }
   w.onProc = argv => (argv[1] === 'show' ? ((text => (text === undefined ? { exitCode: 128, stdout: '', stderr: '' } : { exitCode: 0, stdout: text, stderr: '' }))(files[argv[2]!.replace(`refs/heads/${HERE}:`, '')])) : inner(argv))
@@ -1311,7 +1314,7 @@ test("close: a worktree's plan is looked at where it was built (E3.104, D3.35)",
   const lined = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
   for (const at of ['/repo', WORKTREE]) put(w, `${at}/${D1}`, lined(WT_MAIN(BUILT(PLAN_TEXT))), NOW + 20)
   put(w, `${WORKTREE}/${REPORT}`, GREEN, NOW + 20)
-  branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  branchIs(w, { ...LATER, lacks: ['refs/heads/main'] })
   await w.clock.advance(2 * READ_AGAIN)
   await pressKey(pane, w, 'land-merge')
   await says($, w, 'busy')
@@ -1437,7 +1440,7 @@ test("landing by itself: words of the owner's in the main checkout's copy keep e
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(READ_AGAIN)
-  expect(await cardText(pane, 'plans')).toContain(`▲ not landed ${more}`)
+  expect(await cardText(pane, 'plans')).toContain(`🔔 not landed ${more}`)
   await pressKey(pane, w, 'land-merge')
   expect(closes(w)).toEqual([LAND('merge')])
 })
@@ -1566,7 +1569,7 @@ test('landing: a pressed Pull request that could not be opened: the card says wh
   await pressKey(pane, w, 'land-pr')
   put(w, D1, PR_OPEN(LANDS('pull request')).replace('/pull/7', `/pull/new/${HERE}`), NOW + 5)
   await w.clock.advance(READ_AGAIN)
-  expect([await rowText(pane, 'plans'), await buttonsOf(pane)]).toEqual([expect.arrayContaining(['⇡ branch pushed: open its pull request']), ['It is merged']])
+  expect([await rowText(pane, 'plans'), await buttonsOf(pane)]).toEqual([expect.arrayContaining(['🔀 branch pushed', '   open its pull request']), ['It is merged']])
   expect(told(w)).toEqual({ state: 'pull request', isUnopened: true })
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w).at(-1)).toBe(CLOSE_HERE('pull request, merged'))
@@ -1580,9 +1583,9 @@ test('landing by itself: why it did not land is the row\'s, and the plan has its
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(READ_AGAIN)
-  expect(await cardText(pane, 'plans')).toContain('▲ not landed: main has a conflict in src/export.ts')
-  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`❯Continue${D1}:${why}Landit`.replace(/\s/g, ''))
-  expect(await headline(pane, 'plans')).toBe('▲ not landed · 6 of 6')
+  // The prompt that goes on holds the reason, which stands there once (plan 2026-12-23-0010-cockpit-layout, D3).
+  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`🔔notlandedContinue${D1}:${why}Landit`.replace(/\s/g, ''))
+  expect(await headline(pane, 'plans')).toBe('not landed')
   expect(await buttonsOf(pane)).toEqual(expect.arrayContaining(['Merge', 'Pull request']))
 })
 for (const [name, given, why] of [
@@ -1761,10 +1764,10 @@ test('landing by itself: a session that died in between leaves the buttons once 
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN })
   putLanding(w, { landing: { ...LANDING_VIEW, at: w.clock.now() } })
   await w.clock.advance(READ_AGAIN)
-  expect([await buttonsOf(pane), await cardText(pane, 'plans')]).toEqual([[], expect.stringContaining('● landing: merge into main')])
+  expect([await buttonsOf(pane), await cardText(pane, 'plans')]).toEqual([['Stop'], expect.stringContaining('🔀 landing merge into main')])
   putLanding(w, { landing: { ...LANDING_VIEW, at: w.clock.now() - 11 * 60_000 } })
   await w.clock.advance(READ_AGAIN)
-  expect([await buttonsOf(pane), await cardText(pane, 'plans')]).toEqual([['Merge', 'Pull request'], expect.stringContaining('▲ not landed: its session ended in the middle of it')])
+  expect([await buttonsOf(pane), await cardText(pane, 'plans')]).toEqual([['Merge', 'Pull request'], expect.stringContaining('🔔 not landed its session ended in the middle of it')])
 })
 
 test('landing by itself: a landing that lasts is stamped each minute; a clear or the end of its session says at once that it did not land (D8)', async ($, on) => {
@@ -1936,17 +1939,78 @@ test('stop: the plan kept to follow goes with the landing, and the answer names 
   await isOver(w, 0, 'you stopped it')
 })
 
-test("stop: a Dismiss of the landing's own run ends the landing too: it is the one button there (F3.70)", async ($, on) => {
-  const w = await followed($, on, w => (w.draft = 'and then'))
-  setPicked(w, { '/repo': D1 })
+// Each state of a landing, by whom it is in hand, and what the owner hears of their press.
+const IN_THEIRS = `The landing of "${CSV}" in another session is stopped: it takes no further step.`
+const theirsIs = (landing: Record<string, unknown>) => async ($: any, on: any) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN })
+  putLanding(w, { landing: { ...landing, at: w.clock.now() } })
+  return Object.assign(w, { pane })
+}
+const asksOnce = async ($: any, on: any) => {
+  const w = await endsRun($, on)
+  await lands($, w, 'All done here.')
+  await w.clock.advance(60_000)
+  return w
+}
+for (const [name, begins, state, said] of [
+  ['at work', followed, 'landing', `${STOPPED}${NO_LONGER}`],
+  ['waiting', ($: any, on: any) => followed($, on, w => (w.draft = 'and then')), 'waiting', `${STOPPED}${NO_LONGER}`],
+  ['asked how it ended', asksOnce, 'asked', STOPPED],
+  ['at work, the record of its run gone', async ($: any, on: any) => Object.assign(await followed($, on), { isAlone: true }), 'landing', `${STOPPED}${NO_LONGER}`],
+  ["another session's, at work", theirsIs(LANDING_VIEW), 'landing', IN_THEIRS],
+  ["another session's, waiting", theirsIs({ state: 'waiting', why: 'the owner is typing' }), 'waiting', IN_THEIRS],
+  ["another session's, asked how it ended", theirsIs({ state: 'asked', by: 'merge', into: 'main' }), 'asked', IN_THEIRS],
+] as [string, ($: any, on: any) => Promise<World & { isAlone?: boolean; pane?: any }>, string, string][]) {
+  test(`stop: the Stop beside a landing ends it, ${name}, and its card says so at once (F3.70; plan 2026-12-23-0010-cockpit-layout, D3, RM-17, RM-20)`, async ($, on) => {
+    const w = await begins($, on)
+    if (w.isAlone) setRuns(w, {})
+    setPicked(w, { '/repo': D1 })
+    if (w.pane === undefined) await answered($, '')
+    const pane = w.pane ?? (await paneOf($))
+    await w.clock.advance(READ_AGAIN)
+    expect([told(w).state, await buttonsOf(pane)]).toEqual([state, ['Stop']])
+    await pane.press({ key: 'run-stop' })
+    await w.clock.advance(0)
+    expect([w.logs.at(-1), told(w)]).toEqual([said, NOT_LANDED('you stopped it')])
+    expect([await headline(pane, 'plans'), await buttonsOf(pane)]).toEqual(['not landed', ['Merge', 'Pull request']])
+    const sent = prompts(w).length
+    w.draft = ''
+    await passes(w, 3 * 60_000)
+    expect([prompts(w).length, told(w), record(w)]).toEqual([sent, NOT_LANDED('you stopped it'), null])
+  })
+}
+
+test("stop: the Stop beside another session's landing leaves this one's own alone (plan 2026-12-23-0010-cockpit-layout, RM-17)", async ($, on) => {
+  const w = await endsRun($, on, { act: w => (w.draft = 'and then') })
+  const piece = '2026-12-01-other'
+  put(w, SECOND, LANDS('merge').replace('# Export orders to CSV', '# Other plan'))
+  put(w, `${FOLDER}/${piece}.verify.md`, GREEN.replace(D1, SECOND))
+  putLanding(w, { piece, path: SECOND, title: 'Other plan', landing: { ...LANDING_VIEW, at: w.clock.now() } })
+  setPicked(w, { '/repo': SECOND })
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(READ_AGAIN)
-  expect(await buttonsOf(pane)).toEqual(['Dismiss'])
-  await pressKey(pane, w, 'run-dismiss')
-  expect(w.logs.at(-1)).toBe(`${STOPPED}${NO_LONGER}`)
-  w.draft = ''
-  await isOver(w, 0, 'you stopped it')
+  await pressKey(pane, w, 'run-stop')
+  expect([w.logs.at(-1), landingRecord(w, piece).landing.state, told(w).state]).toEqual(['The landing of "Other plan" in another session is stopped: it takes no further step.', 'not landed', 'waiting'])
+})
+
+test('stop: a landing that ended since its Stop was drawn is not stopped, and its run stays (plan 2026-12-23-0010-cockpit-layout, RM-17)', async ($, on) => {
+  const w = await theirsIs(LANDING_VIEW)($, on)
+  const { pane } = w
+  await w.clock.advance(READ_AGAIN)
+  putLanding(w, { landing: { ...NOT_LANDED('main has a conflict'), at: w.clock.now() } })
+  await pane.press({ key: 'run-stop' })
+  await w.clock.advance(0)
+  expect([w.logs.at(-1), told(w)]).toEqual([NONE_ON, NOT_LANDED('main has a conflict')])
+})
+
+test("landing by itself: as the landing's turn ends the plan's row says what became of it (plan 2026-12-23-0010-cockpit-layout, RM-20, RM-25)", async ($, on) => {
+  const w = await endsRun($, on)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(READ_AGAIN)
+  await lands($, w, 'Merged.\n\nLanded: def5678', () => putLanded(w))
+  expect(await cardText(pane, 'plans')).toContain('✅ Export orders to CSV · merged into main')
 })
 
 test("stop: pressed while the landing's turn runs, it lets that turn clean up and land nothing more (F3.70)", async ($, on) => {
@@ -1966,7 +2030,7 @@ test("stop: pressed while the landing's turn runs, it lets that turn clean up an
   await mainStep($)
   const runs = (command: string, over: Record<string, unknown> = {}) => shell($, { command, timeout: undefined, ...over })
   expect((await runs('git merge-base --is-ancestor main dforge/x')).deny).toBe(undefined)
-  await pressKey(pane, w, 'run-dismiss')
+  await pressKey(pane, w, 'run-stop')
   expect(w.logs.at(-1)).toBe(`${STOPPED} This session still finishes its turn.${NO_LONGER}`)
   for (const command of ['git merge --ff-only dforge/x', 'git merge-base --is-ancestor origin/main dforge/x && git merge --ff-only dforge/x', 'cd /repo; git push -u origin dforge/x', 'gh pr create --base main']) {
     expect((await runs(command)).deny).toContain('the owner stopped this landing')

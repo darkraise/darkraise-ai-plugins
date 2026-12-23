@@ -111,7 +111,12 @@ export const DF_TEXT = titled(D3a);
 export const DF_CLEAN = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |'));
 export const DF_GAP = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| 2 | Keep the column order of the table | done and checked |', '| 2 | Keep the column order of the table | gap |'));
 export const DF_RED = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
+const DF_DOUBT = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| Lint | `npm run lint` | pass |', '| Windows | `npm run win` | not run: no such machine here |'));
 export const DF_CI = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
+// Eleven asks, two of them left to the owner, and a gate on CI (M4).
+const DF_LEFT = parseReport(REPORT_TEXT
+  .replace(/(\|---\|---\|---\|---\|\n)(\| \d [^\n]*\n)+/, (_, line) => line + Array.from({ length: 11 }, (_, i) => `| ${i + 1} | Ask ${i + 1} | ${[4, 9].includes(i + 1) ? 'not verified' : 'done and checked'} | seen |\n`).join(''))
+  .replace(/(\| Lint [^\n]*\n)/, '$1| Types | `tsc` | pass | 5 s |\n| Pack | `npm pack` | pass | 2 s |\n| Windows | `npm run win` | on CI | |\n'));
 export const DONE_4 = running({ state: 'finished', sessions: sessions(4) });
 export const LAND = { kind: 'land' };
 export const landedRow = (over = {}) => ({ piece: DP, title: 'Export CSV', landing: { state: 'landed', by: 'merge', into: 'main' }, items: 0, ...over });
@@ -151,7 +156,7 @@ export const PLANS = {
   M1: exportCsv(3, { run: running({ planned: 4 }), note: noteOf(2, 'Phase 4, write the CSV writer’s test'), noteEnd: 'used' }),
   M2: exportCsv(4, { run: stopped({ kind: 'session', reason: 'Sign in to the test account, then Go on' }), note: noteOf(2, 'Phase 5, upload to the test account'), noteEnd: 'main' }),
   M3: exportCsv(5, { ...OFFER, note: noteOf(3, 'Phase 6, build the settings screen'), noteEnd: 'main' }),
-  M4: exportCsv(7, { run: DONE_4, landing: { state: 'kept', why: 'asks 4 and 9 are not done' }, land: LAND, deferred: { own: 2, items: 2, plans: 1 }, report: DF_GAP }),
+  M4: exportCsv(7, { run: DONE_4, landing: { state: 'kept', why: 'asks 4 and 9 are not done' }, land: LAND, deferred: { own: 2, items: 2, plans: 1 }, report: DF_LEFT }),
   M8: onShow(phased(titled(D1, 'Rebuild the nursery character pipeline and its shared wardrobe assets'), doneTo(NURSERY, 11)), { run: running({ planned: 14, sessions: sessions(9) }), note: noteOf(9, 'Phase 12, normalize every garment against the shared skeleton'), noteEnd: 'used' }),
   X1: onShow(D1, { ...USED, run: running(), waits: { what: '2 agents', by: local(14, 19) + 1 }, now: local(13, 0) }),
   X2: onShow(D1, { ...USED, run: running({}, { retryAt: NOW + 5 * 60_000 }) }),
@@ -159,7 +164,7 @@ export const PLANS = {
   X4: onShow(D1.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Run:** auto run in Codex since 2026-12-21 14:02'), { ...RESUME, ...OFFER, now: local(15, 0) }),
   X11: onShow(D1, { run: running() }),
   X13: onShow(D1, { ...RESUME, ...OFFER }),
-  X14: onShow(D3a, { landing: { state: 'kept', why: 'the gate "Windows": not run: no such machine here' }, land: LAND, report: DF_CLEAN, reportPath: VERIFY_PATH }),
+  X14: onShow(D3a, { landing: { state: 'kept', why: 'the gate "Windows": not run: no such machine here' }, land: LAND, report: DF_DOUBT, reportPath: VERIFY_PATH }),
   X15: onShow(D3a, { landing: CONFLICT, land: LAND, report: DF_CLEAN, reportPath: VERIFY_PATH }),
   X16: onShow(D1, { ...RESUME, ...OFFER, deferred: { own: 0, items: 4, plans: 2 } }),
   X19: onShow(D1, { note: NOTE, isNoteStale: true, ...OFFER }),
@@ -239,6 +244,7 @@ export const PLANS = {
   DF4: landed({ landing: { state: 'moved', by: 'merge', into: 'main' } }),
   DF5: landed({ report: DF_CI, land: { kind: 'pull request' } }),
   DF5b: landed({ report: DF_CI, land: { kind: 'pull request', isSending: true } }),
+  DF5c: landed({ report: DF_CI, land: { kind: 'pull request', isUnopened: true } }),
   DF6: landed({ landing: CONFLICT, land: LAND }),
   DF6b: landed({ landing: CONFLICT, land: { ...LAND, refusal: REFUSED } }),
   DF6c: landed({ landing: { state: 'not landed', why: 'you stopped it' }, land: LAND }),
@@ -332,6 +338,7 @@ const BESIDE = {
   DF1b: { ...NONE, landings: [LANDED], deferred: { items: 1, plans: 1 }, left: [PHONE] },
   DF1c: { landings: [LANDED] },
   DF2: { items: [PHONE, EXPORTS] },
+  DF5c: { landings: [other('Prices', { state: 'pull request', isUnopened: true })] },
   DF6: { landings: [IMPORT] },
   DF6d: { landings: [IMPORT] },
   DF6e: { landings: [{ ...IMPORT, isSending: true }] },
