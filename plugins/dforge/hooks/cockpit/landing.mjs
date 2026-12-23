@@ -222,6 +222,16 @@ const isWithin = (line, command, isSo) => beginsIn(line, command, isSo) || begin
 
 // Every text of a tool's input, whatever holds it.
 const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
+// The fields of that name, wherever they stand in it.
+const fieldsIn = (value, name) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, one]) => [...(key === name ? [String(one)] : []), ...fieldsIn(one, name)]) : []);
+
+const FIELD = /^"?([\w.-]+)"?:\s*(.*)$/;
+// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
+function isHeld(input, word) {
+  const [, name, value] = FIELD.exec(word) ?? [];
+  const fields = name === undefined ? [] : fieldsIn(input, name);
+  return fields.length > 0 ? fields.includes(value) : textsIn(input).some(one => one.includes(word));
+}
 
 // Whether a call's tool is the one a line names: by its whole name, or by the short one that a server's tool ends in.
 const isTool = (line, tool) => line.tool !== null && (line.tool === tool || String(tool).endsWith(`__${line.tool}`));
@@ -242,8 +252,7 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   if (lines.length === 0) return null;
   const command = isText(input.command) ? input.command.trim() : null;
   const plain = command === null ? null : bare(command);
-  const said = textsIn(input);
-  const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
+  const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => isHeld(input, word)));
   const its = lines.filter(isIt);
   if (its.length === 0) return besideLine(lines, command, tool);
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
