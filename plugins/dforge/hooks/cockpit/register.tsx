@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexSays, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, stoppedWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -1427,10 +1427,11 @@ const TOOK = 'took this handoff'
 /**
  * Who else is on the piece of work that a prompt of the owner's starts here
  * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
- * session, or one in the middle of a turn in this checkout, at a dialog too,
- * while a phase is marked that this session did not begin, or that took the
- * handoff and has marked none yet. Null for nobody, and where this session
- * holds the run. What cannot be read is said as well.
+ * session or, by the plan's own line, in Codex, or a session in the middle of a
+ * turn in this checkout, at a dialog too, while a phase is marked that this
+ * session did not begin, or that took the handoff and has marked none yet. Null
+ * for nobody, and where this session holds the run. What cannot be read is said
+ * as well.
  */
 async function elseOn($: any, text: string): Promise<string | null> {
   const at = await currentRoot($)
@@ -1440,7 +1441,11 @@ async function elseOn($: any, text: string): Promise<string | null> {
   if (run === undefined ? held?.root === at : isHeld(run, at)) return null
   if (run === undefined) return 'an auto run may be on here, for its record could not be read'
   if (run !== null && pieceOf(run.plan) === piece && isUnderWay(run)) return runBeside($, at, run, !isPlanning(text))
-  const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
+  const { text: planned, phases } = await pieceNow($, at, piece)
+  // Of Codex the plan's own line alone knows, which nothing stamps: asked once, as at a press.
+  const inCodex = planned === null || isPlanning(text) ? null : parsePlan(planned)
+  if (inCodex !== null && codexRefusal(at, planIn(piece), inCodex) !== null) return codexSays(inCodex.codexRun!)
+  const n = buildingPhases(phases).at(-1)
   const { plan, phase } = await handoffNow($)
   if (n !== undefined && plan === planIn(piece) && phase?.n === n) return null
   const taker = n === undefined ? await takerOf($, at, piece).catch(() => null) : null
@@ -2794,7 +2799,8 @@ type AskedRun = { plan: string; owner: string; sessions: number }
 type Wish =
   // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run; `isTyped`: by the command, and so no part of the turn that it may have come in.
   | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true; isTyped?: true }
-  | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isAuto?: true } & AskedRun)
+  // `left`: the files that the owner said are the run's; with `isUnsure`, those that nobody was asked about.
+  | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isUnsure?: true; isAuto?: true } & AskedRun)
   | { kind: 'nudge'; root: string; owner: string }
   | ({ kind: 'resume' } & Resumed)
   | { kind: 'handoff' }
@@ -3533,7 +3539,7 @@ async function followAgain($: any, tries = 3): Promise<void> {
   }
   if (!run || run.owner !== id || held !== null) return
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
-  if (!isKnown && run.auto !== true) return
+  if (!isKnown && run.auto !== true) return tellStale($, at, id)
   await askDoing($)
   const now = await $.clock.now()
   // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
@@ -3558,6 +3564,15 @@ async function followAgain($: any, tries = 3): Promise<void> {
 async function tellClosed($: any, at: string, seen: CockpitRun): Promise<void> {
   const closed = await changeRun($, at, (now, time) => (isLive(now) && now.owner === seen.owner && now.stampedAt === seen.stampedAt ? advance(now, { act: 'stop', kind: 'closed' }, time) : undefined), PATIENT_WAITS)
   if (closed?.kind === 'closed' && closed.owner === seen.owner) await tellOwner($, statusText(closed, 0, closed.stampedAt), at, closed.plan)
+}
+
+/** The same for one that nobody has stamped for long as its conversation opens: the record still has it live, or waiting. The transcript has it by the line of this start, or the pane shows it. */
+async function tellStale($: any, at: string, owner: string): Promise<void> {
+  const kept = runFrom((await runsAt($, at))[at], 0)
+  if (kept === null || !isUnderWay(kept)) return
+  let isMine = false
+  const run = await changeRun($, at, now => ((isMine = now?.state === 'stopped' && !isUnderWay(now) && now.owner === owner) ? now : undefined), PATIENT_WAITS)
+  if (isMine && run !== null) await notify($, statusText(run, 0, await $.clock.now()), at, run.plan)
 }
 
 /** Keeps a change of a record that the disk would not take: `beat` writes it, and so does every other change of the record. */
@@ -4374,7 +4389,8 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
   const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
-  const from: CockpitRun = isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
+  const isUnsure = due.isUnsure === true
+  const from: CockpitRun = isUnsure ? { ...going, leftFiles: [], cutFiles: { phase: null, ours: [], unknown: due.left! } } : isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' && isAskedRun(now, due) ? advance({ ...now, ...whose }, { act: 'here' }, time) : undefined), PATIENT_WAITS, true)
@@ -4388,7 +4404,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     return drive($, herePrompt(before, going.ownerFiles.filter(path => !before.ownerFiles.includes(path))))
   }
   // Clean when its note was written at today's head, nothing is building and only the owner's files are uncommitted (D3).
-  const isClean = await isCleanAt($, at, plan, from, going.ownerFiles)
+  const isClean = !isUnsure && (await isCleanAt($, at, plan, from, going.ownerFiles))
   if (isOver()) return
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
@@ -4780,9 +4796,20 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
   return goOnWith($, at, back, step)
 }
 
-/** A stopped run goes on in a fresh session, as Go on does (D3): when its files were never listed, the pane asks whose they are first. */
+/**
+ * A stopped run goes on in a fresh session, as Go on does (D3): when its files
+ * were never listed and some stand there, the pane asks whose they are first. In
+ * a background session nobody sees a question: its first prompt has them as not
+ * known whose, and the note says which are the run's.
+ */
 async function goOnWith($: any, at: string, run: CockpitRun, step: Step): Promise<void> {
-  if (run.leftFiles !== undefined || isHeld(run, at)) return grant($, { kind: 'fresh', root: at, left: null, ...askedRun(run) }, step)
+  const goes = (left: string[] | null, more: { isUnsure?: true } = {}) => grant($, { kind: 'fresh', root: at, left, ...more, ...askedRun(run) }, step)
+  if (run.leftFiles !== undefined || isHeld(run, at)) return goes(null)
+  const open = await uncommittedAt($, at, run.plan)
+  const unknown = open === null ? null : unknownFiles(run, open.files)
+  if (step.isOver) return
+  if (unknown?.length === 0) return goes([])
+  if (unknown !== null && (await isBackground($))) return goes(unknown, { isUnsure: true })
   const said = await askRun($)
   $.ui.log(said === OPENED ? `the auto run of ${run.plan} goes on once you say in the cockpit whose its uncommitted files are.` : said)
 }
@@ -7647,24 +7674,39 @@ async function sayWaiting($: any, isRead: boolean): Promise<void> {
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   const { status } = state ?? doing
   if (status === 'waiting') return void $.clock.after(SETTLE_MS, () => void sayWaiting($, isRead).catch(() => undefined))
-  if (status !== 'idle' || isBusy() || wish !== null) return
+  // Opened since, the pane shows it.
+  if (status !== 'idle' || isBusy() || wish !== null || (await isPlaced($))) return
   if (!isRead) await readFiles($, true)
   const line = await waitsHere($, await currentRoot($))
   if (line !== null && !isBusy()) say($, line)
 }
 
-/** The handoffs that wait at `at`, else a phase that is marked as being built there, which another terminal may be at; what an auto run is on with waits for nobody. */
+/** The run that stopped at `at` with its plan still open: to go on past it leaves it stopped. Else the handoffs that wait there, else a phase that is marked as being built there, which another terminal may be at; what an auto run is on with waits for nobody. */
 async function waitsHere($: any, at: string): Promise<string | null> {
   const run = await readRun($, at)
+  const found = foundHere?.root === at ? foundHere.found : []
   const isFree = (plan: string | null) => run === null || !isUnderWay(run) || run.plan !== plan
-  const n = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan)).length
+  // A plan that Codex builds is not to be gone on with here: only its line is said, once nothing else waits.
+  const inCodex = (path: string | null) => found.find(one => one.path === path && one.plan.codexRun !== null)
+  const isStopped = run?.state === 'stopped' && !isUnderWay(run)
+  const stopped = isStopped ? found.find(one => one.path === run.plan && oversOf([one]).size === 0) : undefined
+  let codex = stopped && inCodex(stopped.path)
+  if (stopped !== undefined && codex === undefined) return stoppedWords(run!, titleOf(stopped.plan.title), await $.clock.now(), isTerminal)
+  const waiting = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan))
+  codex ??= waiting.map(one => inCodex(one.plan)).find(one => one !== undefined)
+  const n = waiting.filter(one => inCodex(one.plan) === undefined).length
   if (n > 0) return `${n === 1 ? '1 handoff waits' : `${n} handoffs wait`} here · /dforge:cockpit ${isTerminal ? 'resume' : `shows ${n === 1 ? 'it' : 'them'}`}`
-  for (const { path, plan, isClosed } of foundHere?.root === at ? foundHere.found : []) {
+  for (const one of found) {
+    const { path, plan, isClosed } = one
     const building = buildingPhases(plan.phases)
     if (isClosed || building.length === 0 || !isFree(path) || (await standsAt($, at, plan, await branchAt($, at))) !== 'here') continue
+    if (plan.codexRun !== null) {
+      codex ??= one
+      continue
+    }
     return `${phaseWords(building)} of "${titleOf(plan.title)}" ${building.length === 1 ? 'is' : 'are'} marked as being built here · not in another terminal? Say Continue ${pieceName(path)}`
   }
-  return null
+  return codex === undefined ? null : `the Run line of "${titleOf(codex.plan.title)}" says "${withoutControls(codex.plan.codexRun!)}" · go on here only once that run is over`
 }
 
 /** The list of handoffs, in the Plans card (D8). */

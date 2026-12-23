@@ -168,7 +168,8 @@ session builds the plan as an auto run to its report, with no more questions, an
 then its branch [lands as the plan says](#after-a-runs-report);
 the main checkout's Plans shows its run, a session with no run yet, or `▲ no session
 builds it  [ Run in background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
-does. While `claude agents` cannot be read it says `▲ its session cannot be looked
+does, with no question: what a session that died left uncommitted is sorted by the
+note. While `claude agents` cannot be read it says `▲ its session cannot be looked
 up`, and has no button. The mode is the permission mode of the session that planned
 it, or `manual` where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
 waits at each prompt until you answer it. When the session runs under a profile
@@ -436,24 +437,27 @@ stays on disk.
 - **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
   this conversation ended with, else the only note there is, and opens the list
   when there are several. A session that starts with the pane closed says in one
-  `dforge:` line how many handoffs wait here, or which phase is marked as being
-  built.
+  `dforge:` line that an auto run stopped here and how it goes on, else how many
+  handoffs wait here, or which phase is marked as being built. Of a plan that Codex
+  builds it gives the plan's Run line instead.
 
 A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,
 while an auto run is on in this checkout, when the note has changed since it was
 drawn, when its plan is closed or has a report, and when it belongs to another
 folder or branch: for a folder the line to paste there comes with it, once for
-bash and once for PowerShell when your session has a profile of its own. A press on
+bash and once for PowerShell when your session has a profile of its own or the path
+holds a quote. A press on
 a note that another session went on from, by a press or by its `Continue from …`
 line, is told who took it; pressing again takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
-run of that plan is on in another session, or the session that took this handoff
-is at work in this checkout, or any other one while a phase is marked as being
-built, a `dforge:` line says so, and the session asks you before it changes a file.
+run of that plan is on in another session or, by its Run line, in Codex, or the
+session that took this handoff is at work in this checkout, or any other one while
+a phase is marked as being built, a `dforge:` line says so, and the session asks
+you before it changes a file.
 
 ### Hand off
 
