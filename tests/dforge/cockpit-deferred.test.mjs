@@ -735,8 +735,8 @@ test('D10: an acceptance line among the asks keeps the branch by its own name, n
   const line = (label, result = 'done and checked', evidence = 't') => `| ${label} | c | ${result} | ${evidence} |`;
   assert.equal(end([DONE, TWO, line('A1'), line('A2'), line('A7')]), 'land');
   for (const result of ['gap', 'not verified', 'half met']) assert.deepEqual(end([DONE, TWO, line('A1'), line('A2', result)]), ['kept', 'ask "A2" is not done'], result);
-  assert.deepEqual(end([DONE, TWO, line('A2', 'gap'), line('A7', 'gap')]), ['kept', 'asks "A2", "A7" are not done']);
-  assert.deepEqual(end([DONE, '| 2 | b | gap | t |', line('A1', 'gap'), line('A2')]), ['kept', 'asks 2, "A1" are not done']);
+  assert.deepEqual(end([DONE, TWO, line('A2', 'gap'), line('A7', 'gap')]), ['kept', 'asks "A2" and "A7" are not done']);
+  assert.deepEqual(end([DONE, '| 2 | b | gap | t |', line('A1', 'gap'), line('A2')]), ['kept', 'asks 2 and "A1" are not done']);
   assert.equal(end([DONE, TWO, line('A2', 'not verified', 'item 1')], item(1, { kind: 'your check' })), 'land', "one that waits for the owner's own check alone");
   // What landed before goes on landing: an ask that has the line of its number alone, and asks that are called so themselves.
   assert.equal(end([DONE, line('A2')]), 'land');
