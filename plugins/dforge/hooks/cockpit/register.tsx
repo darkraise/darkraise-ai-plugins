@@ -5141,10 +5141,15 @@ async function heardClose($: any, text: string): Promise<void> {
   if (close === null) return
   const here = await currentRoot($)
   const mainRoot = await mainRootOf($, here)
-  const at = close.plan.indexOf('/docs/dforge/')
+  // Typed, a path may go from this folder on.
+  const whole = close.plan.startsWith('docs/dforge/') ? `${here}/${close.plan}` : close.plan
+  const at = whole.indexOf('/docs/dforge/')
   if (at === -1 || folderKey(here) !== folderKey(mainRoot)) return
-  const path = close.plan.slice(at + 1)
-  closing = { mainRoot, path, main: `${mainRoot}/${path}`, live: close.plan.slice(0, at), isTold: false }
+  const path = whole.slice(at + 1)
+  const main = `${mainRoot}/${path}`
+  // And it may name the copy here: what lands is the worktree's, where its Worktree line says.
+  const worktree = (await planText($, main))?.worktree ?? null
+  closing = { mainRoot, path, main, live: worktree === null ? whole.slice(0, at) : worktreeFolder({ worktree }, mainRoot), isTold: false }
 }
 
 /** Whether the closing's plan has landed: its main copy has its Landed line. */

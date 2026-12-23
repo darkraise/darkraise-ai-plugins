@@ -1144,6 +1144,23 @@ test("worktrees: a Close that was typed is told once what the main checkout's co
   expect(said()).toEqual([moreTurnWords(['7. Leave out the test orders.'], `/repo/${D1}`)])
 })
 
+for (const [name, close] of [
+  ["by its whole path", `Close /repo/${D1}: merge.`],
+  ["by its path from there", `Close ${D1}: merge.`],
+]) {
+  test(`worktrees: a typed Close that names the main checkout's own copy, ${name}, holds the claim and is told what that copy says more than the worktree's (D5, D6)`, async ($, on) => {
+    const w = await runSession($, on)
+    inWorktree(w)
+    placedAt(w, '/repo')
+    ownerWrites(w)
+    await ownerTypes($, close!)
+    await says($, w, 'busy')
+    await mainStep($)
+    expect(claimOf(w)?.session).toBe('s1')
+    expect(w.said().filter((one: string) => one.includes('says more than the one that lands'))).toEqual([moreTurnWords(['7. Leave out the test orders.'], `/repo/${D1}`)])
+  })
+}
+
 test('worktrees: pressed again over those words, the closing session is not sent back to the owner with them (D6)', async ($, on) => {
   const { w, pane } = await landing($, on)
   ownerWrites(w)
