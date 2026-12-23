@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, stoppedWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -3530,7 +3530,7 @@ async function followAgain($: any, tries = 3): Promise<void> {
   }
   if (!run || run.owner !== id || held !== null) return
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
-  if (!isKnown && run.auto !== true) return
+  if (!isKnown && run.auto !== true) return tellStale($, at, id)
   await askDoing($)
   const now = await $.clock.now()
   // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
@@ -3555,6 +3555,15 @@ async function followAgain($: any, tries = 3): Promise<void> {
 async function tellClosed($: any, at: string, seen: CockpitRun): Promise<void> {
   const closed = await changeRun($, at, (now, time) => (isLive(now) && now.owner === seen.owner && now.stampedAt === seen.stampedAt ? advance(now, { act: 'stop', kind: 'closed' }, time) : undefined), PATIENT_WAITS)
   if (closed?.kind === 'closed' && closed.owner === seen.owner) await tellOwner($, statusText(closed, 0, closed.stampedAt), at, closed.plan)
+}
+
+/** The same for one that nobody has stamped for long as its conversation opens: the record still has it live, or waiting. The transcript has it by the line of this start, or the pane shows it. */
+async function tellStale($: any, at: string, owner: string): Promise<void> {
+  const kept = runFrom((await runsAt($, at))[at], 0)
+  if (kept === null || !isUnderWay(kept)) return
+  let isMine = false
+  const run = await changeRun($, at, now => ((isMine = now?.state === 'stopped' && !isUnderWay(now) && now.owner === owner) ? now : undefined), PATIENT_WAITS)
+  if (isMine && run !== null) await notify($, statusText(run, 0, await $.clock.now()), at, run.plan)
 }
 
 /** Keeps a change of a record that the disk would not take: `beat` writes it, and so does every other change of the record. */
@@ -7620,15 +7629,18 @@ async function sayWaiting($: any, isRead: boolean): Promise<void> {
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   const { status } = state ?? doing
   if (status === 'waiting') return void $.clock.after(SETTLE_MS, () => void sayWaiting($, isRead).catch(() => undefined))
-  if (status !== 'idle' || isBusy() || wish !== null) return
+  // Opened since, the pane shows it.
+  if (status !== 'idle' || isBusy() || wish !== null || (await isPlaced($))) return
   if (!isRead) await readFiles($, true)
   const line = await waitsHere($, await currentRoot($))
   if (line !== null && !isBusy()) say($, line)
 }
 
-/** The handoffs that wait at `at`, else a phase that is marked as being built there, which another terminal may be at; what an auto run is on with waits for nobody. */
+/** The run that stopped at `at` with its plan still open: to go on past it leaves it stopped. Else the handoffs that wait there, else a phase that is marked as being built there, which another terminal may be at; what an auto run is on with waits for nobody. */
 async function waitsHere($: any, at: string): Promise<string | null> {
   const run = await readRun($, at)
+  const stopped = run?.state !== 'stopped' || isUnderWay(run) || foundHere?.root !== at ? undefined : foundHere.found.find(one => one.path === run.plan)
+  if (stopped !== undefined && oversOf([stopped]).size === 0) return stoppedWords(run!, titleOf(stopped.plan.title), await $.clock.now(), isTerminal)
   const isFree = (plan: string | null) => run === null || !isUnderWay(run) || run.plan !== plan
   const n = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan)).length
   if (n > 0) return `${n === 1 ? '1 handoff waits' : `${n} handoffs wait`} here · /dforge:cockpit ${isTerminal ? 'resume' : `shows ${n === 1 ? 'it' : 'them'}`}`
