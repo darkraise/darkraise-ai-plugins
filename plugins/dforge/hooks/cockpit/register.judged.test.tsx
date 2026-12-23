@@ -553,6 +553,27 @@ test('branch: on the plan\'s own one the run goes on, and a turn that only looks
   expect([record(w).state, record(w).sessions.length, w.notices]).toEqual(['running', 2, []])
 })
 
+// What the engine answers while another program holds the checkout's HEAD: a detached one has its commit.
+const HEAD_HELD = detect({ branch: null, revision: null })
+
+test('branch: a HEAD that another program holds as the session hands off is no other branch (D3.66, B3.54)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
+  await turn($, w, READY, 'answer', () => {
+    builds(w, LANDS('merge', PLAN_TEXT))
+    w.detect = HEAD_HELD
+  })
+  expect([record(w).state, record(w).sessions.length, prompts(w).at(-1), w.notices]).toEqual(['running', 2, NEXT_PROMPT, []])
+})
+
+test('branch: nor at a limit\'s reset, where the run is taken up all the same (D3.66, B3.54)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  await turn($, w, '', 'error', () => builds(w, LANDS('merge', PLAN_TEXT)))
+  w.detect = HEAD_HELD
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, w.clears, w.logs]).toEqual(['running', 2, []])
+})
+
 test('branch: a session that committed on main with no Branch line stops the run after one phase, and Go on has the next one make the branch (B3.91)', async ($, on) => {
   const w = await started($, on, { files: { [D1]: UNMARKED }, detect: commitsOn('main', 0) })
   await handsOffOn($, w, 'main')

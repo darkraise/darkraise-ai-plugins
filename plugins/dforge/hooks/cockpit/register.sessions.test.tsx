@@ -2907,6 +2907,7 @@ for (const [name, why, run] of [
   ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks })],
   ['no note', 'no note was written.', ($: any, w: World) => turn($, w, 'There is nothing to hand off.')],
   ['Git that cannot be read', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.status = { unknown: 'later' }) })],
+  ['a HEAD that another program holds', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.detect = detect({ branch: null, revision: null })) })],
 ] as [string, string, ($: any, w: World) => Promise<unknown>][]) {
   test(`hand off: ${name} clears nothing and says why`, async ($, on) => {
     const { w, pane } = await attended($, on)
@@ -2915,7 +2916,7 @@ for (const [name, why, run] of [
     await w.clock.advance(10_000)
     expect([w.clears, w.logs, prompts(w).length, await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['Hand off']])
     // Nothing of that press is left: the next one goes through.
-    w.status = CLEAN
+    Object.assign(w, { status: CLEAN, detect: detect() })
     expect(await presses($, w)).toBe(HAND_SAID)
     expect(prompts(w).at(-1)).toBe(PRESS(D1))
     await noteTurn($, w)
