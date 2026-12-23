@@ -35,11 +35,13 @@ around it, which would leave the command running:
 - bash: `node '<this folder>/../../hooks/heavy.mjs' '<command>' > <file> 2>&1`
 - PowerShell: `node '<this folder>/../../hooks/heavy.mjs' '<command>' *> <file>`
 
-Start it in the background, for it may wait 15 minutes. The head of the file says that
-it `waits for the run in <folder>, since 14:02`, which is no hang, then that it
-`starts`: the command has 45 minutes from there (`--limit <minutes>` before it sets
-another). One that waited too long `runs beside` the other: a check that fails then is
-run once more, and that result counts. Without Node run the command as it is.
+Start it as the host's own background task, for it may wait 15 minutes; one behind a
+`&` or `nohup` ends with the shell that started it. The head of the file says that it
+`waits for the run in <folder>, since 14:02`, which is no hang, then that it `starts`
+(Windows PowerShell 5.1 prints the first as a `NativeCommandError`; it is none): the
+command has 45 minutes from there (`--limit <minutes>` before it sets another). One
+that waited too long `runs beside` the other: a check that fails then is run once more,
+and that result counts. Without Node run the command as it is.
 
 ## An approved one
 
