@@ -92,7 +92,8 @@ these options, each with the whole text below as its description:
   never push or merge, take the recommended option on a choice that is the
   owner's and report it, and defer what only the owner can settle. It waits at
   each prompt the permission mode raises, and under `bypassPermissions` only its
-  rules stop a push or a deletion. This conversation is cleared first.
+  rules stop a push or a deletion. This conversation is cleared first. Leave
+  this checkout alone until it ends.
 - `This session`: build here, with the owner.
 - `New session`: build with the owner in a clean conversation.
 

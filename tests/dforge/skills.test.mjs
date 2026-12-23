@@ -1857,6 +1857,8 @@ test('runs to the end: planning asks how the branch lands, and the plan has the 
   assert.match(auto, /then the branch lands as the plan says/);
   assert.match(auto, /Its sessions never push or merge/);
   assert.match(auto, /defer what only the owner can settle/);
+  // What the owner changes there meanwhile is on no list: the run commits it with a phase, or stops for it (B3.94).
+  assert.match(auto, /Leave this checkout alone until it ends/);
   assert.match(flatText('skills/planning/background.md'), /after the report it lands the branch as the plan's `\*\*Lands by:\*\*` line says/);
 });
 
