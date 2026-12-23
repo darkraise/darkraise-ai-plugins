@@ -538,7 +538,8 @@ export function stuckOf(phases) {
   return { phases: left.map(phase => phase.n), items: union(...left.map(phase => phase.waits)).sort((a, b) => a - b) };
 }
 
-const inWords = numbers => (numbers.length < 2 ? numbers.join('') : `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
+/** Numbers as words: "5", "5 and 6", "5, 6 and 9". */
+export const inWords = numbers => (numbers.length < 2 ? numbers.join('') : `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
 
 /** Why a stuck run stops: "phases 5 and 6 need item 1". */
 export function stuckWords({ phases, items }) {

@@ -99,6 +99,7 @@ export function standsIn(plan: { worktree: string | null; branch?: string | null
 /** A plan as the rule of one build in a checkout sees it. */
 export type Built = { path: string; plan: Plan; report: Report | null }
 export function inTheWay<T extends Built>(pieces: readonly T[], piece: Built, branch: string | null | undefined): T | null
+export function inWords(numbers: readonly (number | string)[]): string
 export function phaseWords(numbers: readonly number[]): string
 type Place = { name: string; folder: string; note: string; report: string; isOld: boolean }
 export function placeOf(path: string): Place

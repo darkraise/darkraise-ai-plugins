@@ -5,7 +5,7 @@
 // Pure: the mod reads and writes the file.
 import { MERGE_STALE_MS, keyName } from './claims.mjs';
 import { withoutControls } from './meter.mjs';
-import { askWordsOf, asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
+import { askWordsOf, asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, inWords, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -328,7 +328,16 @@ export function sendWhy(line) {
 
 // ---- What the end of a report does ----
 
-const list = numbers => `ask${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')}`;
+const askList = numbers => `ask${numbers.length === 1 ? '' : 's'} ${inWords(numbers)}`;
+const isDone = (row, report) => row.result === 'done and checked' && !report.unread.includes(row.label);
+/** The asks that a report leaves open: those not done, a row with no number by its label, and those that it has no row for. */
+export const asksLeft = (plan, report, isMet = isDone) => ({
+  open: [...new Set(report.rows.filter(row => !isMet(row, report)).map(row => row.n ?? `"${row.label}"`))],
+  missing: asksWithoutRow(plan.askNumbers, report),
+});
+/** The same in words, empty for none. */
+export const asksLeftWords = ({ open = [], missing = [] }) =>
+  [open.length === 0 ? '' : `${askList(open)} ${open.length === 1 ? 'is' : 'are'} not done`, missing.length === 0 ? '' : `no row for ${askList(missing)}`].filter(Boolean).join(', ');
 const isOwnCheck = one => one.kind === 'your check';
 // The kind is the run's own word until a judge has confirmed it (plan 2026-12-22-2350-what-lands, D1a).
 const unjudged = item => `no judge has confirmed item ${item.n} as your check`;
@@ -338,15 +347,11 @@ function askWhy(plan, report, items, isLanding) {
   // Of two items with one number each counts: else the owner's check would answer for the approval beside it.
   const standing = n => items.filter(one => one.n === n && one.dropped === null);
   const isTheirs = n => standing(n).length > 0 && standing(n).every(isOwnCheck);
-  const isMet = row => {
-    if (report.unread.includes(row.label)) return false;
-    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isTheirs));
-  };
-  const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
-  if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
+  const waitsForThem = row => isLanding && row.result === 'not verified' && !report.unread.includes(row.label) && row.items !== undefined && row.items.every(isTheirs);
+  const { open, missing } = asksLeft(plan, report, row => isDone(row, report) || waitsForThem(row));
+  if (open.length > 0) return asksLeftWords({ open });
   if (isLanding && plan.askNumbers.length === 0) return "the plan's asks cannot be read";
-  const missing = asksWithoutRow(plan.askNumbers, report);
-  if (missing.length > 0) return `no row for ${list(missing)}`;
+  if (missing.length > 0) return asksLeftWords({ missing });
   const left = report.rows.filter(row => row.result === 'not verified').flatMap(row => row.items.flatMap(standing)).find(one => one.judged === null);
   return left === undefined ? null : unjudged(left);
 }
@@ -366,8 +371,8 @@ const SAID = 80;
 export const cutTo = (text, most) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const quoted = name => `the gate "${name}"`;
 
-// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row or no result, one left to CI that the plan runs here.
-function gateWhy(plan, report) {
+/** Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row or no result, one left to CI that the plan runs here. */
+export function gateWhy(plan, report) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
   const failed = rows.find(row => row.result === 'fail');
@@ -395,11 +400,11 @@ function reviewWhy({ review }) {
 /** The plan's gates that a run of CI for another commit than the report's `head` answers: it proves only its own. */
 export const ranElsewhere = (plan, report) => (report.head === null ? [] : gatesHeld(plan, report).rows.filter(row => row.gate !== null && row.commit !== undefined && !isSameCommit(row.commit, report.head)));
 
-// What neither passed nor failed, or cannot be read of the gates on either side: nothing lands by itself with it, and the owner who has looked may still press. A pass with more behind it holds only a landing.
-function gateDoubt(plan, report, isLanding) {
+/** What neither passed nor failed, or cannot be read of the gates on either side: nothing lands by itself with it, and the owner who has looked may still press. A pass with more behind it holds only a landing. */
+export function gateDoubt(plan, report, isLanding) {
   const [unread] = isLanding ? (plan.gatesUnread ?? []) : [];
   if (unread !== undefined) return `a line of the plan's Gates names no gate: "${cutTo(unread, SAID)}"`;
-  const loose = report.gateRows.find(row => row.result === 'doubt' || (isLanding && row.result === 'pass' && row.said !== undefined));
+  const loose = (report.gateRows ?? []).find(row => row.result === 'doubt' || (isLanding && row.result === 'pass' && row.said !== undefined));
   if (loose !== undefined) return doubtOf(loose);
   const [elsewhere] = isLanding ? ranElsewhere(plan, report) : [];
   return elsewhere === undefined ? null : `${quoted(elsewhere.name)} passed on ${elsewhere.commit}, and the report is for ${report.head}`;
