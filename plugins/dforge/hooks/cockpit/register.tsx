@@ -2374,9 +2374,11 @@ async function unfoldPlans($: any): Promise<void> {
   await showOptions($)
 }
 
+// The terminal keeps one place for whatever the pane draws: a page began where the cards were scrolled to.
 async function showView($: any, view: CockpitView): Promise<void> {
   if (view === 'settings') await loadOptions($).catch(() => undefined)
   await update($, viewAtom, () => view)
+  await $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
 }
 
 const focus = ($: any, key: string) => $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
@@ -8272,7 +8274,7 @@ export const register: Register = on => {
     return {}
   })
 
-  // The header's keys and Back's: named to the host, each would stand before its button's name, for which the dock's one row has no room (RM-2). With Ctrl or Alt they are the prompt's.
+  // The header's keys and Back's: named to the host, each would stand before its button's name, for which the dock's one row has no room (RM-2). With Ctrl or Alt a letter is the prompt's, here and in each hook below.
   on('ui.key', { component: 'Pane', requestId: PANE, key: ['s', 'r', '[', ']', 'b'] }, async ($, e, next) => {
     if (e.ctrl || e.meta) return next(e)
     const [view, { count, isList }] = await Promise.all([read($, viewAtom), headNow($)])
@@ -8294,6 +8296,7 @@ export const register: Register = on => {
   // 50 ms for its hook and then goes to the prompt as well: the press is done
   // after it was taken.
   on('ui.key', { component: 'Pane', requestId: PANE, key: ['a', 'x', 'd'] }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
     const label = await hiddenButton($, e.key)
     if (label === undefined) return next(e)
     later($, () => pressRun($, label))
@@ -8302,6 +8305,7 @@ export const register: Register = on => {
 
   // The handoffs' keys, held where no button has them, as the run's are above.
   on('ui.key', { component: 'Pane', requestId: PANE, key: ['e', 'l'] }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
     const press = await hiddenHandoff($, e.key)
     if (press === undefined) return next(e)
     later($, () => pressHandoff($, press.label, press.due))
@@ -8310,6 +8314,7 @@ export const register: Register = on => {
 
   // The Deferred list's, held where no button has it, as the run's are above.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'f' }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
     const [view, { hidden, collapsed }, picking, groups, { isList }] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, pickingAtom), read($, deferredAtom), shelfNow($)])
     if (!deferredKey({ view, hidden, collapsed, isOpen: picking !== null, isList, items: groups.length })) return next(e)
     later($, () => turnDeferred($))
@@ -8318,6 +8323,7 @@ export const register: Register = on => {
 
   // Hand off's, held where no button has it, as the run's are above.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'h' }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
     const [view, { hidden, collapsed }, hand, shownRun] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, handAtom), read($, runAtom)])
     const does = handKey({ view, hidden, collapsed, isWriting: writing !== null, hasButton: hasHandButton(hand, shownRun) })
     if (does === null) return next(e)
