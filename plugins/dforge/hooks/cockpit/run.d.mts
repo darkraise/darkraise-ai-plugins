@@ -71,7 +71,7 @@ export function handoffPrompt(note: string, step: string | null): string
 export function claudeLines(folder: string, args: (quote: (text: string) => string) => string, profile: string | null): string[]
 export function endingWith(lines: readonly string[]): string
 export function profileWords(profile: string): string
-export function pasteLine(folder: string, note: string, step: string | null): string
+export function pasteLine(folder: string, note: string, step: string | null, profile?: string | null): string
 export function standsRefusal(stands: NoteStands, note: string, step: string | null, profile?: string | null): string | null
 export function hasPrompt(answer: string, path: string): boolean
 export function isEnding(answer: string): boolean
@@ -120,12 +120,14 @@ type Start = Place & { isClosed: boolean; blocker: string | null }
 export function standsWords(plan: Place): string | null
 export function cannotBuild(plan: Start): string | null
 export function refusalWords(why: string): string
+export function codexSays(line: string): string
 export function codexWords(line: string, isResume?: boolean): string
 export function cannotRun(plan: Start & { isTerminal: boolean; approved: string | null; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null
 export function holdsPlan(path: string, plan: string): boolean
 export function ownerFilesOf(changes: readonly { path: string }[] | undefined, plan: string): string[]
 export function stopWords(run: Run, now: number): string
+export function stoppedWords(run: Run, title: string, now: number, isTerminal: boolean): string
 export function isLimitWait(run: Run): boolean
 export function limitWaitWords(run: Run, now: number): [string, string]
 export function resetWords(run: Run): string

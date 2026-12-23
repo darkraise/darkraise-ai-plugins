@@ -2200,6 +2200,8 @@ export async function cutRun($: any, on: any, given: Given = {}) {
 }
 export const STARTS_INSIDE = (what: string) => `You start inside ${what}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`
 export const NOT_KNOWN = (files: string) => `Uncommitted too, and not known whose: ${files}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`
+/** The same after a session that died, with no note of it. */
+export const NOT_TOLD = (files: string) => `Uncommitted too, and not known whose: ${files}. Its last session died before it could say which are its own. One that belongs to the phase in hand by the plan's text is the run's: take it up, and throw none of it away. Any other is the owner's: list it with theirs in the plan's Log and leave it alone.`
 export const commits = (w: World) => (w.detect = detect({ revision: (0xc000000 + (builtNo += 1)).toString(16) }))
 
 // ---- The press (D6, D7): Hand off has the session write its note, and goes on from it in a cleared conversation ----
@@ -2423,17 +2425,17 @@ export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
   `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
 export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
-/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, the code committed after its review, null where git does not know the commit that read, and the files in its own commits, null where git does not say. */
-export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; files: string[] | null; logs: string[] }
+/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, the code committed after its review, null where git does not know the commit that read, and the files in its own commits, null where git does not say, and the commits of the default branch that would be pushed along, null where git does not know the remote's. */
+export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; files: string[] | null; logs: string[]; along: string[] | null }
 export function branchIs(w: World, over: Partial<Branch> = {}): Branch {
-  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], files: [], logs: [], ...over }
+  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], files: [], logs: [], along: [], ...over }
   w.onProc = argv => {
     const [cmd, ...rest] = argv.slice(1)
     if (cmd === 'rev-parse') return { exitCode: git.tip === '' ? 1 : 0, stdout: `${git.tip}\n`, stderr: '' }
     if (cmd === 'diff') return { exitCode: 0, stdout: git.changed.map(path => `${path}\0`).join(''), stderr: '' }
     if (cmd === 'log') {
       git.logs.push(rest.join(' '))
-      const [found, end] = rest.includes('--name-only') ? [git.files, '\0'] : [git.unread, '\n']
+      const [found, end] = rest.includes('--name-only') ? [git.files, '\0'] : rest.includes('--format=%h %s') ? [git.along, '\n'] : [git.unread, '\n']
       return found === null ? { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } : { exitCode: 0, stdout: found.map(one => `${one}${end}`).join(''), stderr: '' }
     }
     if (cmd !== 'merge-base') return undefined

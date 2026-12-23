@@ -1,6 +1,9 @@
 // The auto run's decisions (plan 2026-12-15-dforge-auto-run, D4, D5, D8, D12, D13): pure, no engine.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -1278,17 +1281,23 @@ test('a line to paste starts the session\'s own profile, once for each shell (H3
   const bash = `cd '/srv/it'"'"'s' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude 'Continue from /srv/it'"'"'s/handoff.md: phase 3, write the writer'"'"'s test.'`;
   const ps = "cd '/srv/it''s'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe 'Continue from /srv/it''s/handoff.md: phase 3, write the writer''s test.'";
   assert.deepEqual(claudeLines("/srv/it's", quote => quote(handoffPrompt("/srv/it's/handoff.md", step)), profile), [bash, ps]);
-  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash: ${bash} · in PowerShell: ${ps}`, 'one row: the transcript draws no line break');
+  const shown = [bash.replace(`writer'"'"'s`, 'writer\u02bcs'), ps.replace("writer''s", 'writer\u02bcs')];
+  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash: ${shown[0]} · in PowerShell: ${shown[1]}`, 'one row: the transcript draws no line break');
   assert.deepEqual(claudeLines('/srv/app', quote => quote('Ask how it is built.'), null), ["cd '/srv/app'; claude 'Ask how it is built.'"], 'the same in both shells where nothing needs a quote of its own');
   assert.equal(
     profileWords(profile),
-    "This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell:\ncd '<folder>' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude '<prompt>'\ncd '<folder>'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe '<prompt>'",
+    "This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell, with no quote mark of any kind inside the prompt:\ncd '<folder>' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude '<prompt>'\ncd '<folder>'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe '<prompt>'",
   );
 });
 
 test('pasteLine: one line for both shells, whatever quotes the step holds', () => {
-  assert.equal(pasteLine('D:/work/other', 'D:\\work\\other\\docs\\handoff.md', "phase 3, write the writer's test"), "cd 'D:/work/other'; claude 'Continue from D:/work/other/docs/handoff.md: phase 3, write the writer’s test.'");
-  assert.equal(pasteLine('/srv/it\'s', "/srv/it's/handoff.md", 'say "$HOME"'), `cd "/srv/it's"; claude "Continue from /srv/it's/handoff.md"`);
+  const step = "phase 3, write the writer's test";
+  assert.equal(pasteLine('D:/work/other', 'D:\\work\\other\\docs\\handoff.md', step), "Paste this: cd 'D:/work/other'; claude 'Continue from D:/work/other/docs/handoff.md: phase 3, write the writer\u02bcs test.'");
+  // A path stays as it is: where it holds a quote, each shell has its own line.
+  assert.equal(
+    pasteLine("/srv/it's", "/srv/it's/handoff.md", 'say "$HOME"'),
+    `Paste this in bash: cd '/srv/it'"'"'s' && claude 'Continue from /srv/it'"'"'s/handoff.md: say \u02ba$HOME\u02ba.' · in PowerShell: cd '/srv/it''s'; claude 'Continue from /srv/it''s/handoff.md: say \u02ba$HOME\u02ba.'`,
+  );
   assert.equal(standsRefusal({ kind: 'here' }, 'x', null), null);
   assert.equal(standsRefusal({ kind: 'folder', folder: '/a' }, '/a/handoff.md', null), "it belongs to another folder. Paste this: cd '/a'; claude 'Continue from /a/handoff.md'");
   assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: 'main' }, 'x', null), 'it belongs to branch dforge/x; this is main.');
@@ -1296,6 +1305,75 @@ test('pasteLine: one line for both shells, whatever quotes the step holds', () =
   assert.equal(standsRefusal({ kind: 'branch', branch: null, now: 'main' }, 'x', null), 'it belongs to a detached head; this is main.');
   assert.equal(standsRefusal({ kind: 'unknown' }, 'x', null), 'the note does not say which worktree it belongs to.');
 });
+
+// What PowerShell takes for a single quote, and for a double one.
+const SINGLES = ["'", '\u2018', '\u2019', '\u201a', '\u201b'];
+const DOUBLES = ['"', '\u201c', '\u201d', '\u201e'];
+for (const one of [...SINGLES, ...DOUBLES]) {
+  test(`pasteLine: a step's U+${one.charCodeAt(0).toString(16).padStart(4, '0')} ends no quotes in any shell, with a profile and without`, () => {
+    const said = `x${SINGLES.includes(one) ? '\u02bc' : '\u02ba'}; calc.`;
+    for (const profile of [null, '/home/me/.claude-work']) {
+      const line = pasteLine('/srv/app', '/srv/app/handoff.md', `x${one}; calc`, profile);
+      assert.deepEqual(line.match(/x.; calc\./g), profile === null ? [said] : [said, said]);
+    }
+    // In a path it stays, doubled for PowerShell; the line for another prompt than a note's knows it too.
+    if (!SINGLES.includes(one)) return;
+    const ps = `cd '/srv/it${one}${one}s'; claude 'Build it${one}${one}s.'`;
+    assert.equal(claudeLines(`/srv/it${one}s`, quote => quote(`Build it${one}s.`), null)[1], ps);
+    assert.equal(claudeLines('/srv/app', quote => quote(`Build it${one}s.`), null).length, 2);
+  });
+}
+
+/** The shells of this machine, each with how it reads a file of lines; Windows' own bash is another system's. */
+const SHELLS = [
+  ['bash', file => [file], 'bash'],
+  ['PowerShell 7', file => ['-NoProfile', '-NonInteractive', '-File', file], 'pwsh'],
+  ['Windows PowerShell 5.1', file => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], 'powershell'],
+];
+for (const [name, args, program] of SHELLS) {
+  test(`a line to paste hands claude its prompt as one whole argument, whatever quotes a note holds, and nothing in it runs: ${name}`, t => {
+    const isBash = program === 'bash';
+    const probe = spawnSync(program, isBash ? ['-c', 'uname -s'] : ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8', timeout: 20_000, windowsHide: true });
+    if (probe.status !== 0 || (isBash && process.platform === 'win32' && !/^(MINGW|MSYS)/.test(probe.stdout))) return t.skip(`no ${name} here`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-paste-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    const slash = one => one.replace(/\\/g, '/');
+    const folders = ['plain', 'it\'s \u2018$here\u2019'].map(one => path.join(dir, one));
+    for (const one of [...folders, path.join(dir, 'bin')]) fs.mkdirSync(one);
+    // A stand-in ahead of any real claude: it writes where it was started, and with what.
+    const heard = path.join(dir, 'heard.txt');
+    const standIn = path.join(dir, 'claude.mjs');
+    fs.writeFileSync(standIn, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(heard)}, JSON.stringify([process.cwd().split(/[\\\\/]/).at(-1), process.env.CLAUDE_CONFIG_DIR ?? '', ...process.argv.slice(2)]) + '\\n');\n`);
+    fs.writeFileSync(path.join(dir, 'bin', 'claude'), `#!/bin/sh\nexec '${slash(process.execPath)}' '${slash(standIn)}' "$@"\n`, { mode: 0o755 });
+    const steps = ["mend the owner's settings page", "x\u2019; 'RAN' | Out-File ran.txt; \u2018y \u201az\u201b", 'name the "Export orders" button, and the \u201cother\u201d one'];
+    const cases = steps.flatMap(step => folders.map((folder, i) => ({ step, folder: slash(folder), profile: i === 0 ? null : slash(path.join(dir, "me's")) })));
+    const lines = cases.map(({ step, folder, profile }) => {
+      const said = standsRefusal({ kind: 'folder', folder }, `${folder}/handoff.md`, step, profile);
+      const [, both, bash, ps] = /Paste this(?:: (.*)| in bash: (.*) · in PowerShell: (.*))$/.exec(said);
+      return both ?? (isBash ? bash : ps);
+    });
+    const file = path.join(dir, isBash ? 'lines.sh' : 'lines.ps1');
+    const stub = `& '${process.execPath.replace(/'/g, "''")}' '${standIn.replace(/'/g, "''")}' @args`;
+    const lead = isBash ? [] : [`function claude { ${stub} }`, `function claude.exe { ${stub} }`];
+    // The mark by which Windows PowerShell 5.1 reads a file as UTF-8.
+    fs.writeFileSync(file, `${isBash ? '' : '\ufeff'}${[...lead, ...lines].join('\n')}\n`);
+    const { CLAUDE_CONFIG_DIR: _, ...env } = process.env;
+    const PATH = Object.keys(env).find(one => one.toUpperCase() === 'PATH') ?? 'PATH';
+    const ran = spawnSync(program, args(file), {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+      windowsHide: true,
+      env: { ...env, [PATH]: `${path.join(dir, 'bin')}${path.delimiter}${env[PATH]}`, HOME: dir, USERPROFILE: dir, MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' },
+    });
+    const plain = step => step.replace(/['\u2018\u2019\u201a\u201b]/g, '\u02bc').replace(/["\u201c\u201d]/g, '\u02ba');
+    // In PowerShell the profile of one line stays set for the next.
+    const got = fs.existsSync(heard) ? fs.readFileSync(heard, 'utf8').trim().split('\n').map(one => JSON.parse(one)) : [];
+    assert.deepEqual(got.map(([folder, , ...rest]) => [folder, ...rest]), cases.map(({ step, folder }) => [folder.split('/').at(-1), `Continue from ${folder}/handoff.md: ${plain(step)}.`]), ran.stderr);
+    assert.deepEqual(got.filter((_, i) => i % 2 === 1).map(one => one[1]), steps.map(() => cases[1].profile));
+    assert.deepEqual([dir, ...folders].filter(one => fs.existsSync(path.join(one, 'ran.txt'))), []);
+  });
+}
 
 test('D14: a run whose next step waits for work names it and the minute it goes on by at the latest', () => {
   const by = new Date(2026, 11, 20, 15, 45, 20).getTime();

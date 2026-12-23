@@ -106,8 +106,9 @@ With the cockpit you land it by a press. Under the report, in the worktree's own
 cockpit and in the main checkout's, Plans shows `Land it  [ Merge ]  [ Pull
 request ]`. A press is your word on the report as it stands. It is refused, with
 the reason under the buttons, while this session works, holds unsent text or runs
-an auto run; while the main checkout is not on its default branch, has a build in
-hand or has tracked changes; and while another session lands a plan into the same
+an auto run; while the main checkout is not on its default branch (where no remote
+names one, the branch the plan's was made from, else `main` or `master`), has a build
+in hand or has tracked changes; and while another session lands a plan into the same
 main checkout (press the same button again to land all the same). While a press is
 being sent its row says `sending…`, and no other lands anything. It is refused once, too, when
 you wrote into the main checkout's copy of the plan while the worktree built it:
@@ -116,10 +117,11 @@ that you type asks you about them. Otherwise a session in the worktree first goe
 back to the main checkout, and `Close <the plan in the worktree>: merge.` (or
 `pull request, before the push.`) goes into the conversation, cleared first only
 when its context is over 75% of the handoff budget. The pull request's Close
-pushes `dforge/<name>` with `-u`; you open the pull request. Once the branch is
-pushed, Plans shows `[ It is merged ]`, which sends `… pull request, merged.` after
-you merge it on the remote. One session at a time lands into a main checkout: it
-holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
+pushes the branch with `-u`, opens the pull request with `gh`, and writes its link into
+the plan. Where `gh` cannot, you get the link that the push printed, and Plans says
+`branch pushed: open its pull request`. Beside either stands `[ It is merged ]`, which
+sends `… pull request, merged.` after you merge it on the remote. One session at a
+time lands into a main checkout: it holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
 each minute, also while it waits at a permission prompt. One stamped over ten
 minutes ago is taken over: the session that takes it is told to look first for a
 landing half done, and one that loses its claim is told as well. In a linked
@@ -148,7 +150,8 @@ session lets go), then `git worktree remove <folder>`, with `--force` only for
 Force remove. The branch goes as well, by `git branch -D dforge/<name>`, when Git
 says that your default branch, here or on the remote as last fetched, has its
 commits. Else it stays, and so it does after a squash: the list says it
-beforehand, and that command is yours to run.
+beforehand, and that command is yours to run. Where Git gives up halfway, as over a
+file that a program still runs, the card names the folder for you to delete by hand.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is
@@ -165,7 +168,8 @@ session builds the plan as an auto run to its report, with no more questions, an
 then its branch [lands as the plan says](#after-a-runs-report);
 the main checkout's Plans shows its run, a session with no run yet, or `▲ no session
 builds it  [ Run in background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
-does. While `claude agents` cannot be read it says `▲ its session cannot be looked
+does, with no question: what a session that died left uncommitted is sorted by the
+note. While `claude agents` cannot be read it says `▲ its session cannot be looked
 up`, and has no button. The mode is the permission mode of the session that planned
 it, or `manual` where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
 waits at each prompt until you answer it. When the session runs under a profile
@@ -429,24 +433,27 @@ stays on disk.
 - **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
   this conversation ended with, else the only note there is, and opens the list
   when there are several. A session that starts with the pane closed says in one
-  `dforge:` line how many handoffs wait here, or which phase is marked as being
-  built.
+  `dforge:` line that an auto run stopped here and how it goes on, else how many
+  handoffs wait here, or which phase is marked as being built. Of a plan that Codex
+  builds it gives the plan's Run line instead.
 
 A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,
 while an auto run is on in this checkout, when the note has changed since it was
 drawn, when its plan is closed or has a report, and when it belongs to another
 folder or branch: for a folder the line to paste there comes with it, once for
-bash and once for PowerShell when your session has a profile of its own. A press on
+bash and once for PowerShell when your session has a profile of its own or the path
+holds a quote. A press on
 a note that another session went on from, by a press or by its `Continue from …`
 line, is told who took it; pressing again takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
-run of that plan is on in another session, or the session that took this handoff
-is at work in this checkout, or any other one while a phase is marked as being
-built, a `dforge:` line says so, and the session asks you before it changes a file.
+run of that plan is on in another session or, by its Run line, in Codex, or the
+session that took this handoff is at work in this checkout, or any other one while
+a phase is marked as being built, a `dforge:` line says so, and the session asks
+you before it changes a file.
 
 ### Hand off
 
@@ -738,6 +745,9 @@ nobody there, when nothing speaks against it:
   to be built on it.
 - Its commits hold no change of yours that was uncommitted as the run began, and
   nothing that the run made is left uncommitted.
+- For a pull request, the default branch it was made from had no commits that the
+  remote lacks, since the push would take them along. The card names them, the
+  question before the run does too, and `Pull request`, pressed, sends them as well.
 
 The checkout has to be free: the cockpit waits up to 45 minutes for
 another session's landing or for text you have not sent. When the default branch has
@@ -764,12 +774,13 @@ its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, b
 its own terminal while its turn runs they are heard only once that turn is over, and by
 then it may have landed. From another session in the main checkout both forms of the
 command reach it. Nothing is sent after that, and a merge or a push that its turn still
-tries is refused; the branch is kept, and the buttons wait for you. A prompt of your own
-ends a landing that still waits. Typed while its turn runs it only keeps the cockpit
-from sending more: that turn may still merge or push, so stop it or press Escape first.
-From its prompt until it has ended a landing has the conversation: an auto run, a
-hand-off, `Resume` or `Plan them` asked for there is refused and names it. One that only
-waits gives way to a start.
+tries is refused; the branch is kept, and the buttons wait for you. A landing that you
+began yourself, by `Merge`, `Pull request` or a `Close`, ends at `/cockpit stop` too, typed
+in the session that lands it. A prompt of your own ends a landing that still waits. Typed
+while its turn runs it only keeps the cockpit from sending more: that turn may still merge
+or push, so stop it or press Escape first. From its prompt until it has ended a landing
+has the conversation: an auto run, a hand-off, `Resume` or `Plan them` asked for there is
+refused and names it. One that only waits gives way to a start.
 A landing that stands at a permission prompt says so in the card, and after a minute in
 a notification. A plan kept to follow the run starts when the landing has ended; when
 you ended it, `/dforge:cockpit run <plan>` starts that plan.

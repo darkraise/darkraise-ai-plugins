@@ -812,6 +812,19 @@ test('a new process: a run whose own died in a turn is told as stopped once nobo
   expect(record(w).leftFiles).toBeUndefined()
 })
 
+test('a new process: a run that died with the machine is told in its own conversation, opened again hours later, once (F3.321)', async ($, on) => {
+  const host = inNewProcess(on)
+  const w = await started($, on)
+  host.isNew = true
+  setRuns(w, { '/repo': { ...record(w), stampedAt: w.clock.now() - 8 * 60 * MINUTE } })
+  await loadsAnew($, w)
+  await passes(w, 2 * MINUTE)
+  await loadsAnew($, w)
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'closed', 1])
+  expect(w.notices).toEqual(['dforge auto run stopped: its session closed · go on with /dforge:cockpit run'])
+})
+
 test('a new process: a stopped run whose last turn still runs in the other terminal is not gone on with beside it (B3.118)', async ($, on) => {
   const host = inNewProcess(on)
   const w = await started($, on)

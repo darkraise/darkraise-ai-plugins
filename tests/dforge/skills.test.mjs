@@ -628,7 +628,9 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
   // Verify review F1: the four landings D4 names, and the line a pull request's second Close takes.
   for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
-  inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` for the merge, if `gh pr view` says MERGED)']);
+  inOrder(closing, ['`pull request, before the push` (step 1, then [landing.md](../verifying/landing.md) §3: push, open it, write its line; give the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` for the merge, if `gh pr view` says MERGED)']);
+  // Of this checkout's plan the same: with the line of its request in the plan the cockpit offers It is merged.
+  assert.match(closing, /its lines kept till landed, a pull request too\. Else/);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
   assert.match(closing, /the branch its `\*\*From:\*\*` line names, in an older plan its Log, or for a stacked part the default branch/);
   for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
@@ -1773,7 +1775,8 @@ test('skills: after a cut the uncommitted files are in three groups, the unclaim
   const run = flatText('skills/handoff/auto-run.md').split('## Uncommitted changes')[1];
   assert.match(run, /you start inside a phase/);
   inOrder(run, ["The owner's", "The run's", 'Not known whose']);
-  assert.match(run, /one the note does not claim for the run is the owner's: list it there too and leave it alone/);
+  // By the note after a cut, by the phase's text after a session that died: the prompt has the rule of its case.
+  assert.match(run, /your prompt says which is the run's\. Any other is the owner's: list it there too and leave it alone/);
   const reconcile = flatText('skills/handoff/reconcile.md');
   assert.match(reconcile, /a handoff inside the phase/);
   assert.match(reconcile, /One that neither the note nor the prompt gives to this work is the owner's/);
@@ -2049,7 +2052,7 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);
   assert.match(landing, /never `-D`/);
   // The run left the gates on CI to this push, and nobody else would read what they say (E3.138).
-  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed by the owner in a session on its branch, watches them/);
+  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed in a session on its branch, watches them; with none open, that the owner opens it/);
 });
 
 test("a landing goes out with this plan alone, nothing secret and nothing of the owner's, and waits at no sign-in (E3.140, E3.157, E3.161, E3.169, F3.40, F3.48, F3.52, C3.95)", () => {
@@ -2068,6 +2071,8 @@ test("a landing goes out with this plan alone, nothing secret and nothing of the
   // By the From line's commit: what landed on this machine after the branch was made does not go along.
   assert.match(three, /<sha7>`, by the plan's `\*\*From:\*\*` line/);
   assert.match(three, /a body of its asks, each with its row of the report, its design decisions with their reasons, a line each, and the gates left to CI, all files named from the repository's root/);
+  // Where nobody could open one the line says so by its link, and the cockpit has the owner open it.
+  assert.match(three, /Where `gh` cannot, the owner does: `<link>` is the one the push printed, else the branch\. Write `\*\*Pull request:\*\* <link>` under `\*\*Approved:\*\*` in the plan, and in the main checkout's copy of a worktree's/);
   assert.match(three, /Closed without a merge: take that line out, and give a worktree's copy its `\*\*Worktree:\*\*` line back; the plan is then where its report left it\./);
 });
 
