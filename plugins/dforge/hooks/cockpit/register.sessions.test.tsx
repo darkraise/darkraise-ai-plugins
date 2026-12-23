@@ -625,9 +625,13 @@ test('away, dialog: stays open once the cache has expired, as on a machine that 
   expect(call.result).toBe(undefined)
 })
 
-test('away: nothing in an auto run of this session', LONG, async ($, on) => {
+test('away: nothing in an auto run of this session: its dialog is refused before it opens, and one in a turn of the owner\'s stays open', LONG, async ($, on) => {
   const w = await started($, on, { ttl: '1h' })
   await usesSkill($)
+  const refused = await opens($, w)
+  expect(refused.result.deny).toStartWith('dforge: this is an auto run and nobody is at the prompt')
+  await endsWith($, 'It takes the comma.')
+  await ownerTypes($, 'ask me')
   const call = await opens($, w)
   await passes(w, 3 * MINUTE)
   expect([call.result, record(w).state]).toEqual([undefined, 'waiting'])
