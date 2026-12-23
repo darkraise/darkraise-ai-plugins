@@ -255,12 +255,8 @@ function limitRows(limit, now, width) {
   return [meter, reset];
 }
 
-// Remote Control as the cockpit can see it, on or off: a device attached, or
-// the all-sessions setting on. No device is named (D8).
-function remotePart(clients, setting) {
-  if (clients.length > 0 || setting === 'true') return [run('◉ ', loud('green')), run('remote on', tone('green'))];
-  return [dim('◎ remote off')];
-}
+// Remote Control, with no device named (D8); no word of it before it was heard.
+const remoteParts = isOn => (isOn === null ? [] : [isOn ? [run('◉ ', loud('green')), run('remote on', tone('green'))] : [dim('◎ remote off')]]);
 
 // An effort as a level's name ("high effort") or a number ("effort 42").
 const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
@@ -281,7 +277,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     const hasEffort = engine.effort !== null && engine.effort !== undefined && engine.effort !== '';
     rows.push(...wrapParts(hasEffort ? [model, [run('▲ ', tone('yellow')), run(effortText(engine.effort), tone('yellow'))]] : [model], width));
   } else rows.push([dim('λ model after the first request')]);
-  rows.push(...wrapParts([remotePart(remote?.clients ?? [], remote?.setting ?? null), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
+  rows.push(...wrapParts([...remoteParts(remote), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
   const isShowingLimits = showLimits && account.isRead;
   if (isShowingLimits) {
     if (!hasReply) rows.push([dim('◷ limits after the first reply')]);

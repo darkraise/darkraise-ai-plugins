@@ -218,8 +218,6 @@ export type CockpitAccount = {
 
 export type CockpitEngine = { model: string | null; effort: string | number | null }
 
-export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
-
 export type CockpitRepo = {
   repo: {
     name: string
@@ -460,7 +458,8 @@ declare module 'claude-code' {
       watching: string | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
-      remote: CockpitRemote
+      /** Whether Remote Control is on; null until that was heard. */
+      remote: Shaped<boolean | null>
       repo: CockpitRepo | null
       minute: number
       theme: string | null

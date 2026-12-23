@@ -129,7 +129,7 @@ for (const surface of SURFACES) {
   })
 
   test(`C7 on ${surface}: no account file read`, async ($, on) => {
-    world(on, { env: { HOME, CLAUDE_CONFIG_DIR: '' }, model: null, settings: {}, remoteControl: undefined, limits: [] })
+    world(on, { env: { HOME, CLAUDE_CONFIG_DIR: '' }, model: null, settings: {}, failConfig: true, limits: [] })
     await start($, surface)
     await expectState($, surface, 'C7', cards => [cards[2]])
   })
@@ -502,6 +502,32 @@ test('Account: remote on with a device attached or the setting on, remote off ot
   w.remoteControl = 'true'
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
+})
+
+test('Account: a device that was attached before this conversation began is seen (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.13)', async ($, on) => {
+  const w = world(on, { remoteControl: 'false', clients: [{ id: 'mobile:1', surface: 'mobile' }] })
+  const pane = await opened($)
+  const remote = async () => (await rowText(pane, 'account'))[1]
+  expect(await remote()).toBe('◉ remote on  ⌂ ~/.claude')
+  // A second phone leaves, and the first is still there.
+  await $.session.attach({ surface: 'mobile', clientId: 'mobile:2' })
+  await $.session.detach({ surface: 'mobile', clientId: 'mobile:2', reason: 'detach' })
+  expect(await remote()).toBe('◉ remote on  ⌂ ~/.claude')
+  await $.session.detach({ surface: 'mobile', clientId: 'mobile:1', reason: 'detach' })
+  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+})
+
+test('Account: with no answer on Remote Control the card has no word of it, and once it answers it has (D7, G3.13)', async ($, on) => {
+  const w = world(on, { remoteControl: 'false', failConfig: true })
+  const pane = await opened($)
+  const remote = async () => (await rowText(pane, 'account'))[1]
+  expect(await remote()).toBe('⌂ ~/.claude')
+  w.failConfig = false
+  await pane.press({ key: 'pane-refresh' })
+  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+  w.failConfig = true
+  await pane.press({ key: 'pane-refresh' })
+  expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
 })
 
 test('Account: the limits read "after the first reply" until a turn ends, then "no usage limits"', async ($, on) => {
