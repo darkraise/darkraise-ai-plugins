@@ -477,7 +477,8 @@ rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` only its rules stop a push.
 
 The Plans card and a line under the prompt say what it is doing; a notification
-says when it stops, finishes, or has waited on you for a minute. What you must
+says when it stops, finishes, has waited on you for a minute, or has waited for an
+agent of its own for over an hour. What you must
 read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
 line in the transcript, never a toast; a press the pane refuses shows as a row
 there until the next press. Typing in a run's session never stops it: when a

@@ -86,6 +86,8 @@ const WORK_MS = 50 * 60_000
 // After a session's last word nothing of its own runs on but what it named: any other command is somebody else's, and holds
 // the run no longer than this.
 const OTHERS_MS = 20 * 60_000
+// How long a run's session waits for its agents before its owner hears of it.
+const LONG_WAIT_MS = 60 * MINUTE_MS
 // How long a command of the main agent may hold the session in the foreground.
 const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
@@ -2660,6 +2662,8 @@ let hasOwnerTyped = false
 /** The session's latest state, so overlapping reports of it end on the last one. */
 let doing: { status: string; waitingFor?: string } = { status: 'idle' }
 let isResetTold = false
+/** The owner heard that the run waits for its agents, since its last turn began. */
+let isAgentsTold = false
 let actTimer: { cancel: () => void } | null = null
 let retryTimer: { cancel: () => void } | null = null
 /** When that retry comes, for the line and the row. */
@@ -3421,6 +3425,7 @@ async function beat($: any): Promise<void> {
   if (run === null || run.owner !== owner) return letGo($)
   if (!isBusy()) await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS)
   await showRun($, run)
+  if (run.state === 'running') await tellAgents($)
   // A take-up in hand is not begun again.
   if (run.state === 'stopped' && run.auto === true) {
     if (acting === null) await carryOn($)
@@ -3430,6 +3435,22 @@ async function beat($: any): Promise<void> {
     await tellOwner($, resetWords(run))
   }
   if (wish !== null || ended !== null) wake($)
+}
+
+/**
+ * A run that goes on whose session has waited for its agents for an hour since
+ * its last turn: its owner hears once what it waits for, and nothing is
+ * stopped (plan 2026-12-22-2351-runs-and-sessions, D4). Between two turns the
+ * host says busy for an agent alone, and a command has had its time by then;
+ * a try after an API error is told of elsewhere.
+ */
+async function tellAgents($: any): Promise<void> {
+  if (isAgentsTold || isTurnLive || retryTimer !== null || (await $.clock.now()) - idleSince < LONG_WAIT_MS) return
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if ((state ?? doing).status !== 'busy') return
+  isAgentsTold = true
+  const agents = agentTotals(await agentsNow($)).running.map(() => ({ kind: 'agent' }))
+  await tellOwner($, `dforge auto run has waited for ${workWords(left.length > 0 ? left : agents) || 'an agent'} for over an hour`)
 }
 
 const askedRun = (run: CockpitRun): AskedRun => ({ plan: run.plan, owner: run.owner, sessions: run.sessions.length })
@@ -6920,6 +6941,7 @@ export const register: Register = on => {
         if (ownLanding !== null) Object.assign(ownLanding, { ended: null, quiet: 0 })
         failure = null
         stepStop = null
+        isAgentsTold = false
       }
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
