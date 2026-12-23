@@ -16,7 +16,7 @@ from session to session on its own.
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. A picture you ask to see stands in the message itself, where the host can draw one. |
 | Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log, and one commit a phase, of its own files, with a subject of 72 characters at most. |
-| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
+| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup, once more by an agent that drove none of them; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending with a handoff note next to
@@ -34,7 +34,7 @@ and time and a short name, such as `2026-05-02-0930-export`:
 
 | File | What it is |
 |---|---|
-| `design.md` | What a talk settled. Its `**Status:**` line says whether it is planned: `not planned`, `planned — plan.md`, `partly planned — 1 of 3 parts`, `built without a plan — <commit>` or `dropped — <why>`. |
+| `design.md` | What a talk settled. Its `**Status:**` line says how far it is: `not planned`, `planned — plan.md`, `partly planned — 1 of 3 parts`, `done — <date>`, `done but for asks 5, 8`, `built without a plan — <commit>` or `dropped — <why>`. |
 | `plan.md` | The plan, and the state of its build. |
 | `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
 | `verify.md` | The report. |
@@ -162,12 +162,15 @@ names the parts you can plan next.
 
 A design too big for one plan is split into parts, each a plan of its own that
 lands and is useful alone. Its roadmap names each part's asks, the areas it
-changes, the parts it `Depends on` and its folder; a part is planned in your main
+changes, the parts it `Depends on` and its folder. The reviewer and the judge read
+such a design once, before its first part is planned; a part is planned in your main
 checkout and starts once the parts it depends on have their reports. A part made
 while the part it depends on has a report but has not landed is stacked on that
 part's branch and lands after it, into the default branch. Before its Verify a
-part merges the default branch in and is reviewed against it, and the last part
-to land runs the plans' Gates once on the default branch.
+part merges the default branch in and is reviewed against it. The last part to land
+runs the plans' Gates once on the default branch and looks up each ask of the design
+in the parts' reports: the design is then `done`, or `done but for` the asks it tells
+you of.
 
 A plan can stop for you to use the product, where later phases depend on what you
 find: a phase `Try it — <what>` whose first step is a stop line that says what to

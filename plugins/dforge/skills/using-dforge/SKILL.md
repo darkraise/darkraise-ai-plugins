@@ -18,14 +18,14 @@ description: Use when starting, building, accepting, closing or merging any piec
 Also: dforge:debugging for a bug or a surprise, dforge:game-development-studio for
 work on a game, dforge:handoff to end before the work is done or to go on from there.
 
-Before you plan or talk an idea through, look for its design: a
-`docs/dforge/work/*/design.md` with a `**Status:**` of not or partly planned. What is
-left is those, each plan there with no `verify.md`, and each `deferred.md`. Look in
-the folder itself: a search from the root skips what Git ignores.
+What is left in a project: each `docs/dforge/work/*/design.md` whose `**Status:**` is
+not or partly planned or `done but for` an ask, each plan there with no `verify.md`,
+and each `deferred.md`. Look in the folder itself: a search from the root skips what
+Git ignores.
 
 A small, obvious change (no open decision, no risk) needs no plan: build it under
 the rules, run the project's tests, say the command and its result with the word
-done, and set its design's status if it has one (dforge:brainstorming). One that
+done, and set its design's status if it has one ([contract.md](contract.md)). One that
 turns out bigger stops and gets a plan.
 
 ## Rules for the build

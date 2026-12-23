@@ -12,17 +12,17 @@ its first file: `mkdir -p docs/dforge/work`, then the folder itself without `-p`
 When that fails on a taken name add `-2`: two sessions never share a folder. Its
 files, each only when it is needed:
 
-- `design.md` (dforge:brainstorming), `plan.md` (dforge:planning), `mockups/`
-  (dforge:ui), `handoff.md` (dforge:handoff), `deferred.md` (what is left open,
-  dforge:handoff's deferred.md), `verify.md` (dforge:verifying);
+- `design.md` (dforge:brainstorming) and `plan.md` (dforge:planning), both by
+  [contract.md](contract.md), `mockups/` (dforge:ui), `handoff.md` (dforge:handoff),
+  `deferred.md` (what is left open, dforge:handoff's deferred.md), `verify.md`
+  (dforge:verifying);
 - `evidence/`: the findings of panel and review as they come, the gates' output,
   drive scripts, screenshots.
 
 Work that has a folder keeps it: what comes later goes in beside what is there. A
 design that gives several plans keeps its own folder, and each part gets one, named
-in the design's roadmap ([parts.md](../planning/parts.md)). The part's plan carries
-the asks it took over and names the design's folder; its worktree gets a copy of
-that `design.md` to read.
+in the design's roadmap ([parts.md](../planning/parts.md)); a part's worktree gets a
+copy of that `design.md` to read.
 
 **The old layout.** A plan in `docs/dforge/plans/` is read, built, handed off
 (`<plan>.handoff.md`) and verified (`<plan>.verify.md`) there until it is closed;
