@@ -1479,6 +1479,8 @@ let questionAt: number | null = null
 let hasOwnerQueued = false
 /** An answer named the note it wrote: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1), `hasLine` that the answer ended with the prompt. */
 let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
+/** The last answer named the note it wrote, with no press of Hand off that asked for it: past the budget nothing is due here but Resume, until the owner writes (plan 2026-12-23-0010-cockpit-layout, X13). */
+let hasHandedOff = false
 
 /** The handoff notes in this checkout now, by their whole path. */
 async function notesNow($: any): Promise<{ path: string; mtimeMs: number }[]> {
@@ -1593,6 +1595,7 @@ async function changeFile($: any, file: string, e: { agentId?: string }, write: 
 function forgetNotes(): void {
   for (const one of written.values()) one.isNew = false
   rowDue = null
+  hasHandedOff = false
   hasOwnerQueued = false
   questionAt = null
   ending = null
@@ -1678,6 +1681,7 @@ async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
   if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
     // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
     rowDue = { isOver, isStop: (await stoppedFor($, note.path)) !== null, hasLine: hasPrompt(answer, note.path) }
+    hasHandedOff = writing === null
   }
   await showDue($)
 }
@@ -7511,9 +7515,9 @@ async function showHand($: any): Promise<void> {
   const context = await read($, contextAtom)
   const { first, second } = handoffLines((await read($, optionsAtom)).budget, compactPct(context))
   const share = typeof context?.tokens === 'number' ? (context.tokens / context.window) * 100 : 0
-  const isPast = share > first
-  const plan = isPast ? await planInHand($) : null
-  const words = isPast ? dueWords({ plan: plan?.plan ?? null, isFar: second !== null && share > second, isVerifying: (await handoffNow($)).verify === true }) : null
+  const isDue = share > first && !hasHandedOff
+  const plan = isDue ? await planInHand($) : null
+  const words = isDue ? dueWords({ plan: plan?.plan ?? null, isFar: second !== null && share > second, isVerifying: (await handoffNow($)).verify === true }) : null
   const value: CockpitHand = { words, isWriting: writing !== null, lacks: lacking === null ? null : lacksWords(lacking) }
   if (!same(await read($, handAtom), value)) await update($, handAtom, () => value)
 }
@@ -8269,7 +8273,7 @@ export const register: Register = on => {
               { account, engine, remote, limits: usage.limits, hasReply: usage.hasReply, now: minute, showLimits: options.limits },
               width,
             ),
-      context: () => contextCard({ context, budget: options.budget, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width),
+      context: () => contextCard({ context, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width),
       agents: () => (totals.count === 0 ? null : agentsCard({ totals, earlier: shownRun?.isHere ? earlierAgents(shownRun.run) : null, now: minute }, width)),
       plans: () =>
         snapshot === null

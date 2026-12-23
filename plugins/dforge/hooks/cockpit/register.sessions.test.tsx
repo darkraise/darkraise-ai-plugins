@@ -19,7 +19,7 @@ import {
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
-  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes,
+  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, cachedBy, buttonsOf,
 } from './register.fixture'
 
 
@@ -196,7 +196,7 @@ test('UX-10: a budget stored by another session is used at the next step', async
   setOptions(w, { budget: 40 })
   await mainStep($)
   expect(w.said()).toEqual([noted(40, '400k')])
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 400k  20k left')
+  expect(await headline(pane, 'context')).toBe('▲ 380k of 400k')
 })
 
 test('waiting: a background shell shows between turns with a time that moves, and goes when its end starts a turn', async ($, on) => {
@@ -2835,7 +2835,7 @@ test('compaction: a talk is told of its design, a session on nothing of nothing,
 test("compaction: one by hand takes the old context's figure along, and the hand-off that it asked for (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.10)", async ($, on) => {
   const { w, pane } = await attended($, on, { tokens: 900_000 })
   const shown = async () => [await headline(pane, 'context'), await handButtons(pane)]
-  const old = ['▲ 90% of 1M · past budget', ['Hand off']]
+  const old = ['▲ 900k of 500k', ['Hand off']]
   await compacts($, 'precompute')
   expect(await shown()).toEqual(old)
   // The host swaps the conversation once every hook is done: until then it still has the old figure.
@@ -2846,7 +2846,7 @@ test("compaction: one by hand takes the old context's figure along, and the hand
   expect(await shown()).toEqual(['no reading yet', []])
   w.tokens = 40_000
   await mainStep($)
-  expect(await shown()).toEqual(['4% of 1M', []])
+  expect(await shown()).toEqual(['40k of 500k', []])
 })
 // The kit raises no ui.key: what `h` does is handKey's test in tests/dforge, and the key itself is driven in a real session.
 
@@ -2860,7 +2860,7 @@ for (const [how, press, given] of [
     await press($, pane)
     await w.clock.advance(SETTLE)
     expect(w.prompts).toEqual([{ text: PRESS(D1), asUser: true }])
-    if (how === 'its button') expect([await handRow(pane), await handButtons(pane)]).toEqual([['◷ the session writes its note'], []])
+    if (how === 'its button') expect([await handRow(pane), await handButtons(pane)]).toEqual([['⏳ the session writes its note'], []])
     await noteTurn($, w)
     expect([w.clears, w.prompts.at(-1), w.prompts.length, w.logs, w.said().filter(text => /Go on|Continue/.test(text)), claims(w)]).toEqual([1, { text: ROW, asUser: true }, 2, [], [], ['n1']])
     w.tokens = 20_000
@@ -2868,6 +2868,23 @@ for (const [how, press, given] of [
     expect(await handRow(pane)).toEqual([])
   })
 }
+
+test('hand off: a session that has handed off by itself has nothing to do in Context, and Resume is the way on, until its owner writes (X13)', async ($, on) => {
+  const { w, pane } = await attended($, on, { status: uncommitted() })
+  const shown = async () => [await handRow(pane), await handButtons(pane), await buttonsOf(pane)]
+  expect(await shown()).toEqual([['▲ hand off after phase 3'], ['Hand off'], ['Auto run']])
+  // A note that the answer does not name hands nothing off.
+  w.usage = cachedBy(97)
+  await noteTurn($, w, { answer: 'The note is on its way.' })
+  expect((await shown())[0]).toEqual(['▲ hand off after phase 3'])
+  await noteTurn($, w)
+  expect(await shown()).toEqual([[], [], ['Auto run', 'Resume']])
+  await pane.unmount()
+  await expectState($, 'terminal', 'X13', cards => [cards[0]])
+  await ownerTypes($, 'one more thing')
+  await w.clock.advance(1000)
+  expect(await handRow(await paneOf($))).toEqual(['▲ hand off after phase 3'])
+})
 
 test('hand off: under the budget by the command alone, with no button', async ($, on) => {
   const { w, pane } = await attended($, on, { tokens: 100_000 })
@@ -2893,7 +2910,7 @@ test('hand off: with Context hidden the command works; on the desktop there is n
 
 test('hand off: a talk on no plan names its design.md, and goes on from the note in its own folder', async ($, on) => {
   const { w, pane } = await attended($, on, { plan: null, files: { [D1]: PLAN_TEXT, [`${TALK}/design.md`]: '# A talk\n' } })
-  expect([await handRow(pane), await handButtons(pane)]).toEqual([['▲ handoff due'], ['Hand off']])
+  expect([await handRow(pane), await handButtons(pane)]).toEqual([[], ['Hand off']])
   expect(await presses($, w)).toBe(HAND_SAID)
   expect(prompts(w)).toEqual([PRESS(null)])
   await says($, w, 'busy')
@@ -2923,7 +2940,7 @@ for (const [name, words, change, row] of [
     expect([w.clears, w.logs, (await handRow(pane)).map(one => one.trim()).join(' '), await handButtons(pane)]).toEqual([0, [LACKS(words)], `▲ the note lacks: ${words}`, ['Hand off']])
     await pane.press({ key: 'hand-off' })
     await w.clock.advance(SETTLE)
-    expect([prompts(w).at(-1), await handRow(pane)]).toEqual([PRESS(D1, `- ${row}`), ['◷ the session writes its note']])
+    expect([prompts(w).at(-1), await handRow(pane)]).toEqual([PRESS(D1, `- ${row}`), ['⏳ the session writes its note']])
     await noteTurn($, w)
     expect([w.clears, w.logs.length, prompts(w).at(-1)]).toEqual([1, 1, ROW])
   })
@@ -2949,9 +2966,9 @@ test('hand off: lacks more than three: three are named and the session is told a
   await presses($, w)
   expect(prompts(w).at(-1)).toBe(PRESS(D1, NAMES_FILE('a.ts, b.ts, c.ts, d.ts')))
   await noteTurn($, w, { change: without(/\n- Uncommitted: .*/) })
-  // A turn of its own that mends it clears nothing, and takes the row away.
+  // A turn of its own that mends it clears nothing, and takes the row away: the session has handed off, and Resume is the way on (X13).
   await noteTurn($, w)
-  expect([w.clears, await handRow(pane)]).toEqual([0, ['▲ hand off after phase 3']])
+  expect([w.clears, await handRow(pane), await buttonsOf(pane)]).toEqual([0, [], ['Auto run', 'Resume']])
   await presses($, w)
   await noteTurn($, w, { change: without(/\n- Uncommitted: .*/) })
   expect((await handRow(pane))[0]).toContain('the note lacks')
@@ -3094,7 +3111,7 @@ test("hand off: waits for what is stopped: an agent's command wakes its turn in 
   await starts($, w, GATE, 'a9')
   await notes($, w)
   await heldTurn($, w, [GATE], READY, 'It is not needed.')
-  expect([w.killed, w.clears, await handRow(pane)]).toEqual([['b1'], 0, ['◷ the session writes its note']])
+  expect([w.killed, w.clears, await handRow(pane)]).toEqual([['b1'], 0, ['⏳ the session writes its note']])
   await says($, w, 'busy')
   await mainStep($)
   await w.clock.advance(20_000)
@@ -3119,7 +3136,10 @@ for (const [name, key, at, given, act] of [
   ['past the second line', 'O1', 1, { tokens: 610_000 }],
   ['before Verify', 'O2', 0, { files: { [D1]: BUILT(PLAN_TEXT) } }],
   ['in Verify', 'O2', 1, { files: { [D1]: BUILT(PLAN_TEXT) } }, ($: any) => usesSkill($, 'dforge:verifying')],
-  ['on no plan', 'O3', 0, { plan: null }],
+  ['on no plan', 'O3', 0, { plan: null }, async ($: any, w: World) => {
+    w.usage = cachedBy(95)
+    await mainStep($)
+  }],
   ['its note being written', 'O4', 0, {}, ($: any, w: World) => presses($, w)],
 ] as [string, string, number, Given & { plan?: string | null }, (($: any, w: World) => Promise<unknown>)?][]) {
   test(`hand off: ${key} in an attended terminal: ${name}`, async ($, on) => {

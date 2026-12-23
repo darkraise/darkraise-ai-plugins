@@ -229,7 +229,7 @@ test('settings: zeros in place of the file: the defaults hold, one line says so,
   await w.clock.advance(60_000)
   expect([w.isPaneUp, w.logs]).toEqual([true, [UNREAD]])
   const pane = await paneOf($)
-  expect(await headline(pane, 'context')).toBe('38% of 1M')
+  expect(await headline(pane, 'context')).toBe('380k of 500k')
   await pressSlowly(pane, w, 'repo-title')
   expect(await label(pane, 'repo-title')).toBe('▸ Repo')
   expect(optionsSet(w)).toEqual({ collapsed: ['repo'] })

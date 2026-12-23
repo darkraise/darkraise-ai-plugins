@@ -4,7 +4,7 @@ import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, 
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
-import type { Given, Branch, File, World } from './register.fixture'
+import type { Given, Branch, File, Surface, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
@@ -14,11 +14,21 @@ import {
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
   manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf, KEEPS_FETCH,
+  pickedOf, KEEPS_FETCH, cachedBy, handRow, handButtons,
 } from './register.fixture'
 
 
 // ---- C1–C11: the cards view against the mockups ----
+
+/** A state past the budget, the session on its plan: Context of a terminal with somebody at the prompt, Plans as today's picture has it, with nobody there, until that moves too (plan 2026-12-23-0010-cockpit-layout). */
+async function expectPast($: any, surface: Surface, key: string) {
+  for (const [isInteractive, at] of [[true, 0], [false, 1]] as const) {
+    await start($, surface, isInteractive)
+    await onPlan($)
+    await turnEnd($, TURN)
+    await expectState($, surface, key, cards => [cards[at]])
+  }
+}
 
 for (const surface of SURFACES) {
   test(`C1 on ${surface}: no plan, before the first reply`, async ($, on) => {
@@ -38,26 +48,17 @@ for (const surface of SURFACES) {
   test(`C3 on ${surface}: past a 40% budget, compaction at 65%`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, tokens: 450_000, compactAt: 650_000 })
     setOptions(w, { budget: 40 })
-    await start($, surface)
-    await onPlan($)
-    await turnEnd($, TURN)
-    await expectState($, surface, 'C3')
+    await expectPast($, surface, 'C3')
   })
 
   test(`C3u on ${surface}: past the budget with an unmarked plan and a note`, async ($, on) => {
     world(on, { files: { [D1]: UNMARKED, [NOTE]: NOTE_TEXT }, tokens: 560_000 })
-    await start($, surface)
-    await onPlan($)
-    await turnEnd($, TURN)
-    await expectState($, surface, 'C3u')
+    await expectPast($, surface, 'C3u')
   })
 
   test(`C3b on ${surface}: past the budget, all built and no report`, async ($, on) => {
     world(on, { files: { [D1]: BUILT(PLAN_TEXT) }, tokens: 560_000 })
-    await start($, surface)
-    await onPlan($)
-    await turnEnd($, TURN)
-    await expectState($, surface, 'C3b')
+    await expectPast($, surface, 'C3b')
   })
 
   test(`C3n on ${surface}: past the budget a session on no plan is due a handoff, whatever Plans shows`, async ($, on) => {
@@ -70,6 +71,8 @@ for (const surface of SURFACES) {
     const w = world(on, { tokens: 120_000, window: 200_000, compactAt: 160_000 })
     setOptions(w, { budget: 90 })
     await start($, surface)
+    w.usage = cachedBy(92)
+    await mainStep($)
     await expectState($, surface, 'C3w')
   })
 
@@ -172,6 +175,8 @@ for (const surface of SURFACES) {
     setOptions(w, { collapsed: ['account', 'repo'] })
     setPicked(w, { '/repo': SECOND })
     await start($, surface)
+    w.usage = cachedBy(96)
+    await mainStep($)
     await expectState($, surface, 'C9')
   })
 
@@ -423,7 +428,7 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const pane = await opened($)
   await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
+  expect(await headline(pane, 'context')).toBe('380k of 500k')
   expect(await label(pane, 'repo-title')).toBe('▸ Repo')
   expect(await label(pane, 'plans-title')).toBe('▾ Plans')
   expect((await rowText(pane, 'account')).some(row => row.startsWith('5h'))).toBe(true)
@@ -631,7 +636,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   await pane.press({ key: 'pane-refresh' })
   expect(await headline(pane, 'account')).toBe('stale · Max')
   expect(await rowText(pane, 'account')).toEqual(account)
-  expect(await headline(pane, 'context')).toBe('stale · 38% of 1M')
+  expect(await headline(pane, 'context')).toBe('stale · 380k of 500k')
   expect(await rowText(pane, 'context')).toEqual(context)
   expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases')
   // The last reading is no text to send: the note has no Resume meanwhile.
@@ -641,7 +646,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   w.failUsage = false
   await pane.press({ key: 'pane-refresh' })
   expect(await headline(pane, 'account')).toBe('Max')
-  expect(await headline(pane, 'context')).toBe('38% of 1M')
+  expect(await headline(pane, 'context')).toBe('380k of 500k')
   expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
 })
 
@@ -802,7 +807,7 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'plans')).toBe('3 of 4 phases · approved 2026-12-10')
   w.tokens = 420_000
   await turnEnd($, TURN)
-  expect(await headline(pane, 'context')).toBe('42% of 1M')
+  expect(await headline(pane, 'context')).toBe('420k of 500k')
 })
 
 test('UX-9: while the pane is closed only a start reads the folders, once, for what waits there (B3.58), and a main-loop step the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
@@ -829,7 +834,7 @@ test('UX-9: a pane that waited and is then placed reads everything', async ($, o
   await w.clock.advance(1000)
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to CSV')
-  expect(await headline(pane, 'context')).toBe('38% of 1M')
+  expect(await headline(pane, 'context')).toBe('380k of 500k')
   expect(await headline(pane, 'repo')).toBe('● dirty')
   expect(await headline(pane, 'account')).toBe('Max')
 })
@@ -1072,8 +1077,8 @@ test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves C
   expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('45%')
   expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('450k of 1M')
   await pane.press({ key: 'settings-back' })
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 450k  70k left')
-  expect((await rowText(pane, 'context'))[0]?.indexOf('┃')).toBe(Math.floor((45 * 46) / 100))
+  expect(await headline(pane, 'context')).toBe('380k of 450k')
+  expect((await rowText(pane, 'context'))[0]?.indexOf('┃')).toBe(Math.floor((45 * 49) / 100))
   await pane.press({ key: 'pane-settings' })
   for (let i = 0; i < 10; i += 1) await pane.press({ key: 'budget-raise' })
   expect(optionsSet(w).budget).toBe(90)
@@ -1111,7 +1116,7 @@ test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores 
   expect(await label(pane, 'open-always')).toBe('(•) Always')
   await pane.press({ key: 'settings-back' })
   expect(await pane.find({ key: 'repo' })).toBeDefined()
-  expect((await rowText(pane, 'context'))[1]).toBe('380k / 1M  ┃ handoff 500k  120k left')
+  expect(await headline(pane, 'context')).toBe('380k of 500k')
 })
 
 test('settings hold after a reload: a new session reads them back', async ($, on) => {
@@ -1129,22 +1134,25 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   await again.press({ key: 'pane-settings' })
   expect(await label(again, 'option-fetch')).toBe('✓ every 15 min')
   await again.press({ key: 'settings-back' })
-  expect((await rowText(again, 'context'))[1]).toBe('380k / 1M  ┃ handoff 450k  70k left')
+  expect(await headline(again, 'context')).toBe('380k of 450k')
 })
 
 test('tokens: every request counts, a subagent\'s too, cached input apart, and the counts last with the transcript', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
-  expect((await rowText(pane, 'context')).length).toBe(2)
+  const counted = async () => [(await rowText(pane, 'context')).slice(1), w.tokenSets.at(-1)?.value]
+  expect(await counted()).toEqual([[], undefined])
   w.usage = { input_tokens: 100, cache_read_input_tokens: 6000, cache_creation_input_tokens: 1900, output_tokens: 250 }
   await mainStep($)
-  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 8k in  ◈ 75% cached  ↑ 250 out')
+  expect(await counted()).toEqual([['🔥 75% cache hit'], { input: 8000, cached: 6000, output: 250 }])
+  w.usage = { ...w.usage, cache_read_input_tokens: 7500, cache_creation_input_tokens: 400 }
   await stepTurn($, { ...STEP, agentId: 'agent-1' })
   await Promise.all([stepTurn($, { ...STEP, agentId: 'agent-2' }), stepTurn($, { ...STEP, agentId: 'agent-3' })])
-  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
+  const inAll = [['🔥 89% cache hit'], { input: 32_000, cached: 28_500, output: 1000 }]
+  expect(await counted()).toEqual(inAll)
   w.usage = null
   await mainStep($)
-  expect((await rowText(pane, 'context')).at(-1)).toBe('↓ 32k in  ◈ 75% cached  ↑ 1k out')
+  expect(await counted()).toEqual(inAll)
   expect(w.tokenSets.length).toBeGreaterThanOrEqual(4)
   for (const one of w.tokenSets) expect(one.lasts).toBe('transcript')
 })
@@ -1424,12 +1432,12 @@ test('the desktop offers no run, and shows a stopped one it cannot go on with', 
 test("a run's hand-off past the budget: a session beside it is due its own, with no button", async ($, on) => {
   const w = await withRun($, on, null, { files: { [D1]: UNMARKED }, tokens: 560_000 })
   const pane = await paneOf($)
-  const context = async () => [(await rowText(pane, 'context'))[0]!.trimEnd(), await buttonsOf(pane, 'context-row-')]
-  // This session is on no plan, whatever Plans shows; beside a run of another session there is no button.
-  expect(await context()).toEqual(['▲ handoff due', ['Hand off']])
+  const context = async () => [await handRow(pane), await handButtons(pane)]
+  // This session is on no plan, whatever Plans shows: the figure is red, and Hand off stands under the bar. Beside a run of another session there is no button, and the words say it.
+  expect(await context()).toEqual([[], ['Hand off']])
   setRuns(w, { '/repo': { ...RUN, owner: 'else' } })
   await w.clock.advance(1000)
-  expect(await context()).toEqual(['▲ handoff due', []])
+  expect(await context()).toEqual([['▲ handoff due'], []])
 })
 
 for (const surface of SURFACES) {
