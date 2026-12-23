@@ -3281,18 +3281,18 @@ function giveUp(): void {
   isOwnClear = false
 }
 
-/** The backstop: whether the followed run is live and nothing would start its next step. */
-async function isStuck($: any): Promise<boolean> {
+/** The backstop: why the followed run, a live one, stands still, when nothing would start its next step; null while something would. */
+async function stuckWhy($: any): Promise<string | null> {
   const now = await $.clock.now()
   if (!isRunOn || held === null || owed.has(held.root)) {
     quietSince = null
-    return false
+    return null
   }
   if (acting !== null) {
     quietSince = null
-    if (now - acting.since < STEP_MS) return false
+    if (now - acting.since < STEP_MS) return null
     giveUp()
-    return true
+    return 'a step of the cockpit had not ended after five minutes.'
   }
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   // A run that waits for its owner is not stuck: they are at the prompt (D6).
@@ -3300,10 +3300,10 @@ async function isStuck($: any): Promise<boolean> {
   const isTalking = kept?.state === 'waiting' && kept.waitingFor === 'you'
   if (isTalking || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
     quietSince = null
-    return false
+    return null
   }
   quietSince ??= now
-  return now - quietSince! >= QUIET_MS
+  return now - quietSince! >= QUIET_MS ? 'its session stood still, and nothing would have started it again.' : null
 }
 
 /** Each minute while a run is followed: its stamp (D8), its line, and a limit's reset; and what is owed to a record. */
@@ -3314,7 +3314,8 @@ async function beat($: any): Promise<void> {
   for (const path of [...copiesOwed]) await keepCopy($, path).catch(() => undefined)
   if (held === null) return restBeat()
   const { root: at, owner } = held
-  if (await isStuck($)) await endRun($, NOT_STARTED)
+  const why = await stuckWhy($)
+  if (why !== null) await endRun($, NOT_STARTED, { base: { why } })
   const run = await changeRun(
     $,
     at,
@@ -3402,7 +3403,8 @@ const never = () => false
 
 type End = Stop | { act: 'finish' }
 type Ending = {
-  base?: { phasesDone?: number; head?: string | null }
+  /** The phases and head of a hand-off, and the cause of a step that could not be taken. */
+  base?: { phasesDone?: number; head?: string | null; why?: string }
   /** What else of the last turn the record keeps. */
   keep?: (run: CockpitRun) => CockpitRun
   /** The choices a finished run names. */
@@ -3558,7 +3560,7 @@ async function drive($: any, text: string, isOver: () => boolean = never): Promi
   } catch {
     // It did not go in either.
   }
-  if (!isOver()) await endRun($, NOT_STARTED)
+  if (!isOver()) await endRun($, NOT_STARTED, { base: { why: 'its prompt did not go in.' } })
 }
 
 /** Looks at the session a moment after it went quiet: a finished agent's news may start one more turn. */
@@ -3648,8 +3650,9 @@ async function judge($: any, due: Ended, step: Step): Promise<void> {
   const failing: Failing = { why: NOT_STARTED, ending: { isOver } }
   try {
     await judgeTurn($, due, step, isOver, failing)
-  } catch {
-    if (!isOver()) await oweEnd($, failing.why, failing.ending)
+  } catch (error) {
+    const { why: end, ending } = failing
+    if (!isOver()) await oweEnd($, end, end === NOT_STARTED ? { ...ending, base: { ...ending.base, why: causeOf(error) } } : ending)
   }
 }
 
@@ -3751,7 +3754,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
       if (isOver() || now === null || now.owner !== owner || now.state === 'stopped') return undefined
       const { waitingFor, ...rest } = keep(now)
       const running: CockpitRun = { ...rest, state: 'running' }
-      if (step.act !== 'relay') return advance(running, step, time)
+      if (step.act !== 'relay') return advance(running, step, time, { why: heard })
       return withoutUnset({ ...running, ...base, ...relayed(running, step), stampedAt: time })
     },
     PATIENT_WAITS,
@@ -3774,10 +3777,10 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
       from: next,
       note: plan?.note ?? null,
       join: (now, time, session) => advance(now, step, time, { session, ...base }),
-      putBack: (now, time) => advance(now, NOT_STARTED, time, base),
+      putBack: (now, time, why) => advance(now, NOT_STARTED, time, { ...base, why }),
       words: () => statusText({ state: 'stopped', kind: 'cockpit' } as CockpitRun, 0, 0),
     })
-    if (!isOn) await endRun($, NOT_STARTED, { isOver })
+    if (!isOn) await endRun($, NOT_STARTED, { isOver, base: { why: NOT_CLEARED } })
   }
 }
 
@@ -3798,8 +3801,8 @@ type Next = {
   join: (run: CockpitRun, now: number, session: string) => CockpitRun
   /** The stop a Go on took up, which it leaves when the run is stopped meanwhile. */
   undone?: CockpitRun
-  /** What the record becomes when the disk will not take the join, and what the owner is told then, given why. */
-  putBack: Owed['change']
+  /** What the record becomes when the disk will not take the join, and what the owner is told then, each given why. */
+  putBack: (run: CockpitRun, now: number, why: string) => CockpitRun | null
   words: (why: string) => string
   /** A stop judged clean at Go on: its session is told of no early end (D3). */
   isClean?: boolean
@@ -3842,12 +3845,12 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
       PATIENT_WAITS,
     )
   } catch (error) {
-    const since = await $.clock.now()
-    owe($, at, left, since, putBack)
+    const [since, why] = [await $.clock.now(), whyNot(error)]
+    owe($, at, left, since, (run, now) => putBack(run, now, why))
     letGo($)
-    await tellOwner($, words(whyNot(error)))
+    await tellOwner($, words(why))
     // A run put back as it was keeps the list it had; one that stops here gets its own.
-    if (undone === undefined && putBack(from, since) !== null) await listOwed($, at, left, from.plan)
+    if (undone === undefined && putBack(from, since, why) !== null) await listOwed($, at, left, from.plan)
     await showRunRow($).catch(() => undefined)
     return true
   } finally {
@@ -4553,6 +4556,8 @@ async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null>
 
 type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
 const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
+/** What an error that was caught says for itself, in one line. */
+const causeOf = (error: unknown): string => firstLine((error as { message?: unknown } | null)?.message ?? error)
 
 /**
  * Starts the plan's background session in its worktree (D1): `claude --bg` with

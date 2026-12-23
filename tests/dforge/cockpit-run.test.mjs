@@ -1305,3 +1305,37 @@ test("path: a start dialog for another checkout's plan goes back with that folde
   const sent = checkQuestion(dialog({ question: `How should ${folder}/${PLAN} be built?`, where: null }), { ...FACTS, folder });
   assert.ok(sent.deny.includes(`Auto run cannot start: ${folder}/${PLAN} belongs to ${folder}: start it there.`), sent.deny);
 });
+
+// ---- Plan 2026-12-22-2351-runs-and-sessions, Phase 1: how a run is judged ----
+
+const MIN = 60_000;
+
+test('deeds: every step of a run stands in its record with its time, its kind and why, the last twenty (B3.77)', () => {
+  const at = minutes => NOW + minutes * MIN;
+  let on = advance(run(), { act: 'retry', wait: MIN }, at(5), { why: 'overloaded' });
+  on = advance(on, { act: 'nudge' }, at(40));
+  on = advance(on, { act: 'mend' }, at(50));
+  on = advance(on, { act: 'relay' }, at(55), { session: 's2', phasesDone: 1, head: 'bbb' });
+  on = advance(on, { act: 'stop', kind: 'cockpit' }, at(90), { why: 'the conversation could not be cleared.' });
+  on = advance(on, { act: 'fresh' }, at(600), { session: 's3' });
+  assert.deepEqual(on.did, [
+    { at: at(5), act: 'retry', why: 'overloaded' },
+    { at: at(40), act: 'nudge' },
+    { at: at(50), act: 'mend' },
+    { at: at(55), act: 'relay' },
+    { at: at(90), act: 'stop', kind: 'cockpit', why: 'the conversation could not be cleared.' },
+    { at: at(600), act: 'fresh' },
+  ]);
+  assert.equal(on.kind, undefined, 'a Go on still wipes the stop itself');
+  // What a stop says for itself is its why; a Go on of the cockpit's own is told from the owner's.
+  const deed = (step, more) => advance(run(), step, NOW, { session: 's2', ...more }).did.at(-1);
+  assert.deepEqual(deed({ act: 'stop', kind: 'session', reason: 'Phase 3 needs the S3 key.' }), { at: NOW, act: 'stop', kind: 'session', why: 'Phase 3 needs the S3 key.' });
+  assert.deepEqual(deed({ act: 'stop', kind: 'progress', why: 'still' }), { at: NOW, act: 'stop', kind: 'progress', why: 'still' });
+  assert.deepEqual(deed({ act: 'fresh', isAuto: true }), { at: NOW, act: 'fresh', isAuto: true });
+  let long = run();
+  for (let n = 0; n < 25; n += 1) long = advance(long, { act: 'nudge' }, at(n));
+  assert.deepEqual([long.did.length, long.did[0].at, long.did.at(-1).at], [20, at(5), at(24)]);
+  // One of an older version has no list, and one that was changed by hand may have anything there.
+  for (const did of [undefined, 'x', null]) assert.deepEqual(advance(run({ did }), { act: 'nudge' }, NOW).did, [{ at: NOW, act: 'nudge' }]);
+  assert.ok(runFrom({ ...run(), did: 7 }, NOW) !== null, 'and is a record all the same');
+});

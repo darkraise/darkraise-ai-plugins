@@ -272,6 +272,19 @@ export type CockpitHand = {
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
 export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
 
+/**
+ * One thing that was done with an auto run: a step of its own, the owner's Go on (`fresh`, `here`, `unstop`) or
+ * Stop, or a Go on by itself that was refused. `why`: the cause, cut, in the words of whoever gave it.
+ */
+export type CockpitDeed = {
+  at: number
+  act: 'retry' | 'nudge' | 'mend' | 'relay' | 'wait' | 'stop' | 'finish' | 'over' | 'fresh' | 'here' | 'unstop' | 'refused'
+  kind?: CockpitRunStop
+  why?: string | null
+  /** A Go on of the cockpit's own. */
+  isAuto?: true
+}
+
 /** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
   /** The plan's path from the repository root. */
@@ -337,6 +350,8 @@ export type CockpitRun = {
   asideAt?: string
   /** A run taken back from aside, until its next session: its own commits, after `from` up to `to`; those after `to` are another plan's (D2). */
   back?: { from: string | null; to: string }
+  /** The last twenty things done with it, the latest last (plan 2026-12-22-2351-runs-and-sessions, D7). */
+  did?: CockpitDeed[]
 }
 
 /** The repository's auto run as the pane draws it. */

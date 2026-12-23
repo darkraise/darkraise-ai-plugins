@@ -277,14 +277,24 @@ export const relayed = (run, step) => ({
   cutFiles: step.isCut === true ? run.cutFiles : undefined,
 });
 
+/** How many of the things that were done with a run its record keeps. */
+const DEEDS = 20;
+
+/** The record with one thing more that was done with the run, and why where that is known: a Go on wipes a stop, and a retry or a nudge leaves no other trace (plan 2026-12-22-2351-runs-and-sessions, D7). */
+export const withDeed = (run, { why, ...deed }) => ({
+  ...run,
+  did: [...(Array.isArray(run.did) ? run.did : []), withoutUnset({ ...deed, why: why ? cutText(withoutControls(why), REASON) : undefined })].slice(-DEEDS),
+});
+
 /**
  * The record after a step: decide's, or the owner's `fresh`, `here` and
- * `unstop`. `at` names the new session, and the phases and head of a hand-off,
- * from which the next session's own work counts.
+ * `unstop`. `at` names the new session, the phases and head of a hand-off,
+ * from which the next session's own work counts, and `why`, the cause of a
+ * step that does not say it itself.
  */
 export function advance(run, step, now, at = {}) {
   const base = at.phasesDone === undefined ? {} : { phasesDone: at.phasesDone, head: at.head };
-  const stamped = { ...run, stampedAt: now, ...base };
+  const stamped = withDeed({ ...run, stampedAt: now, ...base }, { at: now, act: step.act, kind: step.kind, isAuto: step.isAuto, why: at.why ?? step.reason ?? step.why });
   const joined = () => [...run.sessions, { id: at.session, startedAt: now }];
   if (step.act === 'finish') return withoutUnset({ ...stamped, ...RUNNING, state: 'finished' });
   if (step.act === 'stop') {
