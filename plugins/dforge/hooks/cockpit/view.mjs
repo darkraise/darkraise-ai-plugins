@@ -9,7 +9,7 @@ import { asksLeft, goOnPrompt } from './landing.mjs';
 import { ageOf, agoText, cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, stackedRuns, track, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES, NAMED } from './repo.mjs';
-import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { choiceWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 import { LANDING_ORDER, deferredWords, otherPlan, statusOf } from './status.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', shells: 'Shells', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
@@ -18,8 +18,6 @@ export const COLORS = { account: 'gray', context: 'cyan', shells: 'yellow', agen
 const OLD_ICONS = { plans: '◆' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 const NARROW = 48;
-// From this width on a card has room for `on another branch · approved <date>` beside its title.
-const BRANCH_HEAD = 50;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
@@ -92,23 +90,6 @@ function placeText(path, width) {
   const { name, isOld } = placeOf(path);
   return isOld ? lastOfPath(path, width) : endOf(name, width);
 }
-
-// A worktree's folder: whole, or by its last part.
-const folderText = (folder, width) => (cellWidth(folder) <= width ? folder : endOf(`…/${folder.split('/').pop()}`, width));
-
-// A branch over as many rows as it takes: broken after a slash or a dash, a part longer than a row where the row ends.
-function branchRows(branch, width) {
-  const rows = [''];
-  const add = part => (cellWidth(rows[rows.length - 1] + part) <= width ? (rows[rows.length - 1] += part) : rows.push(part));
-  for (const part of branch.match(/[^/-]*[/-]|[^/-]+/g) ?? []) {
-    if (cellWidth(part) <= width) add(part);
-    else [...part].forEach(add);
-  }
-  return rows.filter(row => row !== '');
-}
-
-// "… Say: Continue <piece>", the name kept on one row.
-const sayRows = (words, path, width) => wrap(`${words} ${endOf(pieceName(path), width)}`, width);
 
 /** 1000000 → "1M"; other windows as kTokens gives them. */
 export function windowLabel(tokens) {
@@ -572,32 +553,6 @@ function closedRows({ date, why }, width) {
   return wrap(words, width - 2).map((text, index) => [run(index === 0 ? '✓ ' : '  ', loud('green')), run(text, index === 0 ? tone('green') : {})]);
 }
 
-// A plan built on another branch (U1), and in a worktree of dforge's own (U2).
-function branchedRows(plan, path, width, wt = null, land = null) {
-  const branch = String(withoutControls(plan.branch));
-  const isOwn = plan.worktree !== null;
-  const indented = (texts, look = {}) => texts.map(text => [run(`  ${text}`, look)]);
-  const where = [run('⌂ ', tone('blue')), run(isOwn ? 'built in a worktree on' : 'built on', tone('blue'))];
-  const inline = [...where, run(` ${branch}`)];
-  const rows = runsWidth(inline) <= width ? [inline] : [where, ...indented(branchRows(branch, width - 2))];
-  const dimmed = text => indented(wrap(text, width - 2), { dim: true });
-  if (isOwn) return [...rows, ...indented([endOf(`…/${plan.worktree.split('/').pop()}`, width - 2)]), ...(wt === null ? dimmed("Its phases show in that checkout's cockpit.") : worktreeRows(wt, land, width))];
-  return [...rows, ...dimmed('not the branch of this checkout'), ...dimmed('Its phases show where that branch is.'), ...indented(sayRows('Merged or renamed? Say: Continue', path, width - 2))];
-}
-
-// A plan built elsewhere: where, or that its worktree is gone and how to settle it. Its phases here are a copy's.
-function elsewhereRows(plan, path, stands, width, wt, land) {
-  if (stands === 'gone') {
-    const say = sayRows('Say: Continue', path, width - 2).map(text => [run(`  ${text}`)]);
-    return [[run('▲ its worktree is gone', loud('yellow'))], [run(`  ${folderText(plan.worktree, width - 2)}`)], ...say];
-  }
-  if (plan.branch !== null) return branchedRows(plan, path, width, wt, land);
-  const where = [run('⌂ ', tone('blue')), run('built in a worktree', tone('blue'))];
-  const inline = [...where, run(': ', tone('blue')), run(plan.worktree)];
-  const rows = runsWidth(inline) <= width ? [inline] : [where, [run(`  ${plan.worktree}`)]];
-  return [...rows, ...wrap("Its phases show in that checkout's cockpit.", width - 2).map(text => [dim(`  ${text}`)])];
-}
-
 // What was not read of a file.
 const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
 
@@ -610,13 +565,12 @@ function deferredPhaseRows({ n, name, deferred }, width, lead) {
 }
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
-function planRows(plan, path, { isReported, stands, wt, land }, width) {
+function planRows(plan, path, isReported, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
   rows.push(...problemRows(plan.problems, width));
   if (plan.closed !== null) rows.push(...closedRows(plan.closed, width));
   rows.push(rule('magenta', width));
-  if (stands !== 'here') return [...rows, ...elsewhereRows(plan, path, stands, width, wt, land)];
   if (plan.phases === null || plan.phases.length === 0) return [...rows, [dim('The plan has no phases to show.')]];
   const current = currentPhase(plan.phases);
   if (plan.marked) {
@@ -647,7 +601,7 @@ function unlandedHead(landing, counts) {
 }
 
 // The card's headline: what matters first, in its colour, then the approval.
-function plansHeadline(plan, report, stands, width, wt = null, land = null) {
+function plansHeadline(plan, report, width) {
   if (report && 'error' in report) return [run('report unreadable', loud('red'))];
   if (report) {
     const summary = reportSummary(report);
@@ -656,13 +610,6 @@ function plansHeadline(plan, report, stands, width, wt = null, land = null) {
   if (plan.closed !== null) return [run('closed', loud('green'))];
   const isWide = width >= NARROW - 4;
   const approved = plan.approved === null ? run('not approved', loud('yellow')) : dim(isWide ? `approved ${plan.approved}` : 'approved');
-  if (stands === 'elsewhere' && land?.kind === 'pull request') return [...(isWide ? [run('in a worktree', loud('blue')), dim(SEPARATOR)] : []), run('pull request', loud('cyan'))];
-  if (stands === 'elsewhere' && wt?.kind === 'report') {
-    const { done, total, finished } = wt.summary;
-    return [run('in a worktree', loud('blue')), dim(SEPARATOR), run(`${done} of ${total}${isWide ? ' checked' : ''}`, loud(finished ? 'green' : 'yellow'))];
-  }
-  if (stands === 'elsewhere' && plan.branch !== null && plan.worktree === null) return [run('on another branch', loud('blue')), ...(width >= BRANCH_HEAD ? [dim(SEPARATOR), approved] : [])];
-  if (stands !== 'here') return [stands === 'gone' ? run('worktree gone', loud('yellow')) : run('in a worktree', loud('blue')), dim(SEPARATOR), approved];
   if (plan.phases === null || plan.phases.length === 0) return [approved];
   const total = plan.phases.length;
   const done = plan.phases.filter(phase => phase.done).length;
@@ -901,18 +848,18 @@ function reportRows(report, reportPath, path, plan, choices, width) {
 }
 
 // Today's card, for what AS_TODAY names; it goes with the last of them.
-function plansToday({ plan, path, note, error, last, isNoteStale, report, reportPath, run: autoRun, choices, now, isCollapsed, stands, noteEnd, others, next, worktree: wt, land, landing, landings, deferred, designs }, width, ic) {
+function plansToday({ plan, path, note, error, last, isNoteStale, report, reportPath, run: autoRun, choices, now, isCollapsed, noteEnd, others, next, land, landing, landings, deferred, designs }, width, ic) {
   const shown = error ? last : plan;
   const rows = [];
-  const told = toldRows(landing, deferred?.own ?? 0, stands !== 'here' && shown?.worktree ? `${shown.worktree}/${path}` : path, width);
+  const told = toldRows(landing, deferred?.own ?? 0, path, width);
   // Where its landing has rows, Land it stands with them; a pull request open here is told there too.
-  const isTold = land !== null && (told.length > 0 || (land.kind === 'pull request' && stands === 'here'));
+  const isTold = land !== null && (told.length > 0 || land.kind === 'pull request');
   if (error) {
     const room = Math.max(1, width - cellWidth(`× : ${error}`));
     rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, stands, wt, land: isTold ? null : land }, width));
+  if (shown) rows.push(...planRows(shown, path, report !== null, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   rows.push(...told, ...(isTold ? landRows(land, width, false) : []));
   const below = belowRows(landings, deferred, hasList(told), width);
@@ -923,43 +870,21 @@ function plansToday({ plan, path, note, error, last, isNoteStale, report, report
   if (note) rows.push(...noteRows(note, noteEnd, width, ic));
   if (others > 0) rows.push(...othersRows(others, width, ic));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
-  // One that this checkout built keeps it while another branch is out (D11); a worktree's stands with its folder.
-  if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
+  if (land !== null && !isTold) rows.push(...landRows(land, width));
   if (!isAlone) rows.push(rule('magenta', width), ...below);
   if (designs.length > 0) rows.push(rule('magenta', width), ...designRows({ designs, isBeside: true }, width, ic));
   if (next !== null) rows.push(...nextRows(next, width, ic));
-  const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
+  const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : null;
   const unlanded = error ? null : unlandedHead(landing, counts);
-  const headline = error ? [run('stale', loud('yellow')), run(SEPARATOR, tone('red')), run('could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
+  const headline = error ? [run('stale', loud('yellow')), run(SEPARATOR, tone('red')), run('could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, width));
   // A run that has finished gives way to what became of its branch.
   const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
-  if (isCollapsed && isRunFirst) return card('plans', plansHead(statusOf({ plan, path, error, last, report, run: autoRun, now, stands }), { plan, note, error, report, isCollapsed, isNoteStale }, width, ic), rows, width);
+  if (isCollapsed && isRunFirst) return card('plans', plansHead(statusOf({ plan, path, error, last, report, run: autoRun, now }), { plan, note, error, report, isCollapsed, isNoteStale }, width, ic), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead(headline.map(one => one.text).join('')), rows, width);
   return card('plans', headline, rows, width);
 }
 
 // ---- A plan in a worktree, its landing and its removal (plan 2026-12-21-2012-worktrees) ----
-
-// Parts joined with " · " while they fit, the rows after the first indented two.
-function wtParts(parts, width) {
-  const rows = [];
-  for (const part of parts) {
-    const last = rows[rows.length - 1];
-    if (last && runsWidth(last) + cellWidth(SEPARATOR) + runsWidth(part) <= width) last.push(dim(SEPARATOR), ...part);
-    else rows.push(rows.length === 0 ? [...part] : [run('  '), ...part]);
-  }
-  return rows;
-}
-
-// Dim words under a row, indented two, the parts joined while they fit: a command is never broken.
-function wtDetail(parts, width, joiner = SEPARATOR) {
-  const rows = [];
-  for (const part of parts) {
-    if (rows.length > 0 && cellWidth(`${rows[rows.length - 1]}${joiner}${part}`) <= width - 2) rows[rows.length - 1] += `${joiner}${part}`;
-    else rows.push(part);
-  }
-  return rows.map(text => [dim(`  ${text}`)]);
-}
 
 // A mark or an icon, then words wrapped under it, indented by what it takes.
 const saidRows = (mark, look, text, width) => wrapWhole(text, width - cellWidth(mark)).map((one, index) => [index === 0 ? run(mark, look) : run(' '.repeat(cellWidth(mark))), run(one)]);
@@ -968,37 +893,6 @@ const saidRows = (mark, look, text, width) => wrapWhole(text, width - cellWidth(
 function wtLead(lead, look, what, width) {
   if (cellWidth(`${lead}: ${what}`) <= width) return [[run(lead, look), run(`: ${what}`)]];
   return [[run(lead, look)], ...wrap(what, width - 2).map(text => [run(`  ${text}`)])];
-}
-
-const WT_WAITS = { 'permission prompt': 'a permission prompt', 'input needed': 'a question', you: 'you' };
-
-// The run of a plan a background session builds, seen from the main checkout (WT1-WT1f).
-function backgroundRunRows({ record, id, now }, width) {
-  const attach = `claude attach ${id}`;
-  if (record.state === 'waiting') return [...wtLead('■ auto run waits for you', loud('yellow'), WT_WAITS[record.waitingFor] ?? 'a dialog', width), ...wtDetail(['answer it in', attach], width, ' ')];
-  if (record.state === 'running') return [...wtParts([[run('▶ auto run', loud('blue'))], [run(sessionWords(record))], [run('in the background')]], width), ...wtDetail([`session ${id}`, attach], width)];
-  if (record.state === 'finished') return [[run('✓ auto run finished', loud('green'))]];
-  if (isLimitWait(record)) {
-    const rows = wrap(`◷ auto run waits for the limit's reset at ${clockWords(record.resetsAt, now)}`, width - 2);
-    return [[dim(rows[0])], ...rows.slice(1).map(text => [dim(`  ${text}`)]), ...wtDetail([`session ${id}`], width)];
-  }
-  return [...wtLead('■ auto run stopped', loud('yellow'), stopWords(record, now), width), ...wtDetail(['go on in', attach], width, ' ')];
-}
-
-// What stands under a worktree's folder in the main checkout's Plans (D3): its run, its session, none, or its report.
-function worktreeRows(wt, land, width) {
-  if (wt.kind === 'run') return backgroundRunRows(wt, width);
-  if (wt.kind === 'session') {
-    const lead = wtParts([[run(`◷ background session ${wt.id}`)], [run('no run yet')]], width).map(row => row.map(one => ({ ...one, dim: true })));
-    return [...lead, ...wtDetail([`claude attach ${wt.id}`, 'shows why'], width, ' ')];
-  }
-  if (wt.kind === 'unlisted') return [[run('▲ its session cannot be looked up', loud('yellow'))], ...wtDetail(['claude agents could not be read'], width)];
-  if (wt.kind === 'starting') return [[dim('◷ its background session starts…')]];
-  if (wt.kind === 'none') return [[run('▲ no session builds it', loud('yellow'))], ...(wt.said ? saidRows('× ', loud('red'), wt.said, width) : []), [run('  '), button('Run in background')]];
-  if (land?.kind === 'pull request') return landRows(land, width);
-  const { done, total, gatesPass, gatesTotal } = wt.summary;
-  const counts = [run(`${done} of ${total}`), ...(gatesTotal > 0 ? [dim(SEPARATOR), run(`gates ${gatesPass} of ${gatesTotal}`)] : [])];
-  return [...wtParts([[run('✓ verification report', loud('green'))], counts], width), ...(land === null ? [] : landRows(land, width))];
 }
 
 // In place of a landing's buttons while a press on one of them is at work.
@@ -1123,14 +1017,14 @@ function lately(did, width) {
 }
 
 /** How the plan stands, from statusOf: its words with their buttons, else those at the end of a row below; between them why, what to say, and what a run did by itself. */
-function statusRows({ icon, words, look, why, say, did, refused, then, buttons, busy }, width, ic) {
+function statusRows({ icon, words, look, why, say, did, refused, then, buttons, busy, isWhole }, width, ic) {
   const lead = `${icon === '▸' ? icon : ic(icon)} `;
   const pad = run(' '.repeat(cellWidth(lead)));
   const room = width - cellWidth(lead);
   const under = (rows, own = {}) => rows.map(text => [pad, run(text, own)]);
   const below = [
     // A line to say that ends with the why stands in its place.
-    ...(why === null || say?.endsWith(why) ? [] : under(inThree(why, room))),
+    ...(why === null || say?.endsWith(why) ? [] : under(isWhole ? wrapWhole(why, room) : inThree(why, room))),
     ...(say === null ? [] : under(wrapWhole(say, room), tone('cyan'))),
     ...(refused === null ? [] : under(inThree(refused, room))),
     ...under(lately(did, room), { dim: true }),
@@ -1140,7 +1034,16 @@ function statusRows({ icon, words, look, why, say, did, refused, then, buttons, 
   if (busy !== null) return [spread(head, [dim(busy)], width), ...below];
   const keys = buttons.map(label => button(label));
   if (keys.length > 0 && isBeside(head, inOneRow(keys), width)) return [spread(head, inOneRow(keys), width), ...below];
-  return [...wrap(words, room).map((text, index) => [index === 0 ? head[0] : { ...pad, ...look }, run(text, look)]), ...below, ...keyRows(keys, width)];
+  return [...wrapWhole(words, room).map((text, index) => [index === 0 ? head[0] : { ...pad, ...look }, run(text, look)]), ...below, ...keyRows(keys, width)];
+}
+
+// Right under how the plan stands: Land it with its two ways, or, with its branch on the remote, It is merged; a press at work in the buttons' place, else why the last one was refused.
+function landItRows({ kind, refusal = null, isSending = false }, width) {
+  const isRemote = kind === 'pull request';
+  const keys = isSending ? [SENDING] : (isRemote ? ['It is merged'] : ['Merge', 'Pull request']).map(label => button(label));
+  const head = [run(isRemote ? 'Merged on the remote?' : 'Land it')];
+  const rows = isBeside(head, inOneRow(keys), width) ? [spread(head, inOneRow(keys), width)] : [head, ...keyRows(keys, width)];
+  return refusal === null || isSending ? rows : [...rows, ...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width)];
 }
 
 /** Whether the phases say how far the plan is: with no mark of a phase but a note, only the note does. */
@@ -1215,18 +1118,38 @@ function gateRows({ gates, gateRows: read = [] }, width, ic) {
 }
 
 const isRead = report => report !== null && !('error' in report);
-/** What a report counts: an ask without a row is one that is open. */
-function askCounts(plan, report) {
-  const { done, total } = reportSummary(report);
-  return { done, total: total + asksLeft(plan, report).missing.length };
+
+/**
+ * What the plan's report counts, null without one: an ask without a row is one that is open. Of one in a worktree only the
+ * counts are known here, and none stand beside its open pull request.
+ */
+function countsOf({ report, worktree, land }, plan) {
+  if (plan !== null && isRead(report)) {
+    const { done, total } = reportSummary(report);
+    return { done, total: total + asksLeft(plan, report).missing.length, gates: report.gates, gateRows: report.gateRows };
+  }
+  if (report !== null || worktree?.kind !== 'report' || land?.kind === 'pull request') return null;
+  const { done, total, gatesPass, gatesOnCi = 0, gatesTotal } = worktree.summary;
+  return { done, total, gates: { pass: gatesPass, fail: gatesTotal - gatesPass - gatesOnCi, ci: gatesOnCi } };
 }
 
 // Last of the plan's own: what its report counts, and its gates.
-function reportedRows(plan, report, width, ic) {
-  if (plan === null || !isRead(report)) return [];
-  const { done, total } = askCounts(plan, report);
-  return [rule('green', width), ...(total > 0 ? [meterRow(`${done}/${total}`, done / total, 'green', width)] : []), ...gateRows(report, width, ic)];
+function reportedRows(counts, width, ic) {
+  if (counts === null) return [];
+  const { done, total } = counts;
+  return [rule('green', width), ...(total > 0 ? [meterRow(`${done}/${total}`, done / total, 'green', width)] : []), ...gateRows(counts, width, ic)];
 }
+
+// The folder of a plan that a worktree builds: its phases show there alone.
+function treeRow({ worktree }, width, ic) {
+  const lead = run(`${ic('tree')} `, tone('green'));
+  const name = plainText(worktree).split('/').pop();
+  const room = width - cellWidth(lead.text);
+  return [lead, ...(cellWidth(`worktree ${name}`) <= room ? [dim('worktree ')] : []), run(endOf(name, room))];
+}
+
+/** Whether a branch stands unlanded with nothing to land it by itself any more, which its headline says: a report that is all green would hide it (G3.84). A count that is not whole warns by itself. */
+const isUnlanded = (landing, counts) => landing?.state === 'not landed' || (counts !== null && counts.done === counts.total && ['kept', 'open'].includes(landing?.state));
 
 // Other plans' landings, those that need the owner first, three at most: each whole, with its buttons and what the last press was refused for.
 function otherLandingRows(landings, width, ic) {
@@ -1242,23 +1165,23 @@ function otherLandingRows(landings, width, ic) {
 const deferredRows = (deferred, width, ic) => (deferred === null || deferred.items === 0 ? [] : besideRows('defer', tone('magenta'), deferredWords(deferred), [button('Show')], width, ic));
 
 // What matters first: that it could not be read again; folded how it stands; else what the report counts, or the phases done.
-function plansHead(status, { plan, note, error, report, isCollapsed, isNoteStale }, width, ic) {
+function plansHead(status, { error, isNoteStale, ...facts }, width, ic) {
   if (error) return [run('stale', loud('yellow'))];
-  const own = ownHead(status, { plan, note, report, isCollapsed }, width - cellWidth(`▾ ${ic('plans')} ${TITLES.plans}`) - HEAD_GAP, ic);
+  const own = ownHead(status, facts, width - cellWidth(`▾ ${ic('plans')} ${TITLES.plans}`) - HEAD_GAP, ic);
   return isNoteStale ? [run('stale', loud('yellow')), ...(own.length === 0 ? [] : [dim(SEPARATOR), ...own])] : own;
 }
 
-function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed }, room, ic) {
+function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed, stands = 'here', worktree = null, land = null, landing = null }, room, ic) {
   if (isCollapsed && !look.dim) {
     const lead = `${icon === '▸' ? icon : ic(icon)} `;
     return [run(lead, look), run(cellWidth(lead + short) <= room ? short : tiny, look)];
   }
   if (plan.closed !== null) return [run('closed', loud('green'))];
   if (report !== null && !isRead(report)) return [run(short, look)];
-  if (report !== null) {
-    const { done, total } = askCounts(plan, report);
-    return [run(`${done} of ${total} asks`, loud(done === total ? 'green' : 'yellow'))];
-  }
+  const counts = countsOf({ report, worktree, land }, plan);
+  if (isUnlanded(landing, counts)) return [run('not landed', loud('yellow'))];
+  if (counts !== null) return [run(`${counts.done} of ${counts.total} asks`, loud(counts.done === counts.total ? 'green' : 'yellow'))];
+  if (stands !== 'here') return [placeHead(plan, stands, land)];
   if (plan.approved === null) return [run('not approved', loud('yellow'))];
   const n = plan.phases?.length ?? 0;
   if (n === 0) return [];
@@ -1266,11 +1189,15 @@ function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed 
   return isCounted(plan, note) ? [run(`${done} of ${n}`, loud(done === n ? 'green' : 'magenta'))] : [run(counted(n, 'phase'), loud('magenta'))];
 }
 
-// Drawn as today until their rows have moved too: a plan whose own branch lands, or may, and one that is built elsewhere.
-const AS_TODAY = [
-  ({ land, landing }) => land !== null || landing !== null,
-  ({ stands }) => stands !== 'here',
-];
+// Where a plan is built that this checkout does not build.
+function placeHead({ worktree }, stands, land) {
+  if (land?.kind === 'pull request') return run('pull request', loud('cyan'));
+  if (stands === 'gone') return run('worktree gone', loud('yellow'));
+  return run(worktree === null ? 'other branch' : 'in a worktree', loud('blue'));
+}
+
+// Drawn as today until its rows have moved too: a plan of this checkout whose branch lands, or may.
+const AS_TODAY = [({ stands, land, landing }) => stands === 'here' && (land !== null || landing !== null)];
 
 const NOTHING_KNOWN = { isNoteStale: false, report: null, reportPath: null, run: null, choices: [], now: 0, isCollapsed: false, isLeft: false, stands: 'here', noteEnd: null, others: 0, next: null, worktree: null, land: null, landing: null, landings: [], deferred: null, designs: [] };
 
@@ -1292,17 +1219,24 @@ export function plansCard(input, width, ic = iconsOf()) {
   if (facts.run?.record?.state === 'running') Object.assign(facts, { land: null, landing: null });
   if (AS_TODAY.some(is => is(facts))) return plansToday(facts, width, ic);
 
-  const { path, note, error, last, report, choices, noteEnd, others, next, landings, deferred, designs } = facts;
+  const { path, note, error, last, report, choices, stands, noteEnd, others, next, land, landings, deferred, designs } = facts;
   const status = statusOf(facts);
   const shown = error ? last : facts.plan;
-  const rows = [[run(shown?.title || endOf(pieceName(path), width), { bold: true })], ...statusRows(status, width, ic)];
+  const isThere = shown !== null && stands !== 'here';
+  const rows = [[run(shown?.title || endOf(pieceName(path), width), { bold: true })]];
+  // Built in a worktree, and no more is known of it: its folder says so.
+  if (status.icon !== 'tree') rows.push(...statusRows(status, width, ic));
+  if (isThere && shown.worktree !== null) rows.push(treeRow(shown, width, ic));
+  if (land !== null) rows.push(...landItRows(land, width));
   if (report !== null && choices.length > 0) rows.push(...saidRows('▲ ', loud('yellow'), `${choiceWords(choices.length)} made for you, in the report`, width).map(([mark, words]) => [mark, run(words.text, tone('yellow'))]));
-  if (shown !== null) rows.push(...problemRows(shown.problems, width), ...phaseRows(shown, note, isRead(report), width, ic));
+  if (shown !== null) rows.push(...problemRows(shown.problems, width));
+  // Those of a plan that is built elsewhere are a copy's.
+  if (shown !== null && !isThere) rows.push(...phaseRows(shown, note, isRead(report), width, ic));
   if (note || others > 0) rows.push(rule('blue', width));
   if (note) rows.push(...noteRows(note, noteEnd, width, ic));
   if (others > 0) rows.push(...othersRows(others, width, ic));
   if (next !== null) rows.push(...nextRows(next, width, ic));
-  rows.push(...reportedRows(shown, report, width, ic));
+  rows.push(...reportedRows(countsOf(facts, shown), width, ic));
   // The status's own button opens the list already: a card has one for it.
   const beside = [...otherLandingRows(landings, width, ic), ...(status.buttons.includes('Deferred') ? [] : deferredRows(deferred, width, ic)), ...designRows({ designs, isBeside: true }, width, ic)];
   if (beside.length > 0) rows.push(rule('magenta', width), ...beside);

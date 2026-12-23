@@ -180,7 +180,7 @@ test('codex: Run in background is refused once in the main checkout, its button 
   await w.clock.advance(0)
   expect([w.logs, bgCall(w), await buttonsOf(pane)]).toEqual([[], [], ['Run in background']])
   // Why stands beside the button, as for any start that failed.
-  expect(await cardText(pane, 'plans')).toContain(`▲ no session builds it × Background session not started: ${SAID()}`)
+  expect(await cardText(pane, 'plans')).toContain(`🔔 no session builds it Background session not started: ${SAID()}`)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
   expect([w.logs.filter(line => line.includes('not started')), bgCall(w).length]).toEqual([[], 1])

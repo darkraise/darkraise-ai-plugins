@@ -2305,7 +2305,11 @@ export function inWorktree(w: World, text = UNMARKED) {
   w.files[`${WORKTREE}/${D1}`] = { text: WT_MAIN(text), mtimeMs: NOW + builtNo }
 }
 export const BG_SESSION = { cwd: WORKTREE, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'busy' }
-export const wtRows = async (pane: any) => (await rowText(pane, 'plans')).slice(-3)
+/** How a plan that a worktree builds stands: the rows between its name and its folder. */
+export const wtRows = async (pane: any) => {
+  const rows = (await rowText(pane, 'plans')).map(row => row.trim())
+  return rows.slice(1, rows.findIndex(row => row.startsWith('🌳')))
+}
 
 // ---- Plan 2026-12-21-2012-worktrees, phase 3: Leave, Merge, Pull request, one merge at a time (D3-D6) ----
 

@@ -57,6 +57,7 @@ import {
   ACCOUNT,
   BG,
   builtOn,
+  CARDS,
   CHANGED,
   CHECKED,
   chosen,
@@ -584,10 +585,12 @@ test('P3, P3b: a plan built in a worktree shows where, or that it is gone, and n
   assertState('P3b', width => ({ cards: [plans(text, width, { stands: 'gone' })] }));
 });
 
-test('P3: a worktree whose path does not fit beside the words has a row of its own', () => {
-  const folder = '.claude/worktrees/2026-12-15-dforge-flow';
-  const rows = plans(D1.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${folder}`), 52, { stands: 'elsewhere' }).rows.map(row => row.map(one => one.text).join(''));
-  assert.ok(rows.includes('⌂ built in a worktree') && rows.includes(`  ${folder}`), rows.join('\n'));
+test("a plan's worktree is named by its folder at every width: without the word where they do not fit together, then cut at its front", () => {
+  const folder = '2026-12-15-every-order-of-the-year';
+  for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+    const { rows } = plans(builtOn('dforge/x', `.claude/worktrees/${folder}`), width, { stands: 'elsewhere' });
+    assert.deepEqual(rows.map(text).slice(1), [width >= 46 ? `🌳 worktree ${folder}` : width >= 37 ? `🌳 ${folder}` : `🌳 …${folder.slice(38 - width)}`], `${width}`);
+  }
 });
 
 test("U1, U2: a plan whose branch is not this checkout's names it, and its worktree by its last part", () => {
@@ -595,23 +598,13 @@ test("U1, U2: a plan whose branch is not this checkout's names it, and its workt
   assertState('U2', width => ({ cards: [plans(builtOn('dforge/2026-12-17-1905-studio-roadmap', '.claude/worktrees/2026-12-17-1905-studio-roadmap'), width, { path: STUDIO, stands: 'elsewhere' })] }));
 });
 
-test('U1: the headline keeps clear of the title at every width, its approval left out where it does not fit', () => {
-  for (let width = 36; width <= 60; width += 1) {
-    const headline = text(plans(builtOn('feat/csv'), width, { path: STUDIO, stands: 'elsewhere' }).headline);
-    assert.ok('▾ ◆ Plans  '.length + headline.length <= width, `${width}: ${headline}`);
-    assert.equal(headline, width >= 50 ? 'on another branch · approved 2026-12-17' : 'on another branch');
-  }
-});
-
 test('U1: a branch longer than a row goes on in the next one, whole, broken after a slash or a dash', () => {
   const branch = `feature/team-orders/export-of-every-order-to-csv-and-${'x'.repeat(40)}`;
   for (const [, width] of SIZES) {
     const rows = plans(builtOn(branch), width, { path: STUDIO, stands: 'elsewhere' }).rows.map(text);
-    const from = rows.indexOf('⌂ built on') + 1;
-    const to = rows.indexOf('  not the branch of this checkout');
-    assert.ok(from > 0 && to > from, rows.join('\n'));
-    assert.equal(rows.slice(from, to).map(row => row.slice(2)).join(''), branch);
-    assert.match(rows[from], /[/-]$/);
+    const [head, ...rest] = rows.slice(1, rows.findIndex(row => row.startsWith('   Its phases show')));
+    assert.equal(`${head}${rest.map(row => row.slice(3)).join('')}`, `🌿 built on ${branch}`, rows.join('\n'));
+    assert.match(head, /[/-]$/);
   }
 });
 
@@ -621,7 +614,7 @@ test('a plan that was never read is named by its folder, cut in its date when it
   assert.deepEqual(unread(52), ['2026-12-17-1905-export-every-single-order', '❌ plan.md could not be read']);
   assert.equal(unread(36)[0], '…2-17-1905-export-every-single-order');
   const gone = plans(builtOn('dforge/x', '.claude/worktrees/2026-12-17-1905-export-every-single-order'), 36, { path, stands: 'gone' }).rows.map(text);
-  for (const row of gone.slice(-3).filter(one => one.includes('export'))) assert.match(row, /every-single-order$/);
+  assert.deepEqual(gone.slice(2), ['   Say: Continue 2026-12-17-1905-', '   export-every-single-order', '🌳 …7-1905-export-every-single-order']);
 });
 
 test('P5: every plan closed', () => {
@@ -745,19 +738,45 @@ test('X10: folded, Shells and Agents alone name the longest, since when, and how
   assert.equal(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: true }).rows.length, 4, 'not woken yet');
 });
 
-test('M1, M8: Shells and Agents as they stand among the other cards, with each set of icons', () => {
-  const beside = (key, work, over, totals) => {
-    for (const set of SETS) for (const [outer, width] of SIZES) {
-      const [state, ic] = [set === 'picture' ? key : `${key} ${set}`, iconsOf(set)];
-      const mocks = mockOf(state, outer).filter(one => one.key === 'shells' || one.key === 'agents');
-      [shells(work, width, over, ic), agents(totals, width, ic)].forEach((card, i) => assertCard(card, mocks[i], `${state}@${outer}`));
-    }
+test('M1 to M4, M7, M8: every card of the mockup that the owner approved, in the main checkout and in a worktree, with each set of icons', () => {
+  const [HERE, TREE] = ['D:/work/customers/acme/projects/webshop/shop', 'D:/work/acme/shop/.claude/worktrees/2026-12-20-0930-export-csv'];
+  const piece = TREE.split('/').pop();
+  const repoAt = (root, branch) => repoFrom({ ...SESSION_REPO, root, remote: 'https://github.com/acme/shop.git' }, detect({ root, branch }), { changes: changes({ modified: 3, untracked: 1 }), unpublished: 2 }, trackFrom(`origin/${branch}\tahead 2, behind 5\n`), fetched(NOW - 120 * MINUTE));
+  const inMain = [repoAt(HERE, 'main'), {}];
+  const inTree = [repoAt(TREE, `dforge/${piece}`), { worktree: { piece } }];
+  // Of each: the cache, the calls and who of them runs, the shells, and what else the picture has.
+  const pictures = {
+    M1: [96, [['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]], [['Run the export tests', 250]]],
+    M2: [94, [['Explore', 6], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]]],
+    M3: [97, [['Explore', 9], ['judge-fable', 3], ['judge-opus', 3]]],
+    M4: [93, [['judge-opus', 4], ['judge-fable', 3], ['general-purpose', 2]]],
+    M7: [95, [['Explore', 4], ['general-purpose', 2]], [], [], { index: [0, 1] }],
+    M8: [
+      71,
+      [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
+      [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
+      [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]],
+      { watches: { watching: 'Comments on the mockup page', kept: 1 }, sevenDay: 170_000_000 },
+    ],
   };
-  beside('M1', [['Run the export tests', 250]], {}, counted([['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]]));
-  beside('M8', [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]], { watching: 'Comments on the mockup page', kept: 1 }, counted(
-    [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
-    [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
-  ));
+  const held = Object.entries(pictures).filter(([key]) => !PLANS_AS_TODAY.landing.includes(key));
+  for (const [key, [cache, calls, running = [], work = [], { index = [0, 3], watches = {}, sevenDay = null } = {}]] of held) {
+    const { facts } = CARDS[key];
+    const limits = facts.limits.map(one => (sevenDay !== null && one.kind === 'seven_day' ? { ...one, resetsAt: NOW + sevenDay } : one));
+    for (const [state, [reading, over]] of [[key, inMain], ...(LAYOUT[`${key}w`] === undefined ? [] : [[`${key}w`, inTree]])]) {
+      inEverySet(state, (width, ic) => ({
+        header: header(...index, width),
+        cards: [
+          account(width, { account: facts.account, limits }, ic),
+          contextCard({ context: facts.context, effective: facts.effective, hand: facts.hand ?? null, ...hit(cache) }, width, ic),
+          ...(work.length === 0 ? [] : [shells(work, width, watches, ic)]),
+          agents(counted(calls, running), width, ic),
+          PLANS[key] === undefined ? noPlansCard({ oldPlans: 0 }, width, ic) : planOf(key, width, {}, ic),
+          repo(width, reading, over, ic),
+        ],
+      }), SETS.filter(set => set === 'picture' || LAYOUT[`${state} ${set}`] !== undefined));
+    }
+  }
 });
 
 test('Shells is no wider than its frame, however narrow and whatever runs', () => {
@@ -1268,10 +1287,10 @@ test('two blanks at least stand between the title and the headline of Plans and 
     'phases built': [width => plans(D1, width), /^1 of 4|^2 of 4/],
     'every phase built': [width => plans(ALL_BUILT, width), /^11 of 11$/],
     'not approved': [width => plans(D5, width), /not approved/],
-    'on another branch': [width => plans(builtOn('feat/csv'), width, { stands: 'elsewhere' }), /^on another branch/],
-    'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree/],
-    'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /pull request$/],
-    'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone/],
+    'on another branch': [width => plans(builtOn('feat/csv'), width, { stands: 'elsewhere' }), /^other branch$/],
+    'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree$/],
+    'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /^pull request$/],
+    'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone$/],
     'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^▲ not landed/],
     'a report': [width => plans(D3a, width, report), /^4 of 6 asks$/],
     'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
@@ -1597,9 +1616,22 @@ test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open
   assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
 });
 
-test('a worktree plan seen from the main checkout: its landing stands under its report, with Land it once', () => {
-  const rows = wtPlans(52, { worktree: CHECKED, land: LAND, landing: { state: 'not landed', why: 'main has moved' } }).rows.map(row => row.map(one => one.text).join(''));
-  assert.deepEqual(rows.slice(-3), ['✓ verification report · 6 of 6 · gates 4 of 4', '▲ not landed: main has moved', 'Land it  [ Merge ]  [ Pull request ]']);
+test("a worktree plan seen from the main checkout: its landing is how it stands, above its folder, with Land it once, and its report's counts last", () => {
+  const card = wtPlans(52, { worktree: CHECKED, land: LAND, landing: { state: 'not landed', why: 'main has moved' } });
+  assert.deepEqual(card.rows.map(text).map(row => row.trim().replace(/ {2,}/g, ' ')), [
+    'Export orders to CSV',
+    '🔔 not landed',
+    'main has moved',
+    `🌳 worktree ${WP}`,
+    'Land it [ Merge ] [ Pull request ]',
+    '─'.repeat(52),
+    `6/6 ${'▰'.repeat(41)} 100%`,
+    '🚦 gates ● ● ● ● 4 of 4 pass',
+  ]);
+  // Of a report there only the counts are known: what did not pass and is not left to CI has failed.
+  const gaps = { kind: 'report', summary: { done: 4, total: 6, gatesPass: 1, gatesOnCi: 1, gatesTotal: 3, finished: false } };
+  const open = wtPlans(52, { worktree: gaps, land: LAND });
+  assert.deepEqual([headOf(open), text(open.rows.at(-1))], ['4 of 6 asks', '🚦 gates ● × ○  1 of 3 pass, 1 on CI']);
 });
 
 const headOf = card => card.headline.map(one => one.text).join('');
@@ -1613,14 +1645,19 @@ test('a card that is folded still warns of a branch that is not landed, and gree
   assert.equal(headOf(dfHere(52, { report: DF_GAP, landing: NOT_DONE })), '5 of 6 checked');
   for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), landing === null ? '6 of 6 asks' : '6 of 6 checked', JSON.stringify(landing));
   // So does a plan that a worktree built, from the main checkout; and a run at work leads its folded card as before.
-  assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing: NOT })), '▲ not landed · 6 of 6');
+  for (const [landing, says] of [[NOT, 'not landed'], [{ state: 'kept', why: 'no review on record' }, 'not landed'], [{ state: 'open', why: 'x' }, 'not landed'], [{ state: 'waiting', why: 'x' }, '6 of 6 asks'], [null, '6 of 6 asks']]) {
+    assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing })), says, JSON.stringify(landing));
+  }
+  assert.equal(headOf(wtPlans(52, { worktree: CHECKED, landing: NOT, isCollapsed: true })), '🔔 not landed');
+  assert.equal(headOf(wtPlans(52, { worktree: { kind: 'none' }, landing: NOT })), 'not landed', 'with no report to count');
+  assert.equal(headOf(wtPlans(52, { worktree: { kind: 'report', summary: { ...CHECKED.summary, done: 4, finished: false } }, landing: NOT_DONE })), '4 of 6 asks');
   assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '🚀 auto run 2 of 3');
 });
 
 test("the prompt that goes on names a worktree's plan where it was built, and stands for no other plan's row (E3.165)", () => {
   const conflict = { state: 'not landed', why: 'main has a conflict in a.ts', isMendable: true };
   const there = cardText(wtPlans(200, { worktree: CHECKED, land: LAND, landing: conflict }));
-  assert.match(there, /❯ Continue \.claude\/worktrees\/[^ ]+\/docs\/dforge\/work\/[^ ]+\/plan\.md: main has a conflict in a\.ts\nLand it/);
+  assert.match(there, /🔔 not landed\n {3}Continue \.claude\/worktrees\/[^ ]+\/docs\/dforge\/work\/[^ ]+\/plan\.md: main has a conflict in a\.ts\n🌳/);
   // In the worktree's own cockpit the plan is this checkout's.
   assert.match(cardText(wtPlans(200, { stands: 'here', report: DF_CLEAN, reportPath: placeOf(WT_PATH).report, land: LAND, landing: conflict })), /❯ Continue docs\/dforge\/work\//);
   assert.doesNotMatch(cardText(none(200, { landings: [other('Import', conflict)] })), /Continue/);
@@ -1628,8 +1665,8 @@ test("the prompt that goes on names a worktree's plan where it was built, and st
 
 test('a plan this checkout built keeps Land it while another branch is out (D11)', () => {
   const away = (over = {}) => cardText(dfPlans(52, { report: DF_CLEAN, reportPath: placeOf(DF_PATH).report, stands: 'elsewhere', land: LAND, ...over }, DF_TEXT.replace(/(\*\*Approved:\*\* \S+)/, '$1\n**Branch:** dforge/csv')));
-  assert.equal(away().match(/Land it {2}\[ Merge \] {2}\[ Pull request \]/g)?.length, 1);
-  assert.match(away({ landing: NOT_DONE }), /branch kept: ask 2 is not done\n❯ Continue [^:]+: ask 2 is not done\nLand it/);
+  assert.equal(away().match(/Land it +\[ Merge \] {2}\[ Pull request \]/g)?.length, 1);
+  assert.match(away({ landing: NOT_DONE }), /🔔 branch kept\n {3}Continue [^:]+: ask 2\s+is not done\nLand it/);
   assert.match(away({ land: { kind: 'pull request' } }), /Merged on the remote\?/);
   assert.doesNotMatch(away({ land: null }), /Land it/);
 });
