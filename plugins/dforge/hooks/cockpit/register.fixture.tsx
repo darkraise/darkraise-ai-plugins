@@ -196,8 +196,9 @@ export type World = {
   /** The cockpit's own questions ($.ui.ask), and what the owner answers them: a label, null to dismiss, 'hold' to leave one open. */
   asks: { question: string; options: string[]; header?: string }[]
   cockpitSays: string | null
-  /** The lines the cockpit wrote into the transcript ($.ui.log). */
+  /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
+  terms: string[]
 }
 
 export const PLAN_TEXT = `# Export orders to CSV
@@ -486,6 +487,7 @@ export function world(on: any, given: Given = {}): World {
     asks: [],
     cockpitSays: null,
     logs: [],
+    terms: [],
     ...given,
     files,
     clock: mock.clock(on, { now: NOW }),
@@ -830,7 +832,7 @@ export function world(on: any, given: Given = {}): World {
     return w.isDialogHeld ? new Promise(resolve => (w.answer = (result = { answers: {} }, over = {}) => resolve({ result, ...over }))) : { result: w.dialog }
   })
   on('ui.log', (_: unknown, e: any) => {
-    w.logs.push(e.text)
+    ;(e.text.startsWith('this run lands ') ? w.terms : w.logs).push(e.text)
     return { value: undefined }
   })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))

@@ -441,7 +441,9 @@ the conversation and starts the next; the last one verifies and writes the
 report. Start it from the question dforge:planning asks once you approve a
 plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
-uncommitted changes. `/dforge:cockpit run <plan>`, the first prompt of a
+uncommitted changes. As a run starts, one line in its transcript says how its branch
+lands, which approved steps it may take, on which model it builds and how much of
+the 7-day limit is used. `/dforge:cockpit run <plan>`, the first prompt of a
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
 why it cannot (`Auto run not started: Not approved.`). A whole path into another
 checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
@@ -559,7 +561,8 @@ one runs once unless its line says how often: the cockpit counts the use before 
 command starts and refuses it past its count. A step without a line, a rejected one
 and one that differs from its line do not run: they are deferred. Your answers count
 as they stood when a session of your own wrote them; a run that changes one approves
-nothing.
+nothing. Where none did, as in a plan from somebody else, they count as they stand
+when a run of it first starts: the line at its start names them.
 
 The Plans card counts what is deferred here, `▪ 3 deferred items in 2 plans  [
 Deferred ]`. The button, `f` or `/dforge:cockpit deferred` opens the list in the

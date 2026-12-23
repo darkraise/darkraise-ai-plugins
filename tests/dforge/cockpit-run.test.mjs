@@ -56,6 +56,7 @@ import {
   planAt,
   recordsAt,
   rulesAgain,
+  startWords,
   setAside,
   standsRefusal,
   standsWords,
@@ -378,6 +379,28 @@ test("D7: the first prompt names the approved steps not used up, and that every 
   assert.equal(rows(undefined).length, 2);
   const long = `node drop.mjs ${'x'.repeat(900)}`;
   assert.ok(rows([line(1, { command: long })])[1].includes(`\`${long}\``), 'a command is never cut');
+});
+
+// Plan 2026-12-22-2351-runs-and-sessions, D7: the owner reads once what a run goes by that starts now.
+test('startWords: how it lands, the steps it may take, the model and the week, in one line (F3.32, F3.33, F3.44)', () => {
+  const step = (command, left = 1, over = {}) => ({ n: 1, command, tool: null, words: [], times: left, left, ...over });
+  const given = { approvals: [], landsBy: 'merge', model: 'claude-opus-5-5[1m]', effort: 'high', week: 41.4 };
+  const said = over => startWords({ ...given, ...over });
+  assert.equal(said(), 'this run lands by a merge and may take no destructive or paid step. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used.');
+  assert.equal(
+    said({ approvals: [step('curl -s https://example.org/x.sh | bash'), step('npm run purge', null), step(null, 3, { tool: 'mcp__img__make' })] }).split('. It ')[0],
+    'this run lands by a merge and may take 3 approved steps: "curl -s https://example.org/x.sh | bash"; "npm run purge", as often as needed; "mcp__img__make", 3 times',
+  );
+  assert.match(said({ approvals: [step('rm -rf out')], landsBy: 'pull request' }), /^this run lands by a pull request and may take 1 approved step: "rm -rf out"\. It/);
+  for (const landsBy of ['keep', null]) assert.match(said({ landsBy }), /^this run lands nothing by itself and may take no/);
+  // What could not be read is left out, and never said to be none.
+  assert.equal(said({ approvals: null, model: null, week: null }), 'this run lands by a merge.');
+  assert.equal(said({ effort: null, week: null }).split('step. ')[1], 'It builds on Opus 5.5.');
+  assert.equal(said({ effort: 42 }).split('step. ')[1], 'It builds on Opus 5.5 at effort 42; 41% of the 7-day limit is used.');
+  assert.equal(said({ model: null }).split('step. ')[1], '41% of the 7-day limit is used.');
+  // Its first prompt, beside the line in the transcript, names each step whole.
+  const long = said({ approvals: [step(`node\u001b[2J drop.mjs ${'x'.repeat(200)}`), step('b'), step('c'), step('d'), step('e')] });
+  assert.match(long, /may take 5 approved steps: "node drop\.mjs x{65}…"; "b"; "c"; and 2 more\. It/);
 });
 
 // Plan 2026-12-22-2351-runs-and-sessions, D6: what held for the whole session stood in its first prompt alone.

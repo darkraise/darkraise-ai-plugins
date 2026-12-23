@@ -1,7 +1,7 @@
 // The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
-import { billingLabel, modelName } from './account.mjs';
+import { billingLabel, effortText, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
@@ -259,8 +259,6 @@ function remotePart(clients, setting) {
   return [dim('◎ remote off')];
 }
 
-// An effort as a level's name ("high effort") or a number ("effort 42").
-const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
 
 /**
  * The Account card (C1, C2, C7, D1A): titled with the email when there is one,

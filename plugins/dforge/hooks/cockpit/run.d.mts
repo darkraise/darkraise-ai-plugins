@@ -1,6 +1,7 @@
 import type { CockpitRun, CockpitRunStop } from '../../types'
 import type { Approval } from './landing.mjs'
-import type { NoteStands, Plan, Stands } from './model.mjs'
+import type { Effort } from './account.mjs'
+import type { LandsBy, NoteStands, Plan, Stands } from './model.mjs'
 
 export type Run = CockpitRun
 /** What a main turn that ended left behind. */
@@ -91,6 +92,7 @@ export function stopRow(run: Run, now: number, root: string): { why: string; way
 export function herePrompt(run: Run, edits?: readonly string[]): string
 export function withOwnerEdits(run: Run, now: readonly string[]): Run
 export function unknownFiles(run: Run, now: readonly string[]): string[]
+export function startWords(input: { approvals: readonly { command: string | null; tool: string | null; left: number | null }[] | null; landsBy: LandsBy | null; model: string | null; effort: Effort | null; week: number | null }): string
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
 export function missedPick(input: unknown, result: unknown): 'auto' | 'new' | null
