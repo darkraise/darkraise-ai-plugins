@@ -739,6 +739,45 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
 
+// What the cockpit does with a run by itself, as the card of one that stopped tells it.
+const DEEDS = { retry: 'tried again', nudge: 'asked for its closing line', mend: 'sent back for its note', fresh: 'went on by itself' };
+const isOwners = ({ act, isAuto }) => ['fresh', 'here', 'unstop'].includes(act) && isAuto !== true;
+
+/**
+ * A stopped run's second line (plan 2026-12-22-2351-runs-and-sessions, D7), of
+ * what was done with it since its owner last acted on it: why it did not go on
+ * by itself, else the latest things that it did, as many as two rows hold. None
+ * for your own stop, and for a wait that ends by itself.
+ */
+function didRows(record, now, width) {
+  if (record.state !== 'stopped' || record.kind === 'owner' || isLimitWait(record) || !Array.isArray(record.did)) return [];
+  const own = record.did.slice(record.did.findLastIndex(isOwners) + 1);
+  const refused = own.findLast(one => one.act === 'refused');
+  // Its first sentence: how to go on stands on the button beside it.
+  if (refused !== undefined) return inThree(`did not go on by itself, ${agoText(now - refused.at)}: ${String(refused.why).replace(/\.(\s.*)?$/s, '')}`, width).map(one => [run(`  ${one}`)]);
+  // The same thing in a row is one, as old as its last time.
+  const said = [];
+  own.forEach(({ at, act }, i) => {
+    if (DEEDS[act] === undefined) return;
+    if (own[i - 1]?.act === act) Object.assign(said.at(-1), { at, times: said.at(-1).times + 1 });
+    else said.push({ act, at, times: 1 });
+  });
+  let text = '';
+  for (const { act, at, times } of said.reverse()) {
+    const words = `${DEEDS[act]}${times === 1 ? '' : ` ×${times}`}, ${agoText(now - at)}`;
+    const longer = text === '' ? words : `${words} · ${text}`;
+    if (text !== '' && wrap(longer, width).length > 2) break;
+    text = longer;
+  }
+  return text === '' ? [] : wrap(text, width).map(one => [dim(`  ${one}`)]);
+}
+
+// Text in three rows at most, the last one cut.
+function inThree(text, width) {
+  const rows = wrap(text, width);
+  return rows.length <= 3 ? rows : [...rows.slice(0, 2), cutText(`${rows[2]} …`, width)];
+}
+
 /** The run's buttons in Plans: none where another session has it. */
 export function runButtons(autoRun) {
   if (autoRun === 'offer') return ['Auto run'];
@@ -775,9 +814,7 @@ function runRows(autoRun, plan, choices, now, width) {
   const buttons = buttonRows(runButtons(autoRun), width);
 
   const joined = parts.flatMap((part, index) => (index === 0 ? part : [dim(SEPARATOR), ...part]));
-  const reasons = why === null ? [] : wrap(why, width - 2);
-  if (reasons.length > 3) reasons.splice(2, reasons.length, cutText(`${reasons[2]} …`, width - 2));
-  const reasonRows = reasons.map(text => [run(`  ${text}`)]);
+  const reasonRows = [...(why === null ? [] : inThree(why, width - 2).map(text => [run(`  ${text}`)])), ...(isOffer || autoRun.isAside ? [] : didRows(autoRun.record, now, width - 2))];
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 

@@ -2,9 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MINUTE, NOTE, NOTE_TEXT, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, changes, closedSession,
-  closes, compacts, cutRun, cutTurn, described, edits, judges, landsHere, mainStep, makesWorktree, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords,
+  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOW, NOTE_TEXT, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, startedThere, starts,
+  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -297,4 +297,36 @@ test('a notice is headed with 60 characters of the title at most (G3.65)', async
   const w = await started($, on, { files: { [D1]: UNMARKED.replace('# Export orders to CSV', `# ${'Export orders '.repeat(9)}`) } })
   await turn($, w, 'Auto run stopped: the export needs a key')
   expect(w.heads).toEqual([`dforge · ${'Export orders '.repeat(9).slice(0, 59)}… · repo`])
+})
+
+// ---- What a stopped run did by itself, on its card (D7) ----
+
+const deed = (act: string, minutesAgo: number, over = {}) => ({ at: NOW - minutesAgo * MINUTE, act, ...over })
+for (const [key, what, over] of [
+  ['R5f', 'stopped, with what it did by itself before', { kind: 'note', reason: 'the next step', did: [deed('retry', 130), deed('retry', 125), deed('retry', 110), deed('mend', 4), deed('stop', 2, { kind: 'note', why: 'the next step' })] }],
+  ['R5g', 'stopped, its Go on by itself refused', { kind: 'limit', limit: 'five_hour', resetsAt: NOW - 180 * MINUTE, did: [deed('stop', 300, { kind: 'limit' }), deed('refused', 180, { why: "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit." })] }],
+] as [string, string, Record<string, unknown>][])
+  test(`${key}: ${what} (B3.77, R4)`, async ($, on) => {
+    await withRun($, on, { state: 'stopped', ...over }, { files: { ...MIDWAY, [D1]: withChoices(PLAN_TEXT, 1) } })
+    await expectState($, 'terminal', key)
+  })
+
+test('stopped: the card says why a run did not go on by itself at the reset, until its owner went on with it (R4)', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  await turn($, w, '', 'error', () => builds(w))
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect(await cardText(pane, 'plans')).toContain('auto run waits for the 5-hour limit')
+  await passes(w, MINUTE)
+  put(w, D1, `${PLAN_TEXT}- 2026-12-15 · phase 3 · taken up after a break\n`, w.clock.now())
+  await passes(w, 5 * MINUTE)
+  expect(await cardText(pane, 'plans')).toContain("did not go on by itself, 1m ago: the plan's text changed while it waited (you, or another session)")
+  w.limits = []
+  await pane.press({ key: 'run-ask' })
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'Auto run stopped: the export needs a key')
+  expect([record(w).state, (await cardText(pane, 'plans')).includes('did not go on')]).toEqual(['stopped', false])
 })
