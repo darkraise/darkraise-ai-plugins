@@ -24,7 +24,7 @@ Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff file an
 its part. Then one judge (`dforge:judge-opus`) rules on the findings, by "The judge"
 there. Until each has answered, change no file of the checkout but in `evidence/`,
 not through a shell either. Fix each confirmed Blocker, High and Medium finding,
-commit, and send the diff to the judge once, a red gate's fix with it. List each
+commit, and send the fix's diff to the judge once, a red gate's with it. List each
 confirmed Low finding in the report and leave it.
 
 ## 2. Gates
@@ -77,7 +77,7 @@ ask about each in the message, above `## Next`.
 End the report and the message with `## Next`: a numbered list, not bullets, of at
 most three lines, the recommended one first, each `<n>. <step> — <why> · ` and then
 the exact prompt or command that starts it, in backticks; the first step begins
-`**Recommended:**`. Draw them, in order, from what only the owner can settle to
+`**Recommended:**`. Draw them in order from what only the owner can settle to
 close the plan (a row left open, an `Owner choice`); a fix worth making before it
 lands (a confirmed Low that changes what the owner sees or reads); the next piece (the
 design's next part, another open plan or design, a follow-up from "Not in scope,
