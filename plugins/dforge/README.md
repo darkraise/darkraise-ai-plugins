@@ -364,7 +364,7 @@ skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
 | File | What stands in it |
 |---|---|
-| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too, and Reset empties it. |
+| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too. Reset leaves one word in it, that it was reset, so that no profile brings an older setting back. |
 | `~/.darkraise/dforge/landings` | One file a plan: how its branch lands, the [steps you approved](#what-a-run-leaves-to-you) with how often each was used, and how the landing went. |
 | `~/.darkraise/dforge/claims` | Who went on from a note, for thirty days, and who lands a plan at the moment. |
 | `.dforge/runs/<checkout>.json` | The [auto run](#auto-run) of one checkout and the runs set aside there. `<checkout>.last.json` beside it is the same as of its last change. |
