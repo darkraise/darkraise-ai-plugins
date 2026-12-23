@@ -454,7 +454,7 @@ test('start question: Auto run starts the run once the turn is over, in a cleare
   expect(w.clears).toBe(0)
   await turn($, w, 'The cockpit starts it.')
   expect(w.clears).toBe(1)
-  expect(w.prompts).toEqual([{ text: `${FIRST_PROMPT}\n${OWNERS}`, asUser: true }])
+  expect([prompts(w), w.prompts[0]!.asUser]).toEqual([[`${FIRST_PROMPT}\n${OWNERS}`], true])
   expect(record(w)).toMatchObject({ plan: D1, owner: 'n1', state: 'running', planned: 3, cap: 6, phasesDone: 0, head: 'a1b2c3d4e5f60718', ownerFiles: ['src/a.ts'] })
   expect(record(w).sessions.map((one: any) => one.id)).toEqual(['n1'])
   expect(w.line).toBe('dforge auto run · session 1 of 3')

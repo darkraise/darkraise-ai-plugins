@@ -953,8 +953,9 @@ async function keepFetch($: any, at: string, common: string, time: number): Prom
 // A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
 const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
 
-/** landing.md of this plugin, whole: a session that was cleared finds another version's by its name. */
-const rulesOf = ($: any) => `${slash($.plugin.root)}/skills/verifying/landing.md`
+/** The skills of this plugin, and landing.md there, by their whole path: a session that was cleared finds another version's by its name. */
+const skillsOf = ($: any) => `${slash($.plugin.root)}/skills`
+const rulesOf = ($: any) => `${skillsOf($)}/verifying/landing.md`
 
 /**
  * Whether a fetch may start now (D5): on, Repo open (checked by the caller),
@@ -4000,7 +4001,9 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   follow($, at, session, run.plan)
   if (from.state === 'stopped') leftBefore = from.leftFiles ?? []
   await showRun($, run)
-  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), ...(await branchToMake($, at, from))))
+  const approvals = await approvedAt($, at, from.plan).catch(() => null)
+  const [branch, built = null] = await branchToMake($, at, from)
+  await drive($, freshPrompt(from, note, isClean, approvals, branch, built, skillsOf($)))
   return true
 }
 

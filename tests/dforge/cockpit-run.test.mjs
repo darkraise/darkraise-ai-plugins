@@ -319,13 +319,23 @@ test('D12: how a stopped run goes on', () => {
 
 // Verify finding F10: a background run's first session read no skill file, and pushed its branch under bypassPermissions;
 // its Verify session wrote no report. The rules that prevent that travel in every fresh prompt, on its first row.
-const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.';
+const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.';
 
 test('Verify F10: every fresh prompt carries the run\'s own rules on its first row: no push, no merge out, Verify\'s report', () => {
   const stopped = run({ state: 'stopped', kind: 'session', reason: 'x', head: 'abc1234', ownerFiles: ['src/a.ts'] });
   for (const [one, note, isClean] of [[run(), null], [run(), NOTE], [stopped, NOTE, false], [stopped, NOTE, true], [stopped, null]]) {
     const first = freshPrompt(one, note, isClean).split('\n')[0];
     assert.ok(first.endsWith(` ${RUN_RULES}`), first);
+  }
+});
+
+// A session that looked for a named file on the disk took another version's: an update leaves the older ones beside the new (plan 2026-12-22-2351-runs-and-sessions, D6).
+test('freshPrompt: its first row says where the files that it names are, of this version alone (B3.24)', () => {
+  const at = 'C:/Users/dev/.claude/plugins/cache/darkraise/dforge/6.17.0/skills';
+  for (const note of [null, NOTE]) {
+    const [first, ...rest] = freshPrompt(run({ ownerFiles: ['src/a.ts'] }), note, false, null, null, null, at).split('\n');
+    assert.ok(first.endsWith(` ${RUN_RULES} The skills' files are in \`${at}\`: read no other version's.`), first);
+    assert.deepEqual(rest, freshPrompt(run({ ownerFiles: ['src/a.ts'] }), note).split('\n').slice(1));
   }
 });
 
