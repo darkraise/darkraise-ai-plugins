@@ -967,10 +967,11 @@ const rulesOf = ($: any) => `${slash($.plugin.root)}/skills/verifying/landing.md
  * run's record is read anew, since the drawn one may lag a tick.
  */
 async function isFetchDue($: any, at: string, fetch: Fetch, common: string | null): Promise<boolean> {
-  // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1).
-  if (fetchOwn.isRunning || fetch.busyAt !== null || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1), but for a minute alone: one that failed there leaves the same empty file, and the owner waits (plan 2026-12-22-2352-removing-pressing-showing, D4a).
+  if (fetchOwn.isRunning || (fetch.busyAt !== null && !isFetchAsked) || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  const now = await $.clock.now()
   const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchOwn.common === common ? fetchTriedAt : 0)
-  if (!isFetchAsked && (await $.clock.now()) - last < FETCH_EVERY_MS) return false
+  if (isFetchAsked ? now - (fetch.busyAt ?? 0) < MINUTE_MS : now - last < FETCH_EVERY_MS) return false
   // Another session may have turned it off since the last look (plan 2026-12-22-2340-where-data-lives, D8).
   if (!(await loadOptions($)).fetch) return false
   // Where nobody can tell whether a run is on, one may be.
