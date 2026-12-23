@@ -67,8 +67,11 @@ export function decide(run: Run, seen: Seen): Step
 export function isInside(run: Run, seen: Pick<Seen, 'isCut' | 'isBuilt' | 'phasesDone' | 'phase'>): boolean
 export function withoutUnset<T extends object>(record: T): T
 export function handoffPrompt(note: string, step: string | null): string
+export function claudeLines(folder: string, args: (quote: (text: string) => string) => string, profile: string | null): string[]
+export function endingWith(lines: readonly string[]): string
+export function profileWords(profile: string): string
 export function pasteLine(folder: string, note: string, step: string | null): string
-export function standsRefusal(stands: NoteStands, note: string, step: string | null): string | null
+export function standsRefusal(stands: NoteStands, note: string, step: string | null, profile?: string | null): string | null
 export function hasPrompt(answer: string, path: string): boolean
 export function isEnding(answer: string): boolean
 /** The answer that counts of a held turn's two, or of an ending and the turn it woke (plan 2026-12-20-1946-cockpit-bugs, D7). */

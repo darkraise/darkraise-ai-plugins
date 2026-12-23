@@ -2,9 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
-  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world,
+  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
+  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -367,4 +367,38 @@ for (const [what, files, over] of [
 ] as [string, Record<string, string>, object][])
   test(`pane closed: a session that starts says nothing where ${what} (B3.58)`, async ($, on) => {
     expect(await wakesTo($, on, { files }, over)).toEqual([])
+  })
+
+// ---- A line to paste starts the session's own profile (D7a) ----
+
+const OWN_PROFILE = { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } }
+/** The line that goes to `folder` and starts a session there with `prompt`, for each shell. */
+const IN_PROFILE = (folder: string, prompt: string) =>
+  [`cd '${folder}' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude '${prompt}'`, `cd '${folder}'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe '${prompt}'`] as const
+
+test('profile: the line to paste for a note of another folder starts the session\'s own (H3.09)', async ($, on) => {
+  const w = await closedSession($, on, { ...OWN_PROFILE, files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('D:/work/shop', 'feat/export-csv') } })
+  await w.clock.advance(SETTLE)
+  const [bash, ps] = IN_PROFILE('D:/work/shop', ROW)
+  expect(await answered($, 'resume')).toBe(`Not resumed: it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`)
+})
+
+test('profile: the line for a move into a worktree that was refused starts the session\'s own (H3.09)', async ($, on) => {
+  const w = await runSession($, on, OWN_PROFILE)
+  w.enterAnswer = { isError: true, result: 'Not in a git repository' }
+  await picksWhere($, w, 'Auto run', 'New worktree')
+  makesWorktree(w)
+  const lines = IN_PROFILE(WORKTREE, `Ask how ${WORKTREE}/${D1} is built (dforge:planning §5).`)
+  expect(await stopsWith($, [], 'Made.')).toContain(`dforge: this session could not move into ${WORKTREE} (Not in a git repository). End your message with these two lines, last, each alone in backticks, bash first, then PowerShell:\n${lines.join('\n')}`)
+})
+
+for (const [what, given, isTold] of [
+  ['one with a profile of its own', OWN_PROFILE, true],
+  ['one with the default profile, whose skills\' lines are right as they stand', {}, false],
+] as const)
+  test(`profile: a session that loads a skill with lines to paste — ${what} (H3.09)`, async ($, on) => {
+    await closedSession($, on, given)
+    const lines = IN_PROFILE('<folder>', '<prompt>').join('\n')
+    for (const [skill, has] of [['planning', true], ['verifying', true], ['building', false], ['handoff', false]] as const)
+      expect([skill, (await usesSkill($, `dforge:${skill}`)).text.includes(lines)]).toEqual([skill, isTold && has])
   })

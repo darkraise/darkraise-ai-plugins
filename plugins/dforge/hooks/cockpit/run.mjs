@@ -115,6 +115,32 @@ export function handoffPrompt(note, step) {
 
 // In single quotes a line is the same in bash and in PowerShell; a quote inside cannot be.
 const quotedPath = path => (path.includes("'") ? `"${path}"` : `'${path}'`);
+const bashQuoted = text => `'${text.replace(/'/g, `'\\''`)}'`;
+const psQuoted = text => `'${text.replace(/'/g, "''")}'`;
+const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
+
+/**
+ * What to paste to start a session in `folder`, `args` being the words behind
+ * `claude` in a shell's quotes: one line that is the same in both shells, or
+ * one for bash and one for PowerShell where a quote needs it, or where this
+ * session's `profile` is named: a plain claude may start another one (plan
+ * 2026-12-22-2351-runs-and-sessions, D7a).
+ */
+export function claudeLines(folder, args, profile) {
+  if (!profile && !folder.includes("'")) return [`cd '${folder}'; claude ${args(bashQuoted)}`];
+  const dir = profile ? slashed(profile) : null;
+  return [
+    `cd ${bashQuoted(folder)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${args(bashQuoted)}`,
+    `cd ${psQuoted(folder)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${args(psQuoted)}`,
+  ];
+}
+
+/** How a session is told to give `lines`, which follow, at the end of its message. */
+export const endingWith = lines => (lines.length === 1 ? 'this line, last and alone in backticks' : 'these two lines, last, each alone in backticks, bash first, then PowerShell');
+
+/** What a session with a profile of its own is told as it loads a skill whose lines to paste start a plain claude (the same D7a). */
+export const profileWords = profile =>
+  ['This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell:', ...claudeLines('<folder>', () => "'<prompt>'", profile)].join('\n');
 
 /** The line to paste in the note's own `folder` (plan 2026-12-20-1505-resume-button, D3), the same in both shells. */
 export function pasteLine(folder, note, step) {
@@ -126,9 +152,13 @@ export function pasteLine(folder, note, step) {
 
 const branchWords = branch => (branch === null ? 'a detached head' : withoutControls(branch));
 
-/** Why a note is not for this checkout (D3), `stands` being noteStands' answer; null when it is. */
-export function standsRefusal(stands, note, step) {
-  if (stands.kind === 'folder') return `it belongs to another folder. Paste this: ${pasteLine(stands.folder, note, step)}`;
+/** Why a note is not for this checkout (D3), `stands` being noteStands' answer; null when it is. `profile`: this session's own, which the line to paste starts. */
+export function standsRefusal(stands, note, step, profile = null) {
+  if (stands.kind === 'folder') {
+    if (!profile) return `it belongs to another folder. Paste this: ${pasteLine(stands.folder, note, step)}`;
+    const [bash, ps] = claudeLines(stands.folder, quote => quote(handoffPrompt(note, step)), profile);
+    return `it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`;
+  }
   if (stands.kind === 'branch') return `it belongs to ${stands.branch === null ? '' : 'branch '}${branchWords(stands.branch)}; this is ${branchWords(stands.now)}.`;
   return stands.kind === 'unknown' ? 'the note does not say which worktree it belongs to.' : null;
 }
@@ -673,29 +703,21 @@ export function worktreePick(input, result) {
 
 // The modes a background session's line takes as they are; any other, or none, is manual: never wider than this session's (D3).
 const LINE_MODES = new Set(['acceptEdits', 'auto', 'bypassPermissions']);
-const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 const pieceOf = plan => (plan.endsWith('/plan.md') ? plan.split('/').at(-2) : plan.split('/').at(-1).replace(/\.md$/, ''));
-const bashQuoted = text => `'${text.replace(/'/g, `'\\''`)}'`;
-const psQuoted = text => `'${text.replace(/'/g, "''")}'`;
 const BACKGROUND_SAID =
   "dforge: nothing starts in this session. Unless a part this plan's design says it Depends on has no report (dforge:planning's background.md), make the worktree as worktree.md says, steps 1-4, then end your message with";
 
-/**
- * What the model reads after a Background pick (D2, D4): the line that starts the plan's background session in its
- * worktree, the same in both shells; one line per shell where this session's profile is named, or a quote needs it.
- */
+/** What the model reads after a Background pick (D2, D4): the line that starts the plan's background session in its worktree, or the two of claudeLines. */
 export function backgroundWords({ mainRoot, plan, mode, profile }, said = BACKGROUND_SAID) {
   const piece = pieceOf(plan);
   const worktree = `${slashed(mainRoot)}/.claude/worktrees/${piece}`;
   // The plan's whole path: a `cd` that failed starts nothing in another folder (plan 2026-12-20-1946-cockpit-bugs, D10).
   const [, bg, name, , flag, wide, prompt] = backgroundArgv({ piece, mode, plan: `${worktree}/${plan}` });
-  const rest = quote => `${bg} ${name} ${quote(piece)} ${flag} ${wide} ${quote(prompt)}`;
-  const dir = profile ? slashed(profile) : null;
-  if (dir === null && !worktree.includes("'")) return `${said} this line, last and alone in backticks, and say the rest as background.md says.\ncd '${worktree}'; claude ${rest(bashQuoted)}`;
-  const named = dir === null ? '' : `, the profile too: this session's is ${dir}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`;
-  const bash = `cd ${bashQuoted(worktree)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${rest(bashQuoted)}`;
-  const ps = `cd ${psQuoted(worktree)}; ${dir === null ? 'claude' : `$env:CLAUDE_CONFIG_DIR=${psQuoted(dir)}; claude.exe`} ${rest(psQuoted)}`;
-  return `${said} these two lines, last, each alone in backticks, bash first, then PowerShell, and say the rest as background.md says${named}.\n${bash}\n${ps}`;
+  const lines = claudeLines(worktree, quote => `${bg} ${name} ${quote(piece)} ${flag} ${wide} ${quote(prompt)}`, profile);
+  const named = profile
+    ? `, the profile too: this session's is ${slashed(profile)}, which the lines start; a plain claude may start another profile, and the run with it; claude agents, claude attach and claude stop too need that profile, set as the lines set it`
+    : '';
+  return [`${said} ${endingWith(lines)}, and say the rest as background.md says${named}.`, ...lines].join('\n');
 }
 
 /**

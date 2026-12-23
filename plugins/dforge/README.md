@@ -290,7 +290,8 @@ or verifies a plan is told to finish what is in hand, commit and hand off; one o
 no plan, to say that a handoff is due. Ten percent of the window later a build is
 told to stop inside its phase, and at a phase's end to hand off when one more
 phase like the plan's largest would pass the budget. After a compaction the
-session is told which files to read again. What it told lasts with the
+session is told which files to read again, and one of an auto run the run's rules
+too. What it told lasts with the
 conversation, so a resume does not repeat it.
 
 The pane lists and reads files and asks the session for its usage and the
@@ -334,7 +335,8 @@ A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,
 while an auto run is on in this checkout, when the note has changed since it was
 drawn, when its plan is closed or has a report, and when it belongs to another
-folder or branch: for a folder the line to paste there comes with it. Of two
+folder or branch: for a folder the line to paste there comes with it, once for
+bash and once for PowerShell when your session has a profile of its own. Of two
 sessions that press on one note the second is told who took it; pressing again
 takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
@@ -499,7 +501,7 @@ read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
 line in the transcript, never a toast; a press the pane refuses shows as a row
 there until the next press. Typing in a run's session never stops it: when a
 turn that answers you ends without a session's closing line, the run waits for
-you, with no notification, until a turn ends with that line, you type go on, or
+you, as the answer says, with no notification, until a turn ends with that line, you type go on, or
 you press `a` (Go on) in the Plans card. It has no session cap: it stops only
 for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
