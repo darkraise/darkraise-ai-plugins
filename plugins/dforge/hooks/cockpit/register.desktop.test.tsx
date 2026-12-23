@@ -274,7 +274,8 @@ for (const [name, given, act, words, progress] of [
     const bars = keyed(await pane.find({ key: 'widget' }), '').filter(one => one.type === 'Box' && one.props?.backgroundColor === APP.blue).map(one => one.props.width)
     expect(bars).toEqual(progress === null ? [] : [progress])
     expect(await allButtons(pane)).toEqual([])
-    expectAppsOwn(await pane.find({ key: 'widget' }), name)
+    // The bar is the host's element, and Claude Code 2.1.345 gives its empty part a colour of its own.
+    expectAppsOwn(await pane.find({ key: 'widget' }), name, ['userMessageBackground'])
     await expectNoClock(pane, name)
     await pane.unmount()
   })
