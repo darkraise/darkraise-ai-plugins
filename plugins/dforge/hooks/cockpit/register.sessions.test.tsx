@@ -20,6 +20,7 @@ import {
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
   notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, cachedBy, buttonsOf, NO_STEP,
+  pressKey, pickItem, MAIN_COPY, ROADMAP,
 } from './register.fixture'
 
 
@@ -2914,6 +2915,46 @@ test('hand off: a session that has handed off by itself has nothing to do in Con
   await ownerTypes($, 'one more thing')
   await w.clock.advance(1000)
   expect(await handRow(await paneOf($))).toEqual(['▲ hand off after phase 3'])
+})
+
+/** A turn that no owner asked for: the news of a task. */
+async function newsTurn($: any, w: World, answer: string) {
+  await says($, w, 'busy')
+  await $.prompt.submit({ text: 'an agent ended', origin: { kind: 'task-notification' } } as any)
+  await turn($, w, answer)
+}
+for (const [what, act, isDue, given] of [
+  ['works on', ($, w) => newsTurn($, w, 'Went on: phase 4 is built too.'), true, {}],
+  ['ends with the prompt again', ($, w) => newsTurn($, w, READY), false, {}],
+  ['is sent to plan an item under 75% of its budget', async ($, w, pane) => {
+    await pressKey(pane, w, 'deferred')
+    await pickItem(pane, w, PIECE, 1)
+    await pressKey(pane, w, 'deferred-plan')
+    expect([w.clears, prompts(w).length]).toEqual([0, 1])
+    w.tokens = 560_000
+    await turn($, w, 'The plan for the item is written.')
+  }, true, { tokens: 300_000, detect: MAIN_COPY, files: { [D1]: PLAN_TEXT, ...ROADMAP } }],
+] as [string, ($: any, w: World, pane: any) => Promise<unknown>, boolean, Given][]) {
+  test(`hand off: a session that has handed off and then ${what}, with no word of its owner's, is ${isDue ? 'due again' : 'due nothing'}`, async ($, on) => {
+    const { w, pane } = await attended($, on, { status: uncommitted(), ...given })
+    await noteTurn($, w)
+    expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
+    await act($, w, pane)
+    await w.clock.advance(5000)
+    expect([(await handRow(pane))[0]?.startsWith('▲ hand off') ?? false, await handButtons(pane)]).toEqual([isDue, isDue ? ['Hand off'] : []])
+  })
+}
+
+test('hand off: the wake-up that keeps the cache beside an agent brings nothing back once the session has handed off', async ($, on) => {
+  const { w, pane } = await attended($, on, { status: uncommitted(), ttl: '1h', life: 15 })
+  await spawns($, w, 'a', 'Map the code')
+  const agent = { id: 'a', type: 'subagent', status: 'running', description: 'Map the code' }
+  await noteTurn($, w, { act: () => $.classic.Stop({ stop_hook_active: false, background_tasks: [agent] } as any) })
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+  await turn($, w, 'The agent still runs.')
+  await w.clock.advance(5000)
+  expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
 })
 
 test('hand off: under the budget by the command alone, with no button', async ($, on) => {

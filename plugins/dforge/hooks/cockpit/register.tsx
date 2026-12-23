@@ -1543,7 +1543,7 @@ let questionAt: number | null = null
 let hasOwnerQueued = false
 /** An answer named the note it wrote: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1), `hasLine` that the answer ended with the prompt. */
 let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
-/** The last answer named the note it wrote, with no press of Hand off that asked for it: past the budget nothing is due here but Resume, until the owner writes (plan 2026-12-23-0010-cockpit-layout, X13). */
+/** The last answer, but for a wake-up's, named the note it wrote, with no press of Hand off that asked for it: past the budget nothing is due here but Resume, until an answer that does not or a word of the owner's (plan 2026-12-23-0010-cockpit-layout, X13). */
 let hasHandedOff = false
 
 /** The handoff notes in this checkout now, by their whole path. */
@@ -1756,8 +1756,9 @@ async function handOff($: any, answer: string, isOver: boolean, wasPressed: bool
   if (isNamed) {
     // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
     rowDue = { isOver, isStop: (await stoppedFor($, note.path)) !== null, hasLine: hasPrompt(answer, note.path) }
-    hasHandedOff = !wasPressed
   }
+  // Each answer says it anew, but for a wake-up's, which only keeps the cache warm.
+  if (ownTurn !== 'wake') hasHandedOff = isNamed && !wasPressed
   await showDue($)
 }
 
