@@ -1378,7 +1378,7 @@ const REFUSED: [string, (w: World, on: any) => () => void][] = [
     "the mod's own state",
     (_, on) => {
       let isDown = true
-      on('state.get', { plugin: 'dforge', key: 'away' }, (_: unknown, e: any, next: any) => (isDown ? { deny: 'not yet' } : next(e)))
+      on('state.get', { plugin: 'dforge', key: ['away', 'view', 'options'] }, (_: unknown, e: any, next: any) => (isDown ? { deny: 'not yet' } : next(e)))
       return () => (isDown = false)
     },
   ],
@@ -1405,15 +1405,40 @@ for (const [name, refuse] of REFUSED) {
   })
 }
 
-test('start: the poll begins ahead of whatever else may fail, and fills a pane that is opened later (G3.35)', async ($, on) => {
+test('start: the pane opens and is filled though its view cannot be set (G3.35)', async ($, on) => {
   const w = world(on)
   on('state.set', { plugin: 'dforge', key: 'view' }, () => ({ deny: 'not now' }))
-  await sessionStart($, START).catch(() => undefined)
-  expect(w.isPaneUp).toBe(false)
-  w.isPaneUp = true
+  await sessionStart($, START)
+  expect(w.isPaneUp).toBe(true)
   await w.clock.advance(1000)
   expect([await shownTitle(await paneOf($)), await ticks(w)]).toEqual(['Export orders to CSV', true])
 })
+
+test('start: the poll begins ahead of whatever else may take its time, and fills a pane that is opened later (D9)', async ($, on) => {
+  const w = world(on)
+  on('state.set', { plugin: 'dforge', key: 'view' }, async (_: unknown, e: any, next: any) => {
+    await w.clock.sleep(5000)
+    return next(e)
+  })
+  const starting = $.session.start(START)
+  await w.clock.advance(1000)
+  expect(w.isPaneUp).toBe(false)
+  w.isPaneUp = true
+  await w.clock.advance(1000)
+  expect(await shownTitle(await paneOf($))).toBe('Export orders to CSV')
+  expect(await ticks(w)).toBe(true)
+  await starting
+})
+
+for (const [openAtStart, isOpen] of [['with-plan', true], ['never', false]] as const) {
+  test(`start: with the mod's own state not to be read the settings file still says when the pane opens (${openAtStart}) (D9)`, async ($, on) => {
+    const w = world(on, { options: { openAtStart } })
+    // Nobody can tell then whether a plan is here: it counts as one.
+    on('state.get', { plugin: 'dforge', key: ['options', 'snapshot'] }, () => ({ deny: 'not now' }))
+    await sessionStart($, START)
+    expect(w.isPaneUp).toBe(isOpen)
+  })
+}
 
 test('start: a store and a file that fail while the pane is open leave the plan that was picked and the one its run shows', async ($, on) => {
   const w = world(on, { files: TWO_PLANS })

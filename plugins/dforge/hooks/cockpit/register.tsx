@@ -7780,11 +7780,12 @@ export const register: Register = on => {
     await checkSession($).catch(() => undefined)
     await takeOver($).catch(() => undefined)
     // A session starts on the cards, whatever view the last one left.
-    await showView($, 'cards')
-    const { openAtStart } = await read($, optionsAtom)
-    // The one reading made while the pane is closed: is there a plan to show?
+    await showView($, 'cards').catch(() => undefined)
+    const { openAtStart } = await read($, optionsAtom).catch(() => optionsFrom(settings.value ?? {}))
+    // The one reading made while the pane is closed: is there a plan to show? Where nobody can tell, it opens.
     if (openAtStart === 'with-plan') await readFiles($, true).catch(() => undefined)
-    const isDue = openAtStart === 'always' || (openAtStart === 'with-plan' && ((await read($, snapshotAtom))?.plans.length ?? 0) > 0)
+    const hasPlan = () => read($, snapshotAtom).then(one => (one?.plans.length ?? 0) > 0, () => true)
+    const isDue = openAtStart === 'always' || (openAtStart === 'with-plan' && (await hasPlan()))
     const opened = isDue ? await openPane($, false).catch(() => null) : null
     // A session with no surface has no terminal to widen (D10).
     if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
