@@ -1457,6 +1457,14 @@ test('a finished run leaves no line under the prompt once its plan is closed, fo
   expect(w.line).toBeUndefined()
 })
 
+test('the record of a run that finished with its report goes by itself, and nobody is told a second time that it is over (plan 2026-12-23-0010-cockpit-layout, RM-22)', async ($, on) => {
+  const w = await started($, on)
+  await answered($, '')
+  await turn($, w, 'Verified.', 'answer', () => put(w, REPORT, FINISHED_REPORT, NOW + 1000))
+  await w.clock.advance(60_000)
+  expect([record(w), w.notices, w.logs]).toEqual([null, ['dforge auto run finished'], []])
+})
+
 test('a run that finishes on a clean report says so once and leaves no line', async ($, on) => {
   const w = await started($, on)
   await turn($, w, 'Verified.', 'answer', () => {
