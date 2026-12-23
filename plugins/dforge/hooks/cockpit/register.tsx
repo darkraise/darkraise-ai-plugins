@@ -4875,7 +4875,7 @@ async function countUse($: any, e: { tool: string; [field: string]: unknown }): 
     })
   })().then(() => true, () => false)
   if (!isInRun) return null
-  // With no count to be read, what a line of the plan speaks of does not start; every other call does.
+  // With no count to be read, what a line of the plan speaks of does not start.
   if (!isCounted && verdict === null && verdictOf(null, text, e) !== null) return NOT_COUNTED
   // Of what no line speaks of, a run sends nothing out: only a landing does, its own or a Close that the owner ordered in it (plan 2026-12-22-2350-what-lands, D9).
   if (verdict === null) return lands === null && closing === null ? sendWhy(e.command) : null
