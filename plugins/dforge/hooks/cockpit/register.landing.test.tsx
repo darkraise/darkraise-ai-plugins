@@ -617,7 +617,8 @@ const AFTER = "its report does not cover the branch's last commit"
 
 for (const [name, given, want] of [
   ['nothing is seen against it: the rules alone, by their whole path (E3.154, E3.164)', {}, RULES],
-  ['code was committed after the report (E3.104)', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
+  ['code was committed after the report (E3.104)', { refs: { tip: 'cccc0000', changed: ['src/export.ts'], unread: ['cccc000'] } }, ASK_FIRST(AFTER)],
+  ['code was committed after the review that its report names, and the report covers it (E3.04)', { refs: { unread: ['1a2b3c4', '2b3c4d5'] } }, ASK_FIRST('its review did not read 1a2b3c4, 2b3c4d5')],
   ["only the plan's own folder was (E3.104)", { refs: { tip: 'cccc0000', changed: [REPORT] } }, RULES],
   ['a typed Close, the same (E3.104)', { typed: CLOSE_HERE('merge'), refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
   ['the card has told the owner of it already', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] }, act: (w: World) => putLanding(w, { landing: { ...TO_MEND(AFTER), at: w.clock.now() } }) }, RULES],
@@ -1498,6 +1499,19 @@ test("taken up: the cockpit's own command is no word in the conversation (G3.94)
   expect(told(w).state).toBe('waiting')
   await w.clock.advance(60_000)
   expect(closes(w)).toEqual([OWN_CLOSE()])
+})
+
+test("taken up: words typed while the landing's turn runs do not hide what it said, though their own turn begins right behind it (G3.94)", async ($, on) => {
+  const w = await endsRun($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await ownerTypes($, 'which lines?')
+  await turnEnd($, { ...TURN, answer: 'Not landed: main has a conflict in src/export.ts' })
+  await mainStep($)
+  await turnEnd($, { ...TURN, answer: 'Lines 4 to 9.' })
+  await says($, w, 'idle')
+  await passes(w, 60_000)
+  expect([closes(w).length, told(w)]).toEqual([1, TO_MEND('main has a conflict in src/export.ts')])
 })
 
 test('taken up: words typed in the second after the landing\'s turn do not hide what it said (G3.94)', async ($, on) => {

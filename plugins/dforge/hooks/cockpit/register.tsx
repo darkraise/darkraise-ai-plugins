@@ -5225,8 +5225,9 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
   // Where another branch is out nothing that lies here is of that plan's build.
   const [tip, loose, waits] = [await tipOf($, place, plan), here === null ? null : await looseAt($, place), await builtNext($, at, path, plan.branch)]
   const told = toldIn(record, await $.clock.now())
+  const report = tip !== null && isReadable(live.report) ? (live.report as GoodReport) : null
   const doubts = [
-    tip !== null && isReadable(live.report) && !(await isCovered($, place, live, tip)) ? NOT_COVERED : null,
+    report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
     loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
@@ -5456,7 +5457,7 @@ async function isCovered($: any, own: Pick<OwnLanding, 'mainRoot' | 'path'>, { r
 }
 
 /** Why the review does not stand for the branch's last commit, `tip` (plan 2026-12-22-2350-what-lands, D3): code was committed after the one it read; null when none was. */
-async function unreviewed($: any, own: OwnLanding, { review }: GoodReport, tip: string): Promise<string | null> {
+async function unreviewed($: any, own: Pick<OwnLanding, 'mainRoot' | 'into'>, { review }: GoodReport, tip: string): Promise<string | null> {
   const ran = await gitAt($, own.mainRoot, unreadArgs(review.read!, tip, own.into))
   if (ran.exitCode !== 0) return `git cannot say what came after ${review.read}, which its review names`
   const commits = ran.stdout.split('\n').filter(Boolean)
@@ -5622,8 +5623,10 @@ async function heardLanding($: any, own: OwnLanding, reason: string, answer: str
     return endLanding($, own, notLanded(INTERRUPTED), { isLeft: true })
   }
   const isLeft = reason === 'answer' && left.length > 0 && endOfLanding(answer) === null
-  const wait = isLeft ? WORK_MS : reason === 'answer' ? SETTLE_MS : MINUTE_MS
+  // The prompt that the owner typed over it begins its turn right behind this one: what this one said comes first.
+  const wait = own.isTaken ? 0 : isLeft ? WORK_MS : reason === 'answer' ? SETTLE_MS : MINUTE_MS
   own.ended = { reason, answer, dueAt: (await $.clock.now()) + wait }
+  if (own.isTaken) return judgeLanding($, own)
   wakeLanding($, wait)
 }
 
@@ -7025,7 +7028,7 @@ export const register: Register = on => {
       if (lands !== null) {
         // Who answered a permission prompt of it is there to be asked: nobody sends its session on.
         if (hasWaited) lands.isAsked = true
-        await heardLanding($, lands, reason, said.answer)
+        await heardLanding($, lands, reason, said.answer).catch(() => undefined)
       }
       else if (!isJudged && said.isNew) {
         if (asksOwner(said.answer)) questionAt = await $.clock.now()
@@ -7308,8 +7311,8 @@ export const register: Register = on => {
       await setAway($, { askedAt: null, isTold: false }).catch(() => undefined)
       if (isTurnLive) hasOwnerQueued = true
       else forgetNotes()
+      await goneOn($, e.text).catch(() => undefined)
     }
-    if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) await goneOn($, e.text).catch(() => undefined)
     await heardPrompt($, e.text).catch(() => undefined)
     await heardClose($, e.text).catch(() => undefined)
     return next(e)
