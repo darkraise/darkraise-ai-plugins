@@ -93,6 +93,11 @@ test('between turns the session waits for what runs in the background, the oldes
   assert.deepEqual(both.shown.map(one => [one.kind, one.name, one.age]), [['agent', 'Build 3', '6m05s'], ['agent', 'Build 4', '6m00s'], ['workflow', 'review', '1m00s']]);
 });
 
+test("an agent without a description is waited for by its kind, dforge's own by its bare name, as in Agents", () => {
+  const named = (type, description) => waiting({ running: [{ id: 'a', type, description, startedAt: NOW - MIN }] }).shown[0].name;
+  assert.deepEqual([named('dforge:judge-opus', ''), named('Explore', ' '), named('dforge:judge-opus', 'Read the diff')], ['judge-opus', 'Explore', 'Read the diff']);
+});
+
 test('in a turn it waits only for a call open in the foreground for ten seconds, and never while the owner is asked', () => {
   const left = [shell('server', MIN)];
   assert.equal(waiting({ isTurnLive: true, left }), null);

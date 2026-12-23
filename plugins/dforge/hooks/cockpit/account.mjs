@@ -14,8 +14,8 @@ export function accountKey(configDir, home) {
   return base !== '' && dir.startsWith(`${base}/`) ? `~${dir.slice(base.length)}` : dir;
 }
 
-// Frame colors that read on light and dark terminals alike.
-const ACCOUNT_COLORS = ['#af87ff', '#5fafff', '#5fd7af', '#ffaf5f', '#ff87af', '#87d75f', '#d787ff', '#5fd7ff'];
+/** Colors that read on a dark terminal; the light palette holds each in a darker shade. */
+export const ACCOUNT_COLORS = ['#af87ff', '#5fafff', '#5fd7af', '#ffaf5f', '#ff87af', '#87d75f', '#d787ff', '#5fd7ff'];
 
 /** The account's frame color: one of eight, picked from its key, so each account keeps its own. */
 export function accountColor(key) {

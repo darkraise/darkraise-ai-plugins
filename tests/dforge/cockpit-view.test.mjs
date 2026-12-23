@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
+import { accountColor, accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
@@ -1128,6 +1128,8 @@ test('the question before a run says only what holds: of the landing, of changes
   assert.doesNotMatch(held, lands);
   assert.match(held, /None of them pushes or merges\.\n/);
   assert.match(held, /its branch will not land by itself/);
+  for (const landsBy of ['keep', null]) assert.doesNotMatch(said({ landsBy }), lands);
+  for (const landsBy of ['merge', 'pull request']) assert.match(said({ landsBy }), lands);
   for (const changes of [0, null]) assert.doesNotMatch(said({ changes }), leaves);
   assert.match(said({ mode: 'bypassPermissions' }), /^bypass permissions mode$/m);
   assert.match(said({ mode: 'bypassPermissions' }), /In this mode no prompt stops a deletion, only a deny rule of your settings does\./);
@@ -1399,7 +1401,8 @@ test('an icon is one sign: two cells as a picture, one in the other sets, and th
 
 test('every colour the cards name is in both palettes, as a hex colour, and none that no picture names', () => {
   for (const palette of [PALETTES.dark, PALETTES.light]) for (const color of Object.values(palette)) assert.match(color, /^#[0-9a-f]{6}$/);
-  assert.deepEqual(Object.keys(PALETTES.dark), Object.keys(PALETTES.light));
+  // The light one holds the accounts' colours besides.
+  assert.deepEqual(Object.keys(PALETTES.dark), Object.keys(PALETTES.light).filter(name => !name.startsWith('#')));
   const named = new Set(RECORDS.flatMap(one => [one.color, ...cellsOf(one).flatMap(([, look]) => look.split(' '))]));
   for (const name of named) if (name && !/^(d|bold|#.*|on:.*)$/.test(name)) assert.ok(name in PALETTES.dark, name);
   const drawn = new Set(JSON.stringify(LAYOUT).match(/[a-z]+(?:-[a-z0-9]+)?/g));
@@ -1438,13 +1441,24 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   }
 });
 
+const light = hex => {
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(one => (one <= 0.03928 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+
 test("D6: the pane's own chip can be read, dark and light", () => {
-  const light = hex => {
-    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(one => (one <= 0.03928 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
   for (const palette of [PALETTES.dark, PALETTES.light]) assert.ok(contrast(palette.ink, palette.magenta) >= 4.5);
+});
+
+test("an account's own colour can be read as a word on a light ground, and stays as it is on a dark one", () => {
+  const colors = new Set(Array.from({ length: 99 }, (_, n) => accountColor(`~/.claude-${n}`)));
+  assert.equal(colors.size, 8);
+  for (const color of colors) {
+    const ratio = contrast(paint(PALETTES.light, color), '#ffffff');
+    assert.ok(ratio >= 4.5, `${color}: ${ratio}`);
+    assert.equal(paint(PALETTES.dark, color), color);
+  }
 });
 
 test('the handoff prompt stands alone on its line, whole, under a dim line that says what to do first', () => {
@@ -1759,6 +1773,19 @@ test('DF10, DF11: the Deferred list, its picks, its pages and its messages', () 
   assert.match(cardText(deferredList(36, { groups: [{ ...GROUPS[1], title: long }] })), /(^|\n)Rewo[^\n]*… · on its kept branch\n/);
 });
 
+test('two plans of one title are told apart by their folders, whole, in the Deferred list and among the landings of other plans', () => {
+  const twins = ['2026-12-20-1946-cockpit-bugs', '2026-12-22-0422-cockpit-bugs-that-the-owner-met-in-a-narrow-pane'];
+  const groups = twins.map(piece => ({ ...GROUPS[0], piece, title: 'Cockpit bugs' }));
+  const landings = twins.map(piece => other('Cockpit bugs', NOT_DONE, { piece }));
+  for (const width of [52, 36]) for (const card of [deferredList(width, { groups }), none(width, { landings })]) {
+    const words = cardText(card).replace(/\s/g, '');
+    for (const piece of twins) assert.ok(words.includes(piece), `${piece}@${width}:\n${cardText(card)}`);
+  }
+  // Beside a plan on show that has the title too, the one row says whose it is.
+  const beside = cardText(plans(D1.replace(/^# .*$/m, '# Cockpit bugs'), 52, { landings: landings.slice(0, 1) })).replace(/\s/g, '');
+  assert.ok(beside.includes(twins[0]), beside);
+});
+
 // ---- Designs without a plan (plan 2026-12-23-0010-cockpit-layout, D5) ----
 
 const aDesign = (path, name, age = 2 * DAY, parts = null) => ({ path, mtimeMs: NOW - age, name, parts });
@@ -1789,7 +1816,7 @@ test('the lists at every width from 36 to 100, with names, steps and messages of
   const designs = [aDesign('a', wild, 0, parts), ...DESIGNS_5];
   const notes = [entry('a', wild, 0, wild, { isQuestions: true }), ...LISTED];
   for (let width = 36; width <= 100; width += 1) {
-    const cards = [list(width, { notes }), designsCard({ designs, page: 0, now: NOW, said: long }, width), deferredList(width, { groups: [{ ...GROUPS[1], title: wild, items: [item(1, wild, 'your check')] }, { ...GROUPS[0], items: Array.from({ length: 9 }, (_, i) => item(i + 1, long, 'approval')) }], picks: [pickKey(DP, 1)], said: long })];
+    const cards = [list(width, { notes }), designsCard({ designs, page: 0, now: NOW, said: long }, width), deferredList(width, { groups: [{ ...GROUPS[1], title: wild, items: [item(1, wild, 'your check')] }, { ...GROUPS[0], title: wild, items: Array.from({ length: 9 }, (_, i) => item(i + 1, long, 'approval')) }], picks: [pickKey(DP, 1)], said: long })];
     const rows = [...cards.flatMap(card => card.rows), ...noPlansCard({ oldPlans: 0, designs, notPlanned: long }, width).rows, ...plans(D1, width, { designs }).rows];
     for (const row of rows) {
       assert.ok(cellWidth(text(row)) <= width, `${width}: ${text(row)}`);
@@ -1878,6 +1905,8 @@ test('the app: in no state a button that needs a terminal, no blank row, none th
 test('the app: Stop leaves its way by hand under the words of the run, a prompt that did not go stands whole under why (D4, D5)', () => {
   const plans = (state, columns, handed) => textsOf(inApp(state, columns, handed).find(one => one.key === 'plans').rows);
   for (const columns of [56, 40]) assert.deepEqual(plans('M1', columns).slice(1, 3), ['🚀 auto run 2 of 4', '   Stop it with /dforge:cockpit stop']);
+  // Beside a button that stays, too, it is one row under the words above.
+  for (const columns of [56, 40]) assert.deepEqual(plans('R5e', columns).filter(row => row.includes('/dforge:cockpit')), ['   Stop it with /dforge:cockpit stop'], `${columns}`);
   const line = 'Continue from /repo/docs/dforge/work/2026-12-23-0011-export-csv/handoff.md: Phase 5, upload to the test account';
   const from = rows => rows.slice(rows.findIndex(row => row.startsWith('📝')));
   assert.deepEqual(from(plans('M2', 56, { at: '', line, did: null, why: 'Not copied: no clipboard here.' })), ['📝 handoff note 2  [ Copy prompt ]  [ Put in input ]', '× Not copied: no clipboard here.', line, 'Phase 5, upload to the test account']);

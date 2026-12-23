@@ -2050,6 +2050,7 @@ export const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?]
     w.agents = [{ id: 'a1', status: 'running' }]
     return spawns($, w, 'a1', 'Map the code')
   }],
+  ["an agent of dforge's without a description", 'judge-opus still runs.', {}, ($, w) => spawns($, w, 'a1', '', 'dforge:judge-opus')],
   ['a background command', 'a background command still runs (npm test).', {}, ($, w) => leaves($, w, [SHELL])],
   ['unsent text', 'the input holds text you have not sent.', {}, (_, w) => void (w.draft = 'and then')],
   ['a run that is on elsewhere', `the auto run of "${CSV}" is on. Stop it first.`, {}, (_, w) => setRuns(w, { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: w.clock.now() } })],

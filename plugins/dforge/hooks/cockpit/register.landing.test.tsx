@@ -913,6 +913,8 @@ for (const [name, text, copy, why] of [
     const rows = (await askText(pane)).join(' ')
     expect([rows.includes('[Start]'), rows.includes('will not land by itself')]).toEqual([true, why !== null])
     if (why !== null) expect(rows).toContain(WONT(why))
+    // A landing is promised only where the plan's line asks for one.
+    expect(rows.includes("the branch lands as the plan's line says")).toBe(why === null && /\*\*Lands by:\*\* (?:merge|pull request)/.test(text))
     await pane.press({ key: 'run-start' })
     await w.clock.advance(SETTLE)
     expect([record(w)?.state, WONT_START(w)]).toEqual(['running', [why]])
