@@ -2,9 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { Given, World } from './register.fixture'
 import {
-  ACCOUNT_FILE, BAND, D1, GREEN, LANDING_VIEW, LANDS, MIDWAY, NOTE_TEXT, NOT_LANDED, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, READ_AGAIN, REPORT, RUN,
-  SECOND, SETTLE, START, TURN, UNMARKED, clock, detect, eachSecond, endsRun, hasKey, itemRowsOf, mainStep, mergedItems, paneOf, picks, putLanding, real, record, rowText,
-  run, runsIn, setOptions, setRuns, told, turn, turnEnd, world,
+  ACCOUNT_FILE, attended, BAND, D1, GREEN, LANDING_VIEW, LANDS, MIDWAY, NOTE_TEXT, NOT_LANDED, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, READ_AGAIN, REPORT, RUN,
+  SECOND, SETTLE, START, TURN, UNMARKED, clock, detect, eachSecond, endsRun, hasKey, itemRowsOf, mainStep, mergedItems, noteTurn, paneOf, picks, presses as pressesHandOff, putLanding, real, record, rowText,
+  run, runsIn, setOptions, setRuns, told, turn, turnEnd, uncommitted, without, world,
 } from './register.fixture'
 import { ICONS } from './icons.mjs'
 import LAYOUT from './mockups.fixture.mjs'
@@ -494,6 +494,19 @@ test('line: beside a card without its frame a landing has one too, at work and o
     await drawn(w)
     expect(w.line).toBe(`dforge ${said}`)
   }
+})
+
+test('line: beside a card without its frame what a note lacks is said in whole, not as a bare name (D14)', async ($, on) => {
+  const { w, pane: docked } = await attended($, on, { status: uncommitted('src/b.ts') })
+  await pressesHandOff($, w)
+  await noteTurn($, w, { change: without('`src/b.ts`', 'one file') })
+  await docked.unmount()
+  $band = props => $.ui.mount(props)
+  const pane = await $.ui.mount({ ...PANE(39), surface: 'terminal', viewport: { columns: 44, rows: 40, isFullscreen: true }, props: { ...PANE(39).props, placement: 'inline' } } as any)
+  await pane.unmount()
+  await w.clock.advance(SETTLE)
+  await drawn(w, { columns: 44, isFullscreen: true, props: {} })
+  expect([await seatOf(w), w.line]).toEqual(['card', 'dforge the note lacks: src/b.ts'])
 })
 
 test('line: what is only to be picked up, a note or a deferred item, has no line beside a card without its frame (D14)', async ($, on) => {
