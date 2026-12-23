@@ -134,6 +134,17 @@ test('landing: a landed row and one kept by its own line go after a day, with th
   expect([landingRecord(w), landingRecord(w, 'prices'), landingRecord(w, 'import').title, landingRecord(w, 'theirs').title]).toEqual([null, null, 'Import', 'Theirs'])
 })
 
+test("landing: a plan's file that a program holds at the first look at it is read at the next one (A3.18)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, {})
+  w.failRead.add(landingAt('import'))
+  putLanding(w, { piece: 'import', path: `${WORK}/import/plan.md`, title: 'Import', landing: { state: 'not landed', why: 'a conflict in src/read.ts', at: w.clock.now() } })
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).not.toContain('not landed')
+  w.failRead.clear()
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain('▲ Import · not landed: a conflict in src/read.ts')
+})
+
 test("landing: a worktree's kept plan says why in the main checkout, from its live report (D10)", async ($, on) => {
   const { w, pane } = await landing($, on)
   const lines = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')

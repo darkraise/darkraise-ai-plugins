@@ -46,7 +46,6 @@ import {
   newSessionPrompt,
   noteHead,
   oldRunAsk,
-  ownRecords,
   ownerFilesOf,
   plannedSessions,
   questionPlan,
@@ -55,7 +54,7 @@ import {
   keptAt,
   pasteLine,
   planAt,
-  runKey,
+  recordsAt,
   setAside,
   standsRefusal,
   standsWords,
@@ -65,7 +64,6 @@ import {
   stopWords,
   takeBack,
   withOwnerEdits,
-  withKept,
   withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
@@ -970,7 +968,7 @@ test('D2, D3: a run set aside goes under its own key in the same value, out of e
   const { then, ...kept } = old;
   assert.deepEqual(swapped[asideKey(ROOT, OLD)], kept, 'whole, then aside');
   assert.equal(swapped[ROOT], fresh);
-  assert.deepEqual(Object.keys(ownRecords(swapped)).sort(), [ROOT, 'E:/other'], 'no reader sees an aside key');
+  assert.deepEqual(Object.fromEntries(recordsAt(swapped, ROOT).map(one => [one.key, one.isAside])), { [ROOT]: false, [asideKey(ROOT, OLD)]: true }, 'told apart, and from another checkout\'s');
   assert.deepEqual(asideRuns(swapped, ROOT), { [OLD]: kept });
   assert.deepEqual(asideRuns(swapped, 'E:/other'), {});
   assert.deepEqual(asideRuns({ 'D:/repo-2#aside:x': kept }, ROOT), {}, 'another root that begins alike');
@@ -1165,16 +1163,7 @@ test('the line under the prompt ends with the way on for every stop but yours an
 
 // ---- Resume (plan 2026-12-20-1505-resume-button) ----
 
-test('D11: a checkout is one in any spelling; a record keeps its key, and of two the live one counts, then the latest', () => {
-  const stopped = (stampedAt, over = {}) => run({ state: 'stopped', kind: 'owner', stampedAt, ...over });
-  const live = run({ state: 'running', stampedAt: NOW });
-  assert.equal(runKey({}, 'D:/Repo', NOW), 'D:/Repo');
-  assert.equal(runKey({ 'd:/repo': live, 'D:/Repo-2': live }, 'D:/Repo', NOW), 'd:/repo');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': live }, 'D:/Repo', NOW), 'd:/repo', 'the live one');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': stopped(NOW - 9) }, 'D:/Repo', NOW), 'D:/Repo', 'the latest');
-  assert.equal(runKey({ 'D:/Repo': stopped(NOW - 5), 'd:/repo': { ...live, stampedAt: NOW - STALE_MS - 1 } }, 'D:/Repo', NOW), 'D:/Repo', 'a live one nobody stamps is none');
-  assert.equal(runKey({ 'D:/Repo': 'damaged', 'd:/repo': stopped(1) }, 'D:/Repo', NOW), 'd:/repo');
-  assert.equal(runKey({ '/srv/repo': live }, '/srv/Repo', NOW), '/srv/Repo', 'two folders, not on Windows');
+test('D11: a checkout is one in any spelling: what is kept for it under another is found, its own first', () => {
   assert.deepEqual([keptAt({ 'd:/repo': 'a' }, 'D:/Repo'), keptAt({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo'), keptAt({}, 'D:/Repo')], ['a', 'b', undefined]);
 });
 
@@ -1198,12 +1187,6 @@ test('pasteLine: one line for both shells, whatever quotes the step holds', () =
   assert.equal(standsRefusal({ kind: 'branch', branch: 'dforge/x', now: null }, 'x', null), 'it belongs to branch dforge/x; this is a detached head.');
   assert.equal(standsRefusal({ kind: 'branch', branch: null, now: 'main' }, 'x', null), 'it belongs to a detached head; this is main.');
   assert.equal(standsRefusal({ kind: 'unknown' }, 'x', null), 'the note does not say which worktree it belongs to.');
-});
-
-test('D11: a value kept for a checkout is written under every spelling it is kept in', () => {
-  assert.deepEqual(withKept({}, 'D:/Repo', 'a'), { 'D:/Repo': 'a' });
-  assert.deepEqual(withKept({ 'd:/repo': 'a', '/srv': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', '/srv': 'b' });
-  assert.deepEqual(withKept({ 'd:/repo': 'a', 'D:/Repo': 'b' }, 'D:/Repo', 'c'), { 'd:/repo': 'c', 'D:/Repo': 'c' });
 });
 
 test('D14: a run whose next step waits for work names it and the minute it goes on by at the latest', () => {

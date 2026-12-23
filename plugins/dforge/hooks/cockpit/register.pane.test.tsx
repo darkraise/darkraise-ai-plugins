@@ -697,7 +697,7 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   expect(await headline(pane, 'context')).toBe('42% of 1M')
 })
 
-test('UX-9: while the pane is closed only a main-loop step reads, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
+test('UX-9: while the pane is closed only a start, for a run of its own, and a main-loop step read, the context alone, and at a turn\'s first one whether auto-compaction is on', async ($, on) => {
   const w = world(on)
   setOptions(w, { openAtStart: 'never' })
   await sessionStart($, START)
@@ -706,7 +706,7 @@ test('UX-9: while the pane is closed only a main-loop step reads, the context al
   await stepTurn($, STEP)
   await stepTurn($, { ...STEP, index: 1 })
   await turnEnd($, TURN)
-  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['usage', 'usage breakdown', 'usage'])
+  expect(w.calls.filter(call => /^(list|read|exists) |^usage|^vcs\.|^session\.repo/.test(call))).toEqual(['exists /repo/.git', 'usage', 'usage breakdown', 'usage'])
 })
 
 test('UX-9: a pane that waited and is then placed reads everything', async ($, on) => {
@@ -1201,7 +1201,7 @@ test("a session that stops lists its untracked folder by its files, so that the 
 
 test('no cap: a run an older dforge stopped at its cap goes on in a fresh session, the question saying there is none (D4)', async ($, on) => {
   const w = await started($, on)
-  // As growth's record stands in the store: stopped at its cap, its note written at the head, its list kept: a clean stop (D3).
+  // As growth's record stands: stopped at its cap, its note written at the head, its list kept: a clean stop (D3).
   builds(w)
   w.detect = detect({ revision: HEX })
   w.files[`/repo/${NOTE}`] = { text: WHERE_NOTE, mtimeMs: NOW + 40 * 86_400_000 }
