@@ -16,6 +16,9 @@ A plugin marketplace for Claude Code and Codex. The marketplace ID is `darkraise
 - `docs/dforge/` is a Git repository of its own, which this one ignores: commit
   there what you change there (`git -C docs/dforge add -A`, then `commit`), under
   the same author. Never run `git clean -ffd` here: two `f` take it along.
+- `docs/constraints/dforge.md` lists what dforge has to hold, each line with what
+  shows it. A plan or a change of dforge is held against the lines it touches, and
+  the reviewer of its panel gets them.
 
 ## Validation
 
