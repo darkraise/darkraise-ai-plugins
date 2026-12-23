@@ -859,7 +859,7 @@ test('runs: only a run that is on comes back: none that was stopped or dismissed
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   cleans(w)
   await w.clock.advance(MINUTE)
-  expect([inState(w), await answered($, 'stop')]).toEqual([[], 'No auto run here.'])
+  expect([inState(w), await answered($, 'stop')]).toEqual([[], 'No auto run and no landing is on here.'])
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   cleans(w)
@@ -1299,7 +1299,7 @@ test('taking over: what the store does not give up counts no more here, is asked
   await waited(w, said)
   expect([await said, inStore(w).length]).toEqual(['Auto run dismissed.', 1])
   const before = asked
-  expect(await answered($, 'stop')).toBe('No auto run here.')
+  expect(await answered($, 'stop')).toBe('No auto run and no landing is on here.')
   await w.clock.advance(5000)
   expect(asked).toBe(before)
   w.failStore = null

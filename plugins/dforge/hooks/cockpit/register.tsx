@@ -58,6 +58,9 @@ type Card = { key: string; title: string; titleColor: string; icon: string; colo
 
 const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
+// Its short form, which the engine runs in the middle of a turn too: a command that comes from a Markdown file, as the long one does, it holds back to the turn's end.
+const SHORT = 'cockpit'
+const ARGUMENTS = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
 const COLUMNS = 56
 const POLL_MS = 1000
 const REPO_MS = 5000
@@ -1995,6 +1998,7 @@ function forgetWork(): void {
   left = []
   openCalls.clear()
   isHalted = false
+  cutShort = null
   if (!isRunsClear) atWork.clear()
   isListed = false
   newReport = null
@@ -2786,8 +2790,8 @@ type AskedRun = { plan: string; owner: string; sessions: number }
  * are its session's, by the owner's word, when that session left no list (D7).
  */
 type Wish =
-  // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run.
-  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true }
+  // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run; `isTyped`: by the command, and so no part of the turn that it may have come in.
+  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true; isTyped?: true }
   | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isAuto?: true } & AskedRun)
   | { kind: 'nudge'; root: string; owner: string }
   | ({ kind: 'resume' } & Resumed)
@@ -2813,12 +2817,16 @@ let denials: Record<string, number> = {}
  */
 type Ended = { reason: string; answer: string; dueAt: number; isJudged: boolean; isWhole: boolean; stopReason: string | null; failure: string | null }
 let ended: Ended | null = null
+/** The same of the turn that has just ended, for the host alone: what a fresh load of the plugin goes by while this module still asks what it judges that turn by. Its `dueAt` is rather too late than too early. */
+let endHeard: Ended | null = null
 /** The main loop's StopFailure of the turn in hand, and why its last step stopped: kept from the turn's first request (D8). */
 let failure: string | null = null
 let stepStop: string | null = null
 /** How long a failed turn at a full context waits for its StopFailure before it is judged without one (D8). */
 const FAILURE_MS = 5000
 let isTurnLive = false
+/** That turn is taken for granted: the plugin was loaded anew while the host called the session busy, which it does for a command of its own too, and nothing of a turn was heard since. */
+let isFoundLive = false
 /** The turn in hand began as a live run's: a Stop ends the run, and not what the turn still does (plan 2026-12-22-0422-runs-to-the-end, D7). */
 let isRunsTurn = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
@@ -3316,9 +3324,9 @@ function heldBy(now: number): { what: string; by: number } | null {
 /** How long the run waits for what its turn left running; `isWhole`: the session ended with that turn, by its last line, and so it does with the report. */
 async function workWait($: any, isWhole: boolean): Promise<number> {
   if (left.length === 0) return 0
-  const isLast = isWhole || (held !== null && (await planAt($, held.root, held.plan).catch(() => null))?.isReported === true)
-  return isLast ? OTHERS_MS : WORK_MS
+  return leftWait(isWhole || (held !== null && (await planAt($, held.root, held.plan).catch(() => null))?.isReported === true))
 }
+const leftWait = (isLast: boolean): number => (left.length === 0 ? 0 : isLast ? OTHERS_MS : WORK_MS)
 
 /** The run's lines begun and drawn: one whose plan was read slowly never lands on a later one. */
 let linesBegun = 0
@@ -3483,12 +3491,19 @@ function follow($: any, at: string, owner: string, plan: string, stop: CockpitRu
 /** Has the host hold what only this process knows of the run it follows, as it stands. */
 async function keepKnown($: any): Promise<void> {
   if (held === null) return
-  const known: CockpitKnown = { root: held.root, owner: held.owner, ended, left, retryAt, hasOwnerTyped, isRunsTurn, files: [...runFiles.files], isTakenUp }
+  const known: CockpitKnown = { root: held.root, owner: held.owner, ended: endHeard ?? ended, left, retryAt, hasOwnerTyped, isRunsTurn, files: [...runFiles.files], isTakenUp }
   if (!same(await read($, knownAtom), known)) await update($, knownAtom, () => known)
 }
 
 /** How long after its last stamp a live run is taken for one whose process died: its session stamps it each minute. */
 const RENEWED_MS = 1.5 * MINUTE_MS
+
+/** What the session does as the plugin is loaded, asked of the host: what is heard of it meanwhile is the newer word. */
+async function askDoing($: any): Promise<void> {
+  const before = doing
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if (state !== undefined && doing === before) doing = { ...state }
+}
 
 /**
  * The run whose record names this very session as its builder, at a start of
@@ -3513,9 +3528,8 @@ async function followAgain($: any, tries = 3): Promise<void> {
   if (!run || run.owner !== id || held !== null) return
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
   if (!isKnown && run.auto !== true) return
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  await askDoing($)
   const now = await $.clock.now()
-  if (state !== undefined) doing = { ...state }
   // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
   follow($, at, id, run.plan, run.state === 'stopped' ? run : null)
   // A turn found at work is the run's, and so is one that a Stop came to, to its end.
@@ -4862,6 +4876,7 @@ async function tellWaiting($: any, at: string, owner: string): Promise<void> {
 }
 
 const OPENED = 'Cockpit opened.'
+const CLOSED = 'Cockpit closed.'
 
 /** The question about a plan: a first start, or how the stopped `run` goes on; `open`: the uncommitted files that its session gave no list of. */
 async function askAbout($: any, at: string, path: string, plan: PlanAt | null, run: CockpitRun | null, ways: CockpitAsk['ways'], open: Uncommitted | null = null): Promise<CockpitAsk> {
@@ -4903,9 +4918,9 @@ async function runPlanned($: any, path: string): Promise<string> {
     why = codex === null || (await isBackground($)) ? cannot(facts!.building) : codex
   }
   if (why !== null) return NOT_STARTED_AS(why)
-  wish = { kind: 'start', plan: path, isPicked: true }
+  wish = { kind: 'start', plan: path, isPicked: true, isTyped: true }
   wake($)
-  return `Auto run starting: ${path}.`
+  return isTurnLive ? `The auto run of ${path} starts once this turn ends.` : `Auto run starting: ${path}.`
 }
 
 // ---- A plan in a worktree: its background session, this session moved in (plan 2026-12-21-2012-worktrees, D1-D3) ----
@@ -5298,10 +5313,13 @@ const NOT_COUNTED = "dforge: this use of an approved step could not be counted, 
 
 /** The owner stopped a landing of this session: until their next press, or word with no turn running, no turn here lands, nor one that a command it left behind wakes (plan 2026-12-22-2350-what-lands, D8). */
 let isHalted = false
+/** The landing that their interrupt ended, as long as that holds, and how far that end is: a stop of theirs that waited behind its turn is answered with it. */
+let cutShort: { own: OwnLanding; end: Promise<void> } | null = null
 const HALTED = 'dforge: the owner stopped this landing: land nothing. Put back what you moved aside, abort a merge in progress, say so in one line and end the turn.'
 
 /** That stop holds no longer, after a fresh load of the plugin neither. */
 function liftHalt($: any): void {
+  cutShort = null
   if (!isHalted) return
   isHalted = false
   later($, () => keepLanding($))
@@ -5932,13 +5950,16 @@ function carryLanding($: any, own: OwnLanding, wait = SETTLE_MS): void {
   wakeLanding($, wait)
 }
 
+/** How long a landing taken up again waits for its next step: what its last turn said is judged at its own time. */
+const landingWait = (own: OwnLanding, now: number): number => Math.max(SETTLE_MS, (own.ended?.dueAt ?? 0) - now)
+
 /** Has the host hold the landing in hand as it stands, one at a prompt as it stood before that; or that its owner stopped it. */
 async function keepLanding($: any): Promise<void> {
   const session = await $.session.id()
   const asItStands = (): CockpitCarried | null => {
     if (ownLanding === null) return isHalted ? { session, landing: null, isHalted, files: [] } : null
     const { prompted, stepSince: _, ...own } = ownLanding
-    return { session, landing: { ...own, view: prompted?.view ?? own.view }, isHalted, files: [...runFiles.files] }
+    return { session, landing: { ...own, ended: (own.isSent ? endHeard : null) ?? own.ended, view: prompted?.view ?? own.view }, isHalted, files: [...runFiles.files] }
   }
   if (!same(await read($, carriedAtom), asItStands())) await update($, carriedAtom, asItStands)
 }
@@ -5951,22 +5972,51 @@ async function keepLanding($: any): Promise<void> {
 async function landAgain($: any): Promise<void> {
   const [carried, id] = [await read($, carriedAtom), await $.session.id()]
   if (carried === null || carried.session !== id || ownLanding !== null) return
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  await askDoing($)
   const now = await $.clock.now()
-  if (state !== undefined) doing = { ...state }
   isHalted = carried.isHalted
-  // A turn found at work is one from here on: a command of it may come before its next step.
-  isTurnLive = doing.status !== 'idle'
-  if (carried.landing === null) return
+  // A turn found at work is one from here on, till the session is idle: a command of it may come before its next step. The landing's own is none once its end was heard.
+  isTurnLive = isFoundLive = doing.status !== 'idle' && (carried.landing?.ended ?? null) === null
+  // One that its owner had just cut short is ended by the module that heard it.
+  if (carried.landing === null || isHalted) return
   const own: OwnLanding = { ...carried.landing, quiet: 0, prompted: null, stepSince: null }
   const { at, path, mainRoot, by, isSent } = own
   ownLanding = own
   isRunsTurn = isTurnLive && isSent
   runFiles = { of: `${at}\n${path}`, files: new Set(carried.files) }
   if (isSent) closing = { mainRoot, main: `${mainRoot}/${path}`, at, path, landing: by === 'merge' ? 'merge' : 'pr', isTold: true }
-  carryLanding($, own, Math.max(SETTLE_MS, (own.ended?.dueAt ?? 0) - now))
+  carryLanding($, own, landingWait(own, now))
   await takeMerge($).catch(() => undefined)
   await heardAtPrompt($)
+}
+
+/** The session is idle, and no end was heard of the turn that a load took for granted: there was none, or it is over. The landing that waited for it goes on. */
+async function endFound($: any): Promise<void> {
+  if (!isFoundLive) return
+  isFoundLive = isTurnLive = isRunsTurn = false
+  const now = await $.clock.now()
+  if (ownLanding !== null) wakeLanding($, landingWait(ownLanding, now))
+}
+
+/**
+ * A main turn ended, and the host is handed how before anything else is asked:
+ * a changed plugin is loaded right behind a turn's end, and of what this module
+ * has not handed over by then the next one knows nothing. The run would stand
+ * still, and what the landing's turn said be lost.
+ */
+async function keepEnd($: any, reason: string, said: string): Promise<void> {
+  const lands = ownLanding?.isSent === true ? ownLanding : null
+  if (held === null && lands === null) return
+  if (lands !== null) {
+    // Who answered a permission prompt of it is there to be asked: nobody sends its session on.
+    if (hasWaited) lands.isAsked = true
+    if (reason === 'aborted') isHalted = true
+  }
+  const answer = reason === 'answer' && ending !== null ? endingOf(ending.answer, said) : said
+  const isWhole = ending !== null || isEnding(answer)
+  const wait = lands !== null ? judgedIn(lands, reason, answer) : reason === 'answer' ? leftWait(isWhole) : reason === 'error' && failure === null ? FAILURE_MS : 0
+  endHeard = { reason, answer, dueAt: wait === 0 ? 0 : (await $.clock.now()) + wait, isJudged: isRunOn, isWhole, stopReason: stepStop, failure }
+  await Promise.all([keepKnown($), lands === null ? undefined : keepLanding($)])
 }
 
 /** Tells the plan's file where the landing stands: every pane reads it there. `isFirst`: it begins now, whatever an earlier one was ended with. */
@@ -6009,7 +6059,10 @@ async function beatLanding($: any, own: OwnLanding): Promise<void> {
   if (ownLanding !== own) return
   const now = await $.clock.now()
   if (await stoppedThere($, own)) return
-  if (own.stepSince !== null && now - own.stepSince >= STEP_MS) return endLanding($, own, notLanded('the cockpit was stopped in the middle of it'))
+  if (own.stepSince !== null && now - own.stepSince >= STEP_MS) {
+    own.stepSince = null
+    return endLanding($, own, notLanded('the cockpit was stopped in the middle of it'))
+  }
   await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own || isStopped(one) ? undefined : stamped(one, own.view, now))).catch(() => undefined)
   if (own.then !== null) await changeRun($, own.at, (run, time) => (run?.state === 'finished' && run.owner === own.owner ? { ...run, stampedAt: time } : undefined)).catch(() => undefined)
   if (own.isSent && isTurnLive) {
@@ -6040,6 +6093,7 @@ async function stepLanding($: any): Promise<void> {
     await endLanding($, own, notLanded('the cockpit could not carry it out'))
   } finally {
     own.stepSince = null
+    if (ownLanding !== own) later($, () => keepLanding($))
   }
 }
 
@@ -6225,18 +6279,26 @@ async function waitToLand($: any, own: OwnLanding, words: string): Promise<void>
   await showLanding($, own, { state: 'waiting', why })
 }
 
-/** A main turn of the landing's session ended: judged a moment later, or, while it left work that will wake it, once that takes too long. A turn that failed is given a minute. */
+/** In how long the end of a landing's turn is judged: in a moment, or, where it left work that will wake it, once that takes too long. A turn that failed is given a minute. */
+function judgedIn(own: OwnLanding, reason: string, answer: string): number {
+  // The prompt that the owner typed over it begins its turn right behind this one: what this one said comes first.
+  if (own.isTaken) return 0
+  if (reason !== 'answer') return MINUTE_MS
+  return left.length > 0 && endOfLanding(answer) === null ? WORK_MS : SETTLE_MS
+}
+
+/** A main turn of the landing's session ended: judged in its time. */
 async function heardLanding($: any, own: OwnLanding, reason: string, answer: string): Promise<void> {
+  // They stopped it as this turn ended.
+  if (ownLanding !== own) return
   // At once: a prompt that was in the queue begins its turn right behind the owner's Escape.
   if (reason === 'aborted') {
-    isHalted = true
-    return endLanding($, own, notLanded(INTERRUPTED), { isLeft: true })
+    const end = endLanding($, own, notLanded(INTERRUPTED), { isLeft: true }).catch(() => undefined)
+    cutShort = { own, end }
+    return end
   }
-  const isLeft = reason === 'answer' && left.length > 0 && endOfLanding(answer) === null
-  // The prompt that the owner typed over it begins its turn right behind this one: what this one said comes first.
-  const wait = own.isTaken ? 0 : isLeft ? WORK_MS : reason === 'answer' ? SETTLE_MS : MINUTE_MS
+  const wait = judgedIn(own, reason, answer)
   own.ended = { reason, answer, dueAt: (await $.clock.now()) + wait }
-  later($, () => keepLanding($))
   if (own.isTaken) return judgeLanding($, own)
   wakeLanding($, wait)
 }
@@ -6279,7 +6341,8 @@ async function judgeLanding($: any, own: OwnLanding): Promise<void> {
 async function endLanding($: any, own: OwnLanding, view: LandingView | null, { isLeft = false, isSaid = false } = {}): Promise<void> {
   if (ownLanding !== own) return
   ownLanding = null
-  later($, () => keepLanding($))
+  // What a step of the cockpit's own ends the host holds till that step is through: a fresh load in its middle judges it from the start.
+  if (isLeft || own.stepSince === null) later($, () => keepLanding($))
   own.prompted?.timer.cancel()
   landTimer?.cancel()
   landBeat?.cancel()
@@ -6350,6 +6413,14 @@ async function stopOthers($: any): Promise<string | null> {
   return said.length === 0 ? null : said.join(' ')
 }
 
+/** What a stop of the owner's says of a landing of this session that is over. */
+function stoppedSaid(own: OwnLanding): string {
+  // Its last turn may have done it before the word came.
+  const isDone = own.view.state === 'landed' || own.view.state === 'pull request'
+  const said = isDone ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
+  return `${said}${isTurnLive ? ' This session still finishes its turn.' : ''}${noLongerFollows(own.then ?? undefined, '')}`
+}
+
 /** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8): the words of it, null with none in hand. */
 async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promise<string | null> {
   const of = ownLanding ?? (held === null ? null : { at: held.root, path: held.plan })
@@ -6357,13 +6428,17 @@ async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promis
   if (only !== undefined && (of === null || of.at !== (await currentRoot($)) || (await readRun($, of.at).catch(() => null))?.plan !== of.path)) return null
   runEnd.isTheirs = true
   const own = ownLanding
-  if (own === null) return only === undefined ? stopOthers($) : null
+  if (own === null) {
+    if (only !== undefined) return null
+    const cut = cutShort
+    cutShort = null
+    // Till that end is told, the landing's file still says that it is on.
+    await cut?.end
+    return (await stopOthers($)) ?? (cut === null ? null : stoppedSaid(cut.own))
+  }
   isHalted = true
   await endLanding($, own, notLanded(YOU_STOPPED), { isLeft: true, isSaid: true })
-  // Its last turn may have done it before the word came.
-  const isDone = own.view.state === 'landed' || own.view.state === 'pull request'
-  const said = isDone ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
-  return `${said}${isTurnLive ? ' This session still finishes its turn.' : ''}${noLongerFollows(own.then ?? undefined, '')}`
+  return stoppedSaid(own)
 }
 
 // ---- The Deferred list: what the runs left to the owner, picked and planned (plan 2026-12-22-0422-runs-to-the-end, D14) ----
@@ -7055,7 +7130,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   if (isLive(kept) && kept.owner === run?.owner) run = await changeRun($, at, change, BUSY_WAITS, true)
   // It may have finished since the first look, and its landing begun.
   over ||= await ends()
-  if (!hasRun) return over || 'No auto run here.'
+  if (!hasRun) return over || 'No auto run and no landing is on here.'
   if (notDone !== null) {
     await showRunRow($)
     if (only === 'stop' && over !== '') return over
@@ -7189,7 +7264,8 @@ async function busyRefusal($: any, isBeforeNote = false): Promise<string | null>
   if (task !== undefined) return `a background command still runs (${nameOf(task.name)}).`
   // The command that asks may still stand in the box.
   const typed = (await $.prompt.read().catch(() => null))?.text.trim() ?? ''
-  return typed === '' || ['resume', 'handoff'].some(one => typed === `/${COMMAND} ${one}`) ? null : 'the input holds text you have not sent.'
+  const isAsking = (hasShort ? [COMMAND, SHORT] : [COMMAND]).some(name => ['resume', 'handoff'].some(one => typed === `/${name} ${one}`))
+  return typed === '' || isAsking ? null : 'the input holds text you have not sent.'
 }
 
 /** The auto run in the way of a Resume, in this checkout or held by this session (D2); null for none. */
@@ -7759,6 +7835,15 @@ async function onHand($: any): Promise<void> {
   if (why !== null) notHanded($, why)
 }
 
+/** Whether the short command is this plugin's here. */
+let hasShort = false
+/** Asks for the short command, so that a Stop of the owner's need not wait for the end of the turn that it is to stop. One that another command has by then stays that one's, and costs no more than the short form. */
+async function takeShort($: any): Promise<void> {
+  hasShort = await $.command
+    .register({ name: SHORT, description: 'Short for /dforge:cockpit, and heard at once, in the middle of a turn too', argumentHint: ARGUMENTS, immediate: true })
+    .then(() => true, () => false)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -7777,8 +7862,8 @@ export const register: Register = on => {
     mergeHeld = null
     runFiles = { of: '', files: new Set() }
     letGo($)
-    wish = null
-    isTurnLive = isRunsTurn = hasOwnerTyped = false
+    wish = endHeard = null
+    isTurnLive = isFoundLive = isRunsTurn = hasOwnerTyped = false
     doing = { status: 'idle' }
     forgetRepo()
     forgetWork()
@@ -7789,6 +7874,7 @@ export const register: Register = on => {
     })
     later($, () => landAgain($))
     later($, () => followAgain($))
+    later($, () => takeShort($))
     sessionId = ''
     wasPlaced = false
     settings = NOT_LOOKED
@@ -7812,13 +7898,20 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     stir()
     isWholeDue = true
-    const completed = await next(e)
+    // A permission prompt that the owner answers with no ends the turn as an answer with no words.
+    const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
+    let kept: Promise<void> | undefined
     if (e.agentId === undefined) {
       // What a failed turn leaves running is not listed: it is what was heard of.
       if (!isListed && e.reason !== 'answer') left = [...atWork.values()].filter(one => one.kind !== 'subagent' && !staying.has(one.id))
       isListed = false
+      // Beside the rest, not ahead of it: the session's next state comes close behind.
+      kept = keepEnd($, reason, e.answer).catch(() => undefined)
+    }
+    const completed = await next(e)
+    if (e.agentId === undefined) {
       openCalls.clear()
-      isTurnLive = false
+      isTurnLive = isFoundLive = false
       isRunsTurn = false
       denials = {}
       // Between the turns of the cockpit's own landing the claim stays: it is given back once that has ended.
@@ -7830,18 +7923,12 @@ export const register: Register = on => {
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
-      if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
+      if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked && wish.isTyped !== true) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
       const unbegun = e.reason === 'aborted' ? dropStart('you interrupted the turn that makes its worktree') : null
       if (unbegun !== null) say($, unbegun)
-      // A permission prompt that the owner answers with no ends the turn as an answer with no words.
-      const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
       // Nobody is at the prompt of a landing: how its turn ended is the cockpit's to judge (plan 2026-12-22-0422-runs-to-the-end, D12).
-      if (lands !== null) {
-        // Who answered a permission prompt of it is there to be asked: nobody sends its session on.
-        if (hasWaited) lands.isAsked = true
-        await heardLanding($, lands, reason, said.answer).catch(() => undefined)
-      }
+      if (lands !== null) await heardLanding($, lands, reason, said.answer).catch(() => undefined)
       else if (!isJudged && said.isNew) {
         if (asksOwner(said.answer)) questionAt = await $.clock.now()
         await handOff($, said.answer, (await awayNow($)).isTold).catch(() => undefined)
@@ -7861,6 +7948,8 @@ export const register: Register = on => {
         if (waits > 0) $.clock.after(waits, () => wake($))
         if (heldBy(now) !== null) later($, () => showLive($))
       }
+      await kept
+      endHeard = null
       hasWaited = false
       const own = ownTurn
       ownTurn = null
@@ -7922,8 +8011,9 @@ export const register: Register = on => {
       }
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
+      isFoundLive = false
       const wasHeld = ended !== null && left.length > 0
-      ended = null
+      ended = endHeard = null
       left = []
       // A turn that was held goes on: how it ends now says what it leaves.
       isListed = false
@@ -8076,6 +8166,7 @@ export const register: Register = on => {
   on('session.state', async ($, e, next) => {
     doing = { status: e.status, ...(e.waitingFor === undefined ? {} : { waitingFor: e.waitingFor }) }
     if (e.status === 'waiting') hasWaited = true
+    if (e.status === 'idle') await endFound($).catch(() => undefined)
     if (e.status === 'idle' && (wish !== null || ended !== null || writing?.isDue)) wake($)
     if (held !== null) later($, () => heardState($))
     if (ownLanding !== null) later($, () => heardAtPrompt($).catch(() => undefined))
@@ -8212,7 +8303,17 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: COMMAND }, async ($, e) => {
+  // What a command answers in the middle of a turn the engine prints only once that turn is over: whoever stops it, or is refused, reads so at once.
+  on('command.run', { command: SHORT }, async ($, e, next) => {
+    const isInTurn = isTurnLive
+    const ran = await next(e)
+    if (!hasShort || !isInTurn || ran.text === undefined || ran.text === OPENED || ran.text === CLOSED) return ran
+    say($, ran.text)
+    return { ...ran, text: 'Answered above, as it was typed.' }
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: [COMMAND, SHORT] }, async ($, e, next) => {
+    if (e.command === SHORT && !hasShort) return next(e)
     const args = (e.args ?? '').trim()
     // With the pane closed nothing has looked at the settings since the last step (plan 2026-12-22-2340-where-data-lives, D8).
     await loadOptions($).catch(() => undefined)
@@ -8241,11 +8342,11 @@ export const register: Register = on => {
     const planned = typeof written === 'string' ? await planHere($, written) : null
     if (planned !== null && planned.folder !== null) return { text: `Auto run not started: ${elsewhereWords(written!, planned.folder)}` }
     if (planned !== null) return { text: await runPlanned($, planned.plan).catch((error: unknown) => NOT_STARTED_AS(whyNot(error))) }
-    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]' }
+    if (args !== '') return { text: `Usage: /${e.command} ${ARGUMENTS}` }
 
     if (await isPlaced($)) {
       await $.ui.close({ id: PANE })
-      return { text: 'Cockpit closed.' }
+      return { text: CLOSED }
     }
 
     await showView($, 'cards')

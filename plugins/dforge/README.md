@@ -275,6 +275,11 @@ time; `Never` in the settings keeps it closed. Below 144 columns (110 once you h
 opened it by its command and not closed it since) it waits until the terminal is wide
 enough or you open it, and a line at the start says so.
 
+`/cockpit` is the same command in short, and the one to type while a turn runs:
+Claude Code runs it there and then, while `/dforge:cockpit …`, like its own `/clear`,
+waits until the turn has ended. Where `/cockpit` is a command of yours or of another
+plugin's already it stays that one, and you have the long form and the pane's keys.
+
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
 in `docs/dforge/plans`, and draws five cards in this order:
 
@@ -631,15 +636,15 @@ a row stops. At every stop the row under the stop
 says how to go on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. The Plans card adds the latest things that the run did by itself
 before: tried again, was asked for its closing line, was sent back for its note, went
-on; or why it did not go on by itself. `x` (Stop) or `/dforge:cockpit stop` starts no further
-session and lets the turn in hand end; the command waits for that turn, the key
-does not. When the cockpit cannot take the run's next step, because the disk
-refuses its record, the plan's file stays locked or nothing has moved for some
-minutes, it stops the run and tells you; a start, a Stop or a Dismiss that the disk
-refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
-the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it, once a last turn that still runs in another session has
-ended. Folding the card keeps the three keys. A session that ends
+on; or why it did not go on by itself. `x` (Stop) or `/cockpit stop` starts no further
+session and lets the turn in hand end; `/dforge:cockpit stop`, typed in that turn, is
+heard as it ends, before the next session begins. When the cockpit cannot take the
+run's next step, because the disk refuses its record, the plan's file stays locked or
+nothing has moved for some minutes, it stops the run and tells you; a start, a Stop or
+a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a
+stopped run up again, in the same conversation when it is still open or in a fresh
+one, and `d` (Dismiss) forgets it, once a last turn that still runs in another session
+has ended. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 50 minutes
 at most: then it is asked, once, and may say that it waits on. After its closing
 line or the report a command that is not its own, a server you started there,
@@ -747,15 +752,17 @@ the branch too: what the card has not told you, such as code committed after the
 the session asks you about before it lands anything. A plan with no landing line keeps
 its branch.
 
-You can end a landing while it goes on: with `/dforge:cockpit stop`, also from another
-session in the main checkout, with Escape, a no at its permission prompt or `/clear`.
-Nothing is sent after that, and a merge or a push that its turn still tries is refused;
-the branch is kept, and the buttons wait for you. A prompt of your own ends a landing
-that still waits. Typed while its turn runs it only keeps the cockpit from sending more:
-that turn may still merge or push, so stop it or press Escape first. A landing that
-stands at a permission prompt says so in the card, and after a minute in a notification.
-A plan kept to follow the run starts when the landing has ended; when you ended it,
-`/dforge:cockpit run <plan>` starts that plan.
+You can end a landing while it goes on: with `/cockpit stop`, with Escape or with a no at
+its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, but typed in
+its own terminal while its turn runs they are heard only once that turn is over, and by
+then it may have landed. From another session in the main checkout both forms of the
+command reach it. Nothing is sent after that, and a merge or a push that its turn still
+tries is refused; the branch is kept, and the buttons wait for you. A prompt of your own
+ends a landing that still waits. Typed while its turn runs it only keeps the cockpit
+from sending more: that turn may still merge or push, so stop it or press Escape first.
+A landing that stands at a permission prompt says so in the card, and after a minute in
+a notification. A plan kept to follow the run starts when the landing has ended; when
+you ended it, `/dforge:cockpit run <plan>` starts that plan.
 
 ### Auto run in Codex
 
