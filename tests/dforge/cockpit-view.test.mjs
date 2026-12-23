@@ -808,6 +808,8 @@ test('the question says why only a fresh session can go on', () => {
   assert.equal(say('progress', { why: 'cuts' }), 'That phase filled three sessions. A fresh one goes on inside it from the note.');
   assert.equal(say('note'), "The last session's handoff note lacks something. A fresh one works from what it says, the commits and the changes.");
   assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
+  assert.equal(say('branch', { why: 'away' }), "The last session handed off on another branch than the plan's. A fresh one first looks where its commits went, then goes on from the note.");
+  assert.equal(say('branch', { why: 'default' }), "What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.");
   for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
 });
 

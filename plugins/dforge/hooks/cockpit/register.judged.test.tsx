@@ -3,10 +3,10 @@ import { expect, test } from 'claude-code/testing'
 import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
-  NOW, FOLDER, PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR, LONG, passes,
-  mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf,
-  fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, put, WAY, stopRowsOf, next, told, LANDING_VIEW,
-  endsRun, lands, putLanded,
+  NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR, LONG,
+  passes, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith,
+  clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next,
+  writesWhole, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -400,4 +400,85 @@ test('limit: what the owner types while the run waits makes the stop theirs at o
   await loadsAnew($, w)
   await passes(w, 6 * MINUTE)
   expect([record(w).state, w.clears, w.notices]).toEqual(['stopped', 1, ['The 5-hour limit has reset: go on with /dforge:cockpit run']])
+})
+
+// ---- Where a run's commits go (D3.66, B3.91) ----
+
+const AWAY = `the checkout is on main, and the plan is built on ${HERE}`
+const commitsOn = (branch: string | null, n: number, over: Record<string, unknown> = {}) => detect({ branch, revision: `c${n}c${n}c${n}c${n}00000000`, ...over })
+/** A session of the run commits a phase on `branch`, marks it and hands off, its note right for where it stands. */
+const handsOffOn = ($: any, w: World, branch: string | null, text = PLAN_TEXT, n = 1, over: Record<string, unknown> = {}) =>
+  turn($, w, READY, 'answer', () => {
+    builds(w, text)
+    w.detect = commitsOn(branch, n, over)
+    writesWhole(w)
+  })
+
+test('branch: somebody switched the checkout while a phase was built: the run stops at the hand-off and says what to do (D3.66)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
+  await handsOffOn($, w, 'main', LANDS('merge', PLAN_TEXT))
+  expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'branch', 1, 1])
+  const line = `dforge auto run stopped: ${AWAY} · switch to ${HERE}, then go on with /dforge:cockpit run`
+  expect([w.line, w.notices]).toEqual([line, [line]])
+  const way = `Switch to ${HERE}, then go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d`
+  expect(stopRowsOf(w)).toEqual([[`Auto run stopped: ${AWAY}.\n${way}`, way]])
+  // Nothing goes on from here; from the plan's own branch it does, and looks for the commits first.
+  expect(await answered($, 'run')).toBe(`Built on ${HERE}: start it there.`)
+  w.detect = commitsOn(HERE, 2)
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+  expect(prompts(w).at(-1)).toContain(`This checkout stood on main as the last session handed off, and the plan is built on ${HERE}: the run stopped for it.`)
+  expect(prompts(w).at(-1)).toContain('The last session of this run ended early. Commits after a1b2c3d4e5f60718 and every other uncommitted change are its work')
+})
+
+test('branch: on the plan\'s own one the run goes on, and a turn that only looks at another commit is no hand-off (D3.66)', LONG, async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) } })
+  // Verify times the base: a detached head, and a turn that ends on the gate.
+  w.detect = commitsOn(null, 9)
+  await turnWith($, w, [SHELL], 'The baseline runs.')
+  await failsWith($, w, 'overloaded')
+  expect([record(w).state, record(w).retries]).toEqual(['running', 1])
+  await handsOffOn($, w, HERE, LANDS('merge', PLAN_TEXT))
+  expect([record(w).state, record(w).sessions.length, w.notices]).toEqual(['running', 2, []])
+})
+
+test('branch: a session that committed on main with no Branch line stops the run after one phase, and Go on has the next one make the branch (B3.91)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: UNMARKED }, detect: commitsOn('main', 0) })
+  await handsOffOn($, w, 'main')
+  const why = 'its commits stand on main, and the plan has no Branch line'
+  expect([record(w).state, record(w).kind, record(w).sessions.length, w.line]).toEqual(['stopped', 'branch', 1, `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`])
+  expect(stopRowsOf(w)[0]![0]).toStartWith(`Auto run stopped: ${why}. To build on there, write **Branch:** main under the plan's Approved line first.\nGo on, and the next session makes the plan's branch from them: `)
+  const pane = await asked($, w)
+  expect((await askText(pane)).join(' ').replace(/\s+/g, ' ')).toContain("What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.")
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  const next = prompts(w).at(-1)!
+  expect(next).toContain("Make `dforge/2026-12-10-export-csv` from the present commit, switch to it, and write under the plan's \"**Approved:**\" line `**Branch:** dforge/2026-12-10-export-csv` and `**From:** main at c0c0c0c`")
+  expect(next).not.toContain('what it asked of them is done')
+  expect(next).not.toContain('ended early')
+  // It does, and the run goes on to its end.
+  await handsOffOn($, w, 'dforge/2026-12-10-export-csv', ON('dforge/2026-12-10-export-csv', BUILT(PLAN_TEXT)), 2)
+  expect([record(w).state, record(w).sessions.length]).toEqual(['running', 3])
+})
+
+for (const [what, text, at, isOn] of [
+  ['on a branch of the owner\'s with no line', PLAN_TEXT, ['feat/mine', {}], true],
+  ['on main, which the plan names', ON('main', PLAN_TEXT), ['main', {}], true],
+  ['on master, in a repository with no remote', PLAN_TEXT, ['master', { defaultBranch: null, remote: null }], false],
+  ['on main, where the remote\'s default is another', PLAN_TEXT, ['main', { defaultBranch: 'develop' }], true],
+] as [string, string, [string, Record<string, unknown>], boolean][])
+  test(`branch: a session that commits ${what} ${isOn ? 'hands the run on' : 'stops it'} (B3.91)`, async ($, on) => {
+    const [branch, over] = at
+    const w = await started($, on, { files: { [D1]: text.replaceAll(' (done)', '') }, detect: commitsOn(branch, 0, over) })
+    await handsOffOn($, w, branch, text, 1, over)
+    expect([record(w).state, record(w).sessions.length]).toEqual(isOn ? ['running', 2] : ['stopped', 1])
+  })
+
+test('branch: a hand-off with nothing committed yet goes on, and the next session is told to make the branch (B3.91)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: UNMARKED }, detect: commitsOn('main', 0) })
+  await handsOffOn($, w, 'main', PLAN_TEXT, 0)
+  expect([record(w).state, record(w).sessions.length]).toEqual(['running', 2])
+  expect(prompts(w).at(-1)).toContain('what is built of it stands on main, the default branch. Make `dforge/2026-12-10-export-csv` from the present commit')
 })

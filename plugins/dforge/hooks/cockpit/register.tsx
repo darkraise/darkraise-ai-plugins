@@ -2969,6 +2969,9 @@ async function blockerAt($: any, at: string, plan: PlanAt): Promise<string | nul
 /** Where a plan is built, in the words of a refusal. */
 const placed = ({ path, stands, plan }: { path: string; stands: Stands; plan: Plan }) => ({ path, stands, worktree: plan.worktree, branch: plan.branch })
 
+/** Whether a checkout stands on its repository's default branch: with no remote nothing names one, and the names that git gives a first branch are taken for it. */
+const isOnDefault = (copy: any): boolean => typeof copy?.branch === 'string' && (copy.defaultBranch ? copy.branch === copy.defaultBranch : !copy.remote && ['main', 'master'].includes(copy.branch))
+
 /** The checkout's commit, or the one given when it cannot be read. */
 async function headAt($: any, at: string, last: string | null): Promise<string | null> {
   const copy = await $.vcs.detect({ path: at }).catch(() => null)
@@ -3789,6 +3792,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   const plan = await planSoon($, at, run.plan)
   const figures = await $.session.usage().catch(() => null)
   const { tokens, window } = figures?.context ?? {}
+  const copy = await $.vcs.detect({ path: at }).catch(() => null)
   const stuck = plan === null ? null : stuckOf(plan.plan.phases)
   const seen = {
     reason,
@@ -3802,11 +3806,12 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
     failure: heard,
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
     isMoved: (await currentRoot($)) !== at,
+    branch: copy === null || plan === null ? null : { on: copy.branch ?? null, plan: plan.plan.branch, isDefault: isOnDefault(copy) },
     phasesDone: plan?.phasesDone ?? run.phasesDone,
     isBuilt: plan !== null && currentPhase(plan.plan.phases) === 'built',
     // The phases left all wait for items: a fresh session could build nothing (plan 2026-12-22-0422-runs-to-the-end, D2).
     stuck: stuck === null ? null : stuckWords(stuck),
-    head: await headAt($, at, run.head),
+    head: typeof copy?.revision === 'string' ? copy.revision : run.head,
     isCut: (await handoffNow($)).cut === true,
     phase: plan === null ? null : (buildingPhases(plan.plan.phases).at(-1) ?? null),
   }
@@ -3829,7 +3834,8 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   // A turn that answers the owner's own prompt is never nudged: the run waits for them (D6).
   const step = decide(run, { ...seen, lacks: runLacks(leaves.gaps), hasWritten: leaves.hasWritten, isOwnerTurn: hasOwnerTyped })
   // A progress stop that counted sessions, one for a lacking note and one with nothing left to build follow a hand-off as a relay does; the record keeps the most phases seen done (D5).
-  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && (step.kind === 'note' || step.kind === 'stuck' || (step.kind === 'progress' && step.why !== undefined)))
+  // So does one that left its commits on the default branch; after one on another branch than the plan's nobody knows where they are.
+  const isHandedOff = step.act === 'relay' || (step.act === 'stop' && (step.kind === 'note' || step.kind === 'stuck' || step.why === 'default' || (step.kind === 'progress' && step.why !== undefined)))
   if (isHandedOff && isInside(run, seen)) cutFiles = { cutFiles: { phase: seen.isBuilt ? null : seen.phase, ...leaves.files } }
   const base = isHandedOff ? { phasesDone: Math.max(run.phasesDone, seen.phasesDone), head: seen.head } : {}
   failing.ending = { isOver, keep, base, choices: plan === null ? 0 : choicesOf(plan.text).length, isCut: reason === 'aborted' }
@@ -3915,10 +3921,19 @@ function stopKept(now: CockpitRun, before: CockpitRun, time: number): CockpitRun
 /** A stopped run, stopped by you: the list of its session's files stays its own (D7). */
 const ownerStop = (run: CockpitRun, time: number): CockpitRun => ({ ...advance(run, { act: 'stop', kind: 'owner' }, time), ...(run.leftFiles === undefined ? {} : { leftFiles: run.leftFiles }) })
 
-/** The branch that a run's plan is to get before a file changes (work-folder.md, "Start a build"): a plan in git with no branch and nothing built; else null. */
-async function branchToMake($: any, at: string, run: CockpitRun): Promise<string | null> {
+/**
+ * The branch that a run's plan is to get before a file changes (work-folder.md,
+ * "Start a build"): a plan in git with no branch and nothing built. With
+ * something built only where that stands on the default branch, `built`, for no
+ * session would go on there but by the owner's line in the plan. Else none.
+ */
+async function branchToMake($: any, at: string, run: CockpitRun): Promise<[branch: string | null, built?: { on: string; before: string | null }]> {
   const plan = run.head === null ? null : await planText($, `${at}/${run.plan}`)
-  return plan === null || plan.branch !== null || plan.marked ? null : `dforge/${pieceName(run.plan)}`
+  if (plan === null || plan.branch !== null) return [null]
+  const branch = `dforge/${pieceName(run.plan)}`
+  if (!plan.marked) return [branch]
+  const copy = await $.vcs.detect({ path: at }).catch(() => null)
+  return isOnDefault(copy) ? [branch, { on: copy.branch, before: run.stray?.before ?? null }] : [null]
 }
 
 /** Clears the conversation and starts the run's next session in it. False when the conversation could not be cleared. */
@@ -3964,7 +3979,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
   follow($, at, session, run.plan)
   if (from.state === 'stopped') leftBefore = from.leftFiles ?? []
   await showRun($, run)
-  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), await branchToMake($, at, from)))
+  await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), ...(await branchToMake($, at, from))))
   return true
 }
 

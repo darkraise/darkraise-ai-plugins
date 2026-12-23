@@ -1295,6 +1295,7 @@ function freshWords({ kind, why }) {
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
   if (kind === 'stuck') return 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
+  if (kind === 'branch') return why === 'away' ? "The last session handed off on another branch than the plan's. A fresh one first looks where its commits went, then goes on from the note." : "What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.";
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }
 

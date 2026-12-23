@@ -244,6 +244,20 @@ function withNote(run, seen, step) {
   return lacks.isSoft ? step : { act: 'stop', kind: 'note', reason: cutText(lacks.words, REASON) };
 }
 
+/**
+ * Where a hand-off stands that must start no next session (plan
+ * 2026-12-22-2351-runs-and-sessions, D3): on another branch than the plan
+ * names, or, with none named, on the default one with a commit of the run's
+ * on it, `before` being the last one ahead of that. Null where it may go on,
+ * and where Git does not say.
+ */
+function strayed(run, { branch = null, head }) {
+  if (branch === null) return null;
+  const { on, plan, isDefault } = branch;
+  if (plan !== null) return on === plan ? null : { act: 'stop', kind: 'branch', why: 'away', stray: { on, plan } };
+  return isDefault && run.head !== null && head !== run.head ? { act: 'stop', kind: 'branch', why: 'default', stray: { on, plan, before: run.head } } : null;
+}
+
 /** Whether a hand-off is one inside its phase (plan 2026-12-20-2304-handoff-in-time, D4): the session was told to stop there, in a phase still in hand or in Verify, and not after all at a phase's end. */
 export const isInside = (run, seen) => seen.isCut === true && (seen.isBuilt ? seen.phasesDone === run.phasesDone : (seen.phase ?? null) !== null);
 
@@ -280,7 +294,9 @@ export function decide(run, seen) {
     const isCut = isInside(run, seen);
     const isOnward = seen.isNoteFresh && (isCut || seen.phasesDone > run.phasesDone || seen.head !== run.head);
     if (!isOnward) return { act: 'stop', kind: 'progress' };
-    return withNote(run, seen, isCut ? cut(run, seen) : onward(run, seen));
+    const step = isCut ? cut(run, seen) : onward(run, seen);
+    // Ahead of its note, which would have to name the wrong branch.
+    return (step.act === 'relay' ? strayed(run, seen) : null) ?? withNote(run, seen, step);
   }
   if (isFull) return contextStop(run);
   if (seen.isOwnerTurn) return { act: 'wait' };
@@ -288,7 +304,7 @@ export function decide(run, seen) {
 }
 
 // What a record forgets once the run goes on.
-const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, phase: undefined, retries: 0, nudged: false };
+const RUNNING = { state: 'running', back: undefined, kind: undefined, why: undefined, stray: undefined, reason: undefined, limit: undefined, resetsAt: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, waitingFor: undefined, isTurnOn: undefined, leftFiles: undefined, phase: undefined, retries: 0, nudged: false };
 /** A record without the fields that are undefined. */
 export const withoutUnset = record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
@@ -350,7 +366,7 @@ export function advance(run, step, now, at = {}) {
   return withoutUnset({ ...stamped, ...RUNNING, ...(step.act === 'here' ? { ...looked, mended: undefined } : {}) });
 }
 
-const FRESH_ONLY = ['context', 'cap', 'progress', 'stuck', 'note', 'closed', 'cleared', 'cockpit', 'moved'];
+const FRESH_ONLY = ['context', 'cap', 'progress', 'stuck', 'note', 'closed', 'cleared', 'cockpit', 'moved', 'branch'];
 
 /** How a stopped run can go on (D12): take the stop back, or here, or in a fresh session; null when it is not stopped. */
 export function goOn(run, { isTurnRunning, isSessionOpen }) {
@@ -452,21 +468,31 @@ function approvedRow(approvals) {
   return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated. ${ON_ITS_LINES}`;
 }
 
+// What a plan with no branch hears of the one it is to get (work-folder.md, "Start a build").
+const makeBranch = branch =>
+  `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`${branch}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`;
+// The same once something of it stands on the default branch: by its From line the review finds the whole of it.
+const takeAlong = (branch, { on, before }) =>
+  `Before anything else, ahead of "Resume": the plan has no "**Branch:**" line, and what is built of it stands on ${on}, the default branch. Make \`${branch}\` from the present commit, switch to it, and write under the plan's "**Approved:**" line \`**Branch:** ${branch}\` and \`**From:** ${on} at ${before === null ? '<the sha7 of the commit before its first one>' : before.slice(0, 7)}\`: what is built comes along and lands with the branch. Leave ${on} as it is.`;
+// After a hand-off on another branch: its commits may be on either.
+const lookFirst = ({ on, plan }) =>
+  `This checkout stood on ${branchWords(on)} as the last session handed off, and the plan is built on ${withoutControls(plan)}: the run stopped for it. Look first where that session's commits are. Those that went to ${branchWords(on)} you bring over with git cherry-pick, and you change nothing on ${branchWords(on)}.`;
+
 /**
  * The first prompt of a fresh session (D5, D13): from the note, or from the
  * plan when there is none; `isClean`, a stop judged clean at Go on (D3).
  * `approvals`: the approved lines not used up, null where they are not known.
- * `branch`: the one that a plan with no branch and nothing built yet is to get.
+ * `branch`: the one that a plan with no branch is to get, `built` the default
+ * branch when phases of it stand there already, and the commit before them.
  */
-export function freshPrompt(run, note, isClean = false, approvals = null, branch = null) {
+export function freshPrompt(run, note, isClean = false, approvals = null, branch = null, built = null) {
   const rows = [
     note === null
       ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
       : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
   ];
-  if (branch !== null) {
-    rows.push(`The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`${withoutControls(branch)}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`);
-  }
+  if (branch !== null) rows.push(withoutControls(built === null ? makeBranch(branch) : takeAlong(branch, built)));
+  if (run.state === 'stopped' && run.why === 'away') rows.push(lookFirst(run.stray));
   if (approvals !== null) rows.push(approvedRow(approvals));
   if (run.ownerFiles.length > 0) {
     rows.push(ownersLine(run.ownerFiles, run.leftFiles));
@@ -767,11 +793,15 @@ const STOPS = {
   cleared: 'its conversation was cleared',
   cockpit: 'the cockpit could not start its next step',
   moved: "its session left the run's checkout",
+  branch: "a session handed off on another branch than the plan's",
   owner: 'by you',
 };
 
 // Which progress stop it was (D5).
 const PROGRESS = { still: 'two sessions in a row finished no phase', verify: 'Verify handed off three times without its report', idle: 'two sessions in a row stopped inside a phase and wrote nothing' };
+
+// Where a hand-off stood that stopped the run (plan 2026-12-22-2351-runs-and-sessions, D3).
+const strayWords = ({ on, plan }) => (plan === null ? `its commits stand on ${branchWords(on)}, and the plan has no Branch line` : `the checkout is on ${branchWords(on)}, and the plan is built on ${withoutControls(plan)}`);
 
 const limitName = run => LIMITS[run.limit] ?? 'usage limit';
 
@@ -782,6 +812,7 @@ export function stopWords(run, now) {
   if (run.kind === 'progress' && run.why === 'cuts') return `phase ${run.phase} filled three sessions`;
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
   if (run.kind === 'error' && Object.hasOwn(API_STOPS, run.why ?? '')) return API_STOPS[run.why];
+  if (run.kind === 'branch' && run.stray) return strayWords(run.stray);
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
   const name = limitName(run);
   if (typeof run.resetsAt !== 'number') return `${name} reached`;
@@ -790,8 +821,16 @@ export function stopWords(run, now) {
 }
 
 // The way on that every stop but yours and a wait shows (plan 2026-12-18-2202-cockpit-run-stops, D1).
-const GO_ON = ' · go on with /dforge:cockpit run';
-const WAY = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+const WITH_RUN = 'go on with /dforge:cockpit run';
+const KEYS = '/dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+const WAY = `Go on: ${KEYS}`;
+// The two stops of `branch` ask something of the owner first, or of the next session (plan 2026-12-22-2351-runs-and-sessions, D3).
+const isAway = run => run.kind === 'branch' && run.why === 'away';
+const goOnWords = run => (isAway(run) ? ` · switch to ${withoutControls(run.stray.plan)}, then ${WITH_RUN}` : ` · ${WITH_RUN}`);
+const strayRow = (run, why) =>
+  isAway(run)
+    ? { why, way: `Switch to ${withoutControls(run.stray.plan)}, then go on: ${KEYS}` }
+    : { why: `${why} To build on there, write **Branch:** ${branchWords(run.stray.on)} under the plan's Approved line first.`, way: `Go on, and the next session makes the plan's branch from them: ${KEYS}` };
 /** The row under a later hand-off while the run in the checkout stays stopped (D1). */
 export const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -818,6 +857,7 @@ export function stopRow(run, now, root) {
   if (run.kind === 'session') return { why: '', way: WAY };
   // A limit's countdown would be wrong a minute later.
   const why = `Auto run stopped: ${run.kind === 'limit' ? `${limitName(run)} reached` : stopWords(run, now)}.`;
+  if (run.kind === 'branch' && run.stray) return strayRow(run, why);
   return { why, way: run.kind === 'moved' ? `Go on from ${withoutControls(root)}: /dforge:cockpit run` : WAY };
 }
 
@@ -857,7 +897,7 @@ export function statusText(run, choices, now, retryAt = null, then = null, waits
   if (run.state === 'waiting') return run.waitingFor === 'you' ? TALKING : `dforge auto run waits for you: ${waitWords(run)}`;
   const follows = then === null ? '' : ` · then "${withoutControls(then)}"`;
   if (isLimitWait(run)) return `dforge auto run ${limitWaitWords(run, now).join(' · ')}`;
-  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cutText(stopWords(run, now), STATUS_REASON)}${follows}${GO_ON}`;
+  if (run.state === 'stopped') return run.kind === 'owner' ? `dforge auto run stopped by you${follows}` : `dforge auto run stopped: ${cutText(stopWords(run, now), STATUS_REASON)}${follows}${goOnWords(run)}`;
   if (run.state === 'finished') return `dforge auto run finished${choices > 0 ? ` · ${choiceWords(choices)} made for you, in the report` : ''}`;
   // To the next full minute: what it says is the latest.
   if (waits !== null) return `dforge auto run waits for ${waits.what} · goes on by ${clockWords(Math.ceil(waits.by / 60_000) * 60_000, now)} at the latest`;
