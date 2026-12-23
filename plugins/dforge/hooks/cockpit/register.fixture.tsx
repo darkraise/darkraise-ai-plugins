@@ -1376,7 +1376,7 @@ export async function turnSays($: any, answer: string, over: Record<string, unkn
 // ---- The auto run: the mod starts the next session, the skills do the work ----
 
 // Each fresh prompt carries the run's own rules (Verify finding F10): a session that reads no skill still has them.
-export const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.'
+export const RUN_RULES = 'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.'
 export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
 // A plan with no branch and nothing built is told to make it first, on the second row (Verify of 2026-12-22-0422-runs-to-the-end, FE4).
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
@@ -1387,8 +1387,8 @@ export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the stre
 export const LABELS = ['Auto run', 'This session', 'New session']
 export const QUESTION = `How should ${D1} be built?`
 export const record = (w: World): any => recordAt(w, '/repo')
-// The rules of a landing stand under the plugin's own root, wherever that is here.
-export const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`'))
+// The rules of a landing and the skills' files stand under the plugin's own root, wherever that is here.
+export const prompts = (w: World) => w.prompts.map(one => one.text.replace(/`[^`\n]*\/skills\/verifying\/landing\.md`/g, '`…/landing.md`').replace(/ The skills' files are in `[^`\n]*\/skills`: read no other version's\./, ''))
 // What the mod does follows the end of a turn by a moment, so the session can settle.
 export const SETTLE = 1000
 

@@ -450,7 +450,10 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
  * bypassPermissions, has them still.
  */
 export const RUN_RULES =
-  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form.';
+  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.';
+
+// With where the files are that they name: an update leaves the older versions beside this one, and a session that looked for a name on the disk took theirs.
+const rulesFrom = skills => (skills === null ? RUN_RULES : `${RUN_RULES} The skills' files are in \`${skills}\`: read no other version's.`);
 
 // A command as Markdown shows it whole: one with backticks of its own in two.
 const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
@@ -484,12 +487,11 @@ const lookFirst = ({ on, plan }) =>
  * `approvals`: the approved lines not used up, null where they are not known.
  * `branch`: the one that a plan with no branch is to get, `built` the default
  * branch when phases of it stand there already, and the commit before them.
+ * `skills`: the folder of this version's skills.
  */
-export function freshPrompt(run, note, isClean = false, approvals = null, branch = null, built = null) {
+export function freshPrompt(run, note, isClean = false, approvals = null, branch = null, built = null, skills = null) {
   const rows = [
-    note === null
-      ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
-      : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
+    `${note === null ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").` : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`} ${rulesFrom(skills)}`,
   ];
   if (branch !== null) rows.push(withoutControls(built === null ? makeBranch(branch) : takeAlong(branch, built)));
   if (run.state === 'stopped' && run.why === 'away') rows.push(lookFirst(run.stray));
