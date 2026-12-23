@@ -73,9 +73,9 @@ turns out bigger stops and gets a plan.
   theirs: stop and ask (in an auto run, as dforge:handoff's auto-run.md says).
 - **`Try it` phases** stop as [try-it.md](try-it.md) says.
 - **Commit each phase**, and in the same commit put `(done)` in place of the
-  mark on the phase's heading, or `(deferred <n>)` when a step is left to an item.
-  Its own files alone, by name: `git add -- <files> && git commit -- <files>`. The
-  subject has 72 characters at most, the body the why.
+  mark on the phase's heading, or `(deferred <n>)` for a step left to an item. Its
+  files alone, by name: `git add -- <files> && git commit -- <files>`. The subject has
+  72 characters at most, the body the why in 3 lines.
 - **Hand off instead of filling the context.** At the end of a phase, when the
   plan's sessions break there or the context is past the handoff budget: half
   the window unless the cockpit's note names another, run dforge:handoff and
