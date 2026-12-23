@@ -185,12 +185,12 @@ export function approvalsLeft(record, text) {
 const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
 const BEFORE = 200;
 
-// Whether a shell line runs `command` among others, or with more words: where a command begins, not inside a quoted text or a longer word.
-function isWithin(line, command) {
+// Whether a shell line runs `command` among others, or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
+function isWithin(line, command, isSo = () => true) {
   for (let at = line.indexOf(command); at >= 0; at = line.indexOf(command, at + 1)) {
     if (!/^(?:$|[\s;&|)<>}"'])/.test(line.slice(at + command.length, at + command.length + 1))) continue;
     // A line cut short does not begin where it was cut.
-    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at))) return true;
+    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at)) && isSo(line.slice(at + command.length))) return true;
   }
   return false;
 }
@@ -232,13 +232,33 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   return refused(approved[0].line, `is used up, ${kept[approved[0].index].used} of ${approved[0].line.times}: a use that was cut off counts too, so look at what it did and never repeat it.`);
 }
 
-// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused. A text in the shell that only names the command looks the same (plan 2026-12-22-2350-what-lands, D13).
+// Where a text goes that only names a command: in the shell it looks the same as one that runs it (plan 2026-12-22-2350-what-lands, D13).
+const TEXT_GOES = 'A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`.';
+
+// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
 function besideLine(lines, command, tool) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
-  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. A text that only names it goes into a file with the Write tool, a commit message with \`git commit -F <file>\`.`);
+  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. ${TEXT_GOES}`);
   const named = lines.find(line => isTool(line, tool));
   if (named === undefined) return null;
   return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
+}
+
+const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
+// What follows such a command, up to the next one, when it is only tried or asked about.
+const IS_TRIED = /^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s--(?:dry-run|help)(?![\w=-])/;
+const BEHIND = 2000;
+
+/**
+ * Why a run's shell line does not start, though no line of the Approvals speaks
+ * of it (plan 2026-12-22-2350-what-lands, D9): it pushes, merges, releases or
+ * publishes, and nothing calls that back. Null for every other. It stops the
+ * habit, not the will: `git -C <folder> push` goes, which a repository that a
+ * test has made needs.
+ */
+export function sendWhy(line) {
+  const isSent = isText(line) && SENDS.some(one => isWithin(line, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
+  return isSent ? `dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands. After the report the cockpit lands the branch. Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred.md says. ${TEXT_GOES}` : null;
 }
 
 // ---- What the end of a report does ----

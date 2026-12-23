@@ -25,6 +25,7 @@ export function answersChanged(record: Landing | null, text: string): string | n
 export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
+export function sendWhy(line: unknown): string | null
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
 export function cutTo(text: string, most: number): string
 export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]

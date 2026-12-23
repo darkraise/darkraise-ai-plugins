@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, neverLands, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -4859,8 +4859,9 @@ async function countUse($: any, e: { tool: string; [field: string]: unknown }): 
   })().then(() => true, () => false)
   if (!isInRun) return null
   // With no count to be read, what a line of the plan speaks of does not start; every other call does.
-  if (!isCounted && verdict === null) return verdictOf(null, text, e) === null ? null : NOT_COUNTED
-  if (verdict === null) return null
+  if (!isCounted && verdict === null && verdictOf(null, text, e) !== null) return NOT_COUNTED
+  // Of what no line speaks of, a run sends nothing out: only a landing does, its own or a Close that the owner ordered in it (plan 2026-12-22-2350-what-lands, D9).
+  if (verdict === null) return lands === null && closing === null ? sendWhy(e.command) : null
   return 'refuse' in verdict ? verdict.refuse : isCounted ? null : NOT_COUNTED
 }
 

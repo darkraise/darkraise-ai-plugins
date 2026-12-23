@@ -296,6 +296,63 @@ test("approvals: in the owner's own session a use is counted, and nothing is ref
   expect([usesOf(w), w.ran.length]).toEqual([[1, 0, 0], 3])
 })
 
+const NOT_SENT = 'dforge: no session of a run pushes, merges, releases or publishes'
+const denied = async ($: any, command: string, over: Record<string, unknown> = {}) => (await shell($, { command, timeout: undefined, ...over })).deny
+test('approvals: a run pushes, merges, releases and publishes nothing by habit, by whichever shell or agent, and with no count to be read; a trial goes (F3.01)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  for (const command of ['git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0', 'npm publish']) expect(await denied($, command)).toContain(NOT_SENT)
+  expect(await denied($, 'git push', { tool: 'PowerShell' })).toContain(NOT_SENT)
+  expect(await denied($, 'git push', { agentId: 'a' })).toContain(NOT_SENT)
+  w.failRead.add(landingAt())
+  expect(await denied($, 'git push')).toContain(NOT_SENT)
+  w.failRead.clear()
+  expect(w.ran).toEqual([])
+  for (const command of ['npm publish --dry-run', 'git pull', 'git commit -m "docs: what git push does"']) expect(await denied($, command)).toBe(undefined)
+})
+
+test('approvals: a push that a line names runs as the line says, in a run too, and none beside it (F3.01)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: ASKED_FOR(LANDS('merge', UNMARKED), '## Approvals\n\n1. `git push staging`: the test server; at most 1 MB — approved\n') } })
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await denied($, 'git push staging')).toBe(undefined)
+  expect(usesOf(w)).toEqual([1])
+  expect(await denied($, 'git push staging')).toContain('is used up, 1 of 1')
+  expect(await denied($, 'git push origin main')).toContain(NOT_SENT)
+})
+
+test('approvals: the landing after a run pushes, and opens its pull request (F3.01)', async ($, on) => {
+  const w = await endsRun($, on, { by: 'pull request', shellAnswer: DONE })
+  await says($, w, 'busy')
+  await mainStep($)
+  for (const command of ['git push -u origin dforge/x', 'gh pr create --title x --body-file b.md']) expect(await denied($, command)).toBe(undefined)
+})
+test('approvals: the push of a Close typed into the turn of a run is no push of the run (F3.01)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await denied($, 'git push')).toContain(NOT_SENT)
+  await ownerTypes($, CLOSE_HERE(PR_CLOSE))
+  expect(await denied($, 'git push')).toBe(undefined)
+})
+
+test("approvals: in the owner's own session, and once a run is stopped, a push is theirs to order (F3.01)", async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop')
+  // What the run's turn still does is the run's.
+  expect(await denied($, 'git push')).toContain(NOT_SENT)
+  await turnEnd($, { ...TURN, answer: 'Stopped.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await ownerTypes($, 'push the branch now')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await denied($, 'git push')).toBe(undefined)
+})
+
 test('approvals: what the owner has not answered is told in their own session, and never in a run\'s (D15)', async ($, on) => {
   const unanswered = ASKED_FOR(LANDS(null, UNMARKED), APPROVALS.replace(' — rejected', ''))
   const writes = (text: string) => edits($, w, PIECE_PLAN, text, { tool: 'Write', file_path: `/repo/${PIECE_PLAN}`, content: text })
