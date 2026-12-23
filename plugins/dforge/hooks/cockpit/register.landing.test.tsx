@@ -953,6 +953,21 @@ for (const [name, given, want] of [
   })
 }
 
+test('close: a look that takes longer than five seconds is given up, and the session is told to look itself (E3.104, E3.156)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { status: CLEAN })
+  putLanding(w)
+  branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  w.hold = new Promise(() => undefined)
+  const step = mainStep($)
+  await w.clock.advance(5000)
+  await step
+  const said = w.said().filter(one => one.startsWith(closeWhereWords('/repo'))).map(one => one.replace(/`[^`]*\/skills\//g, '`…/'))
+  expect(said).toEqual([`${closeWhereWords('/repo')} ${RULES} The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, ${UP_FIRST.replace('main has commits that the branch lacks: ', '')}`])
+})
+
 test("close: after a run that kept its branch for another reason, a press still tells of the owner's file in it (B3.92, F3.56, D3.03)", async ($, on) => {
   const w = await endsRun($, on, { report: GAP_REPORT, status: uncommitted('config/key.ts'), refs: { files: ['src/a.ts', 'config/key.ts'] }, act: w => (w.status = CLEAN) })
   expect(told(w)).toEqual({ state: 'kept', why: 'ask 2 is not done' })

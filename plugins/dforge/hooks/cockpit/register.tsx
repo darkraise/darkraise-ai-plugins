@@ -5691,7 +5691,7 @@ async function tellWhere($: any): Promise<void> {
   const now = { ...closing, isTold: true }
   closing = now
   const looks = await within($, closeLooks($, now).catch(() => null), HOOK_LIST_MS)
-  await tell($, [closeWhereWords(now.mainRoot), closeLookWords({ ...looks, landing: now.landing, skills: skillsOf($) })].filter(Boolean).join(' '))
+  await tell($, [closeWhereWords(now.mainRoot), closeLookWords({ ...looks, isLate: looks === null, landing: now.landing, skills: skillsOf($) })].filter(Boolean).join(' '))
 }
 
 /** A plan whose files Git took off the disk with its branch, as they stand at that branch's last commit; null when git does not have them. */
