@@ -1,6 +1,6 @@
 ---
 name: ui
-description: Use when planned work has a user interface - makes mockups of every screen in every state before the build, gets them approved with the plan, and names how the finished UI will be driven and compared against them.
+description: Use when planned work has a user interface, or the owner asks to see a mockup, picture or proposal (in the answer, as `![name](absolute path, with /)`) - every screen and state drawn, approved, held against the UI.
 ---
 
 # UI

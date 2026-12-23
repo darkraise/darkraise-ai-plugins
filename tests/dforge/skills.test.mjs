@@ -1037,6 +1037,9 @@ test('a picture that the owner asks to see stands in the message, in the form Co
   // Markdown takes the backslash before `.game-dev` for an escape and drops it, and a path with a space is no picture at all.
   for (const name of ['ui', 'game-visual-debugging', 'game-asset-production']) assert.match(flatText(`skills/${name}/SKILL.md`), /`!\[<what it shows>\]\(<its absolute path, (?:in forward slashes|\/ not \\)>\)`/, name);
   for (const name of ['ui', 'game-visual-debugging']) assert.match(flatText(`skills/${name}/SKILL.md`), />\)`, (?:the path )?between `<` and `>` when it holds a space/, name);
+  // Asked for a mockup, nine fresh sessions in a row opened no skill: the description is all they have, so the rule stands in it.
+  assert.match(frontmatter(read('skills/ui/SKILL.md')).description, /, or the owner asks to see a mockup, picture or proposal \(in the answer, as `!\[name\]\(absolute path, with \/\)`\) - /);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /A sketch or a picture that the owner asks to see stands in the message itself, as dforge:ui has it \("What the owner asks to see"\)\./);
 });
 
 // ---- The game studio skills ----
