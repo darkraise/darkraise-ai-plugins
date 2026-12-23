@@ -1576,6 +1576,7 @@ for (const [what, key, holds, asked, reads, stands] of [
     await Promise.all(presses)
     expect(await cardText(pane, 'repo')).toContain(stands)
     expect(w.procs.slice(before).filter(one => one.argv.join(' ').includes(asked)).length).toBe(key === 'remove' ? 2 : 1)
+    expect(w.toasts.filter(one => one === 'Rereading…').length).toBe(key === 'pane-refresh' ? 1 : 0)
   })
 }
 
