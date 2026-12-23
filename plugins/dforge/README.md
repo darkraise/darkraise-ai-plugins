@@ -275,29 +275,24 @@ time; `Never` in the settings keeps it closed. Below 144 columns it waits until
 the terminal is wide enough or you open it, and a line at the start says so.
 
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
-in `docs/dforge/plans`, and draws five cards in this order:
+in `docs/dforge/plans`, and draws six cards in this order:
 
 | Card | What it shows |
 |---|---|
 | Account | Titled with the account's email (`Account` without a claude.ai login): the plan, the model and effort, Remote Control on or off, the config folder, and the usage limits with their reset times; one whose reset has passed has no bar before the next reply. The effort shows from the start when the settings keep one for the model; one given by `--effort` or typed in the session, from the first request. |
 | Context | The context window as a bar, after a compaction from the next reply on, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
+| Shells | Drawn while something runs beside the session or only watches: the commands in the background, and one in the foreground after ten seconds, each with its age, three of them by name; a workflow or a monitor that runs a command stands there too, and then the last row counts each kind. A command goes by the description given with it, else by its program and first words, as in `gh run watch`; that is drawn and never stored. What only watches, such as the comments on an artifact or a command you were told [runs on](#what-is-left-running), has a dim row: it is no work, and neither the wake-ups below nor an auto run wait for it. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
 | Repo | The repository's name, the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while the card is hidden. |
 
-While the session waits, a row under the header says for what and for how long:
-for a shell, an agent or other work in the background once the turn is over, or
-in a turn for a command or an agent that has run in the foreground for ten
-seconds. With several, the three that wait longest get a row each. It shows with
-every card folded, and not while Claude Code asks you something. A command goes
-by the description given with it, else by its program and first words, as in
-`gh run watch`; that is drawn and never stored. What only watches, such as the comments on an
-artifact or a command you were told [runs on](#what-is-left-running), is no work: it
-has a dim `watching` row of its own, and neither the wake-ups below nor an auto
-run wait for it.
+What the session waits for stands in Shells and in Agents, and it shows with every
+card folded: Shells then names the command that has run longest, since when, and
+how many more there are, as Agents does while only agents run. So Shells cannot be
+hidden, and Agents, hidden, stands folded while one runs.
 
-The header names the version of dforge that is loaded: after an update, the new
-one shows once the plugins are reloaded.
+The header names the version of dforge that is loaded, where the pane is wide
+enough: after an update, the new one shows once the plugins are reloaded.
 
 Each kind of row has its own icon and colour, dark or light by the session's
 theme. A usage bar takes one colour from how near it is to its end, the limit
@@ -324,7 +319,7 @@ branch or in a worktree the card says where, or that the worktree is gone, and n
 of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
 switch of branch shows within seconds; a closed plan you open again by hand, after
-the next turn or at Refresh. A card's title folds it; `s` opens the settings, `r` reads again. The
+the next turn or at Refresh. A card's title folds it; `s` opens the settings and `b` leaves them, `r` reads again. The
 settings choose the cards shown, the usage limits, fetching the remote, the
 handoff budget and when the pane opens at start (Always, With a plan, Never),
 and show the work folder, which is fixed. Fetch remote, off by default, runs
@@ -473,7 +468,7 @@ interactive session, with the pane open or closed. None has a switch.
   agent or other work still running, the cockpit sends it a short prompt of its
   own: look once whether the work moves, say so in one line, change nothing.
   Three in a row at most, until you write or answer; each costs about a tenth of
-  what writing the cache again would. The row under the header counts them. There
+  what writing the cache again would. Shells counts them, or Agents while only agents run. There
   is none in an auto run, while a dialog is open or words stand in the prompt
   box, or for a cache of five minutes. It cannot help a machine that sleeps.
 - **A handoff when you are away.** A question you have not answered for 50

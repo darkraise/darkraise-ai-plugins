@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
@@ -25,11 +25,11 @@ import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
-import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
+import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -107,8 +107,8 @@ const tokensAtom = atom({ plugin: 'dforge', key: 'tokens' } as const, { input: 0
 // The conversation's agents, kept beside its tokens; what the session waits for, drawn and never stored.
 const agentsAtom = atom({ plugin: 'dforge', key: 'agents' } as const, NO_AGENTS as CockpitAgents)
 const waitingAtom = atom({ plugin: 'dforge', key: 'waiting' } as const, null as CockpitWaiting | null)
-// What only watches, for its row under the header (plan 2026-12-20-1505-resume-button, D10).
-const watchingAtom = atom({ plugin: 'dforge', key: 'watching' } as const, null as string | null)
+// What Shells draws (plan 2026-12-23-0010-cockpit-layout, D2): what runs beside the session, and what only watches (plan 2026-12-20-1505-resume-button, D10).
+const shellsAtom = atom({ plugin: 'dforge', key: 'shells' } as const, { running: [], watching: null } as CockpitShells)
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
 const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, null as boolean | null, { shape: 'remote-2' })
@@ -1942,12 +1942,16 @@ function letStay(kept: readonly Running[]): void {
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
   const now = await $.clock.now()
-  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, now)
+  const open = [...openCalls.values()]
+  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open, left: otherWork(), running, kept: wakes }, now)
   if (!same(await read($, waitingAtom), value)) await update($, waitingAtom, () => value)
-  const beat = await read($, beatAtom)
-  if (running.some(one => waitAge(now - one.startedAt) !== waitAge(beat - one.startedAt))) await update($, beatAtom, () => now)
-  const watching = watchText(watches)
-  if ((await read($, watchingAtom)) !== watching) await update($, watchingAtom, () => watching)
+  const shells = { running: shellsOf({ work: [...atWork.values()].filter(one => !staying.has(one.id)), open }, now), watching: watchText(watches) }
+  const since = [...running.map(one => one.startedAt), ...shells.running.map(one => one.since)]
+  if (since.length > 0) {
+    const beat = await read($, beatAtom)
+    if (since.some(at => waitAge(now - at) !== waitAge(beat - at))) await update($, beatAtom, () => now)
+  }
+  if (!same(await read($, shellsAtom), shells)) await update($, shellsAtom, () => shells)
 }
 
 /** The conversation is left: nothing of it is waited for, and its cache is kept no longer. What a run's session started is still the run's in its next one. */
@@ -2267,6 +2271,7 @@ async function readings($: any): Promise<Record<CardKey, string>> {
   return {
     account: JSON.stringify([await read($, accountAtom), await read($, engineAtom), await read($, remoteAtom), await read($, usageAtom)]),
     context: JSON.stringify(await read($, contextAtom)),
+    shells: JSON.stringify(await read($, shellsAtom)),
     agents: JSON.stringify(await read($, agentsAtom)),
     plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown, snapshot?.notes]),
     repo: JSON.stringify([await read($, repoAtom), await read($, removalsAtom), await read($, straysAtom)]),
@@ -2416,7 +2421,7 @@ async function toggleCardShown($: any, key: CardKey): Promise<void> {
   let isLast = false
   await changeOption($, 'hidden', ({ hidden }) => {
     const next = withCard(hidden, key, isHidden)
-    isLast = next.length === CARDS.length
+    isLast = next.length === HIDEABLE.length
     return isLast ? undefined : next
   })
   if (isLast) await $.ui.toast('Keep one card shown')
@@ -2564,23 +2569,31 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
 }
 
 // A rounded frame in the card's colour: its title button and headline on the
-// first row, its rows below, each already cut to the frame by the view.
-function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: () => unknown, onPress: (label: string, at?: string) => unknown) {
+// first row, its rows below, each already cut to the frame by the view. With no
+// `onToggle` the title is no button.
+function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() => unknown) | null, onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
   const tint = paint(table.palette, card.color)
+  const title = [
+    <Text key="mark" color={tint}>{isCollapsed ? '▸ ' : '▾ '}</Text>,
+    ...(card.titleColor === ''
+      ? // A title of its own (the email) in the ink: the account's pastels do not read on a light theme (D7).
+        [<Text key="icon" color={tint} bold>{`${card.icon} `}</Text>, <Text key="title" bold>{card.title}</Text>]
+      : [<Text key="title" color={tint} bold>{`${card.icon} ${card.title}`}</Text>]),
+  ]
   return (
     <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={paint(table.palette, card.color)} backgroundColor={table.isDesktop ? FILL : undefined} paddingX={1}>
       <Box key={`${card.key}-head`} flexDirection="row" justifyContent="space-between">
-        <Button key={`${card.key}-title`} label={label} plain hover={{ bold: true }} onPress={onToggle}>
-          <Text color={tint}>{isCollapsed ? '▸ ' : '▾ '}</Text>
-          {card.titleColor === '' ? (
-            // A title of its own (the email) in the ink: the account's pastels do not read on a light theme (D7).
-            [<Text key="icon" color={tint} bold>{`${card.icon} `}</Text>, <Text key="title" bold>{card.title}</Text>]
-          ) : (
-            <Text color={tint} bold>{`${card.icon} ${card.title}`}</Text>
-          )}
-        </Button>
+        {onToggle === null ? (
+          <Box key={`${card.key}-title`} flexDirection="row">
+            {title}
+          </Box>
+        ) : (
+          <Button key={`${card.key}-title`} label={label} plain hover={{ bold: true }} onPress={onToggle}>
+            {title}
+          </Button>
+        )}
         <Box key={`${card.key}-headline`}>
           <Text wrap="truncate-end">{drawRuns(table, `${card.key}-headline`, card.headline)}</Text>
         </Box>
@@ -2710,9 +2723,9 @@ async function drawSettings($: any, table: any, columns: number) {
     </Text>,
   )
   const perRow = isNarrow ? 2 : 3
-  for (let i = 0; i < CARDS.length; i += perRow) {
+  for (let i = 0; i < HIDEABLE.length; i += perRow) {
     row(
-      CARDS.slice(i, i + perRow).map(key => (
+      HIDEABLE.slice(i, i + perRow).map(key => (
         <Box key={`card-${key}-cell`} width={12}>
           {toggle(`card-${key}`, !options.hidden.includes(key), TITLES[key]!, () => toggleCardShown($, key))}
         </Box>
@@ -8325,7 +8338,7 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8343,8 +8356,8 @@ export const register: Register = on => {
       read($, runAtom),
       agentsNow($),
       read($, waitingAtom),
+      read($, shellsAtom),
       read($, asideAtom),
-      read($, watchingAtom),
       read($, nextAtom),
       read($, listAtom),
       read($, pageAtom),
@@ -8379,6 +8392,9 @@ export const register: Register = on => {
     const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
 
     const totals = agentTotals(agents)
+    const kept = waiting?.kept ?? 0
+    const isHidden = (key: CardKey) => options.hidden.includes(key)
+    const isFolded = (key: CardKey) => options.collapsed.includes(key) || isHidden(key)
 
     const builders: Record<CardKey, () => Card | null> = {
       account: () =>
@@ -8389,7 +8405,8 @@ export const register: Register = on => {
               width,
             ),
       context: () => contextCard({ context, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width),
-      agents: () => (totals.count === 0 ? null : agentsCard({ totals, now: beat }, width)),
+      shells: () => shellsCard({ ...shells, kept, now: beat, isCollapsed: isFolded('shells') }, width),
+      agents: () => (totals.count === 0 ? null : agentsCard({ totals, now: beat, kept, isAlone: shells.running.length === 0, isCollapsed: isFolded('agents') }, width)),
       plans: () =>
         snapshot === null
           ? null
@@ -8412,7 +8429,7 @@ export const register: Register = on => {
                   run: autoRunOf(shownRun, shown, asides),
                   choices: shown.choices,
                   now: minute,
-                  isCollapsed: options.collapsed.includes('plans'),
+                  isCollapsed: isFolded('plans'),
                   isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
                   stands: shown.stands,
                   worktree: worktree?.path === shown.path ? worktreeShown(worktree.view, minute) : null,
@@ -8428,16 +8445,15 @@ export const register: Register = on => {
               ),
       repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays }, width)),
     }
-    const cards = CARDS.filter(key => !options.hidden.includes(key))
+    // Agents, hidden, stands folded while one runs: nothing else would say what the session waits for (plan 2026-12-23-0010-cockpit-layout, Decision 9).
+    const cards = CARDS.filter(key => !isHidden(key) || (key === 'agents' && totals.running.length > 0))
       .map(key => builtCard(key, builders[key], width))
       .filter((card): card is Card => card !== null)
 
     return (
       <Box flexDirection="column">
         {drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label))}
-        {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
-        {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })

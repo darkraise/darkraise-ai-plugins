@@ -13,7 +13,9 @@ export function escapeStep(view) {
 }
 
 /** The cards, in their fixed order. */
-export const CARDS = Object.freeze(['account', 'context', 'agents', 'plans', 'repo']);
+export const CARDS = Object.freeze(['account', 'context', 'shells', 'agents', 'plans', 'repo']);
+/** Those that can be hidden: with Shells nothing would say what the session waits for (plan 2026-12-23-0010-cockpit-layout, Decision 9). */
+export const HIDEABLE = Object.freeze(CARDS.filter(key => key !== 'shells'));
 /** The handoff budget, in percent of the context window. */
 export const BUDGET = Object.freeze({ least: 20, most: 90, step: 5, half: 50 });
 export const DEFAULT_OPTIONS = Object.freeze({ hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: BUDGET.half, fetch: false });
@@ -27,13 +29,13 @@ const isBudget = value => Number.isInteger(value) && value >= BUDGET.least && va
  * so a card added later shows; the old `cards`, `folders` and `plans` are ignored.
  */
 export function optionsFrom(stored) {
-  const known = value => (Array.isArray(value) ? CARDS.filter(key => value.includes(key)) : []);
-  const hidden = known(stored.hidden);
+  const known = (value, cards) => (Array.isArray(value) ? cards.filter(key => value.includes(key)) : []);
+  const hidden = known(stored.hidden, HIDEABLE);
   return {
-    hidden: hidden.length === CARDS.length ? [] : hidden,
+    hidden: hidden.length === HIDEABLE.length ? [] : hidden,
     limits: typeof stored.limits === 'boolean' ? stored.limits : DEFAULT_OPTIONS.limits,
     openAtStart: OPEN_AT_START.includes(stored.openAtStart) ? stored.openAtStart : DEFAULT_OPTIONS.openAtStart,
-    collapsed: known(stored.collapsed),
+    collapsed: known(stored.collapsed, CARDS),
     budget: isBudget(stored.budget) ? stored.budget : DEFAULT_OPTIONS.budget,
     fetch: typeof stored.fetch === 'boolean' ? stored.fetch : DEFAULT_OPTIONS.fetch,
   };

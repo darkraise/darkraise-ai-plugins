@@ -4,19 +4,20 @@ import LAYOUT from './layout.fixture.mjs';
 import TODAY from './mockups.fixture.mjs';
 
 /** The cards that have moved, by their key; the header has too. */
-export const MOVED = new Set(['account', 'context', 'agents']);
+export const MOVED = new Set(['account', 'context', 'shells', 'agents']);
 
 const isMoved = one => one.kind === 'header' || (one.kind === 'card' && MOVED.has(one.key));
 const isLike = one => other => other.kind === one.kind && other.key === one.key;
 
 /**
  * What a state draws at so many columns: today's records, the header and each card that has moved taken from the new
- * pictures, by its place among its kind. Of a state that only the new pictures have, what has moved.
+ * pictures, by its place among its kind. Of a state that only the new pictures have, and of one that today says in rows of
+ * its own what runs, which Shells and Agents say now, what has moved.
  */
 export function mockOf(state, columns) {
   const moved = LAYOUT[state][columns].filter(isMoved);
-  if (!(state in TODAY)) return moved;
-  const today = TODAY[state][columns];
+  const today = TODAY[state]?.[columns];
+  if (today === undefined || today.some(one => one.kind === 'waiting' || one.kind === 'watching')) return moved;
   const nth = today.map((one, at) => today.slice(0, at).filter(isLike(one)).length);
   return today.map((one, at) => (isMoved(one) ? moved.filter(isLike(one))[nth[at]] : one));
 }

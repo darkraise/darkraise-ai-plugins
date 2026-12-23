@@ -7,9 +7,9 @@ import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { File, World, Given } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, BUILT, CLOSED, UNMARKED, OTHER, OLDER, D1, NOTE, REPORT, SECOND, HOME, detect, status,
-  CLEAN, world, START, TURN, STEP, stepTurn, clock, sessionStart, turnEnd, run, PANE, real, runsIn, words, itemRowsOf, rowText, headline, label, place,
+  CLEAN, world, START, TURN, STEP, stepTurn, clock, sessionStart, turnEnd, run, PANE, real, runsIn, words, itemRowsOf, rowsOf, rowText, headline, label, place,
   opened, expectState, start, HOUR, DAY, LONG, passes, spawns, ends, background, described, leaves, moved, shownTitle, inSettings, DUE, OFFER, past,
-  remind, remindPlain, NOTE_DUE, remindOwn, stopInside, noted, HALF, CSV, stepNo, mainStep, crossesAgain, closedSession, waitText, taskEnds, MINUTE,
+  remind, remindPlain, NOTE_DUE, remindOwn, stopInside, noted, HALF, CSV, stepNo, mainStep, crossesAgain, closedSession, shellText, taskEnds, MINUTE,
   wakeWords, wakeUps, SERVER, waitsFor, awayWords, usesSkill, ownerWrites, working, endsWith, opens, breaksOff, HELD, DONE, shell, ROW, GO_ON_LINE,
   ROOT_NOTE, OTHER_NOTE, writtenAt, writesNote, ownerTypes, handsOff, turnSays, START_PROMPT, MAKE_BRANCH, FIRST_PROMPT, NEXT_PROMPT, READY, LABELS,
   QUESTION, record, prompts, SETTLE, runSession, says, turn, builds, wholeNote, picks, isSentBack, started, answered, asked, turnWith, WATCH, CI, fullAt,
@@ -199,54 +199,60 @@ test('UX-10: a budget stored by another session is used at the next step', async
   expect(await headline(pane, 'context')).toBe('▲ 380k of 400k')
 })
 
-test('waiting: a background shell shows between turns with a time that moves, and goes when its end starts a turn', async ($, on) => {
+test('shells: a command in the background stands there from its start, in a turn and between two, with an age that moves, until its end is heard (plan 2026-12-23-0010-cockpit-layout, D2)', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   await stepTurn($, STEP)
-  await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'b1', run_in_background: true } as any)
+  await $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'b1', description: 'Run the tests', run_in_background: true } as any)
   await w.clock.advance(30_000)
-  expect(await waitText(pane)).toEqual([])
-  await $.classic.Stop({ stop_hook_active: false, background_tasks: [background('b1', 'npm test')] } as any)
+  expect([await headline(pane, 'shells'), await shellText(pane)]).toEqual(['1 running', ['● Run the tests 30s']])
+  // The session waits for it between two turns alone, and so the card above the input will say.
+  const waits = () => w.waitingSets.at(-1)?.value?.shown.map((one: any) => one.name) ?? []
+  expect(waits()).toEqual([])
+  const tests = [described('b1', 'Run the tests')]
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: tests } as any)
   await turnEnd($, TURN)
-  await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 30s · shell: npm test'])
-  await w.clock.advance(10_000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 40s · shell: npm test'])
+  await w.clock.advance(11_000)
+  expect([await shellText(pane), waits()]).toEqual([['● Run the tests 40s'], ['Run the tests']])
   await mainStep($)
-  await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  await w.clock.advance(4000)
+  expect([await shellText(pane), waits()]).toEqual([['● Run the tests 45s'], []])
   // Cut short before it says what is left: what ran before still does, until its end is heard (plan 2026-12-20-1946-cockpit-bugs, D7).
   await turnEnd($, { ...TURN, reason: 'aborted', isAborted: true })
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 45s · shell: npm test'])
+  expect([await shellText(pane), waits()]).toEqual([['● Run the tests 45s'], ['Run the tests']])
+  await mainStep($)
   await taskEnds($, 'b1')
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  expect(await pane.find({ key: 'shells' })).toBeUndefined()
 })
 
-test('waiting: a call in the foreground shows after ten seconds, a subagent\'s never, and none while the owner is asked', async ($, on) => {
+test('shells: a call in the foreground stands there after ten seconds, a question to the owner or not, a subagent\'s never (plan 2026-12-23-0010-cockpit-layout, D2)', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   await mainStep($)
   const call = $.tool.run({ tool: 'PowerShell', tool_use_id: 'u1', command: 'npm test' } as any)
   const theirs = $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'theirs', agentId: 'a' } as any)
   await w.clock.advance(9000)
-  expect(await waitText(pane)).toEqual([])
+  expect(await shellText(pane)).toEqual([])
   await w.clock.advance(2000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: npm test'])
+  expect(await shellText(pane)).toEqual(['● npm test 10s'])
+  // What the session waits for is another matter: with a question open it waits for the owner.
+  const counts = () => w.waitingSets.at(-1)?.value?.counts ?? null
   await says($, w, 'waiting', 'permission prompt')
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  expect([await shellText(pane), counts()]).toEqual([['● npm test 10s'], null])
   await says($, w, 'busy')
+  // An agent is Agents' alone.
   const agent = $.tool.run({ tool: 'Agent', tool_use_id: 'u3', description: 'Review', prompt: 'x' } as any)
   await w.clock.advance(10_000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 20s · 1 agent, 1 shell', expect.stringMatching(/^ {2}shell npm test +20s$/), expect.stringMatching(/^ {2}agent Review +10s$/)])
+  expect([await shellText(pane), counts()]).toEqual([['● npm test 20s'], [['agent', 1], ['shell', 1]]])
   w.finish['npm test']!()
   w.finish.theirs!()
   w.finish.Review!()
   await Promise.all([call, theirs, agent])
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  expect([await shellText(pane), counts()]).toEqual([[], null])
 })
 
 test("waiting: a cleared conversation waits for nothing of the last one's", async ($, on) => {
@@ -254,10 +260,10 @@ test("waiting: a cleared conversation waits for nothing of the last one's", asyn
   const pane = await opened($)
   await leaves($, w, [background('b1', 'npm test')])
   await w.clock.advance(1000)
-  expect((await waitText(pane)).length).toBe(1)
+  expect((await shellText(pane)).length).toBe(1)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as any)
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  expect(await shellText(pane)).toEqual([])
 })
 
 test('waiting: an ended task leaves', async ($, on) => {
@@ -265,21 +271,21 @@ test('waiting: an ended task leaves', async ($, on) => {
   const pane = await opened($)
   await leaves($, w, [background('b1', 'npm test'), background('b2', 'npm run dev')])
   await w.clock.advance(1000)
-  expect((await waitText(pane))[0]).toBe('◷ waiting 0s · 2 shells')
+  expect([await headline(pane, 'shells'), await shellText(pane)]).toEqual(['2 running', ['● npm test 0s', '● npm run dev 0s']])
   await taskEnds($, 'b2')
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 0s · shell: npm test'])
+  expect(await shellText(pane)).toEqual(['● npm test 0s'])
   // A row of a task this session does not wait for changes nothing.
   await taskEnds($, 'b9')
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 5s · shell: npm test'])
+  expect(await shellText(pane)).toEqual(['● npm test 5s'])
   await taskEnds($, 'b1', 'killed')
   await w.clock.advance(1000)
-  expect([await waitText(pane), w.waitingSets.at(-1)?.value]).toEqual([[], null])
+  expect([await shellText(pane), w.waitingSets.at(-1)?.value]).toEqual([[], null])
   // The engine's list with an ended task in it: that one is not waited for.
   await leaves($, w, [{ ...background('b3', 'npm test'), status: 'completed' }])
   await w.clock.advance(1000)
-  expect(await waitText(pane)).toEqual([])
+  expect(await shellText(pane)).toEqual([])
 })
 
 test('waiting: an ended task wakes nothing', LONG, async ($, on) => {
@@ -295,11 +301,13 @@ test("waiting: a command's text is never stored", async ($, on) => {
   const pane = await opened($)
   await leaves($, w, [background('b1', 'deploy --token s3cret')])
   await w.clock.advance(5000)
-  expect((await waitText(pane)).join('')).toContain('deploy s3cret')
+  expect((await shellText(pane)).join('')).toContain('deploy s3cret')
   expect(JSON.stringify([w.stored, w.agentSets, w.tokenSets])).not.toContain('s3cret')
-  // The one value that holds it is the session's own: no write of it lasts.
-  expect(JSON.stringify(w.waitingSets)).toContain('s3cret')
-  for (const one of w.waitingSets) expect(one.lasts).toBe(undefined)
+  // The two values that hold it are the session's own: no write of them lasts.
+  for (const sets of [w.waitingSets, w.shellSets]) {
+    expect(JSON.stringify(sets)).toContain('s3cret')
+    for (const one of sets) expect(one.lasts).toBe(undefined)
+  }
 })
 
 test('UX-10: a resume brings told and noted back, and every write of them lasts with the transcript', async ($, on) => {
@@ -1049,12 +1057,12 @@ test('watch: it is no wait in the pane, and the handoff row shows beside it; a C
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [CI, WATCH] } as any)
   await turnSays($, `Handed off: ${NOTE}.`)
   await w.clock.advance(1000)
-  expect([await waitText(pane), w.said()]).toEqual([['◷ waiting 0s · monitor: the CI run'], []])
+  expect([await shellText(pane), w.said()]).toEqual([['● the CI run 0s', '1 monitor', '👀 comments on an artifact · only watching'], []])
   await mainStep($)
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [WATCH] } as any)
   await turnSays($, 'The CI run is green.')
   await w.clock.advance(1000)
-  expect([await waitText(pane), w.said()]).toEqual([[], [ROW]])
+  expect([await shellText(pane), w.said()]).toEqual([['👀 comments on an artifact'], [ROW]])
 })
 
 test('/dforge:cockpit run asks in the pane before it starts, and Cancel starts nothing', async ($, on) => {
@@ -1690,28 +1698,26 @@ test('resume: after a finish: Plans shows the next step with its Resume, the ope
   expect(prompts(w)).toEqual([PLAN_NEXT])
 })
 
-test('watch: the watching row under the header, in a turn too and past a clear, until the watch ends', async ($, on) => {
+test('watch: what only watches stands in Shells, dim and not counted, in a turn too and past a clear, until the watch ends', async ($, on) => {
   const { w, pane } = await panedWith($, on)
-  const row = async () => {
-    const found = await pane.find({ key: 'watching' })
-    return found === undefined ? null : runsIn(found)
-  }
-  expect(await row()).toBe(null)
+  const shells = async () => [await headline(pane, 'shells'), await shellText(pane)]
+  expect(await pane.find({ key: 'shells' })).toBeUndefined()
   await leaves($, w, [WATCH, CI])
   await w.clock.advance(1000)
-  expect([await row(), await waitText(pane)]).toEqual([[['◦ watching: comments on an artifact', 'd']], ['◷ waiting 0s · monitor: the CI run']])
+  expect(await shells()).toEqual(['1 running', ['● the CI run 0s', '1 monitor', '👀 comments on an artifact · only watching']])
   await leaves($, w, [WATCH])
   await mainStep($)
   await w.clock.advance(1000)
-  expect([await row() !== null, await waitText(pane)]).toEqual([true, []])
+  const ALONE = ['only watching', ['👀 comments on an artifact']]
+  expect([await shells(), (await rowsOf(pane, 'shells'))[0]]).toEqual([ALONE, [['👀 comments on an artifact', 'd']]])
   await turnEnd($, TURN)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
   w.sessionId = 's2'
   await w.clock.advance(1000)
-  expect(await row() !== null).toBe(true)
+  expect(await shells()).toEqual(ALONE)
   await taskEnds($, WATCH.id)
   await w.clock.advance(1000)
-  expect(await row()).toBe(null)
+  expect(await pane.find({ key: 'shells' })).toBeUndefined()
 })
 
 test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from its note and finishes on its report', async ($, on) => {
@@ -2365,14 +2371,14 @@ test('leftover: a Stays line that matches nothing stops nothing, says so, and th
   expect([w.killed, w.logs.filter(one => /running|stopped/.test(one)), w.clears]).toEqual([[], ['nothing was stopped: "Stays: vite" names nothing on the list', 'left running: Run the gate, Serve the app'], 2])
 })
 
-test('leftover: a kept command is like a watch: it blocks no Resume, holds no row, wakes nobody and has the watching row', LONG, async ($, on) => {
+test('leftover: a kept command is like a watch: it blocks no Resume, holds no row, wakes nobody and only watches in Shells', LONG, async ($, on) => {
   const w = await handsOff($, on, { ttl: '1h', life: 60 })
   const pane = await paneOf($)
   await answered($, '')
   await writesNote($, w)
   await starts($, w, GATE)
   await heldTurn($, w, [GATE], `Handed off: ${NOTE}.\n\n\`Continue from /repo/${NOTE}\``, 'Stays: b1 — it waits for CI')
-  expect([w.said().length, await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim()]).toEqual([1, [], '◦ watching: Run the gate'])
+  expect([w.said().length, await headline(pane, 'shells'), await shellText(pane)]).toEqual([1, 'only watching', ['👀 Run the gate']])
   await passes(w, 55 * MINUTE)
   expect(wakeUps(w)).toEqual([])
   expect(await answered($, 'resume')).toStartWith('Clearing, then: ')

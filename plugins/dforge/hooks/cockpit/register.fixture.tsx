@@ -172,7 +172,9 @@ export type World = {
   listed: number
   /** Every write of the agents' count, with how long it lasts. */
   agentSets: { value: any; lasts: unknown }[]
+  /** What the session waits for, and what runs beside it, as each was written. */
   waitingSets: { value: any; lasts: unknown }[]
+  shellSets: { value: any; lasts: unknown }[]
   /** Resolves a foreground call the test holds open, by its command or description. */
   finish: Record<string, (result?: unknown) => void>
   /** How long the prompt cache lives after a request of the main loop, as the engine reports it: null when it does not. */
@@ -486,6 +488,7 @@ export function world(on: any, given: Given = {}): World {
     listed: 0,
     agentSets: [],
     waitingSets: [],
+    shellSets: [],
     finish: {},
     ttl: null,
     life: 60,
@@ -544,6 +547,10 @@ export function world(on: any, given: Given = {}): World {
   })
   on('state.set', { plugin: 'dforge', key: 'waiting' }, (_: unknown, e: any, next: any) => {
     w.waitingSets.push({ value: e.value, lasts: e.lasts })
+    return next(e)
+  })
+  on('state.set', { plugin: 'dforge', key: 'shells' }, (_: unknown, e: any, next: any) => {
+    w.shellSets.push({ value: e.value, lasts: e.lasts })
     return next(e)
   })
   on('state.set', { plugin: 'dforge', key: 'snapshot' }, (_: unknown, e: any, next: any) => {
@@ -1015,7 +1022,7 @@ export function words(items: Item[]): unknown[] {
   )
 }
 
-export const CARD_KEYS = ['account', 'context', 'agents', 'plans', 'repo']
+export const CARD_KEYS = ['account', 'context', 'shells', 'agents', 'plans', 'repo']
 
 export async function rowsOf(pane: any, key: string): Promise<Cell[][]> {
   const out: Cell[][] = []
@@ -1120,11 +1127,6 @@ export async function expectState($: any, surface: Surface, key: string, pick: (
     const header = mock.find((one: any) => one.kind === 'header')
     if (header !== undefined) await expectHeader(pane, header, where)
     for (const card of pick(mock.filter((one: any) => one.kind === 'card'))) await expectCard(pane, surface, card, where, leave)
-    const waiting = mock.find((one: any) => one.kind === 'waiting')
-    if (waiting !== undefined) {
-      const rows = (await itemRowsOf(pane, 'waiting-')).map(mergedItems)
-      expect({ where, rows }).toEqual({ where, rows: waiting.rows.map((row: Cell[]) => merged(row.map(([text, look]): Cell => [text, real(look)]))) })
-    }
     await expectNoClock(pane, where)
     await pane.unmount()
   }
@@ -1222,6 +1224,15 @@ export async function ends($: any, w: World, id: string, reason = 'answer') {
 export const background = (id: string, command: string) => ({ id, type: 'shell', status: 'running', description: command, command })
 /** A command given with a description, as the engine lists it. */
 export const described = (id: string, description: string, command = 'npm run all') => ({ ...background(id, command), description })
+/** The calls of the pictures' Agents that have ended, as many of each kind as `ended` says. */
+export async function called($: any, w: World, ended: Record<string, number>) {
+  for (const type of Object.keys(ended)) {
+    for (let n = 0; n < ended[type]!; n += 1) {
+      await spawns($, w, `${type}-${n}`, 'Past', type)
+      await ends($, w, `${type}-${n}`)
+    }
+  }
+}
 /** A main turn that leaves `tasks` running. */
 export async function leaves($: any, w: World, tasks: unknown[]) {
   await stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
@@ -1315,9 +1326,10 @@ export async function closedSession($: any, on: any, given: Given = {}) {
   return w
 }
 
-// ---- The agents' count and the waiting rows ----
+// ---- The agents' count and the Shells card ----
 
-export const waitText = async (pane: any) => ((await itemRowsOf(pane, 'waiting-')) as Cell[][]).map(row => row.map(([text]) => text).join(''))
+/** The rows of Shells as words, `● npm test 30s`; none where nothing runs or watches. */
+export const shellText = async (pane: any) => (await rowText(pane, 'shells')).map(text => text.replace(/\s+/g, ' ').trim())
 
 /** The engine draws its row of a task that ended (D13). */
 export const taskEnds = ($: any, id: string, status = 'completed') => $.ui.render({ surface: 'terminal', component: 'UserMessage', requestId: `n-${id}`, props: { text: '<task-notification>', isExpanded: false, task: { id, status } } } as any)

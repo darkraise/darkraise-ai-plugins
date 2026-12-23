@@ -1,8 +1,8 @@
-// The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
+// The cockpit's header, its cards and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, modelName } from './account.mjs';
-import { MOST_WAKES, nameOf, waitAge } from './agents.mjs';
+import { MOST_WAKES, nameOf, waitAge, workWords } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
 import { goOnPrompt } from './landing.mjs';
@@ -11,8 +11,8 @@ import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, pla
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
-export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
-export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
+export const TITLES = { account: 'Account', context: 'Context', shells: 'Shells', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
+export const COLORS = { account: 'gray', context: 'cyan', shells: 'yellow', agents: 'green', plans: 'magenta', repo: 'blue' };
 // The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
 const OLD_ICONS = { plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
@@ -443,7 +443,7 @@ export function contextCard({ context, effective, hand = null, spent = null }, w
   return cardOf([...stale, run(cellWidth(whole) <= room ? whole : figure, loud(heat))], [...barRuns(tokens / window, heat, width - cellWidth(size), effective / 100), dim(size)]);
 }
 
-// ---- Agents ----
+// ---- What runs: Shells and Agents ----
 
 const RUNNING_SHOWN = 3;
 // The kinds that keep their name, the most called first; the rest are the others.
@@ -467,16 +467,60 @@ function joinParts(parts, width) {
   return rows;
 }
 
+// What runs in a card, the longest first: three by name, each with its age at the row's end.
+const namedRows = (key, running, now, width) => running.slice(0, RUNNING_SHOWN).map(one => spread([run('● ', tone(COLORS[key])), run(one.name)], [dim(waitAge(now - one.since))], width));
+const moreRows = running => (running.length > RUNNING_SHOWN ? [[dim(`  +${running.length - RUNNING_SHOWN} more`)]] : []);
+
+// The headline of a folded card that alone says what the session waits for: the longest, since when, and how many more (plan 2026-12-23-0010-cockpit-layout, Decision 9).
+function longestHead(key, running, now, width, ic) {
+  const [{ name, since }, ...others] = running;
+  const tail = `${SEPARATOR}${waitAge(now - since)}${others.length > 0 ? ` +${others.length}` : ''}`;
+  const room = width - cellWidth(`▸ ${ic(key)} ${TITLES[key]}`) - HEAD_GAP - cellWidth(tail);
+  return [run(cutText(name, Math.max(1, room)), loud(COLORS[key])), dim(tail)];
+}
+
+// How often the session was woken to keep its prompt cache. The last time warns: in a narrow pane what was kept warm goes first.
+function warmRow(kept, width, ic) {
+  if (kept < MOST_WAKES) return [run(`${ic('cache')} cache kept warm ${kept} of ${MOST_WAKES} times`, tone('green'))];
+  const words = `kept warm ${kept} of ${MOST_WAKES} times, no more`;
+  return [run('▲ ', loud('yellow')), run(cellWidth(`▲ cache ${words}`) <= width ? `cache ${words}` : words, tone('yellow'))];
+}
+
+const ONLY_WATCHES = 'only watching';
+
 /**
- * The Agents card (G1–G3): the agents that run, the longest first, by what
- * they do and since when; then one bar of every call so far, split by kind.
- * `totals` is agentTotals', `now` the time that the ages are counted to.
+ * The Shells card (W1–W5, W7, H4, X10): the commands and what else runs beside
+ * the session, the longest first, those that are no command counted by their
+ * kind; what only watches, `watching`, in one dim row; and `kept`, how often the
+ * session was woken meanwhile. `running` is shellsOf's, `now` the time that the
+ * ages are counted to. Null when nothing runs or watches.
  */
-export function agentsCard({ totals, now }, width, ic = iconsOf()) {
+export function shellsCard({ running, watching, kept, now, isCollapsed }, width, ic = iconsOf()) {
+  if (running.length === 0 && watching === null) return null;
+  const rows = namedRows('shells', running, now, width);
+  rows.push(...(running.some(one => one.kind !== 'shell') ? [[dim(`  ${workWords(running)}`)]] : moreRows(running)));
+  if (watching !== null) {
+    const watches = `${ic('watch')} ${withoutControls(watching)}`;
+    const both = `${watches}${SEPARATOR}${ONLY_WATCHES}`;
+    rows.push([dim(running.length > 0 && cellWidth(both) <= width ? both : watches)]);
+  }
+  if (running.length > 0 && kept > 0) rows.push(warmRow(kept, width, ic));
+  const headline = running.length === 0 ? ONLY_WATCHES : isCollapsed ? longestHead('shells', running, now, width, ic) : [run(`${running.length} running`, loud('yellow'))];
+  return card('shells', headline, rows, width, COLORS.shells, ic('shells'));
+}
+
+/**
+ * The Agents card (G1–G3, W6, X10): the agents that run, the longest first, by
+ * what they do and since when; then one bar of every call so far, split by
+ * kind. `totals` is agentTotals', `now` the time that the ages are counted to.
+ * `isAlone`: no shell runs, so that this card says how often the session was
+ * woken, `kept`, and folded what it waits for.
+ */
+export function agentsCard({ totals, now, kept = 0, isAlone = false, isCollapsed = false }, width, ic = iconsOf()) {
   const { count, types } = totals;
-  const running = [...totals.running].sort((a, b) => a.startedAt - b.startedAt);
-  const rows = running.slice(0, RUNNING_SHOWN).map(one => spread([run('● ', tone('green')), run(nameOf(one.description) || nameOf(one.type))], [dim(waitAge(now - one.startedAt))], width));
-  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more`)]);
+  const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(one.type), since: one.startedAt })).sort((a, b) => a.since - b.since);
+  const rows = [...namedRows('agents', running, now, width), ...moreRows(running)];
+  if (isAlone && running.length > 0 && kept > 0) rows.push(warmRow(kept, width, ic));
   const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(one.type), KIND), count: one.count, hue: HUES[index] }));
   const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
   if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
@@ -484,27 +528,13 @@ export function agentsCard({ totals, now }, width, ic = iconsOf()) {
   rows.push(kinds.map((one, index) => run('█'.repeat(cells[index]), { ...tone(one.hue), kind: 'stack', share: one.count / count })));
   rows.push(...wrapParts(kinds.map(one => [run('■ ', tone(one.hue)), run(`${one.name} `), run(String(one.count), { bold: true })]), width, GAP));
   const calls = counted(count, 'call');
-  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(SEPARATOR), run(calls)] : [run(calls, loud('green'))];
+  const headline =
+    running.length === 0
+      ? [run(calls, loud('green'))]
+      : isAlone && isCollapsed
+        ? longestHead('agents', running, now, width, ic)
+        : [run(`${running.length} running`, loud('green')), dim(SEPARATOR), run(calls)];
   return card('agents', headline, rows, width, COLORS.agents, ic('agents'));
-}
-
-/**
- * What the session waits for (W1–W3), under the header at the pane's whole
- * width: one thing by its name, several counted and then each with its own
- * time, and last how often the session was woken to keep its prompt cache
- * (W4, W5). `waiting` is waitingOf's; none when nothing is waited for.
- */
-export function waitingRows(waiting, width) {
-  if (waiting === null) return [];
-  const { counts, shown, kept } = waiting;
-  const total = counts.reduce((sum, [, n]) => sum + n, 0);
-  const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
-  const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
-  if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
-  if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
-  if (kept >= MOST_WAKES) rows.push([run('  '), run('▲ ', loud('yellow')), run(`cache kept warm · ${kept} of ${MOST_WAKES}, no more`, tone('yellow'))]);
-  else if (kept > 0) rows.push([run('  '), run('◈ ', tone('green')), run(`cache kept warm · ${kept} of ${MOST_WAKES}`, tone('green'))]);
-  return rows.map(row => runsCut(row.map(clean), width));
 }
 
 // ---- Plans ----
@@ -711,9 +741,6 @@ export function handoffsCard({ notes, page, usedPlan, canResume, now }, width) {
   if (pages > 1) rows.push([button('More')]);
   return card('plans', [run('handoffs', loud('blue'))], rows, width);
 }
-
-/** The row under the header while something only watches (D10). */
-export const watchingRow = (text, width) => runsCut([dim(`◦ watching: ${withoutControls(text)}`)], width);
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
 // dots wrap under each other and the count stays whole. One left to CI is a ring.

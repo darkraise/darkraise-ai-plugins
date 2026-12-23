@@ -28,6 +28,7 @@ export function settleLeftover<T extends Leftover>(work: readonly T[], answer: s
 export function leftoverRows(settled: Settled): string[]
 export function waitAge(ms: number): string
 export function waitingOf(seen: { isTurnLive: boolean; isAsking: boolean; open: readonly Work[]; left: readonly Work[]; running: CockpitAgents['running']; kept?: number }, now: number): CockpitWaiting | null
+export function shellsOf(seen: { work: readonly Work[]; open: readonly Work[] }, now: number): Work[]
 export const MOST_WAKES: number
 export function idleStep(seen: { work: readonly Work[]; cache: { ttl: string; expiresAt?: number } | null | undefined; count: number; isAsked: boolean }, now: number): { act: 'wake' | 'handoff'; at: number } | null
 export function workWords(work: readonly { kind: string }[]): string

@@ -9,7 +9,7 @@ import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
   sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, headerText, place, opened,
-  expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, leaves, expectSettings, moved, shownTitle,
+  expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, background, leaves, taskEnds, expectSettings, moved, shownTitle,
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
@@ -355,19 +355,26 @@ for (const surface of SURFACES) {
 
 // ---- The cards ----
 
-test('cards order: Account, Context, Agents, Plans, Repo; a hidden one is skipped', async ($, on) => {
+test('cards order: Account, Context, Shells, Agents, Plans, Repo; a hidden one is skipped, and Shells cannot be hidden (plan 2026-12-23-0010-cockpit-layout, D2, Decision 9)', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const order = async () => (await pane.findAll({ type: 'Box' })).map((one: any) => one.key).filter((key: string | undefined) => key !== undefined && CARD_KEYS.includes(key))
   expect(await order()).toEqual(['account', 'context', 'plans', 'repo'])
   await spawns($, w, 'a', 'Look')
   expect(await order()).toEqual(['account', 'context', 'agents', 'plans', 'repo'])
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
+  expect(await order()).toEqual(CARD_KEYS)
   await pane.press({ key: 'pane-settings' })
-  expect(await pane.find({ key: 'card-verify' })).toBeUndefined()
+  for (const key of ['card-verify', 'card-shells']) expect(await pane.find({ key })).toBeUndefined()
   await pane.press({ key: 'card-account' })
   expect(optionsSet(w).hidden).toEqual(['account'])
   await pane.press({ key: 'settings-back' })
-  expect(await order()).toEqual(['context', 'agents', 'plans', 'repo'])
+  expect(await order()).toEqual(['context', 'shells', 'agents', 'plans', 'repo'])
+  // A file that names it, by hand or from a later dforge, hides it no more.
+  setOptions(w, { hidden: ['shells'] })
+  await w.clock.advance(1000)
+  expect(await order()).toEqual(CARD_KEYS)
 })
 
 test('the palette follows the theme /config names, light or dark', async ($, on) => {
@@ -455,6 +462,8 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const w = world(on)
   setOptions(w, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
   await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
   expect(await headline(pane, 'context')).toBe('380k of 500k')
@@ -1208,9 +1217,16 @@ test('agents: the age of one that runs goes on every five seconds, and nothing i
     beats += 1
     return next(e)
   })
+  let looks = 0
+  on('state.get', { plugin: 'dforge', key: 'beat' }, (_: unknown, e: any, next: any) => {
+    looks += 1
+    return next(e)
+  })
   const pane = await opened($)
-  await w.clock.advance(15_000)
-  expect(beats).toBe(0)
+  await w.clock.advance(2000)
+  const drawn = looks
+  await w.clock.advance(13_000)
+  expect([beats, looks - drawn]).toEqual([0, 0])
   await spawns($, w, 'a', 'Look')
   const age = async () => /\S+$/.exec((await rowText(pane, 'agents'))[0]!)?.[0]
   const seen = [await age()]
@@ -1224,6 +1240,15 @@ test('agents: the age of one that runs goes on every five seconds, and nothing i
   await ends($, w, 'a')
   await w.clock.advance(15_000)
   expect(beats).toBe(12)
+  // The same of a command in the background.
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(11_000)
+  expect([await rowText(pane, 'shells'), beats > 12]).toEqual([[expect.stringMatching(/^● npm test +10s$/)], true])
+  await taskEnds($, 'b1')
+  await w.clock.advance(1000)
+  const last = beats
+  await w.clock.advance(15_000)
+  expect(beats).toBe(last)
 })
 
 test("agents: one that ended unheard leaves at the next tick, and one woken with no spawn counts by its type", async ($, on) => {
