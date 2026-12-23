@@ -1558,6 +1558,7 @@ async function followed($: any, on: any, act: (w: World) => void = () => {}) {
 const STOPPED = `The landing of "${CSV}" is stopped, its branch is kept.`
 const NO_LONGER = ` ${SECOND} no longer follows it.`
 const WAITS_TOO = ` "Other plan" does not start by itself now: /dforge:cockpit run ${SECOND} starts it.`
+const NONE_ON = 'No auto run and no landing is on here.'
 /** That nothing more of the landing comes, and the other plan has no run. */
 async function isOver(w: World, sent: number, why: string) {
   await passes(w, 3 * 60_000)
@@ -1578,7 +1579,37 @@ for (const isPaneOpen of [false, true]) {
     const pane = await paneOf($)
     await w.clock.advance(READ_AGAIN)
     expect(await buttonsOf(pane)).toEqual(expect.arrayContaining(['Merge', 'Pull request']))
-    expect(await answered($, 'stop')).not.toContain('landing')
+    expect(await answered($, 'stop')).toBe(NONE_ON)
+  })
+}
+
+for (const [name, follows, act, said] of [
+  ['it is answered with that landing', false, w => setRuns(w, {}), STOPPED],
+  ['the answer names the plan kept to follow too', true, () => {}, `${STOPPED}${NO_LONGER}`],
+  ['what that turn had landed by then is told as landed', false, putLanded, `Too late to stop the landing: ${MERGED_SAID}`],
+] as [string, boolean, (w: World) => void, string][]) {
+  test(`stop: held back by the turn that lands and then sent at once, which cuts that turn off: ${name} (F3.70)`, async ($, on) => {
+    const w = await (follows ? followed($, on) : endsRun($, on))
+    await says($, w, 'busy')
+    await mainStep($)
+    act(w)
+    await turnEnd($, { ...TURN, answer: '', reason: 'aborted', isAborted: true })
+    expect(await answered($, 'stop')).toBe(said)
+    // The word was heard once.
+    expect(await answered($, 'stop')).toBe(NONE_ON)
+  })
+}
+
+for (const [name, act, said] of [
+  ['what another session lands here is stopped', async (_: any, w: World) => putLanding(w, { piece: 'theirs', title: 'Theirs', landing: { ...LANDING_VIEW, at: w.clock.now() } }), 'The landing of "Theirs" in another session is stopped: it takes no further step.'],
+  ['once its owner has gone on it is no word on that landing', async ($: any, w: World) => (await ownerTypes($, 'Which files did it touch?'), await turn($, w, 'Only src/export.ts.')), NONE_ON],
+] as [string, ($: any, w: World) => Promise<void>, string][]) {
+  test(`stop: after an Escape in the turn that lands, ${name} (F3.70)`, async ($, on) => {
+    const w = await endsRun($, on)
+    setRuns(w, {})
+    await lands($, w, '', () => {}, 'aborted')
+    await act($, w)
+    expect(await answered($, 'stop')).toBe(said)
   })
 }
 
@@ -1723,7 +1754,7 @@ test('stop: in the main checkout it reaches the landing that another session car
   expect(await answered($, 'stop')).toBe(`The landing of "${CSV}" in another session is stopped: it takes no further step.`)
   expect(told(w)).toEqual(NOT_LANDED('you stopped it'))
   expect(['theirs', 'dead', 'over'].map(piece => landingRecord(w, piece).landing.state)).toEqual(['landing', 'landing', 'landed'])
-  expect(await answered($, 'stop')).toBe('No auto run here.')
+  expect(await answered($, 'stop')).toBe(NONE_ON)
   // The plan kept to follow its run goes with it, and the answer says so.
   setRuns(w, { '/repo': { ...RUN, state: 'finished', owner: 'other', then: SECOND } })
   putLanding(w, { landing: { ...LANDING_VIEW, at } })
