@@ -67,28 +67,29 @@ export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles
   };
 }
 
-/** A stored record, checked; null for anything else. A running one whose session is gone reads as stopped. */
+/** A stored record, checked; null for anything else. A running one whose session is gone reads as stopped. A state that only a later dforge knows is one of a run that goes on (A3.42). */
 export function runFrom(value, now) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const isSound =
     typeof value.plan === 'string' &&
     typeof value.owner === 'string' &&
     Number.isFinite(value.stampedAt) &&
-    STATES.includes(value.state) &&
+    typeof value.state === 'string' &&
     Array.isArray(value.sessions) &&
     Number.isFinite(value.cap) &&
     Number.isFinite(value.planned) &&
     Array.isArray(value.ownerFiles);
   if (!isSound) return null;
-  const isLive = value.state === 'running' || value.state === 'waiting';
-  const isStale = now - value.stampedAt > STALE_MS;
-  if (isLive && isStale) return { ...value, state: 'stopped', kind: 'closed' };
+  const run = STATES.includes(value.state) ? value : { ...value, state: 'running' };
+  const isLive = run.state === 'running' || run.state === 'waiting';
+  const isStale = now - run.stampedAt > STALE_MS;
+  if (isLive && isStale) return { ...run, state: 'stopped', kind: 'closed' };
   // A wait its session no longer stamps promises nothing: a plain stop (plan 2026-12-18-2202-cockpit-run-stops, D7).
-  if (value.state === 'stopped' && value.auto === true && isStale) {
-    const { auto, waitsIn, ...plain } = value;
+  if (run.state === 'stopped' && run.auto === true && isStale) {
+    const { auto, waitsIn, ...plain } = run;
     return plain;
   }
-  return value;
+  return run;
 }
 
 /** Whether a run is live, or stopped in a way that the cockpit carries on by itself: a limit's wait, a full context (plan 2026-12-18-2202-cockpit-run-stops, D6); false for none. */
