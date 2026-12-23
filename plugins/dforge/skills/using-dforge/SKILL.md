@@ -42,6 +42,8 @@ turns out bigger stops and gets a plan.
   so; elsewhere as [parallel.md](parallel.md) says.
 - **Test first where a test is cheap.** See it fail for the reason you expect, then
   make it pass. One for each way the work can break: look first for one to extend.
+- **What a test or a script starts ends by itself:** a fixed number of programs, each
+  with an end inside it, for its starter may hang. One without took a machine down.
 - **The simplest code that passes, for every input.** No speculative abstraction, no
   value or branch made for a test.
 - **Only what the phase needs.** Log adjacent problems (`Noticed: …`), fix none.
