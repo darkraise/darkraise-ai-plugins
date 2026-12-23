@@ -5,7 +5,7 @@
 // Pure: the mod reads and writes the file.
 import { MERGE_STALE_MS, keyName } from './claims.mjs';
 import { withoutControls } from './meter.mjs';
-import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
+import { askWordsOf, asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -28,7 +28,7 @@ export function landingFrom(text) {
     const record = JSON.parse(text);
     if (!(isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval))) return null;
     const read = { ...record };
-    for (const name of ['branch', 'worktree']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
+    for (const name of ['branch', 'worktree', 'asks']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
     if (read.landing !== undefined && !isLanding(read.landing)) read.landing = null;
     return read;
   } catch {
@@ -123,26 +123,29 @@ const isAmong = (one, others) => others.some(other => isSame(one, other));
 
 /**
  * The plan's file with the answers its text gives now, which the mod takes in
- * a session of the owner's own and never in a run's (D7). The uses made and
- * how the landing went stay. `was`: the text before the write that is heard,
- * null when it is not known. Only what that write changed is the owner's: a
- * line that a run had changed before it keeps the answer they gave, and with
- * no text from before every line does.
+ * a session of the owner's own and never in a run's (D7), and the words of its
+ * asks as they approved them (plan 2026-12-22-2350-what-lands, D5). The uses
+ * made and how the landing went stay. `was`: the text before the write that is
+ * heard, null when it is not known. Only what that write changed is the
+ * owner's: a line that a run had changed before it keeps the answer they gave,
+ * and with no text from before every line does. A file from before the asks
+ * were kept takes them as they stand.
  */
 export function answersTaken(before, text, { root, piece, path, title }, was = null) {
   const kept = before?.approvals ?? [];
   const used = new Map(kept.map(one => [keyOf(one), one.used]));
   const now = stepsOf(text);
   const { landsBy } = parsePlan(text);
+  const asks = askWordsOf(text);
   const taken = now.map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
   const facts = { ...before, root, piece, path, title };
-  if (before === null) return { ...facts, landsBy, approvals: taken };
+  if (before === null) return { ...facts, landsBy, asks, approvals: taken };
   if (was === null) return { ...facts, landsBy: before.landsBy, approvals: kept };
   const old = stepsOf(was);
   const changed = new Set([...now.filter(one => !isAmong(one, old)), ...old.filter(one => !isAmong(one, now))].map(keyOf));
   const isChanged = one => changed.has(keyOf(one));
   const approvals = changed.size === 0 ? kept : [...kept.filter(one => !isChanged(one)), ...taken.filter(isChanged)].sort((a, b) => a.n - b.n);
-  return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, approvals };
+  return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, asks: isText(before.asks) && askWordsOf(was) === asks ? before.asks : asks, approvals };
 }
 
 /** The file with one more use of the approval at `index`. */
@@ -150,12 +153,14 @@ export const withUse = (record, index) => ({ ...record, approvals: record.approv
 
 /**
  * Why nothing lands by itself for the owner's answers (D7), null when each
- * stands in the plan's `text` as they gave it: how it lands, and every line of
- * the Approvals, none changed, added or taken out since.
+ * stands in the plan's `text` as they gave it: how it lands, the asks they
+ * approved, and every line of the Approvals, none changed, added or taken out
+ * since. A file from before the asks were kept has none to hold against it.
  */
 export function answersChanged(record, text) {
   if (record === null) return 'your answer on how it lands is not kept here';
   if (parsePlan(text).landsBy !== record.landsBy) return 'its landing line is not as you answered it';
+  if (isText(record.asks) && askWordsOf(text) !== record.asks) return 'its asks are not as you approved them';
   const now = stepsOf(text);
   const differs = (from, others) => from.find(one => !isAmong(one, others));
   const line = differs(now, record.approvals) ?? differs(record.approvals, now);

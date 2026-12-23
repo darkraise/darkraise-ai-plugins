@@ -183,6 +183,14 @@ export function askNumbersOf(rows, top = topOf(rows)) {
   return label === null ? listed : read(underLabel(rows, label));
 }
 
+/** The words of a plan's asks, whatever lines they stand on: what the owner approved. */
+export function askWordsOf(text) {
+  const rows = linesOf(text);
+  const top = topOf(rows);
+  const label = fieldAt(top, 'Asked');
+  return [...(label === null ? [] : underLabel(top, label)), ...(section(rows, 'Asked') ?? [])].join(' ').replace(/\s+/g, ' ').trim();
+}
+
 function parsePanel(value) {
   if (value === null || isPlaceholder(value)) return null;
   const match = /(?<!\d)(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
