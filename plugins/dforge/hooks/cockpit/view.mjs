@@ -500,7 +500,7 @@ export function shellsCard({ running, watching, kept, now, isCollapsed }, width,
   const rows = namedRows('shells', running, now, width);
   rows.push(...(running.some(one => one.kind !== 'shell') ? [[dim(`  ${workWords(running)}`)]] : moreRows(running)));
   if (watching !== null) {
-    const watches = `${ic('watch')} ${withoutControls(watching)}`;
+    const watches = `${ic('watch')} ${watching}`;
     const both = `${watches}${SEPARATOR}${ONLY_WATCHES}`;
     rows.push([dim(running.length > 0 && cellWidth(both) <= width ? both : watches)]);
   }
@@ -520,7 +520,7 @@ export function agentsCard({ totals, now, kept = 0, isAlone = false, isCollapsed
   const { count, types } = totals;
   const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(one.type), since: one.startedAt })).sort((a, b) => a.since - b.since);
   const rows = [...namedRows('agents', running, now, width), ...moreRows(running)];
-  if (isAlone && running.length > 0 && kept > 0) rows.push(warmRow(kept, width, ic));
+  if (isAlone && kept > 0) rows.push(warmRow(kept, width, ic));
   const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(one.type), KIND), count: one.count, hue: HUES[index] }));
   const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
   if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
