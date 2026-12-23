@@ -296,8 +296,8 @@ function doubtOf({ name, result, said, isUnread }) {
   return result === 'pass' ? `the result of ${quoted(name)} says more than "pass"` : `the result of ${quoted(name)} cannot be read: "${cutTo(said, SAID)}"`;
 }
 
-/** Why the review keeps the branch (plan 2026-12-22-2350-what-lands, D1, D2), null when it does not: nobody but its builder has read it, or a confirmed finding that had to be fixed is left. */
-export function reviewWhy({ review }) {
+// Why the review keeps the branch (plan 2026-12-22-2350-what-lands, D1, D2), null when it does not: nobody but its builder has read it, or a confirmed finding that had to be fixed is left.
+function reviewWhy({ review }) {
   // A report that the pane had read before an update has none.
   const { read = null, open = null } = review ?? {};
   if (read === null) return 'no review on record';
