@@ -3295,10 +3295,10 @@ const RENEWED_MS = 1.5 * MINUTE_MS
  * the session or of this plugin (plan 2026-12-22-2351-runs-and-sessions, D2).
  * Where this process followed it, only the plugin was loaded anew, by an
  * update or for a worker that was lost: the run goes on as if nothing had
- * been. In a new process a wait is carried on, for one session alone takes a
- * run up; a live run may be another terminal's, that has the same conversation
- * open, and is left to its stamp. A record that cannot be read is asked for
- * again each minute, until its stamp is old.
+ * been. A new process carries a wait on, for one session alone takes a run up.
+ * A live run it leaves to its stamp: `claude --continue` in a second terminal
+ * opens the conversation of a run that the first one still builds. A record
+ * that cannot be read is asked for again each minute, until its stamp is old.
  */
 async function followAgain($: any, tries = 3): Promise<void> {
   const [known, id] = [await read($, knownAtom), await $.session.id()]
@@ -3307,19 +3307,13 @@ async function followAgain($: any, tries = 3): Promise<void> {
   const run = await readRun($, at).catch(() => undefined)
   if (run === undefined && tries > 1) return void $.clock.after(MINUTE_MS, () => void followAgain($, tries - 1).catch(() => undefined))
   if (!run || run.owner !== id || held !== null) return
+  if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
+  if (!isKnown && run.auto !== true) return
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   if (state !== undefined) doing = { ...state }
-  // Only a load in the middle of a turn finds one at work.
-  const isAtWork = doing.status !== 'idle'
-  if (!isKnown && !isAtWork && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
-  if (!isKnown && !isUnderWay(run)) {
-    // Its last turn went with the process that ran it.
-    if (!isAtWork && run.isTurnOn === true) await changeRun($, at, now => (now !== null && now.owner === id && now.isTurnOn === true ? turnOver(now) : undefined), PATIENT_WAITS)
-    return
-  }
   follow($, at, id, run.plan)
-  // One that a Stop came to in its turn is the run's to that turn's end.
-  isRunsTurn = isAtWork && (isLive(run) || (isKnown && known!.isRunsTurn))
+  // A turn found at work is the run's, and so is one that a Stop came to, to its end.
+  isRunsTurn = doing.status !== 'idle' && (isLive(run) || (isKnown && known!.isRunsTurn))
   const now = await $.clock.now()
   idleSince = now
   if (isKnown) {
@@ -6811,6 +6805,7 @@ export const register: Register = on => {
     isTerminal = e.surface === 'terminal' && isInteractive
     modeWait?.look.cancel()
     modeWait = null
+    actTimer?.cancel()
     ownLanding = null
     landTimer?.cancel()
     landBeat?.cancel()
