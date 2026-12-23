@@ -92,6 +92,18 @@ test("ownersLines: what the owner wrote into the main checkout's copy of a plan 
   assert.deepEqual(ownersLines(added(main, '- [ ] Write the reader', '- [ ] Write the reader, and keep the old one'), main), [', and keep the old one']);
 });
 
+test("ownersLines: an entry that the owner writes into the Log on a day of the build is theirs, in whatever form the build writes its own: an entry is added, and stands in no other line's place (D6, A3.48)", () => {
+  const main = withLines(PLAN);
+  for (const form of ['- 2026-12-21 · ', '- 2026-12-21 · phase 3 · ', '- 2026-12-21 phase 3: ', '- 2026-12-21: ', '* 2026-12-21 ']) {
+    const built = `${main}${form}streams, not one string\n${form}the header is written once\n`;
+    assert.deepEqual(ownersLines(main, built), [], form);
+    assert.deepEqual(ownersLines(`${main}${form}do not land before Friday\n`, built), [`${form}do not land before Friday`]);
+  }
+  // So one that reads otherwise in the live plan is named too, whoever changed it: of 1,483 entries in the histories of 14 real plans one was.
+  const [entry] = /^- 2026-12-11 .*$/m.exec(main);
+  assert.deepEqual(ownersLines(main, main.replace(entry, entry.replace('keeps', 'still keeps'))), [entry]);
+});
+
 test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line and in a list; one that a session added or struck out in the live plan is not (A3.48)', () => {
   const head = '# Export\n\n**Asked:** 1. Export the orders. 2. Keep the order of the columns. 3. Files of over 1M rows.\n**Approved:** 2026-12-10\n\n## Phases\n\n### Phase 1: All\n';
   assert.deepEqual(ownersLines(head.replace('over 1M', 'over 5M'), head), ['3. Files of over 5M rows.']);
@@ -298,10 +310,10 @@ test('ignoredIn: what a build makes again stands by itself, everything else is n
   assert.deepEqual(ignoredIn(['data/.cache/', 'dist', 'packages/a/build/']), { made: [], named: ['dist', 'data/.cache/', 'packages/a/build/'], more: [] });
 });
 
-test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
+test('ignoredIn: twenty names, `.env` and then the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
   const objects = Array.from({ length: 2000 }, (_, i) => `src/${i % 40}/f${String(i).padStart(4, '0')}.o`);
   const built = ignoredIn([...objects, 'tests/a.o', 'a.o', 'packages/api/v1/.env', 'zz/secrets.json', 'local.db']);
-  assert.deepEqual(built, { made: [], named: ['local.db', 'zz/secrets.json', 'packages/api/v1/.env', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
+  assert.deepEqual(built, { made: [], named: ['packages/api/v1/.env', 'local.db', 'zz/secrets.json', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
   // A workspace of thirty packages: what each install and build made does not stand before the one file nobody can bring back.
   const packages = Array.from({ length: 30 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
   const wide = ignoredIn(packages.flatMap(one => [`${one}/dist/`, `${one}/node_modules/`]).concat('packages/p07/.env', 'apps/web/node_modules/'));
@@ -312,6 +324,25 @@ test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no roo
   // Twenty-three kinds of one file each: twenty have a name. Those at the top stand in no folder.
   const kinds = ignoredIn(Array.from({ length: 23 }, (_, i) => `f.${String(i).padStart(2, '0')}`));
   assert.deepEqual([kinds.named.length, kinds.more], [20, [{ folder: '', count: 3 }]]);
+});
+
+test('ignoredIn: a `.env` has a name however many others are as rare and stand higher, and what an install wrote with no ending is one kind (F3.59)', () => {
+  const endings = Array.from({ length: 25 }, (_, i) => `f.${String(i).padStart(2, '0')}`);
+  assert.deepEqual(ignoredIn([...endings, 'packages/api/svc/.env']), { made: [], named: ['packages/api/svc/.env', ...endings.slice(0, 19)], more: [{ folder: '', count: 6 }] });
+  // What husky's install writes, fifteen of its seventeen files with no ending, in a workspace with a web app.
+  const hooks = ['applypatch-msg', 'commit-msg', 'h', 'post-applypatch', 'post-checkout', 'post-commit', 'post-merge', 'post-rewrite', 'pre-applypatch', 'pre-auto-gc', 'pre-commit', 'pre-merge-commit', 'pre-push', 'pre-rebase', 'prepare-commit-msg'];
+  const husky = ['.gitignore', 'husky.sh', ...hooks].map(one => `.husky/_/${one}`);
+  const web = ['.env', '.eslintcache', 'apps/api/data/local.db', 'apps/api/node_modules/', 'apps/web/.env', 'apps/web/.next/', 'apps/web/next-env.d.ts', 'apps/web/node_modules/', 'node_modules/', 'test-results/', 'tsconfig.tsbuildinfo'];
+  assert.deepEqual(ignoredIn([...husky, ...web]), {
+    made: ['node_modules/'],
+    named: ['.env', 'apps/web/.env', '.eslintcache', 'test-results/', 'tsconfig.tsbuildinfo', '.husky/_/.gitignore', '.husky/_/husky.sh', 'apps/web/.next/', 'apps/web/next-env.d.ts', 'apps/api/data/local.db', 'apps/api/node_modules/', 'apps/web/node_modules/', '.husky/_/applypatch-msg', '.husky/_/commit-msg', '.husky/_/h'],
+    more: [{ folder: '.husky/', count: 12 }],
+  });
+  // Each name of the sort is a kind of its own: the `.env` of twelve packages do not lose their room to as many `.env.local`.
+  const packages = Array.from({ length: 12 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
+  const all = ignoredIn(packages.flatMap(one => [`${one}/.env`, `${one}/.env.local`]).concat('local.db'));
+  assert.deepEqual(all.named, [...packages.map(one => `${one}/.env`), 'packages/p00/.env.local', 'packages/p01/.env.local', 'packages/p02/.env.local', 'local.db']);
+  assert.deepEqual(all.more, [{ folder: 'packages/', count: 9 }]);
 });
 
 test("Remove's two questions, put to a real git: every name as it is, and no untracked file goes unasked, whatever the owner's setting (A2, A3.15, F3.58)", () => {
