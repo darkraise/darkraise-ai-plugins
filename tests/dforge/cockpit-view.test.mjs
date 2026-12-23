@@ -1294,3 +1294,13 @@ test('f is the Deferred list\'s where no button has it: Plans folded, or the han
   assert.equal(does({ collapsed: ['plans'], hidden: ['plans'] }), false);
   assert.equal(does({ view: 'settings', collapsed: ['plans'] }), false);
 });
+
+test('the mod draws its pane and its row in the transcript, and no third place where a fact would stand twice (G3.82)', () => {
+  const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
+  const hooks = mod.split("on('ui.render', ").slice(1);
+  assert.deepEqual(hooks.map(one => /component: '(\w+)'/.exec(one.split('\n')[0])?.[1]).sort(), ['Pane', 'UserMessage', 'next']);
+  // The host's row of an ended task is only heard: the host draws it.
+  const heard = hooks.find(one => one.includes("component: 'UserMessage'")).split('\n  })')[0];
+  assert.match(heard, /return next\(e\)$/);
+  assert.doesNotMatch(heard, /ui\.resolve|return </);
+});
