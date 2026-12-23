@@ -118,6 +118,7 @@ test('the planning skill names each lens panel.md defines, and the panel has a j
   assert.match(read('skills/planning/panel.md'), /^## The judge$/m);
   const skill = read('skills/planning/SKILL.md');
   for (const lens of lenses) assert.ok(skill.includes(`\`${lens}\``), `planning names the ${lens} lens`);
+  assert.match(flatText('skills/planning/SKILL.md'), /Then one judge \(`dforge:judge-opus`\)/, 'its findings go to a judge before anything is fixed');
 });
 
 test('the panel is one reviewer over every lens, and a further round only for a lens the judge names', () => {
@@ -399,6 +400,8 @@ test('D10: gates follow the changed files, and one that CI runs is not run here'
 test('D11: the long gates run beside the review, a timed one alone and last, and only reached ones again', () => {
   const verifying = flatText('skills/verifying/SKILL.md');
   assert.match(verifying, /long gates first, in the background/);
+  assert.match(verifying, /the review and the UI go on beside them/);
+  assert.match(verifying, /Run each gate the plan names once/);
   assert.match(verifying, /measures time runs alone, last/);
   assert.match(verifying, /only the gates those fixes can reach/);
 });
@@ -1037,6 +1040,9 @@ test('a picture that the owner asks to see stands in the message, in the form Co
   // Markdown takes the backslash before `.game-dev` for an escape and drops it, and a path with a space is no picture at all.
   for (const name of ['ui', 'game-visual-debugging', 'game-asset-production']) assert.match(flatText(`skills/${name}/SKILL.md`), /`!\[<what it shows>\]\(<its absolute path, (?:in forward slashes|\/ not \\)>\)`/, name);
   for (const name of ['ui', 'game-visual-debugging']) assert.match(flatText(`skills/${name}/SKILL.md`), />\)`, (?:the path )?between `<` and `>` when it holds a space/, name);
+  // Asked for a mockup, nine fresh sessions in a row opened no skill: the description is all they have, so the rule stands in it.
+  assert.match(frontmatter(read('skills/ui/SKILL.md')).description, /, or the owner asks to see a mockup, picture or proposal \(in the answer, as `!\[name\]\(absolute path, with \/\)`\) - /);
+  assert.match(flatText('skills/brainstorming/SKILL.md'), /A sketch or a picture that the owner asks to see stands in the message itself, as dforge:ui has it \("What the owner asks to see"\)\./);
 });
 
 // ---- The game studio skills ----
@@ -1559,7 +1565,7 @@ test('asked 1: a Codex auto run', async () => {
     'one session that builds on through Codex\'s compaction to the verification report: no fresh session and no handoff budget',
     `The owner sends ${START}, in a new session or this one`,
     '`**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under `**Approved:**`, beside `**Branch:**`',
-    'A plan with no note yet is no stop: build from its first phase not done, and write the note at that phase\'s end',
+    'A plan with no note yet is no stop: build from its first phase that is neither done, deferred nor waiting, and write the note at that phase\'s end',
     'Do not end your turn while a phase or the report is left, but for a stop of auto-run.md\'s "What to stop for" or the owner\'s word',
     '"Phase done, shall I go on?" is no stop, and nothing is asked',
     // Asked 2: the drive's session read codex-run.md and never using-dforge, and built the group in order.
@@ -2257,7 +2263,8 @@ test('the README tells the owner what a run is refused, what lands by itself and
     'no other plan you approved is still to be built on it',
     'Its commits hold no change of yours',
     '`Continue <plan>: <why>`',
-    '`/dforge:cockpit stop`',
+    'with `/cockpit stop`, with Escape or with a no at its permission prompt',
+    '`/dforge:cockpit stop` and `/clear` end one that waits, but typed in its own terminal while its turn runs they are heard only once that turn is over',
     '`/dforge:cockpit run <plan>` starts that plan',
     "take the plan's `**Pull request:**` line out and give a worktree's copy its `**Worktree:**` line back",
   ]) assert.ok(landing.includes(words), words);

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, parseKept, runsFile,
-  runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit,
+  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, olderUnreadWords, parseKept,
+  runsFile, runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit,
 } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { STALE_MS, advance, asideKey, asideRuns, runFrom, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { OPTION_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
@@ -245,6 +245,18 @@ test('the words of a run\'s file: which one, what stands in for it and since whe
   assert.equal(runsUnreadWords(path, null, at), `${path} cannot be read, nor its copy, /srv/shop/.dforge/runs/main.last.json. Until it can be, or you start an auto run here, no earlier one of this checkout is known.`);
   assert.equal(goneWords(path), `${path} had gone, as \`git clean -fdx\` takes it. The auto run goes on, and its record was written anew.`);
   assert.equal(lostWords({ ...stopped({ stampedAt: at }), sessions: [{ id: 'a' }, { id: 'b' }] }, at), `two auto runs of ${OTHER.plan} were on record for this checkout. The later one counts; the other, last at work at 14:05 in its session 2, is gone.`);
+});
+
+test('olderUnreadWords: the file as the host names it, else the folder that it stands in (A3)', () => {
+  const FOLDER = '/home/dev/.claude/plugins/store/';
+  const words = said => olderUnreadWords(new Error(said), FOLDER);
+  const rest = "cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.";
+  // The host's own words: of zeros, of a file cut to nothing, of a list, and of one that another program holds.
+  const file = 'C:\\Users\\Ann is here\\.claude\\plugins\\store\\dforge_darkraise-928d457ff48c.json';
+  for (const why of ["malformed (JSON Parse error: Unrecognized token '\\')", 'malformed (JSON Parse error: Unexpected EOF)', 'malformed (the JSON is not an object)', 'unreadable (EBUSY)']) {
+    assert.equal(words(`dforge@darkraise: store file ${file} is ${why}`), `C:/Users/Ann is here/.claude/plugins/store/dforge_darkraise-928d457ff48c.json ${rest}`, why);
+  }
+  for (const error of [new Error('not now'), new Error(), 'no words', undefined]) assert.equal(olderUnreadWords(error, FOLDER), `dforge's file in ${FOLDER} ${rest}`);
 });
 
 test('asideWords: names the file and where what stood in it is', () => {

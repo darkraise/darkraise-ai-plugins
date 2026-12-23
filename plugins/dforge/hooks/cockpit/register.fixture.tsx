@@ -122,8 +122,9 @@ export type World = {
   denyAppend: boolean
   /** A hook beneath skips every compaction. */
   skipCompact: boolean
-  /** What `session.info` says the session is doing, and its permission mode. */
+  /** What `session.info` says the session is doing, and its permission mode; `onInfo` runs once before that answer comes back, which is the older one then. */
   doing: { status: 'busy' | 'waiting' | 'idle'; waitingFor?: string }
+  onInfo: (() => Promise<unknown>) | null
   mode: string
   /** How many of the next `/clear` runs reject, and how many went through. */
   failClears: number
@@ -155,8 +156,9 @@ export type World = {
   onWritten: (() => void) | null
   /** Which call of the store of an older dforge rejects, as one that cannot get the lock: told what is written, and whether it is a versioned read. */
   failStore: ((value: any, isRead: boolean) => boolean) | null
-  /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too. */
+  /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too, in the host's words. */
   isStoreBroken: boolean
+  storeSays: string
   /** What the start question's dialog resolves to. */
   dialog: unknown
   /** A dialog stays open until the test calls `answer` with its result. */
@@ -214,6 +216,11 @@ export type World = {
   /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
   terms: string[]
+  /** The slash commands the mod registered, by name, and the names that another command holds: the engine refuses those. */
+  commands: Record<string, any>
+  takenNames: string[]
+  /** A main turn runs: from its first request to its end. */
+  isInTurn: boolean
 }
 
 export const PLAN_TEXT = `# Export orders to CSV
@@ -343,6 +350,8 @@ export type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, str
 
 /** The one settings file of the owner's sessions. */
 export const SETTINGS = `${HOME}/${SETTINGS_FILE}`
+/** Where the host keeps this profile's own store, which every dforge up to 6.16 wrote. */
+export const OLD_STORE = `${HOME}/.claude/plugins/store/dforge_darkraise-928d457ff48c.json`
 /** The options as another session of the owner's leaves them, before this one starts or while it is open. */
 export const setOptions = (w: World, options: Record<string, unknown>): void => put(w, SETTINGS, keptText({ ...optionsSet(w), ...options }))
 /** The options that were ever set, as they are kept. */
@@ -472,6 +481,7 @@ export function world(on: any, given: Given = {}): World {
     clears: 0,
     clearCalls: 0,
     onClear: null,
+    onInfo: null,
     prompts: [],
     dropPrompts: false,
     line: undefined,
@@ -485,6 +495,7 @@ export function world(on: any, given: Given = {}): World {
     onWritten: null,
     failStore: null,
     isStoreBroken: false,
+    storeSays: `dforge@darkraise: store file ${OLD_STORE} is malformed (JSON Parse error: Unrecognized token '\\')`,
     dialog: undefined,
     isDialogHeld: false,
     answer: () => {},
@@ -519,6 +530,9 @@ export function world(on: any, given: Given = {}): World {
     copyAnswer: { value: { isCopied: true } },
     logs: [],
     terms: [],
+    commands: {},
+    takenNames: [],
+    isInTurn: false,
     ...given,
     files,
     restsUntil: 0,
@@ -532,6 +546,7 @@ export function world(on: any, given: Given = {}): World {
   if (given.options !== undefined) setOptions(w, given.options)
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
   clock = w.clock
+  latest = w
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
   mock.env(on, w.env)
@@ -616,8 +631,12 @@ export function world(on: any, given: Given = {}): World {
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
-  on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
+  on('turn.complete', (_: unknown, e: any) => {
+    if (e.agentId === undefined) w.isInTurn = false
+    return { text: e.answer }
+  })
   on('turn.step', async function* (_: unknown, e: any) {
+    if (e.agentId === undefined) w.isInTurn = true
     w.saidAtRequest.push(w.said().length)
     if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage, stopReason: e.agentId === undefined ? w.stopReason : null }
@@ -803,26 +822,28 @@ export function world(on: any, given: Given = {}): World {
     if (!w.exitAnswer.isError) w.sessionRoot = '/repo'
     return w.exitAnswer
   })
+  on('command.register', (_: unknown, e: any) => {
+    if (w.takenNames.includes(e.name)) throw new Error(`$.command.register: "/${e.name}" refused: it is the user's /${e.name}`)
+    w.commands[e.name] = e
+    return { value: { command: e.name } }
+  })
   on('command.run', { command: 'cd' }, (_: unknown, e: any) => {
     w.cds.push(norm(e.args ?? ''))
     if (w.cdRefusal !== null) return { text: w.cdRefusal }
     w.sessionRoot = norm(e.args ?? '')
     return { text: `Moved to ${e.args}` }
   })
-  const answers = () => {
-    if (w.isStoreBroken) throw new Error("the store's file is malformed")
-  }
   const locks = (value: unknown, isRead: boolean) => {
-    answers()
     if (w.failStore?.(value, isRead)) throw new Error('the store is locked')
   }
   on('store.get', (_: unknown, e: any) => {
     w.storeGets += 1
-    answers()
+    if (w.isStoreBroken) return { deny: w.storeSays }
     if (e.isVersioned) locks(undefined, true)
     return { value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }
   })
   on('store.set', (_: unknown, e: any) => {
+    if (w.isStoreBroken) return { deny: w.storeSays }
     locks(e.value, false)
     const version = w.versions[e.key] ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
@@ -834,7 +855,12 @@ export function world(on: any, given: Given = {}): World {
     w.onMode?.()
     return { value: { value: w.mode, version: 1 } }
   })
-  on('session.info', () => ({ value: { transcriptPath: w.transcript, state: w.doing } }))
+  on('session.info', async () => {
+    const [value, during] = [{ transcriptPath: w.transcript, state: w.doing }, w.onInfo]
+    w.onInfo = null
+    await during?.()
+    return { value }
+  })
   on('classic.Stop', () => ({}))
   on('classic.StopFailure', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
@@ -896,7 +922,7 @@ export function world(on: any, given: Given = {}): World {
   })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   on('store.delete', (_: unknown, e: any) => {
-    answers()
+    if (w.isStoreBroken) return { deny: w.storeSays }
     delete w.stored[e.key]
     return { value: undefined }
   })
@@ -942,6 +968,7 @@ export async function stepTurn($: any, input: Record<string, unknown>) {
 }
 // The hooks start their readings from a timer and do not wait (D7): the clock lets them run.
 export let clock: World['clock']
+let latest: World
 export async function sessionStart($: any, input: Record<string, unknown>) {
   await $.session.start(input)
   await clock.advance(0)
@@ -1468,8 +1495,11 @@ export const RUN_RULES = 'No session of a run pushes, releases or merges into an
 export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
 // A plan with no branch and nothing built is told to make it first, on the second row (Verify of 2026-12-22-0422-runs-to-the-end, FE4).
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
-export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}`
-export const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
+// What each session of a run hears whose plan approves no step, or none any more (B3.99).
+export const NO_STEP = "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log."
+export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}\n${NO_STEP}`
+export const NEXT_START = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
+export const NEXT_PROMPT = `${NEXT_START}\n${NO_STEP}`
 const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here."
 export const OWNERS = `These files have uncommitted changes of the owner's, made outside the run: src/a.ts. ${BESIDE_THEM}`
 export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
@@ -1546,7 +1576,16 @@ export async function started($: any, on: any, given: Given = {}) {
   return w
 }
 
-export const answered = async ($: any, args: string) => ((await $.command.run(run(args))) as any).text
+/**
+ * What the owner reads at once of the cockpit's command. In the middle of a
+ * turn that is typed in its short form, for the engine holds the long one back
+ * to the turn's end; what a command answers there it prints only then too, so
+ * the words stand in a line of the cockpit's own.
+ */
+export const answered = async ($: any, args: string, isShort = latest.isInTurn) => {
+  const { text } = (await $.command.run({ ...run(args), ...(isShort ? { command: 'cockpit' } : {}) })) as any
+  return text === 'Answered above, as it was typed.' ? latest.logs.at(-1) : text
+}
 export async function asked($: any, w: World) {
   await answered($, 'run')
   await w.clock.advance(0)

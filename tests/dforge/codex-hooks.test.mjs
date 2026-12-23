@@ -102,16 +102,19 @@ test('the start line binds the session, answers its context and takes the plan\'
   assert.match(out.log, /^start /);
 });
 
+// As deferred.md has it: a phase left out for an item is not done either, and one that needs it waits.
+const TO_BUILD = 'first phase that is neither done, deferred nor waiting';
+
 test('with no note yet, no hook sends the session to read one: a missing note is no stop, the build starts from the plan', () => {
   const start = decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText(), note: null, reportExists: false, now: NOW, planPath: PLAN_PATH });
-  assert.equal(ctx(start.answer), `dforge's Codex hooks hold this auto run of ${PLAN_PATH}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's first phase not done, and write the note at ${NOTE_PATH} at its end.`);
+  assert.equal(ctx(start.answer), `dforge's Codex hooks hold this auto run of ${PLAN_PATH}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's ${TO_BUILD}, and write the note at ${NOTE_PATH} at its end.`);
   const stop = decideStop({ input: input({ last_assistant_message: 'x' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW });
   assert.equal(stop.answer.reason, `dforge auto run of ${PLAN_PATH}: 3 phases left. ${ENDS} Read ${PLAN_PATH} again and go on (there is no note yet): Phase 1: Step 1.`);
   const compact = ctx(decideStart({ input: input({ source: 'compact' }), run: bound({ noteText: null }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW }).answer);
-  assert.match(compact, /^1\. Read the plan \S+ again, and go on from its first phase not done \(there is no note yet\)\.$/m);
+  assert.ok(compact.split('\n').includes(`1. Read the plan ${PLAN_PATH} again, and go on from its ${TO_BUILD} (there is no note yet).`), compact);
   assert.ok(!compact.includes(NOTE_PATH), compact);
   const goOn = ctx(decidePrompt({ input: input({ prompt: 'go on' }), run: bound({ state: 'waiting' }), owner: { session: 'S1' }, plan: planText(), note: null, reportExists: false, now: NOW }).answer);
-  assert.equal(goOn, `dforge auto run of ${PLAN_PATH}: the run goes on from the plan's first phase not done (there is no note yet).`);
+  assert.equal(goOn, `dforge auto run of ${PLAN_PATH}: the run goes on from the plan's ${TO_BUILD} (there is no note yet).`);
 });
 
 test('a start line for a plan another session held says that session stops at its next turn end', () => {
@@ -609,6 +612,9 @@ test('with phases left that all wait for an item the run is told to stop, and st
   assert.equal(told.run.state, 'on');
   const stopped = decideStop({ ...args, run: told.run, input: input({ last_assistant_message: 'Auto run stopped: phases 3 and 4 need item 1' }) });
   assert.deepEqual([stopped.answer, stopped.run.state], [null, 'stopped']);
+  // The rules after a compaction hold it to no phase that waits, and to no report that cannot be written yet.
+  const rules = ctx(decideStart({ ...args, input: input({ source: 'compact' }) }).answer).split('\n');
+  assert.ok(rules.includes('2. Do not end your turn while a phase that can be built, or only the report, is left, and ask nothing: "phase done, shall I go on?" is no stop.'), rules.join('\n'));
 });
 
 // End to end: hook.mjs over stdin with PLUGIN_DATA and a toy outside Git.

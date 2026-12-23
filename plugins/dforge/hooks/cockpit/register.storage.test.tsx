@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond, OLD_STORE,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -18,6 +18,7 @@ const asides = (w: World) => Object.entries(w.files).filter(([path]) => path.inc
 const leaves = (w: World, options: Record<string, unknown>) => put(w, SETTINGS, JSON.stringify(options))
 const ZEROS = '\0'.repeat(64)
 const UNREAD = `${SETTINGS} cannot be read. Until it can be, or you change a setting, the defaults hold.`
+const storeUnread = (where = OLD_STORE) => `${where} cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.`
 const notChanged = (why: string) => `nothing was changed: ${SETTINGS} could not be written (${why}). Ask again.`
 /** Past every wait of a reading, a writing over and a disk that refuses. */
 const PATIENCE = 12_000
@@ -42,6 +43,16 @@ async function startsAs($: any, w: World, id: string, store: Record<string, unkn
   w.isPaneUp = false
   await startsSlowly($, w, input)
   await w.clock.advance(1000)
+}
+/** The options that the mod holds: with `isEmpty` set nothing stands there until they are written again, as after a clear and in a new session. */
+function heldOptions(on: any): { isEmpty: boolean } {
+  const held = { isEmpty: false }
+  on('state.get', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => (held.isEmpty ? { value: { value: undefined, version: 0 } } : next(e)))
+  on('state.set', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => {
+    held.isEmpty = false
+    return next(e)
+  })
+  return held
 }
 
 // ---- One settings file, for every session of the owner's (D8) ----
@@ -179,18 +190,13 @@ test('settings: a file that is a link onto a network drive still holds', async (
 
 test('settings: a clear empties what the mod holds, and with the pane closed the budget still holds at the next step', async ($, on) => {
   const w = world(on, { options: { openAtStart: 'never', budget: 35 } })
-  let isEmptied = false
-  on('state.get', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => (isEmptied ? { value: { value: undefined, version: 0 } } : next(e)))
-  on('state.set', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => {
-    isEmptied = false
-    return next(e)
-  })
+  const held = heldOptions(on)
   await sessionStart($, START)
-  isEmptied = true
+  held.isEmpty = true
   w.sessionId = 's2'
   await mainStep($)
   expect(w.said()[0]).toBe(noted(35, '350k'))
-  expect(isEmptied).toBe(false)
+  expect(held.isEmpty).toBe(false)
 })
 
 test('settings: with no home folder they last as long as the session, the view says so, and nothing is written (D8)', async ($, on) => {
@@ -853,7 +859,7 @@ test('runs: only a run that is on comes back: none that was stopped or dismissed
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   cleans(w)
   await w.clock.advance(MINUTE)
-  expect([inState(w), await answered($, 'stop')]).toEqual([[], 'No auto run here.'])
+  expect([inState(w), await answered($, 'stop')]).toEqual([[], 'No auto run and no landing is on here.'])
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   cleans(w)
@@ -1012,14 +1018,40 @@ test('taking over: none after a Reset, and nothing is said', async ($, on) => {
   expect(w.stored.givenAt).toEqual(expect.any(Number))
 })
 
-test('taking over: a store that cannot be read is asked again at the next start', async ($, on) => {
+test('taking over: a store that cannot be read is told of once, by its file, and asked again at the next start (A3)', async ($, on) => {
   const w = world(on)
   w.isStoreBroken = true
+  // Nobody would read the line of a session that nobody sees: it is left to the next one.
+  await startsAs($, w, 'p0', { budget: 35 }, { ...START, surface: null, isInteractive: false })
+  expect(w.logs).toEqual([])
   await startsAs($, w, 'p1', { budget: 35 })
-  expect([SETTINGS in w.files, w.isPaneUp, w.logs]).toEqual([false, true, []])
-  w.isStoreBroken = false
+  expect([SETTINGS in w.files, w.isPaneUp, w.logs]).toEqual([false, true, [storeUnread()]])
   await startsAs($, w, 'p1b', { budget: 35 })
-  expect(optionsSet(w)).toEqual({ budget: 35 })
+  w.isStoreBroken = false
+  await startsAs($, w, 'p1c', { budget: 35 })
+  expect([optionsSet(w), w.logs]).toEqual([{ budget: 35 }, [storeUnread()]])
+})
+
+for (const [whose, configDir, folder] of [
+  ['of a profile', 'C:\\Users\\dev\\.claude-work\\', 'C:/Users/dev/.claude-work'],
+  ['of the home folder', '', `${HOME}/.claude`],
+] as const) {
+  test(`taking over: a store that the host refuses without its file's name is told of by the folder ${whose} (A3)`, async ($, on) => {
+    const w = world(on, { env: { HOME, CLAUDE_CONFIG_DIR: configDir }, isStoreBroken: true, storeSays: 'not now' })
+    // Git does not say whose checkout this is, so only what goes over to the settings asks the store.
+    w.failStat.add('/repo/.git')
+    w.failVcs = true
+    await sessionStart($, START)
+    expect(w.logs).toEqual([storeUnread(`dforge's file in ${folder}/plugins/store/`)])
+  })
+}
+
+test('taking over: a store that cannot be read is told of too where the look for the picks alone meets it (A3)', async ($, on) => {
+  const w = world(on, { isStoreBroken: true })
+  // Nothing is added to settings that cannot be read, nor is a store asked for runs beside a record that may be one's at work.
+  for (const path of [SETTINGS, RUNS]) put(w, path, ZEROS)
+  await startsSlowly($, w)
+  expect(w.logs).toContain(storeUnread())
 })
 
 test('taking over: nothing goes into a settings file that cannot be read; the next start gives', async ($, on) => {
@@ -1046,6 +1078,7 @@ test('taking over: a disk that takes no file leaves the options in force in this
 
 test('taking over: with no home folder a profile\'s options hold in each of its sessions anew, and a press in that session alone', async ($, on) => {
   const w = world(on, { env: {}, stored: { budget: 35, ...NEVER, givenAt: 5 } })
+  const held = heldOptions(on)
   await sessionStart($, START)
   await mainStep($)
   expect([w.isPaneUp, w.said()[0]]).toEqual([false, noted(35, '350k')])
@@ -1053,9 +1086,27 @@ test('taking over: with no home folder a profile\'s options hold in each of its 
   const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
   await pane.press({ key: 'budget-raise' })
   expect(await budget()).toBe('40%')
+  held.isEmpty = true
   await startsAs($, w, 's2', w.stored)
   await pane.press({ key: 'pane-settings' })
   expect([await budget(), w.stored, w.logs]).toEqual(['35%', { budget: 35, ...NEVER, givenAt: 5 }, []])
+})
+
+test('taking over: with no home folder a press stays when the plugin is loaded anew in its session, and through a clear after that (D8)', async ($, on) => {
+  const w = world(on, { env: {}, stored: { budget: 35, givenAt: 5 } })
+  const held = heldOptions(on)
+  const pane = await inSettings($)
+  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  await pane.press({ key: 'budget-raise' })
+  // A fresh load of the plugin raises the start again, and what it had drawn still stands.
+  await sessionStart($, START)
+  await pane.press({ key: 'pane-settings' })
+  expect(await budget()).toBe('40%')
+  // A clear raises none, and empties it.
+  held.isEmpty = true
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  expect([await budget(), w.logs]).toEqual(['40%', []])
 })
 
 test('taking over: a session that nobody sees goes by its profile\'s options and leaves the giving to one that is seen', async ($, on) => {
@@ -1203,6 +1254,20 @@ test('taking over: a wait that an older session carries on by itself, and a run 
   expect([w.clears, inFile(w), inStore(w)]).toEqual([1, [[D1, 'running']], []])
 })
 
+test('taking over: a store that breaks while a start is under way beside an older session\'s run holds nothing back, and is told of in the conversation that the run begins in (A3)', async ($, on) => {
+  const w = await runSession($, on, { files: OTHERS, status: CLEAN })
+  // The press finds nothing on. Then an older session starts its run, and the start's first look is the one that meets the zeros.
+  await answered($, `run ${D1}`)
+  w.onMode = () => {
+    w.stored.runs = { '/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
+    w.isStoreBroken = true
+  }
+  let beforeClear: string[] = []
+  w.onClear = async () => void (beforeClear = [...w.logs])
+  await w.clock.advance(SETTLE)
+  expect([w.clears, inFile(w), beforeClear, w.logs]).toEqual([1, [[D1, 'running']], [], [storeUnread()]])
+})
+
 test('taking over: a second profile\'s runs go beside those of the file, each once: of another plan set aside, of the same plan the later one, and the other is named (R2)', async ($, on) => {
   const w = world(on, { files: { ...TWO_PLANS, [PIECE_PLAN]: { text: PIECE_TEXT, mtimeMs: NOW - 99_000 } }, status: CLEAN })
   const at = NOW - 2 * DAY
@@ -1234,7 +1299,7 @@ test('taking over: what the store does not give up counts no more here, is asked
   await waited(w, said)
   expect([await said, inStore(w).length]).toEqual(['Auto run dismissed.', 1])
   const before = asked
-  expect(await answered($, 'stop')).toBe('No auto run here.')
+  expect(await answered($, 'stop')).toBe('No auto run and no landing is on here.')
   await w.clock.advance(5000)
   expect(asked).toBe(before)
   w.failStore = null
@@ -1290,24 +1355,24 @@ async function ticks(w: World): Promise<boolean> {
 }
 
 for (const openAtStart of ['always', 'with-plan']) {
-  test(`start: with a store that answers no call the pane opens (${openAtStart}), shows its plan and goes on, and nothing is said (G3.35)`, async ($, on) => {
+  test(`start: with a store that answers no call the pane opens (${openAtStart}), shows its plan and goes on, and one line names the store (G3.35)`, async ($, on) => {
     const w = world(on, { options: { openAtStart } })
     w.isStoreBroken = true
     await startsSlowly($, w)
-    expect([w.isPaneUp, w.logs]).toEqual([true, []])
+    expect([w.isPaneUp, w.logs]).toEqual([true, [storeUnread()]])
     const pane = await paneOf($)
     await w.clock.advance(1000)
     expect(await shownTitle(pane)).toBe('Export orders to CSV')
-    expect([await ticks(w), w.logs]).toEqual([true, []])
+    expect([await ticks(w), w.logs]).toEqual([true, [storeUnread()]])
   })
 }
 
-test('start: a store and a settings file of zeros at once: the pane opens and goes on, and one line is said', async ($, on) => {
+test('start: a store and a settings file of zeros at once: the pane opens and goes on, and one line is said of each', async ($, on) => {
   const w = world(on)
   put(w, SETTINGS, ZEROS)
   w.isStoreBroken = true
   await startsSlowly($, w)
-  expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, [UNREAD]])
+  expect([w.isPaneUp, await ticks(w), w.logs.sort()]).toEqual([true, true, [storeUnread(), UNREAD].sort()])
   await mainStep($)
   expect(w.said()).toEqual([])
 })
@@ -1319,7 +1384,7 @@ test('start: all that the cockpit keeps is zeros, the store too: the pane opens,
   await startsSlowly($, w)
   expect([w.isPaneUp, await ticks(w), await shownTitle(await paneOf($))]).toEqual([true, true, 'Export orders to CSV'])
   await w.clock.advance(MINUTE)
-  expect(w.logs.map(one => one.split(' cannot be read')[0]).sort()).toEqual([COCKPIT, RUNS, SETTINGS].sort())
+  expect(w.logs.map(one => one.split(' cannot be read')[0]).sort()).toEqual([COCKPIT, OLD_STORE, RUNS, SETTINGS].sort())
   await starts($, w)
   await w.clock.advance(5000)
   expect([inFile(w), w.prompts.length, asides(w)]).toEqual([[[D1, 'running']], 1, [[`${RUNS}.broken-<then>-s1`, ZEROS]]])
@@ -1337,7 +1402,7 @@ const REFUSED: [string, (w: World, on: any) => () => void][] = [
     "the mod's own state",
     (_, on) => {
       let isDown = true
-      on('state.get', { plugin: 'dforge', key: 'away' }, (_: unknown, e: any, next: any) => (isDown ? { deny: 'not yet' } : next(e)))
+      on('state.get', { plugin: 'dforge', key: ['away', 'view', 'options'] }, (_: unknown, e: any, next: any) => (isDown ? { deny: 'not yet' } : next(e)))
       return () => (isDown = false)
     },
   ],
@@ -1364,15 +1429,40 @@ for (const [name, refuse] of REFUSED) {
   })
 }
 
-test('start: the poll begins ahead of whatever else may fail, and fills a pane that is opened later (G3.35)', async ($, on) => {
+test('start: the pane opens and is filled though its view cannot be set (G3.35)', async ($, on) => {
   const w = world(on)
   on('state.set', { plugin: 'dforge', key: 'view' }, () => ({ deny: 'not now' }))
-  await sessionStart($, START).catch(() => undefined)
-  expect(w.isPaneUp).toBe(false)
-  w.isPaneUp = true
+  await sessionStart($, START)
+  expect(w.isPaneUp).toBe(true)
   await w.clock.advance(1000)
   expect([await shownTitle(await paneOf($)), await ticks(w)]).toEqual(['Export orders to CSV', true])
 })
+
+test('start: the poll begins ahead of whatever else may take its time, and fills a pane that is opened later (D9)', async ($, on) => {
+  const w = world(on)
+  on('state.set', { plugin: 'dforge', key: 'view' }, async (_: unknown, e: any, next: any) => {
+    await w.clock.sleep(5000)
+    return next(e)
+  })
+  const starting = $.session.start(START)
+  await w.clock.advance(1000)
+  expect(w.isPaneUp).toBe(false)
+  w.isPaneUp = true
+  await w.clock.advance(1000)
+  expect(await shownTitle(await paneOf($))).toBe('Export orders to CSV')
+  expect(await ticks(w)).toBe(true)
+  await starting
+})
+
+for (const [openAtStart, isOpen] of [['with-plan', true], ['never', false]] as const) {
+  test(`start: with the mod's own state not to be read the settings file still says when the pane opens (${openAtStart}) (D9)`, async ($, on) => {
+    const w = world(on, { options: { openAtStart } })
+    // Nobody can tell then whether a plan is here: it counts as one.
+    on('state.get', { plugin: 'dforge', key: ['options', 'snapshot'] }, () => ({ deny: 'not now' }))
+    await sessionStart($, START)
+    expect(w.isPaneUp).toBe(isOpen)
+  })
+}
 
 test('start: a store and a file that fail while the pane is open leave the plan that was picked and the one its run shows', async ($, on) => {
   const w = world(on, { files: TWO_PLANS })
@@ -1392,6 +1482,14 @@ test('start: Always opens the pane at every start, also where the owner had clos
   expect([await answered($, ''), w.isPaneUp]).toEqual(['Cockpit closed.', false])
   w.sessionId = 's2'
   await sessionStart($, START)
+  expect(w.isPaneUp).toBe(true)
+})
+test('start: Never keeps the pane closed, with a plan there too, until the command opens it (D11)', async ($, on) => {
+  const w = world(on, { options: { openAtStart: 'never' } })
+  await sessionStart($, START)
+  await w.clock.advance(MINUTE)
+  expect([w.isPaneUp, w.logs]).toEqual([false, []])
+  await answered($, '')
   expect(w.isPaneUp).toBe(true)
 })
 

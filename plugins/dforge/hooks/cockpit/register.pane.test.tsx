@@ -14,7 +14,7 @@ import {
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
   manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons,
+  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons, NEXT_START,
 } from './register.fixture'
 
 
@@ -954,6 +954,34 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   expect((await $.command.run(run())).text).toBe('Cockpit waiting: the terminal is too narrow')
 })
 
+test('UX-1: /cockpit is the short form of the command, which the engine runs in the middle of a turn: it takes the same words, says at once what is to be read, and leaves the turn alone', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const words = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
+  expect(w.commands).toEqual({ cockpit: { name: 'cockpit', description: expect.any(String), argumentHint: words, immediate: true } })
+  await says($, w, 'busy')
+  await mainStep($)
+  const read = { nonsense: `Usage: /cockpit ${words}`, resume: 'Not resumed: this session is still working.', handoff: 'Not handed off: this session is still working.' }
+  const seen = { settings: 'Cockpit opened.', deferred: 'Cockpit opened.', run: 'Cockpit opened.', '': 'Cockpit closed.' }
+  for (const [args, said] of Object.entries({ ...read, ...seen })) expect([args, await answered($, args, true)]).toEqual([args, said])
+  expect(w.logs).toEqual(Object.values(read))
+  await turnEnd($, TURN)
+  await says($, w, 'idle')
+  await w.clock.advance(5 * SETTLE)
+  expect([w.clearCalls, w.prompts, w.killed, record(w)]).toEqual([0, [], [], null])
+})
+
+test("UX-1: a /cockpit of another's stays theirs, also one that came since the last start: nothing is said of it, and the long form works", async ($, on) => {
+  on('command.run', { command: 'cockpit' }, () => ({ text: 'theirs' }))
+  const w = await runSession($, on, { takenNames: ['cockpit'] })
+  expect([await answered($, 'stop', true), await answered($, '')]).toEqual(['theirs', 'Cockpit opened.'])
+  w.takenNames = []
+  await sessionStart($, START)
+  expect(await answered($, 'nonsense', true)).toStartWith('Usage: ')
+  w.takenNames = ['cockpit']
+  await sessionStart($, START)
+  expect([await answered($, 'stop', true), w.logs, w.toasts]).toEqual(['theirs', [], []])
+})
+
 test('UX-1: a pane opened at start and still waiting for room is not closed by the command', async ($, on) => {
   const w = world(on, { isPlaced: false })
   await sessionStart($, START)
@@ -1366,7 +1394,7 @@ test('progress: across sessions, through real relays: the counts kept across cle
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
   // Its note has no head to judge it clean by: the prompt goes on with the reconcile line (D3).
-  expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', undefined, undefined, head, NEXT_PROMPT])
+  expect([record(w).state, record(w).still, record(w).why, record(w).head, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', undefined, undefined, head, NEXT_START])
   await turn($, w, READY, 'answer', () => builds(w))
   expect([record(w).state, record(w).still]).toEqual(['running', 1])
 })

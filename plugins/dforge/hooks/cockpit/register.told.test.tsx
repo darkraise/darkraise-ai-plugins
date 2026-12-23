@@ -5,7 +5,7 @@ import type { World } from './register.fixture'
 import {
   CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, headline, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes,
+  stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes, HOUR, always,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -112,6 +112,10 @@ const NOTHING = [[], []]
 /** The run of the plan at D1 as another session keeps it. */
 const theirRun = (w: World, over: Record<string, unknown> = {}) => setRuns(w, { '/repo': { ...RUN, owner: 'other', sessions: [{ id: 'other' }], stampedAt: w.clock.now(), ...over } })
 const IS_ON = 'an auto run of this plan is on in another session'
+const WAITS_ON = 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
+const WAITS_NO_MORE = 'an auto run of this plan waited for a usage limit in another session, and goes on by itself no more'
+/** That run as it waits for the reset of its limit, an hour away. */
+const theirWait = (w: World) => theirRun(w, { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, waitsIn: 'other', stoppedAt: w.clock.now(), resetsAt: w.clock.now() + HOUR })
 
 test('another session: its run of the plan that the owner goes on with is told, live, waiting for them or for its limit (B3.49)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
@@ -121,11 +125,44 @@ test('another session: its run of the plan that the owner goes on with is told, 
   expect(await hears($, w, goesOn)).toEqual(ASKS_FIRST(IS_ON))
   theirRun(w, { state: 'waiting' })
   expect(await hears($, w, `Continue ${D1}`, 'bridge')).toEqual(ASKS_FIRST(IS_ON))
-  theirRun(w, { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: w.clock.now() + 3_600_000 })
-  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST('an auto run of this plan waits for a usage limit in another session, and goes on by itself'))
+  // Its context is full: it goes on in a fresh session at once.
+  theirRun(w, { state: 'stopped', kind: 'context', auto: true })
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST(IS_ON))
+  theirWait(w)
+  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST(WAITS_NO_MORE))
+  // From here on that stop is the owner's, as after words typed in its own session: at the reset it would build beside this one.
+  const { auto, waitsIn, takenUp, ...left } = record(w)
+  expect([left.state, left.kind, auto, waitsIn, takenUp]).toEqual(['stopped', 'limit', undefined, undefined, undefined])
+  expect(left.did.at(-1)).toMatchObject({ act: 'refused', why: 'you went on with it in another session.' })
+  expect(await hears($, w, `Build ${D1}`)).toEqual(NOTHING)
+  // By its name alone too, as the card and the start's line give it.
+  theirWait(w)
+  expect(await hears($, w, 'Continue 2026-12-10-export-csv')).toEqual(ASKS_FIRST(WAITS_NO_MORE))
   // Nothing of it is a row of the transcript.
   expect(w.said()).toEqual([])
 })
+
+for (const [what, text, holds] of [
+  ['beside a prompt that only plans', `Plan ${D1} part 2 with dforge:planning.`, () => undefined],
+  ['where the disk does not let it be ended', `Continue ${D1}`, (w: World) => void (w.failProject = always)],
+  ['in a session of an older dforge', `Continue ${D1}`, (w: World) => {
+    w.stored.runs = { '/repo': { ...record(w), leftFiles: [] } }
+    setRuns(w, {})
+  }],
+] as [string, string, (w: World) => void][])
+  test(`another session: a wait that goes on by itself all the same, ${what}, is told as one (B3.49)`, async ($, on) => {
+    const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
+    theirWait(w)
+    holds(w)
+    const heard = hears($, w, text)
+    await w.clock.advance(5000)
+    expect(await heard).toEqual(ASKS_FIRST(WAITS_ON))
+    // Told so, it stays so: nothing ends it behind the words once the disk is back.
+    await w.clock.advance(1000)
+    w.failProject = null as any
+    await w.clock.advance(20_000)
+    expect(((w.stored.runs as any)?.['/repo'] ?? record(w)).auto).toBe(true)
+  })
 
 test('another session: no word of a run that has stopped, or ended, or is of another plan, and none for any other prompt (B3.49)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
@@ -142,6 +179,9 @@ const AT_WORK = 'session bbbb2222 works in this checkout, and phase 3 is marked 
 test('another session: one that is busy here is named while a phase is marked as being built (B3.50, D3.37, A3.13)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, agentsList: [{ ...BUSY, sessionId: 'aaaa1111-0000', status: 'idle' }, BUSY] })
   expect(await hears($, w, `Continue from /repo/${NOTE}: phase 3, streaming writer.`)).toEqual(ASKS_FIRST(AT_WORK))
+  // Named for the phase and not for the handoff: a press in a third session hears of this one by its claim alone.
+  await w.clock.advance(0)
+  expect(claims(w)).toEqual(['s1'])
 })
 test('another session: one that stands at a dialog in its hidden window holds the phase too (D3.37)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: [{ ...BUSY, status: 'waiting', waitingFor: 'permission prompt' }] })
@@ -209,11 +249,19 @@ for (const [what, agentsList, said] of [
     const claim = { text: claimText(BUSY.sessionId, NOW), mtimeMs: NOW }
     const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`]: claim }, agentsList })
     expect(await hears($, w, ROW)).toEqual(said)
-    // Whoever has it now, a press elsewhere is told of this session.
+    // One that was just named for it keeps it: a press elsewhere is told of that one, and so is the next line here. Else it is this session's.
     await w.clock.advance(0)
-    expect(claims(w)).toEqual(['s1'])
-    expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+    expect(claims(w)).toEqual([said === NOTHING ? 's1' : BUSY.sessionId])
+    expect(await hears($, w, `Continue ${D1}`)).toEqual(said)
   })
+
+test('another session: a handoff that this session took itself is no reason to ask, though the others cannot be listed (A3.13)', async ($, on) => {
+  const w = await resumable($, on, { agentsList: 'no list' as any })
+  expect(await hears($, w, ROW)).toEqual(NOTHING)
+  await w.clock.advance(0)
+  expect(claims(w)).toEqual(['s1'])
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+})
 
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
@@ -410,7 +458,7 @@ async function wakesTo($: any, on: any, given: object, { open = 'never', start =
 for (const [what, files, line] of [
   ['one handoff', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, '1 handoff waits here · /dforge:cockpit resume'],
   ['two, one with no plan', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [OTHER_NOTE]: NOTE_TEXT }, '2 handoffs wait here · /dforge:cockpit resume'],
-  ['a phase that a crash left half built', { [D1]: HALF_BUILT }, 'phase 3 of "Export orders to CSV" is marked as being built here · say Continue 2026-12-10-export-csv'],
+  ['a phase that a crash left half built', { [D1]: HALF_BUILT }, 'phase 3 of "Export orders to CSV" is marked as being built here · not in another terminal? Say Continue 2026-12-10-export-csv'],
 ] as [string, Record<string, string>, string][])
   test(`pane closed: a session that starts says once that ${what} waits here (B3.58)`, async ($, on) => {
     expect(await wakesTo($, on, { files })).toEqual([line])
