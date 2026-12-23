@@ -5427,7 +5427,9 @@ async function pressLeave($: any): Promise<void> {
   await update($, leaveAtom, now => (now === null ? null : { ...now, refusal: why }))
   if (why !== null) return
   await readFiles($, true).catch(() => undefined)
-  void readRepo($, true).catch(() => undefined)
+  // The button goes with the worktree, and the ring with it, as after a removal: Repo stands again before the ring is put on its title (plan 2026-12-23-0010-cockpit-layout, RM-5).
+  await reopenRepo($)
+  await focus($, 'repo-title')
 }
 
 const COPIED_MS = 2000
