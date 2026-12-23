@@ -9,14 +9,14 @@ const FRAMED = 48;
 const FRAMED_ROWS = 4;
 // From this width on the first line has room for the phase's name.
 const NAMED = 72;
-/** Of the plan's name so many cells stay whatever stands beside it, of a branch's so many at most. */
+// So many cells the plan's name keeps, whatever stands beside it, and a phase's has, or it goes.
 const TITLE_LEAST = 12;
-const BRANCH_MOST = 20;
 const PHASE_LEAST = 12;
+const BRANCH_MOST = 20;
 const GAP = '   ';
 
 const BOLD = { bold: true };
-const gapOf = cells => run(' '.repeat(Math.max(0, cells)), { kind: 'gap' });
+/** The parts that there are, as many as fit from the left. */
 const joined = (parts, width, gap = GAP) => wrapParts(parts.filter(part => part.length > 0), width, gap)[0];
 
 // ---- The first line: the plan and its state, or what stands in its place ----
@@ -49,10 +49,10 @@ function planLine({ title, figure, phase, state, press }, width, { isFramed, isN
 }
 
 function sayLine({ says: { words, short, look }, press }, width, ic) {
-  const lead = `${ic('plans')} `;
   const end = press === null ? [] : [button(press)];
-  const needs = cellWidth(lead) + cellWidth(words) + (press === null ? 0 : runsWidth(end) + 1);
-  const row = [run(lead), run(needs <= width ? words : short, look)];
+  const room = press === null ? width : width - runsWidth(end) - 1;
+  const [whole, brief] = [words, short].map(said => [run(`${ic('plans')} `), run(said, look)]);
+  const row = runsWidth(whole) <= room ? whole : brief;
   return press === null ? runsCut(row, width) : spread(row, end, width);
 }
 
@@ -81,19 +81,19 @@ function sessionLine({ context, limits, model, branch }, width, ic) {
   const ways = [[whole, limits], ...(nearest === null ? [] : [[whole, warning], [bare, warning], [bare, [nearest]]])].map(([left, ones]) => [left, limitRuns(ones)]);
   const [left, ones] = ways.find(([one, other]) => runsWidth(one) + GAP.length + runsWidth(other) <= width) ?? ways.at(-1);
   const engine = model === null ? [] : [run(model.name, tone('cyan')), ...(model.effort === null ? [] : [run(' '), run(`${ic('effort')} ${model.effort}`, tone('yellow'))])];
-  return joined([left, ones, engine, branch === null ? [] : branchRuns(branch, ic)], width);
+  return runsCut(joined([left, ones, engine, branch === null ? [] : branchRuns(branch, ic)], width), width);
 }
 
 // ---- The frame ----
 
 // An edge of `width` cells, words in it at its left and its right.
 function edge([from, to], left, right, width, look) {
-  const said = runsCut(left, width - runsWidth(right) - (right.length > 0 ? 8 : 6));
+  const said = runsCut(left, width - runsWidth(right) - (right.length > 0 ? 9 : 6));
   const open = `${from}─${said.length > 0 ? ' ' : ''}`;
   const close = `${right.length > 0 ? ' ─' : ''}${to}`;
   const pad = [said, right].map(one => (one.length > 0 ? ' ' : ''));
   const rest = width - [open, close, ...pad].reduce((sum, one) => sum + cellWidth(one), 0) - runsWidth(said) - runsWidth(right);
-  return [run(open, look), ...said, run(`${pad[0]}${'─'.repeat(Math.max(0, rest))}${pad[1]}`, look), ...right, run(close, look)];
+  return [run(open, look), ...said, run(`${pad[0]}${'─'.repeat(rest)}${pad[1]}`, look), ...right, run(close, look)];
 }
 
 const HINT = [dim('/dforge:cockpit full')];
@@ -106,8 +106,8 @@ function framed({ account, below }, rows, width, ic) {
   // The way to the cards stands wherever it fits beside the whole words.
   const hint = runsWidth(told) + runsWidth(HINT) + 9 <= width ? HINT : [];
   return [
-    edge('╭╮', who, account?.plan ? [dim(account.plan)] : [], width, look),
-    ...rows.map(row => [run('│ ', look), ...row, gapOf(width - 4 - runsWidth(row)), run(' │', look)]),
+    edge('╭╮', who, account?.plan ? runsCut([dim(account.plan)], Math.floor(width / 2)) : [], width, look),
+    ...rows.map(row => [run('│ ', look), ...row, run(' '.repeat(width - 4 - runsWidth(row)), { kind: 'gap' }), run(' │', look)]),
     edge('╰╯', told, hint, width, look),
   ];
 }
