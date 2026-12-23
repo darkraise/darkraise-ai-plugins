@@ -259,3 +259,30 @@ for (const [where, given, isMoved, text, row] of [
     // Guarded as the owner's are, whichever it is: a note need not name it, and a stop with nothing else left is clean.
     expect(recordAt(w, WORKTREE).ownerFiles).toEqual([LOCK])
   })
+
+// ---- What the owner hears of a run (D7) ----
+
+const STARTS = 'this run lands by a merge and may take 2 approved steps: "rm -rf data/exports/2024"; "mcp__pay__charge", 2 times. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used.'
+const TERMS = { files: { [D1]: TO_BUILD }, model: 'claude-opus-5-5[1m]', settings: { effortLevel: 'high' }, limits: [{ kind: 'five_hour', percentUsed: 12 }, { kind: 'seven_day', percentUsed: 41.4 }] }
+
+test('start: its first session says once how a run lands, which steps it may take, on what it builds and what the week has left (F3.32, F3.33, F3.44)', async ($, on) => {
+  const w = await started($, on, TERMS)
+  expect([w.terms, w.logs]).toEqual([[STARTS], []])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([prompts(w).length, w.terms, w.logs]).toEqual([2, [STARTS], []])
+})
+
+test('start: a run named in the first prompt of a session, with no turn before it, says the same (F3.32)', async ($, on) => {
+  const w = await runSession($, on, TERMS)
+  await answered($, `run ${D1}`)
+  await w.clock.advance(SETTLE)
+  expect([prompts(w).length, w.terms]).toEqual([1, [STARTS]])
+})
+
+test('start: one that was stopped while the conversation was cleared says nothing of the kind (F3.32)', async ($, on) => {
+  const w = await runSession($, on, TERMS)
+  w.onClear = () => answered($, 'stop')
+  await answered($, `run ${D1}`)
+  await w.clock.advance(SETTLE)
+  expect([w.clears, record(w).state, prompts(w), w.terms]).toEqual([1, 'stopped', [], []])
+})

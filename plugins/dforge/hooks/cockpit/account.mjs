@@ -45,6 +45,9 @@ export function effortValue(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** An effort in words, a level's name ("high effort") or a number ("effort 42"). */
+export const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
+
 /**
  * The effort a session starts with, from what `$.settings.read()` returns: the
  * one `modelSettings` keeps for the session's model (its id without `[1m]`),
