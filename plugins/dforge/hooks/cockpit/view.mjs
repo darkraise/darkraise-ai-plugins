@@ -45,8 +45,8 @@ export function wrap(text, width) {
   return rows;
 }
 
-// Between two words, but not between a size and its unit.
-const BETWEEN = /\s+(?!(?<=\d\s)[KMGT]?B\b)/;
+// Between two words, but not ahead of a size's unit.
+const BETWEEN = /\s+(?![KMGT]?B\b)/;
 /** Words over as many rows as they take, none cut: one longer than a row is broken after a slash or a dash. */
 function wrapWhole(text, width) {
   const rows = [''];
@@ -66,7 +66,7 @@ function wrapWhole(text, width) {
 export function shortPath(path, width) {
   if (cellWidth(path) <= width) return path;
   const folders = path.split('/');
-  const from = folders.findIndex((_, at) => at > 0 && cellWidth(`…/${folders.slice(at).join('/')}`) <= width);
+  const from = folders.findIndex((_, at) => cellWidth(`…/${folders.slice(at).join('/')}`) <= width);
   return from < 0 ? endOf(path, width) : `…/${folders.slice(from).join('/')}`;
 }
 
@@ -1354,8 +1354,7 @@ function whereRows(repo, width, ic) {
   const where = room => (branch === null ? [icon, dim('detached '), ...(repo.revision ? [run(`@${repo.revision.slice(0, 7)}`, tone('cyan'))] : [])] : [icon, run(endOf(branch, room), tone('cyan'))]);
   const beside = hasWords => [...where(Infinity), ...trackParts(repo, hasWords).flatMap(part => [run('  '), ...part])];
   const inline = [beside(true), beside(false)].find(row => runsWidth(row) <= width);
-  const under = trackParts(repo, true);
-  return inline ? [inline] : [where(width - runsWidth([icon])), ...(under.length > 0 ? wrapParts(under, width) : [])];
+  return inline ? [inline] : [where(width - runsWidth([icon])), ...wrapParts(trackParts(repo, true), width)];
 }
 
 // "2h", "just now" under a minute.

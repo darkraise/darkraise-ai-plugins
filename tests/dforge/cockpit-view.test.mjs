@@ -1310,6 +1310,22 @@ test('WT2b-WT2f: the same seen from the main checkout: its report, refusals, a p
 const IN_WT = repoFrom(SESSION_REPO, detect({ root: `${ROOT}/.claude/worktrees/${WP}`, branch: `dforge/${WP}` }), { changes: [], unpublished: 0 }, trackFrom(`origin/dforge/${WP}\tahead 4\n`), null);
 const LONG_WP = '2026-12-20-1946-a-much-longer-name-for-the-importer-rework';
 
+test('Repo at every width: a worktree beside its Leave, and the changes beside the age of the fetch, are whole or have a row of their own; a name longer than a row keeps its end', () => {
+  const some = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: changes({ modified: 12, deleted: 3 }), unpublished: 0 }, trackFrom(BEHIND_2), fetched(NOW - 2 * H));
+  for (let width = 32; width <= 96; width += 1) {
+    for (let length = 10; length <= 60; length += 1) {
+      const piece = `2026-${'x'.repeat(length - 9)}-end`;
+      const rows = repo(width, some, { worktree: { piece } }).rows.map(text);
+      const at = rows.findIndex(row => row.startsWith('🌳 worktree'));
+      const isBeside = cellWidth(`🌳 worktree ${piece} [ Leave ]`) <= width;
+      assert.equal(rows[at].includes(piece), isBeside, `${width}`);
+      if (!isBeside) assert.match(rows[at + 1], length <= width - 3 ? new RegExp(`^ {3}${piece}$`) : /^ {3}….*-end$/, `${width}`);
+      const last = rows.slice(-2).join(' ');
+      assert.match(last, /● 12 modified {2}−3 deleted .*fetched 2h ago$/, `${width}`);
+    }
+  }
+});
+
 test('WT3-WT3c: Repo in a linked worktree, with Leave and its refusals', () => {
   const inWt = (refusal, width, ic) => repo(width, IN_WT, { worktree: { piece: WP, refusal } }, ic);
   inEverySet('WT3', (width, ic) => ({ cards: [inWt(null, width, ic)] }));
