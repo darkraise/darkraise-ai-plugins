@@ -17,7 +17,7 @@ import {
   START_THERE, recordAt, makesWorktree, stands, losesWorktree, WHERE, PLACES, WHERE_ASKED, ELSEWHERE_SAID, picksWhere, startedThere, BG_PIECE, BG_REST,
   BG_HEAD, BG_CONTEXT, BG_FAILED, undriven, BG_PLACES, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, IN_THE_WAY, put, buttonsOf, sends, OLD_RUN,
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
-  WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
+  WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, told, lands, set_builtNo,
   setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
 } from './register.fixture'
@@ -1064,6 +1064,38 @@ for (const [name, words, act] of [
     expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${words}`)
   })
 }
+
+test('worktrees: a second press on Merge or Pull request while the first is at work sends nothing more, the row says `sending…` from the first moment, and none is sent before the turn of the first begins (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  let answer = () => {}
+  w.files[MERGE_CLAIM] = { text: claimText('s1', w.clock.now()), mtimeMs: w.clock.now() }
+  w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'land-merge' }), pane.press({ key: 'land-merge' }), pane.press({ key: 'land-pr' })]
+  await w.clock.advance(0)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  // The card's own readings meanwhile bring no button back.
+  await w.clock.advance(12_000)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  w.holdRead = null
+  answer()
+  await Promise.all(presses)
+  await w.clock.advance(0)
+  expect([closes(w), await buttonsOf(pane)]).toEqual([[LAND('merge')], ['Merge', 'Pull request']])
+  // Its prompt is in, its turn has made no request yet.
+  await says($, w, 'busy')
+  await pressKey(pane, w, 'land-merge')
+  expect([closes(w).length, await cardText(pane, 'plans')]).toEqual([1, expect.stringContaining('× Not landed: this session is still working.')])
+})
+
+test("worktrees: two presses at once over another session's claim are one: refused, and nothing is taken over (D3, G3.46)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await Promise.all([pane.press({ key: 'land-merge' }), pane.press({ key: 'land-merge' })])
+  await w.clock.advance(SETTLE)
+  expect([closes(w), claimOf(w)]).toEqual([[], theirs])
+  expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(theirs)}`)
+})
 
 test('worktrees: another session\'s merge claim refuses the press with its id; a second press takes it, held only during the turns (WT2c, D6)', async ($, on) => {
   const { w, pane } = await landing($, on)

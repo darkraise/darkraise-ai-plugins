@@ -116,6 +116,26 @@ test("landing: a kept plan's row stands beside the next one's, on another branch
   expect(landingRecord(w).landing.isDismissed).toBe(true)
 })
 
+test("landing: a press on another plan's row says so in that row alone, and a press on any other meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, {})
+  const at = w.clock.now()
+  for (const [piece, title] of [['import', 'Import'], ['prices', 'Prices']] as const) putLanding(w, { piece, path: `${WORK}/${piece}/plan.md`, title, landing: { state: 'not landed', why: 'a conflict', at } })
+  await w.clock.advance(READ_AGAIN)
+  let answer = () => {}
+  put(w, MERGE_CLAIM, claimText('s1', at), at)
+  w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'land-merge-import' }), pane.press({ key: 'land-merge-prices' })]
+  await w.clock.advance(0)
+  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(expect.arrayContaining(['▲ Import · not landed: a conflict', '  sending…', '▲ Prices · not landed: a conflict']))
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request', 'Dismiss'])
+  w.holdRead = null
+  answer()
+  await Promise.all(presses)
+  await w.clock.advance(0)
+  expect(closes(w)).toEqual([`Close /repo/${WORK}/import/plan.md: merge.`])
+  expect((await buttonsOf(pane)).length).toBe(6)
+})
+
 test('landing: a landed row and one kept by its own line go after a day, with their files; one that says why it did not land stays (D11)', async ($, on) => {
   const { w, pane } = await landsHere($, on, {})
   const tells = (at: number) => {
@@ -948,6 +968,15 @@ test('deferred: picks of several plans that have landed go into one prompt, sent
   put(w, IN_PIECE('2026-12-22-0900-small'), taker('\n**Closed:** 2026-12-22 — given up'), w.clock.now())
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('3 deferred items in 2 plans')
+})
+
+test('deferred: Plan them pressed twice at once sends one prompt (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const { w, pane } = await defers($, on, ROADMAP)
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  await Promise.all([pane.press({ key: 'deferred-plan' }), pane.press({ key: 'deferred-plan' })])
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([PLAN_THEM(`${PIECE} 1`, STAND_IN(PIECE))])
 })
 
 test('deferred: past three quarters of the budget the conversation is cleared first (D14)', async ($, on) => {
