@@ -201,6 +201,14 @@ test("an approved command is counted and refused past its count, whichever shell
   assert.match(verdictOf(null, planText(), shell('rm -rf build/old')).refuse, /not approved/, 'with no file of answers nothing is');
 });
 
+test('a refused call that only names the command in a text hears where such a text goes (F3.03)', () => {
+  const kept = answersTaken(null, planText(), FACTS);
+  const refuse = command => verdictOf(kept, planText(), shell(command)).refuse;
+  const WAY = /exactly as it stands: `bash drive\.sh`\. A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`\. Do not run it in another way/;
+  for (const command of ["cat > verify.md <<'EOF'\nThe drive:\nbash drive.sh\nEOF", 'git commit -m "docs: the drives\n\nbash drive.sh ran once"', 'echo "step 1; bash drive.sh"', 'cd x && bash drive.sh']) assert.match(refuse(command), WAY, command);
+  for (const command of ['git push --force', 'npm publish']) assert.doesNotMatch(refuse(command), /Write tool/, 'one that is the step itself');
+});
+
 test('an approved tool is counted by the words its input holds', () => {
   const kept = answersTaken(null, planText(), FACTS);
   const charge = input => verdictOf(kept, planText(), { tool: 'mcp__pay__charge', ...input });
