@@ -100,6 +100,15 @@ test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line
   assert.deepEqual(ownersLines(list, list.replace('3. Files of over 1M rows.', '~~3. Files of over 1M rows.~~ dropped: not now')), []);
 });
 
+test("ownersLines: a path into the plan's folder, which the making of a worktree writes anew in its copy, is no word of the owner's, in an ask neither (R7)", () => {
+  const at = folder => `# Export\n\n**Asked:** 1. Export as in ${folder}/docs/dforge/work/x/mock.html. 2. Keep the order.\n**Approved:** 2026-12-10\n\n${folder}/docs/dforge/work/x/notes.md has the numbers\n\n## Phases\n\n### Phase 1: All\n`;
+  for (const main of ['D:/src/orders', 'D:\\src\\orders', '/home/an/orders']) {
+    const live = at(`${main}/.claude/worktrees/2026-12-10-export`);
+    assert.deepEqual(ownersLines(at(main), live), [], main);
+    assert.deepEqual(ownersLines(at(main).replace('Export as in', 'Export, sorted, as in'), live), [`1. Export, sorted, as in ${main}/docs/dforge/work/x/mock.html.`], 'what they changed beside one is');
+  }
+});
+
 test("the words of what the main checkout's copy says more: each line quoted, ten at most, a long one cut (D6)", () => {
   assert.equal(moreWords([]), null);
   assert.equal(moreWords(['3. Leave out the test orders.', 'P.S. bold']), 'your copy of the plan in the main checkout says more: "3. Leave out the test orders.", "P.S. bold"');

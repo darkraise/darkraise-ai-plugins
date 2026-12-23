@@ -1076,8 +1076,10 @@ export function landingState(main, live, report, track) {
 const OWN_LINE = /^\*\*(?:Design|Panel|Approved|Closed|Landed|Branch|From|Worktree|Landing|Lands by|Pull request|Takes|Where|Run|Stacked on|Status|Plan)\b/i;
 // What a build puts another line in the place of: a hint of the template's, "None yet."
 const NO_WORDS = /^(?:<.*>|(?:- )?none\b.{0,10}|\S*)$/i;
-// A line without its tick and its spare spaces, and the words it is known by when it was changed: its label, else the first three.
-const plainLine = line => line.trim().replace(/^([-*]|\d+\.)\s+\[[ x]\]\s+/i, '$1 ').replace(/\s+/g, ' ');
+// The worktree's folder in a path into the plan's: its making writes each of them anew in its copy.
+const TREE = /[\\/]\.claude[\\/]worktrees[\\/][^\\/\s]+(?=[\\/]docs[\\/]dforge[\\/])/g;
+// A line without that, its tick and its spare spaces, and the words it is known by when it was changed: its label, else the first three.
+const plainLine = line => line.trim().replace(/^([-*]|\d+\.)\s+\[[ x]\]\s+/i, '$1 ').replace(TREE, '').replace(/\s+/g, ' ');
 const leadOf = line => /^.{1,40}?:(?= |$)/.exec(line)?.[0] ?? line.split(' ', 3).join(' ');
 // The asks of a head line stand each in a row of its own, as those of a list do.
 const splitAsks = line => (/^\*\*Asked\b/i.test(line) ? line.split(/\s+(?=\d{1,3}\. )/) : [line]);
