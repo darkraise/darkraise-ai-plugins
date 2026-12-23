@@ -5215,13 +5215,14 @@ async function landOf($: any, mainRoot: string, main: Plan | null, live: Live, b
   const { plan, report, items } = main === null ? live : withMain(main, live)
   const view = landingNow(plan, report, items, toldIn(record, await $.clock.now()), record?.landsBy)
   let kind = landingOffer(plan, report, view, items)
+  let track: Awaited<ReturnType<typeof readTrack>> = null
   if (main !== null && view === null) {
-    const track = live.plan.worktree === null && main.branch !== null ? await readTrack($, mainRoot, main.branch) : null
+    track = live.plan.worktree === null && main.branch !== null ? await readTrack($, mainRoot, main.branch) : null
     kind = report === null ? null : landingState(main, live.plan, report, track)
   }
   const kept = before?.path === path && before.land?.kind === kind ? before.land!.refusal : null
   // An open pull request is told by its button's own row.
-  return { land: kind === null ? null : { kind, ...(kind === 'pull request' && !isOpened(plan.pullRequest) ? { isUnopened: true } : {}), refusal: kept }, landing: view?.state === 'pull request' ? null : view }
+  return { land: kind === null ? null : { kind, ...(kind === 'pull request' && !isOpened(plan.pullRequest) && !track?.isGone ? { isUnopened: true } : {}), refusal: kept }, landing: view?.state === 'pull request' ? null : view }
 }
 
 /** A worktree's view as Plans draws it: the minute for a run's countdown. */
@@ -5852,7 +5853,8 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
     report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
-    landing === 'pr' && plan.from !== null ? await alongWhy($, mainRoot, plan, copy) : null,
+    // Made from another branch, what lies before it is not the default one's, and the line above has said so.
+    landing === 'pr' && plan.from?.branch === into ? await alongWhy($, mainRoot, plan, copy) : null,
     loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
     swept === null || swept.length === 0 || told === sweptWords(swept) ? null : `its commits hold ${firstOf(swept)}, which the owner had changed and not committed`,
   ].filter((one): one is string => one !== null && one !== told)

@@ -2051,7 +2051,7 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);
   assert.match(landing, /never `-D`/);
   // The run left the gates on CI to this push, and nobody else would read what they say (E3.138).
-  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed by the owner in a session on its branch, watches them/);
+  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed in a session on its branch, watches them; with none open, that the owner opens it/);
 });
 
 test("a landing goes out with this plan alone, nothing secret and nothing of the owner's, and waits at no sign-in (E3.140, E3.157, E3.161, E3.169, F3.40, F3.48, F3.52, C3.95)", () => {

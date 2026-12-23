@@ -1435,6 +1435,8 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
   w.git = 'origin/dforge/export-csv\tgone\n'
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
+  // Gone from the remote, as a merge leaves it there: nothing is left to open.
+  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
   for (const git of ['\t\n', 'origin/dforge/export-csv\tahead 1\n']) {
     w.git = git
     await w.clock.advance(5000)
