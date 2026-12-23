@@ -99,6 +99,13 @@ function takesProblems(fields, known) {
   return [...unread, ...missing].map(said => ({ at: line.at, words: `"**Takes:**" names no item with "${said}": write "**Takes:** <the plan's folder name> 1, 3"` }));
 }
 
+// A From line that nobody can read counts as none: the plan would close as one that is built on a branch of the owner's.
+function fromProblems(fields, { from, closed, landed }) {
+  const line = fields.get('From');
+  if (line === undefined || from !== null || closed !== null || landed !== null || /^[-–—]?$/.test(line.value)) return [];
+  return [{ at: line.at, words: `"**From:** ${cutTo(line.value, SAID)}" is not read, and nothing of the branch lands: write "**From:** <branch> at <commit>", as main at 1a2b3c4, and nothing behind it; what is built on a branch of the owner's has no such line` }];
+}
+
 // The lines of the Gates that name none: a gate there would never be asked for in the report (D8).
 const gatesProblems = rows => gatesUnreadIn(rows).map(({ at, said }) => ({ at, words: `"${said}" names no gate: write "- <name>: \`<command>\`", and a note under its gate with spaces before it` }));
 
@@ -159,7 +166,7 @@ function planProblems(text, { known, isOwnerHere, isInGit }) {
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan, isOwnerHere), ...(isOwnerHere ? ownerProblems(text, plan, fields, isInGit) : [])];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...fromProblems(fields, plan), ...gatesProblems(rows), ...approvalProblems(text, rows, plan, isOwnerHere), ...(isOwnerHere ? ownerProblems(text, plan, fields, isInGit) : [])];
 }
 
 function designProblems(text) {

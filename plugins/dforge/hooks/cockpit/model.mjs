@@ -249,7 +249,7 @@ function parseLandsBy(value) {
 
 // What dforge made the plan's branch from: `<branch> at <commit>`; null for a build on a branch of the owner's (D8).
 function parseFrom(value) {
-  const [branch, at, commit, ...rest] = (value ?? '').replace(/`/g, '').trim().split(/\s+/, 5);
+  const [branch, at, commit, ...rest] = (value ?? '').replace(/`/g, '').trim().replace(/[.,;]$/, '').split(/\s+/, 5);
   return at === 'at' && rest.length === 0 && /^[0-9a-f]{7,40}$/.test(commit ?? '') ? { branch, commit } : null;
 }
 

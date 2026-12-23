@@ -486,7 +486,8 @@ test('Lands by, From, Pull request and Takes are read from the top of a plan', (
   assert.deepEqual(of('**From:** main at a817a595\n').from, { branch: 'main', commit: 'a817a595' });
   assert.deepEqual(of('**From:** `feat/x y` at a817a595\n').from, null);
   assert.deepEqual(of('**From:** `feat/x` at `a817a595`\n').from, { branch: 'feat/x', commit: 'a817a595' });
-  assert.equal(of('**From:** main\n').from, null);
+  for (const said of ['main at a817a59.', '`main` at `a817a59`.', 'main at a817a59,']) assert.deepEqual(of(`**From:** ${said}\n`).from, { branch: 'main', commit: 'a817a59' }, said);
+  for (const said of ['main', 'main a817a59', 'main at a817a59, the commit it was made from']) assert.equal(of(`**From:** ${said}\n`).from, null, said);
   assert.equal(of('**Pull request:** https://github.com/a/b/pull/7\n').pullRequest, 'https://github.com/a/b/pull/7');
   assert.equal(of('').pullRequest, null);
   assert.equal(of('**Takes:** x 1\n').takes, 'x 1');
@@ -982,6 +983,20 @@ test("check: the owner's lines are told only while they are there, and never to 
   const words = checkWords('docs/dforge/work/x/plan.md', [...problemsOf('plan', open.replace('**Branch:**', '**Branch**'), { isOwnerHere: true })]);
   assert.match(words, /Put them right[^]*\*\*Branch:\*\*[^]*ask the owner/);
   assert.doesNotMatch(checkWords('p', problemsOf('plan', open, { isOwnerHere: true })), /Put them right/);
+});
+
+// The plan would count as built on a branch of the owner's: its report closes it, and nothing lands.
+test('check: a From line that is not read is told in its form, in a run too (A3.81)', () => {
+  const told = (from, { more = '', ...given } = {}) => said('plan', planOf({ top: `**Branch:** dforge/x\n**From:** ${from}\n**Lands by:** merge\n${more}` }), given);
+  for (const from of ['main', 'main a817a59', '`main` @ `a817a59`', 'main at a817a59, the commit it was made from', 'main at a817a59 (2026-12-22)', '<branch> at <sha7>']) {
+    const [one, ...others] = told(from);
+    assert.equal(one, `"**From:** ${from}" is not read, and nothing of the branch lands: write "**From:** <branch> at <commit>", as main at 1a2b3c4, and nothing behind it; what is built on a branch of the owner's has no such line`);
+    assert.deepEqual(others, [], from);
+    assert.deepEqual(told(from, { isOwnerHere: true }), [one], from);
+  }
+  for (const from of ['main at a817a59', '`main` at `a817a59`.', '-', '']) assert.deepEqual(told(from), [], from);
+  for (const more of ['**Landed:** 2026-12-22 def5678\n', '**Closed:** 2026-12-22 — over\n']) assert.deepEqual(told('main', { more }), [], 'a plan that is over');
+  assert.ok(told(`main ${'x'.repeat(400)}`)[0].endsWith("has no such line"), 'the form stands behind a long one too');
 });
 
 // A run would take a rejected command for one that no line names, and start it.
