@@ -115,7 +115,9 @@ export function approvalsOf(text) {
 
 const keyOf = one => JSON.stringify([one.command, one.tool, one.words]);
 // What counts of a line: the command or tool, how often, the limit and the answer (D7). Its number and other words do not.
-const isSame = (a, b) => keyOf(a) === keyOf(b) && a.times === b.times && a.limit === b.limit && a.answer === b.answer;
+const isSame = (a, b) => stepKey(a) === stepKey(b) && a.answer === b.answer;
+/** What two lines of the Approvals have alike that count as one: the uses of both go by the first. */
+export const stepKey = one => JSON.stringify([one.command, one.tool, one.words, one.times, one.limit]);
 
 // The lines that name a command or a tool.
 const stepsOf = text => approvalsOf(text).filter(one => one.command !== null || one.tool !== null);

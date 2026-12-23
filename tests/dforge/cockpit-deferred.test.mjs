@@ -728,6 +728,49 @@ test("check: the owner's lines are told only while they are there, and never to 
   assert.doesNotMatch(checkWords('p', problemsOf('plan', open, { isOwnerHere: true })), /Put them right/);
 });
 
+// A run would take a rejected command for one that no line names, and start it.
+test('check: an approval in a form that gives no step is told while the owner is there (F3.85)', () => {
+  const told = approvals => said('plan', planOf({ approvals }));
+  const FORM = /write "1\. `<the exact command>`: <what it touches>; at most <how much>"/;
+  for (const approvals of [
+    '- `rm -rf data/x`: the old exports — rejected',
+    '1) `rm -rf data/x`: the old exports — rejected',
+    '| Step | Touches |\n|---|---|\n| `rm -rf data/x` | the old exports |',
+    '**1.** `rm -rf data/x`: the old exports — rejected',
+    '   1. `rm -rf data/x`: the old exports — rejected',
+    'The old exports may go: `rm -rf data/x`.',
+    'Everything that deletes is approved.',
+  ]) {
+    const [one, ...others] = told(approvals);
+    assert.match(one, /^No step is read under "## Approvals"/, approvals);
+    assert.match(one, FORM, approvals);
+    assert.deepEqual(others, [], approvals);
+  }
+  for (const approvals of ['1. rm -rf data/x: the old exports — rejected', '1. The purge — approved\n\n```\nrm -rf data/x\n```']) {
+    const [one] = told(approvals);
+    assert.match(one, /^line 1 of the Approvals names no command in backticks/, approvals);
+    assert.match(one, FORM);
+  }
+  // One among others that are read, or under the template's hint.
+  assert.match(told('<every step of the build that deletes, `twice`>\n\n- `rm -rf data/x`: the old exports')[0], /^No step is read/);
+  const mixed = told(`${LINES}\n- \`rm -rf dist\`: the build — rejected\n`);
+  assert.equal(mixed.length, 1);
+  assert.match(mixed[0], /^a line of the Approvals that gives no step/);
+  for (const approvals of [LINES, 'None.', 'None. Nothing here deletes or pays.\n\n- The deploy is not part of it: `npm run deploy`', '', '<every step of the build that deletes, `twice`>']) assert.deepEqual(told(approvals), [], approvals);
+  assert.deepEqual(said('plan', planOf({ approvals: '- `rm -rf x`', top: '**Landed:** 2026-12-22 def5678\n' })), [], 'a plan that is over');
+});
+
+test('check: one command approved on two lines is told: the second use would be refused as used up (A3.202)', () => {
+  const told = approvals => said('plan', planOf({ approvals }));
+  const PURGE = '`npm run purge`: the cache; at most 1 GB — approved';
+  const [one, ...others] = told(`1. ${PURGE}\n2. \`rm -rf dist\`: the build; at most 1 MB — approved\n3. ${PURGE}`);
+  assert.match(one, /^line 3 of the Approvals is line 1 once more, and both count as one: write there how often it runs, "`npm run purge`, twice:", and take this one out/);
+  assert.deepEqual(others, []);
+  assert.deepEqual(told(`1. ${PURGE}\n3. ${PURGE.replace('1 GB', '2 GB')}`), [], 'with a limit of its own each has a use of its own');
+  const record = answersTaken(null, planText(`1. ${PURGE}\n3. ${PURGE}`), FACTS);
+  assert.match(verdictOf(withUse(record, 0), planText(`1. ${PURGE}\n3. ${PURGE}`), shell('npm run purge')).refuse, /is used up/, 'as it is counted');
+});
+
 // What falls off the owner's list goes without a sound: nothing names it once the branch has landed.
 test('check: deferred.md: a heading that is no item, a number given twice, a kind or an Affects line that is none (C3.50, A3.77)', () => {
   assert.equal(kindOf('docs/dforge/work/x/deferred.md'), 'deferred');
@@ -780,6 +823,7 @@ test('check: no approval text freezes it', () => {
   for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
+    problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
     parseItems(text);
     problemsOf('deferred', text);
     parsePlan(planOf({ phases: `### Phase 1: a\n${text}\n` }));

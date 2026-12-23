@@ -3,8 +3,8 @@
 // 2026-12-20-1946-cockpit-bugs, D3): each problem with its line and the right
 // form. Pure: the mod hands it the text.
 import { KINDS as ITEM_KINDS, isItemHead, readItems, takesOf } from './deferred.mjs';
-import { approvalsOf, cutTo, ranElsewhere } from './landing.mjs';
-import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { approvalsOf, cutTo, ranElsewhere, stepKey } from './landing.mjs';
+import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, codeSpans, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify', 'deferred.md': 'deferred' };
 
@@ -47,6 +47,19 @@ function labelProblems(top, fields) {
 }
 
 const PHASE = /^#{1,6}\s+Phase\s+(\d+)/i;
+// A heading that ends as if it had a mark: a mark's words in brackets or behind a dash, or a tick, with a commit after them or not.
+const MARK = /(?:\((?:done|built|finished|completed?|in progress|deferred|building)\b[^()]*\)|\s[—–-]+\s*[*_`]*(?:done|built|finished|completed?|in progress|deferred))[^\p{L}]*(?:[0-9a-f]{7,40}\W*)?$|[✓✔✅☑]\W*$/iu;
+const MARK_READ = 200;
+
+// The marks that nobody reads: such a phase counts as not begun (plan 2026-12-22-2350-what-lands, D11).
+function markProblems(rows, phases) {
+  if (phases === null) return [];
+  const start = headingAt(rows, 'Phases') + 1;
+  const heads = section(rows, 'Phases').flatMap((line, i) => (/^### Phase \d+:/.test(line) ? [{ line, at: start + i }] : []));
+  const isLost = ({ line }, k) => !phases[k].done && phases[k].building === null && phases[k].deferred === undefined && MARK.test(line.slice(-MARK_READ));
+  return heads.map((head, k) => ({ ...head, n: phases[k].n, isLost: isLost(head, k) })).filter(one => one.isLost)
+    .map(({ at, n }) => ({ at, words: `a mark that is not read, so phase ${n} counts as not begun: end its heading with "(done)", "(deferred 1)" or "(building from <sha7>)"` }));
+}
 
 function phaseProblems(rows, phases) {
   const wrong = rows.flatMap((line, at) => {
@@ -84,15 +97,47 @@ function takesProblems(fields, known) {
 // The lines of the Gates that name none: a gate there would never be asked for in the report (D8).
 const gatesProblems = rows => gatesUnreadIn(rows).map(({ at, said }) => ({ at, words: `"${said}" names no gate: write "- <name>: \`<command>\`", and a note under its gate with spaces before it` }));
 
+const STEP = 'write "1. `<the exact command>`: <what it touches>; at most <how much>"';
+// What a hand means by a step: an item of a list, a row of a table, or a command.
+const looksLikeStep = line => /^\s*(?:[-*+•]\s|\(?\d+[.)]|\*\*\d|\|)/.test(line) || codeSpans(line).length > 0;
+
+// What stands under the Approvals and gives no step to count or to refuse: a run would take a rejected command for one that no line names (plan 2026-12-22-2350-what-lands, D11).
+function approvalProblems(text, rows, plan) {
+  if (plan.closed !== null || plan.landed !== null) return [];
+  const start = headingAt(rows, 'Approvals') + 1;
+  const lines = section(rows, 'Approvals') ?? [];
+  const steps = approvalsOf(text);
+  // The template's hint begins with a `<`.
+  const isSaid = line => line.trim() !== '' && line[0] !== '<';
+  const first = lines.findIndex(isSaid);
+  if (first < 0 || (steps.length === 0 && /^\W*(?:none|nothing|n\/a)\b/i.test(lines[first]))) return [];
+  if (steps.length === 0) return [{ at: start + first, words: `No step is read under "## Approvals", and a run is held to none: ${STEP}, its number and a full stop first, or "None."` }];
+  // A step goes on in the indented lines under it.
+  const heads = new Set(steps.map(one => one.at));
+  let isIn = false;
+  const loose = lines.flatMap((line, i) => {
+    isIn = heads.has(start + i) || (isIn && /^\s+\S/.test(line));
+    return isIn || !isSaid(line) || !looksLikeStep(line) ? [] : [{ at: start + i, words: `a line of the Approvals that gives no step, and a run is not held to it: ${STEP}, its number and a full stop first` }];
+  });
+  const isNamed = one => one.command !== null || one.tool !== null;
+  const firsts = new Map([...steps].reverse().map(one => [stepKey(one), one]));
+  return [
+    ...loose,
+    ...steps.filter(one => !isNamed(one)).map(({ at, n }) => ({ at, words: `line ${n} of the Approvals names no command in backticks, and a run is not held to it: ${STEP}` })),
+    ...steps.filter(one => isNamed(one) && firsts.get(stepKey(one)) !== one).map(one => ({ at: one.at, words: `line ${one.n} of the Approvals is line ${firsts.get(stepKey(one)).n} once more, and both count as one: write there how often it runs, "\`${cutTo(one.command ?? one.tool, SAID)}\`, twice:", and take this one out` })),
+  ];
+}
+
 const ASK = 'ask the owner, never fill it in';
 
-// The answers an approved plan lacks, which are the owner's alone: how its branch lands, unless it is built on a branch of theirs, and each step of its Approvals (D15).
+// What only the owner can answer of an approved plan: how its branch lands, unless it is built on a branch of theirs, and each step of its Approvals (D15); and, before it is built, that nobody has read it.
 function ownerProblems(text, plan, fields) {
   if (plan.approved === null || plan.closed !== null || plan.landed !== null) return [];
   const steps = approvalsOf(text).filter(one => one.answer === null).map(one => ({ at: one.at, isOwners: true, words: `line ${one.n} of the Approvals ends in neither "approved" nor "rejected": ${ASK}` }));
-  if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return steps;
+  const panel = plan.panel !== null || plan.marked ? [] : [{ at: (fields.get('Panel') ?? fields.get('Approved')).at, isOwners: true, words: 'no reviewer has read this plan: say so to the owner before it is built' }];
+  if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return [...steps, ...panel];
   const line = fields.get('Lands by');
-  return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line, which is merge, pull request or keep' : '"**Lands by:**" is not merge, pull request or keep alone'}: ${ASK}` }, ...steps];
+  return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line, which is merge, pull request or keep' : '"**Lands by:**" is not merge, pull request or keep alone'}: ${ASK}` }, ...steps, ...panel];
 }
 
 function planProblems(text, { known, isOwnerHere }) {
@@ -100,7 +145,7 @@ function planProblems(text, { known, isOwnerHere }) {
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
 }
 
 function designProblems(text) {
