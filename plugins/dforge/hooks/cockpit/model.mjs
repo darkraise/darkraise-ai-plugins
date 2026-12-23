@@ -1078,12 +1078,16 @@ export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text) && !text.
 /** How much of the line is looked at: it names a commit and who read it. */
 const REVIEWED_READ = 500;
 const reviewedWords = said => said.slice(0, REVIEWED_READ).replace(/[`*_]/g, '');
+// How the work of a reviewer ended before its end, or that it has not come to it.
+const GAVE_UP = String.raw`(?:\b(?:error|limit|failed|died|crash\w*|no (?:answer|reply|result|response|verdict)|time(?:d )?[ -]?out|cut (?:off|short)|g[ai]ve[ns]? up|ran out|ended|stopped|aborted|interrupted|killed|cancell?ed|unfinished|incomplete|partial\w*|still \w+ing|in progress|pending|planned)|(?:\b(?:not|never)|n['’]t)(?: \w+)? (?:(?:finish|answer|complet|start)\w*|end(?:ed)?|c[ao]me|beg[aiu]n|r[au]n|done))\b`;
+const HAS_GIVEN_UP = new RegExp(GAVE_UP, 'i');
+// Where the words on a reader end: at the next one, or at a `;` that neither "it" nor such an end follows.
+const NEXT = new RegExp(String.raw`;(?!\s*(?:its?\b|(?:\w+ ?)?${GAVE_UP}))|\bby\b`, 'i');
 // Each `by` of the line: where it stands, whom it names, and what else is said of them.
 const readersIn = text => [...text.matchAll(/\bby\b/gi)].map(({ index }) => {
-  const said = text.slice(index + 2).split(/;|\bby\b/i, 1)[0];
-  return { at: index, who: said.split(/[,(]/, 1)[0], said };
+  const said = text.slice(index + 2).split(NEXT, 1)[0];
+  return { at: index, who: said.split(/[,(;]/, 1)[0], said };
 });
-const GAVE_UP = /\b(?:error|limit|failed|died|crash\w*|no answer|timed out|cut off)\b/i;
 
 /** Whether a Reviewed line says that nobody but the builder has read the change. */
 export function isReadByNobody(said) {
@@ -1098,7 +1102,7 @@ function commitRead(said) {
   let read = null;
   for (const { at, who, said: more } of readersIn(text)) {
     const commit = [...text.slice(0, at).matchAll(/(?<![\w-])[0-9a-f]{7,40}(?![\w-])/g)].at(-1);
-    if (commit !== undefined && namesSeat(who) && !GAVE_UP.test(more) && !/\b(?:not|never|nobody|unread)\b/i.test(text.slice(commit.index, at))) read = commit[0];
+    if (commit !== undefined && namesSeat(who) && !HAS_GIVEN_UP.test(more) && !/\b(?:not|never|nobody|unread|will|should|must|to be|being|yet|pending|planned)\b/i.test(text.slice(commit.index, at))) read = commit[0];
   }
   return read;
 }
