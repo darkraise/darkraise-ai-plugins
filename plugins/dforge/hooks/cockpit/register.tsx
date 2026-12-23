@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, keyName, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -3376,7 +3376,7 @@ async function carryOn($: any): Promise<void> {
   }
   if (isLimit) isResetTold = true
   if (isTold) {
-    const plain = await plainStop($, at, run)
+    const plain = await plainStop($, at, run, 'you typed in its session.')
     if (plain !== null) await showRun($, plain)
     return tellOwner($, resetWords(run))
   }
@@ -3384,14 +3384,15 @@ async function carryOn($: any): Promise<void> {
   if (acting === null) wake($)
 }
 
-/** The stop `before` with nothing the cockpit carries on by itself: a limit's reset taken up once (D7). Null when the record is another one by now. */
-async function plainStop($: any, at: string, before: CockpitRun): Promise<CockpitRun | null> {
+/** The stop `before` with nothing the cockpit carries on by itself, `why` in its list: a limit's reset taken up once (D7). Null when the record is another one by now. */
+async function plainStop($: any, at: string, before: CockpitRun, why: string): Promise<CockpitRun | null> {
   return changeRun(
     $,
     at,
-    now => {
+    (now, time) => {
       if (!isSameStop(now, before) || now!.auto !== true) return undefined
-      const { auto: _, waitsIn: __, ...plain } = now!
+      const { auto: _, waitsIn: __, ...rest } = now!
+      const plain = withDeed(rest, { at: time, act: 'refused', why })
       return plain.kind === 'limit' && typeof plain.resetsAt === 'number' ? { ...plain, takenUp: plain.resetsAt } : plain
     },
     PATIENT_WAITS,
@@ -3641,6 +3642,10 @@ const withSpent = (run: CockpitRun, spent: Spent): CockpitRun => ({
   sessions: run.sessions.map((one, index) => (index === run.sessions.length - 1 ? { ...one, ...spent } : one)),
 })
 
+/** How a plan stands, but for its line ends and blanks: what the cockpit takes up by itself it takes up only from where the last turn left it (plan 2026-12-22-2351-runs-and-sessions, D1). */
+const stoodOf = (text: string): string => keyName(text.replace(/\s+/g, ' ').trim())
+const PLAN_CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit."
+
 /** A main turn of the run ended and the session is idle: D4's table, and its answer carried out. */
 async function judge($: any, due: Ended, step: Step): Promise<void> {
   const turn = turnsBegun
@@ -3721,7 +3726,9 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
   // A turn that ended in no answer leaves its ending as it came (D7).
   const failed = reason === 'answer' ? {} : { ending: { reason, text: String(withoutControls(answer)).slice(0, ENDING_TEXT), limits: limitsFrom(figures).map(({ kind, percent }) => ({ kind, percent })) } }
   let cutFiles: Pick<CockpitRun, 'cutFiles'> = {}
-  const keep = (now: CockpitRun): CockpitRun => ({ ...turnOver(withSpent(now, spent)), ...failed, ...cutFiles })
+  // One that could not be read says nothing: what an earlier turn left counts no more.
+  const stood = plan === null || plan.text === '' ? undefined : stoodOf(plan.text)
+  const keep = (now: CockpitRun): CockpitRun => withoutUnset({ ...turnOver(withSpent(now, spent)), ...failed, ...cutFiles, stood })
   if (isOver()) return
   // A stopped run stays stopped, unless its last turn brought the report, or closed its plan.
   if (run.state === 'stopped' && !seen.hasReport && !seen.isClosed) {
@@ -3911,11 +3918,13 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const refuse = async (why: string): Promise<void> => {
     if (isOver()) return
     if (!isAuto) return notStarted($, why)
-    // The cockpit's own Go on says why in one line, and the stop is the owner's: nothing tries it again (D6).
-    say($, `the auto run did not go on by itself: ${why}`)
+    // The cockpit's own Go on says why, and the stop is the owner's: nothing tries it again (D6). A run that stands from here on is told as any that stops, not in a line alone that scrolls away.
+    const words = `the auto run did not go on by itself: ${why}`
+    say($, words)
+    await $.ui.notify(words, { title: 'dforge', key: 'auto-run' }).catch(() => null)
     if (!('root' in due)) return
     const now = await readRun($, due.root)
-    const plain = now === null ? null : await plainStop($, due.root, now)
+    const plain = now === null ? null : await plainStop($, due.root, now, why)
     if (plain !== null && held !== null) await showRun($, plain)
   }
   if (due.kind === 'nudge') return nudgeRun($, due, step)
@@ -3971,6 +3980,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   }
   const elsewhere = standsOf(plan)
   if (elsewhere !== null) return refuse(elsewhere)
+  if (isAuto && before.stood !== undefined && before.stood !== stoodOf(plan.text)) return refuse(PLAN_CHANGED)
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return refuse(mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return refuse(TURN_ELSEWHERE)
