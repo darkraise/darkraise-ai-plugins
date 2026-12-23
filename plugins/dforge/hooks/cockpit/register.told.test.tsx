@@ -154,6 +154,10 @@ for (const [what, text, holds] of [
     const heard = hears($, w, text)
     await w.clock.advance(5000)
     expect(await heard).toEqual(ASKS_FIRST(WAITS_ON))
+    // Told so, it stays so: nothing ends it behind the words once the disk is back.
+    await w.clock.advance(1000)
+    w.failProject = null as any
+    await w.clock.advance(20_000)
     expect(((w.stored.runs as any)?.['/repo'] ?? record(w)).auto).toBe(true)
   })
 

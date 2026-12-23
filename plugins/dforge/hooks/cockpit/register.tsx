@@ -1428,11 +1428,12 @@ async function elseOn($: any, text: string): Promise<string | null> {
  * The auto run of the plan that is under way in another session, in words. One
  * that waits for a limit is the owner's once they go on with the plan here
  * (`isGoneOn`), as after words typed in its own session: at its reset it would
- * build beside this one. Their prompt waits for that no longer than a hook
- * may, and a wait that still stands then is told as one.
+ * build beside this one. Their prompt waits for that, so it is tried for a
+ * second and a half: a wait that still stands then is told as one, and nothing
+ * ends it behind the words.
  */
 async function runBeside($: any, at: string, run: CockpitRun, isGoneOn: boolean): Promise<string> {
-  const plain = isGoneOn && isLimitWait(run) ? await within($, plainStop($, at, run, 'you went on with it in another session.'), HOOK_LIST_MS) : null
+  const plain = isGoneOn && isLimitWait(run) ? await within($, plainStop($, at, run, 'you went on with it in another session.', BUSY_WAITS), HOOK_LIST_MS) : null
   const left = plain ?? run
   if (isLimitWait(left)) return 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
   return isUnderWay(left) ? 'an auto run of this plan is on in another session' : 'an auto run of this plan waited for a usage limit in another session, and goes on by itself no more'
@@ -3666,7 +3667,7 @@ async function leaveWait($: any): Promise<void> {
 }
 
 /** The stop `before` with nothing the cockpit carries on by itself, `why` in its list: a limit's reset taken up once (D7). Answers the record as it then stands, which may be another one by now; null when it could not be written. */
-async function plainStop($: any, at: string, before: CockpitRun, why: string): Promise<CockpitRun | null> {
+async function plainStop($: any, at: string, before: CockpitRun, why: string, waits: readonly number[] = PATIENT_WAITS): Promise<CockpitRun | null> {
   return changeRun(
     $,
     at,
@@ -3677,7 +3678,7 @@ async function plainStop($: any, at: string, before: CockpitRun, why: string): P
       // Before its reset nothing was taken up: a Go on that meets the same limit waits for it again.
       return plain.kind === 'limit' && typeof plain.resetsAt === 'number' && plain.resetsAt <= time ? { ...plain, takenUp: plain.resetsAt } : plain
     },
-    PATIENT_WAITS,
+    waits,
   ).catch(() => null)
 }
 
