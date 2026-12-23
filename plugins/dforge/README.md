@@ -436,6 +436,34 @@ up. Whoever goes back to 6.16 finds the settings as they stood before the update
 none of the runs, picks and sizes that went over: those wait in `.dforge/` for the
 newer version.
 
+### In the desktop app
+
+The app's Code tab has the same cards in the same words, drawn with the app's own
+text, bars and buttons. The lists, the settings, `Refresh`, the landing
+(`Merge`, `Pull request`, `It is merged`), `Plan`, `Plan them`, `Dismiss`, `Leave`
+and `Remove` are there; `Copy path` is the terminal's `Copy`.
+
+What starts, stops or goes on with an auto run, and what clears a conversation,
+stays with the terminal: `Auto run`, `Go on`, `Stop`, `Run in background`,
+`Resume` and `Hand off` are not there. A press in the app never clears the
+conversation: past three quarters of the handoff budget too, `Merge` or `Plan`
+sends its prompt into it as it is. By hand you go on like this:
+
+- **From a note or a next step.** `Copy prompt` puts the line that `Resume` sends
+  on the clipboard: open a new session in that folder and paste it. `Put in input`
+  puts it into this session's input, and you send it. Where the cockpit sees text
+  in your input it adds nothing and says so; a draft that the app does not tell it
+  of stays, and the line stands behind it. When the app takes neither, the card
+  shows the line to select.
+- **A run.** Its row says how it stands and why, in the app as in the terminal.
+  `/dforge:cockpit stop` ends it from here. To start one or to go on with it, open
+  the folder in Claude Code's terminal and type `/dforge:cockpit run`.
+
+With `Open at start` on `Always` the pane opens when the app's window joins the
+session, with `With a plan` when there is one, and not again after you closed it.
+Minimized it shows the plan and how many phases are built, how it stands, and the
+context; it has no buttons there.
+
 ### Resume
 
 A handoff ends a session; the next one starts from its note. In the terminal one
@@ -470,8 +498,8 @@ bash and once for PowerShell when your session has a profile of its own or the p
 holds a quote. A press on
 a note that another session went on from, by a press or by its `Continue from …`
 line, is told who took it; pressing again takes it all the same. A prompt that does not go in after the clearing is put in
-your input. The desktop app shows the notes with no button: only the terminal
-lets a mod clear a conversation.
+your input. Only the terminal lets a mod clear a conversation: in the desktop app the
+notes have [their prompt to copy](#in-the-desktop-app) instead.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
 run of that plan is on in another session or, by its Run line, in Codex, or the

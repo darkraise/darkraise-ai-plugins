@@ -1,4 +1,4 @@
-import type { CockpitAsk, CockpitDesign, CockpitNote, CockpitShells } from '../../types'
+import type { CockpitAsk, CockpitDesign, CockpitHanded, CockpitNote, CockpitShells } from '../../types'
 import type { Account } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { Item } from './deferred.mjs'
@@ -12,10 +12,11 @@ import type { StatusFacts } from './status.mjs'
  * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
  * `kind` says what they are, for a surface that draws it otherwise than as this text (plan 2026-12-23-0010-cockpit-layout, Interfaces):
  * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run; each part of a `stack`, with
- * its share; the `gap` between a row's two ends; a `rule` across the card; a name or a button that is padded to a `column`. A button of a page
- * goes by its `name`, not by its label, and one of several looks has them in `parts`, `text` being all of it.
+ * its share; the `gap` between a row's two ends; a `rule` across the card; a name or a button that is padded to a `column`; a `line` to select,
+ * of the app's alone, which breaks where the app breaks it. A button of a page goes by its `name`, not by its label, and one of several looks
+ * has them in `parts`, `text` being all of it.
  */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; name?: string; parts?: Run[]; kind?: 'gap' | 'bar' | 'stack' | 'rule' | 'column'; share?: number; mark?: number }
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; name?: string; parts?: Run[]; kind?: 'gap' | 'bar' | 'stack' | 'rule' | 'column' | 'line'; share?: number; mark?: number }
 /** `titleColor` is the card's colour, or '' for a title that is drawn in the ink (Account's email). */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
@@ -145,3 +146,7 @@ export const RESUME_LINE: string
 export function resumeRows(): Run[]
 export function promptRows(prompt: string, canResume?: boolean): Run[]
 export function stopRows(why: string, way: string): Run[]
+/** `Copy prompt` and `Put in input`, which the app has in the place of Resume. */
+export const HAND_BUTTONS: readonly string[]
+export function notFilledWords(refusal: string | undefined): string | undefined
+export function rowsInApp(rows: readonly Run[][], handed: CockpitHanded | null, width: number): Run[][]
