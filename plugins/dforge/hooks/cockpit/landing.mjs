@@ -201,7 +201,7 @@ export function approvalsLeft(record, text) {
 }
 
 // A shell that is given a text to run: its name, the quote that ends its path, and its options, one with a word of its own too.
-const SHELL = String.raw`\b(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?(?: +(?:-[\w-]*|/{1,2}[\w:]+)(?: +\w+)?)+ +`;
+const SHELL = String.raw`(?<![\w.])(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?(?: +(?:-[\w-]*|/{1,2}[\w:]+)(?: +\w+)?)+ +`;
 // What may stand before a command that begins there: the text's start, a separator or a shell's own word, then words that only start another.
 const BEGINS = new RegExp(String.raw`(?:^|[;&|({\n]|\b(?:then|do|else)\s|${SHELL}["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|if|elif|while|until|!|[A-Za-z_]\w*=\S*)\s+)*$`);
 const BEFORE = 200;
@@ -302,7 +302,7 @@ function besideLine(lines, command, plain, tool) {
 
 const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
 // A text whose quotes stand where a word begins and where one ends: an apostrophe, or a quote inside a here-document, would hide the command behind it.
-const TEXT = /(?<=^|[\s=(,])(?:"(?:[^"\\]|\\[^])*"|'[^']*')(?=$|[\s),;|&>])/g;
+const TEXT = /(?<=^|[\s=(,])(?:"(?!@)(?:[^"\\]|\\[^])*"|'(?!@)[^']*')(?=$|[\s)}\],;|&>])/g;
 const IS_GIVEN = new RegExp(`${SHELL}$`);
 // Such a text names commands and runs none, so its last word alone stays, which may be a shell's own; but what a shell is given to run, or what holds a `$(`, stays whole.
 const withoutTexts = line => line.replace(TEXT, (text, at) => (text.includes('$(') || IS_GIVEN.test(line.slice(Math.max(0, at - BEFORE), at)) ? text : text.replace(/^(.)[^]*\s/, '$1')));
