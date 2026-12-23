@@ -63,7 +63,6 @@ function ownRun(run, { choices, waits, then, now }) {
   }
   // It goes on by itself at the reset, so the one press that changes that comes first.
   if (isLimitWait(record)) return { ...stopped(record, now), buttons, card: 'Stop' };
-  if (record.auto === true) return { ...stopped(record, now), buttons };
   if (record.kind === 'owner') return { ...stopped(record, now), why: isTurnRunning ? 'this session still finishes its turn' : null, then, buttons };
   return { ...stopped(record, now), ...deedsOf(record, now), then, buttons };
 }
@@ -96,9 +95,9 @@ function stopped(record, now) {
     return { icon: 'wait', words, short: 'waits for a limit', look: loud('yellow'), why };
   }
   // A full context: the cockpit hands it to a fresh session (plan 2026-12-18-2202-cockpit-run-stops, D8).
-  if (record.auto === true) return { icon: 'wait', words: 'goes on in a fresh session', short: 'goes on by itself', look: loud('yellow'), why: stopWords(record, now) };
-  if (record.kind === 'owner') return { icon: 'wait', words: 'stopped by you', look: loud('gray'), why: null };
-  return { icon: 'need', words: 'stopped, needs you', look: loud('yellow'), why: stopWords(record, now) };
+  if (record.auto === true) return { icon: 'wait', words: 'goes on in a fresh session', short: 'goes on by itself', tiny: 'goes on', look: loud('yellow'), why: stopWords(record, now) };
+  if (record.kind === 'owner') return { icon: 'wait', words: 'stopped by you', tiny: 'stopped', look: loud('gray'), why: null };
+  return { icon: 'need', words: 'stopped, needs you', tiny: 'needs you', look: loud('yellow'), why: stopWords(record, now) };
 }
 
 const DEEDS = { retry: 'tried again', nudge: 'asked for its closing line', mend: 'sent back for its note', fresh: 'went on by itself' };
@@ -138,8 +137,8 @@ const LANDINGS = {
   landing: ({ by, into }) => underWay(by === 'merge' ? `merge into ${into}` : `pull request to ${into}`),
   asked: () => underWay('asked once more how it ended'),
   moved: ({ into }) => underWay(`${into} has moved, the gates run again`),
-  landed: ({ by, into }) => ({ icon: 'ok', words: by === 'merge' ? `merged into ${into}` : 'pull request merged', look: loud('green') }),
-  left: () => ({ icon: 'ok', words: 'finished, branch kept', look: loud('green') }),
+  landed: ({ by, into }) => ({ icon: 'ok', words: by === 'merge' ? `merged into ${into}` : 'pull request merged', tiny: 'merged', look: loud('green') }),
+  left: () => ({ icon: 'ok', words: 'finished, branch kept', tiny: 'branch kept', look: loud('green') }),
 };
 const LANDING_ORDER = Object.keys(LANDINGS);
 const isForOwner = ({ state }) => ['not landed', 'open', 'kept', 'pull request'].includes(state);
@@ -450,8 +449,8 @@ export function glanceOf(facts) {
     press: first.press,
     below: lastRow(first, said),
     account: isAccount ? accountOf(account) : null,
-    limits: isAccount && showLimits && hasReply ? limitsOf(limits, now) : [],
-    model: isAccount && engine?.model ? { name: modelName(engine.model), effort: engine.effort || null } : null,
+    limits: isAccount && account?.isRead && showLimits && hasReply ? limitsOf(limits, now) : [],
+    model: isAccount && engine?.model ? { name: modelName(engine.model), effort: engine.effort ?? null } : null,
     context: hidden.includes('context') ? null : { tokens, line },
     branch: hidden.includes('repo') || repo === null ? null : branchOf(repo),
   });
