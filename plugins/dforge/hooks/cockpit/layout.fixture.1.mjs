@@ -1647,6 +1647,14 @@ export default {
    {"kind":"card","key":"account","title":"a.very.long.address.for…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"]],"collapsed":true,"rows":[]}
   ]
  },
+ "D1K": {
+  "56": [
+   {"kind":"card","key":"account","title":"dev@example.com","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["▲ 5h 95%","red bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":true,"rows":[]}
+  ],
+  "40": [
+   {"kind":"card","key":"account","title":"dev@example.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["▲ 5h 95%","red bold"]],"collapsed":true,"rows":[]}
+  ]
+ },
  "D1H": {
   "56": [
    {"kind":"card","key":"repo","title":"acme/orders","titleColor":"blue","icon":"📦","color":"blue","head":[["✓ clean","green bold"]],"collapsed":false,"rows":[[["🌿 ","green"],["main","cyan"],["  ",""],["↓2 ","yellow bold"],["behind",""]],[["📁 D:/work/acme/orders                      ",""],{"button":"Copy","runs":null}],[["✓ no changes","green"],["                               ",""],["fetching…","d"]]]},

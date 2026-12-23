@@ -419,6 +419,8 @@ test('B6: a limit whose reset has passed is not used up, and no forecast stands 
   assert.deepEqual(at(0), ['▲ 7d 92% · Max', '5h  has reset since the last reply']);
   assert.equal(at(1)[0], '▲ 5h 95% · Max');
   assert.match(at(1)[1], /▰/);
+  // A label as wide as its place keeps a blank before the words.
+  assert.equal(text(limitsAt(52, ['spend_limit', 95, 0]).rows[1]), 'spend has reset since the last reply');
   for (let percent = 1; percent < 100; percent += 0.2) {
     for (const row of limitsAt(52, ['five_hour', percent, H]).rows) assert.doesNotMatch(text(row), /\s$/, `${percent}%: ${text(row)}`);
   }
@@ -455,7 +457,7 @@ test('the headline of Account warns only for limits it shows, in its own words w
   assert.equal(head({ account: { ...ACCOUNT, plan: null, billing: null } }), '▲ spend 90%');
   assert.equal(head({ account: { ...ACCOUNT, isStale: true } }), 'stale · ▲ spend 90% · Max');
   assert.equal(head({}, 36), '▲ spend 90%');
-  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }, 36), 'stale');
+  assert.equal(head({ account: { ...ACCOUNT, isStale: true } }, 36), 'stale · ▲ spend 90%');
 });
 
 // ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
@@ -496,6 +498,7 @@ test('Account: the title is the email, cut at its end beside a whole headline, n
 test('D1G: the email beside the widest headlines', () => {
   const who = accountFrom({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
   assertState('D1G', width => ({ cards: [limitsOf(who, width, ['seven_day', 96, 421_200_000]), account(width, { account: { ...who, isStale: true } })] }));
+  assertState('D1K', width => ({ cards: [account(width, { account: { ...ACCOUNT, isStale: true }, limits: [{ kind: 'five_hour', percent: 95, resetsAt: NOW + 45 * MINUTE }, LIMITS_2[1]] })] }));
 });
 
 const onMain = (track, fetch, over = {}) => repoFrom(SESSION_REPO, detect({ branch: 'main', ...over }), { changes: [], unpublished: 0 }, track === null ? null : trackFrom(track), fetch);
