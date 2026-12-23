@@ -813,6 +813,7 @@ export function stopWords(run, now) {
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
   if (run.kind === 'error' && Object.hasOwn(API_STOPS, run.why ?? '')) return API_STOPS[run.why];
   if (run.kind === 'branch' && run.stray) return strayWords(run.stray);
+  if (run.kind === 'cockpit' && run.reason) return `${STOPS.cockpit}: ${run.reason.replace(/\.$/, '')}`;
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
   const name = limitName(run);
   if (typeof run.resetsAt !== 'number') return `${name} reached`;

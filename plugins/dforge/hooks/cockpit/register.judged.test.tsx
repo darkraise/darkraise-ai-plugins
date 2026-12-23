@@ -210,6 +210,9 @@ test('held plan: one that stays out of reach stops the run at a hand-off, and th
   })
   await w.clock.advance(10 * SETTLE)
   expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'cockpit', 1])
+  const why = 'the cockpit could not start its next step: its plan could not be read'
+  const line = `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`
+  expect([w.line, w.notices, stopRowsOf(w)]).toEqual([line, [line], [[`Auto run stopped: ${why}.\n${WAY}`, WAY]]])
   expect(deeds(w)).toEqual([{ act: 'stop', kind: 'cockpit', why: 'its plan could not be read.' }])
 })
 
