@@ -955,7 +955,7 @@ test('runs: a worktree that is a link: the main checkout\'s pane finds the run t
   put(w, `${STATE}/runs/${checkoutName('/repo', '/elsewhere/tree')}.json`, JSON.stringify({ run: { ...RUN, owner: '5f3a9c1e-0000' }, aside: {} }))
   await answered($, '')
   await w.clock.advance(5000)
-  expect((await rowText(await paneOf($), 'plans')).join('\n')).toContain('▶ auto run · session 2 of 3 · in the background')
+  expect((await rowText(await paneOf($), 'plans')).join('\n')).toContain('🚀 auto run 2 of 3 in the background')
 })
 
 test('runs: a session that knows its worktree goes on with its run while Git does not answer (R8)', async ($, on) => {
