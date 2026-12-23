@@ -494,7 +494,8 @@ export type CockpitRemoval = {
     | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
     | { kind: 'held'; session: string | null }
     | { kind: 'failed'; words: string }
-    | { kind: 'kept'; why: string }
+    /** The worktree is gone: `why` its branch is not, null once it is; `left`: git's words where half of the folder stayed, and what to do. */
+    | { kind: 'kept'; why: string | null; left?: string }
   shown: CockpitSeen | null
 }
 

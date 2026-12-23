@@ -148,7 +148,8 @@ session lets go), then `git worktree remove <folder>`, with `--force` only for
 Force remove. The branch goes as well, by `git branch -D dforge/<name>`, when Git
 says that your default branch, here or on the remote as last fetched, has its
 commits. Else it stays, and so it does after a squash: the list says it
-beforehand, and that command is yours to run.
+beforehand, and that command is yours to run. Where Git gives up halfway, as over a
+file that a program still runs, the card names the folder for you to delete by hand.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is

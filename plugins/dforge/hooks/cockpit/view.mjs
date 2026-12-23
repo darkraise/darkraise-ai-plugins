@@ -1276,7 +1276,9 @@ function removalRows(removals, width) {
       rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
     } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width), [run('  '), own('OK', piece)]);
+      const gone = step.left ? saidRows('▲ ', loud('yellow'), `${piece} is half removed: ${step.left}`, width) : saidRows('✓ ', loud('green'), `${piece} removed`, width);
+      const stays = step.why === null ? [] : saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width);
+      rows.push(...gone, ...stays, [run('  '), own('OK', piece)]);
     }
   }
   return rows;

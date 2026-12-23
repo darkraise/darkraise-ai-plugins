@@ -1600,6 +1600,54 @@ test('worktrees: a failed removal shows git\'s first line, one past ten minutes 
   expect(await cardText(pane, 'repo')).toContain(`it ran past ten minutes: ${RM_FOLDER} may be half removed.`)
 })
 
+// A path longer than a row is broken there.
+const spaceless = (text: string) => text.replace(/\s+/g, '')
+const unwrapped = async (pane: any) => spaceless(await cardText(pane, 'repo'))
+
+test('worktrees: a removal that git broke off and then forgot is told as half removed, to be deleted by hand, its branch and what the cockpit kept of it gone (D8)', async ($, on) => {
+  const half = { 'worktree remove': { exitCode: 255, stderr: `error: failed to delete '${RM_FOLDER}': Filename too long\n` } }
+  const { w, pane } = await removable($, on, half)
+  linked(w, RM_FOLDER)
+  w.detect = detect({ mainRoot: '/repo' })
+  setPicked(w, { '/repo': SECOND, [RM_FOLDER]: D1 })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
+  await pressKey(pane, w, 'remove')
+  expect(await unwrapped(pane)).toContain(spaceless(`▲ ${RM_PIECE} is half removed: error: failed to delete '${RM_FOLDER}': Filename too long. Delete the rest by hand: ${RM_FOLDER}`))
+  expect([await buttonsOf(pane, 'repo-row-'), gits(w).at(-1), pickedOf(w), w.toasts]).toEqual([['OK'], `branch -D ${RM_BRANCH}`, { '/repo': SECOND }, []])
+  // The paths that Windows alone refuses are git's to delete.
+  expect(w.procs.find(one => one.argv.includes('remove'))!.argv.slice(3, 5)).toEqual(['-c', 'core.longpaths=true'])
+  await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
+  expect(await cardText(pane, 'repo')).not.toContain(RM_PIECE)
+})
+
+test("worktrees: half removed and with a branch that no default branch holds, both are told, and the branch stays (D2, D8)", async ($, on) => {
+  const half = { 'worktree remove': { exitCode: 255, stderr: 'error: Invalid argument' }, 'for-each-ref --contains=': { exitCode: 0, stdout: '' } }
+  const { w, pane } = await removable($, on, half)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
+  await pressKey(pane, w, 'remove')
+  const text = await unwrapped(pane)
+  expect([text.includes(spaceless(`Delete the rest by hand: ${RM_FOLDER}`)), text.includes(spaceless('Its branch is kept: not in main here')), gits(w).at(-1)]).toEqual([true, true, `worktree remove ${RM_FOLDER}`])
+})
+
+test("worktrees: a folder whose .git file went in a removal cut off shows nothing of the main checkout's as its own, at either press (D1, D8)", async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const owners = { 'status ': { exitCode: 0, stdout: '?? owners-notes.txt\0 M src/owners-work.ts\0' }, 'rev-parse --show-prefix': { exitCode: 0, stdout: `.claude/worktrees/${RM_PIECE}/\n` } }
+  const says = async () => {
+    const text = await unwrapped(pane)
+    return [text.includes(spaceless(`× Not removed: a removal of it broke off, and Git no longer knows the folder. Delete it by hand: ${RM_FOLDER}. Then: git worktree prune, and git branch -d ${RM_BRANCH}.`)), text.includes('owners-')]
+  }
+  gitSays(w, owners)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect([await says(), await buttonsOf(pane, 'repo-row-')]).toEqual([[true, false], ['Retry', 'Keep it']])
+  gitSays(w)
+  await pressKey(pane, w, 'remove-retry')
+  gitSays(w, owners)
+  await pressKey(pane, w, 'remove')
+  expect([await says(), gits(w)]).toEqual([[true, false], []])
+})
+
 test('worktrees: a branch that no default branch holds stays: the list says so, nothing asks for its deletion, and OK takes the row away (WT4i, D2, E3.173, F3.63, D3.76)', async ($, on) => {
   // Closed unmerged, or landed as a squash: git says the same of both.
   const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
@@ -1700,7 +1748,7 @@ test("worktrees: Remove's two questions to git see untracked files whatever the 
   await pressKey(pane, w, LOOK)
   await pressKey(pane, w, 'remove')
   const asked = w.procs.filter(one => /^git .*(?:status --porcelain|worktree remove)/.test(one.argv.join(' ')))
-  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove']])
+  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '-c', 'core.longpaths=true']])
   expect(w.procs.filter(one => 'GIT_CONFIG_COUNT' in one.env)).toEqual([])
 })
 
