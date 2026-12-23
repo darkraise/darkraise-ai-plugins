@@ -239,7 +239,8 @@ const jobs = platformOnly ? shellJobs(options.plugin ?? 'dagents') : options.plu
   // Its A7 suite reruns and A10's 60 s overruns outlast the root group's bound.
   [process.execPath, ['--test', 'tests/node-hooks.acceptance.test.mjs'], 1800],
   ...pluginNodeJobs('dforge'),
-  ...(hasClaude ? [['claude', ['plugin', 'test', 'plugins/dforge'], 120]] : []),
+  // The jobs of CI's three machines, with the limit that a shard has there.
+  ...(hasClaude ? ['1/3', '2/3', '3/3'].map(shard => [process.execPath, ['scripts/test-mod.mjs', 'plugins/dforge', '--shard', shard], 360]) : []),
 ];
 const selected = options.slice ? jobs.filter(([, args]) => windowsSlice.includes(suiteName(args))) : selectShard(jobs, options.shard);
 if (options.list) {
