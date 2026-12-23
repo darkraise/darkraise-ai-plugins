@@ -1037,6 +1037,15 @@ function statusRows({ icon, words, look, why, say, did, refused, then, buttons, 
   return [...wrapWhole(words, room).map((text, index) => [index === 0 ? head[0] : { ...pad, ...look }, run(text, look)]), ...below, ...keyRows(keys, width)];
 }
 
+// Right under how the plan stands: Land it with its two ways, or, with its branch on the remote, It is merged; a press at work in the buttons' place, else why the last one was refused.
+function landItRows({ kind, refusal = null, isSending = false }, width) {
+  const isRemote = kind === 'pull request';
+  const keys = isSending ? [SENDING] : (isRemote ? ['It is merged'] : ['Merge', 'Pull request']).map(label => button(label));
+  const head = [run(isRemote ? 'Merged on the remote?' : 'Land it')];
+  const rows = isBeside(head, inOneRow(keys), width) ? [spread(head, inOneRow(keys), width)] : [head, ...keyRows(keys, width)];
+  return refusal === null || isSending ? rows : [...rows, ...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width)];
+}
+
 /** Whether the phases say how far the plan is: with no mark of a phase but a note, only the note does. */
 const isCounted = ({ marked }, note) => marked || !note;
 
@@ -1137,15 +1146,6 @@ function treeRow({ worktree }, width, ic) {
   const name = plainText(worktree).split('/').pop();
   const room = width - cellWidth(lead.text);
   return [lead, ...(cellWidth(`worktree ${name}`) <= room ? [dim('worktree ')] : []), run(endOf(name, room))];
-}
-
-// The branch's way in: Merge and Pull request, or beside an open request that it is merged; under them what the last press was refused for.
-function landItRows({ kind, refusal = null, isSending = false }, width) {
-  const isAsking = kind === 'pull request';
-  const words = [run(isAsking ? 'Merged on the remote?' : 'Land it')];
-  const keys = isSending ? [SENDING] : inOneRow((isAsking ? ['It is merged'] : ['Merge', 'Pull request']).map(label => button(label)));
-  const rows = isBeside(words, keys, width) ? [spread(words, keys, width)] : [words, spread([], keys, width)];
-  return refusal === null || isSending ? rows : [...rows, ...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width)];
 }
 
 /** Whether a branch stands unlanded with nothing to land it by itself any more, which its headline says: a report that is all green would hide it (G3.84). A count that is not whole warns by itself. */
