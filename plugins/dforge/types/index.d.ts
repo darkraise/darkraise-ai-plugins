@@ -342,6 +342,8 @@ export type CockpitRun = {
   waitsIn?: string
   /** The reset of the limit this run took up by itself: a later one no later than it is a plain stop (D7). */
   takenUp?: number
+  /** How the plan's text stood as its session's last turn ended (claims.mjs's keyName of it); absent when it could not be read then. With another text nothing goes on by itself (plan 2026-12-22-2351-runs-and-sessions, D1). */
+  stood?: string
   /** A fresh session went on by itself after a full context since the last hand-off (D8). */
   renewed?: true
   /** The plan that starts by itself once this run finishes: Go on with it first (plan 2026-12-18-1153-auto-run-start, D2). */

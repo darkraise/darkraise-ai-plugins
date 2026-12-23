@@ -1017,17 +1017,18 @@ test('limit: a rate limit failure with no full window is an API error, retried (
   expect([record(w).state, record(w).retries]).toEqual(['running', 1])
 })
 
-test('limit: waited out, a refused take-up writes one line and leaves a plain stop (D6)', async ($, on) => {
+test('limit: waited out, a refused take-up writes one line, is told once and leaves a plain stop (D6)', async ($, on) => {
   const w = await started($, on)
   fullAt(w, 'five_hour', 4 * MINUTE)
   await turn($, w, '', 'error')
   w.mode = 'plan'
   await passes(w, 6 * MINUTE)
   expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
-  expect(w.logs).toEqual(['the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'])
+  const said = 'the auto run did not go on by itself: Plan mode cannot build. Change it with shift+tab, then ask again.'
+  expect([w.logs, w.notices]).toEqual([[said], [said]])
   expect(w.line).toBe('dforge auto run stopped: 5-hour limit reached, has reset · go on with /dforge:cockpit run')
   await passes(w, 10 * MINUTE)
-  expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 0, 1])
+  expect([w.logs.length, w.notices.length, w.clears]).toEqual([1, 1, 1])
 })
 
 test('limit: waited out, Stop pressed while the take-up reads leaves it stopped by you (D6)', async ($, on) => {

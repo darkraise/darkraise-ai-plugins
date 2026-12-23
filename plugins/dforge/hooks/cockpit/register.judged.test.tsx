@@ -1,8 +1,9 @@
 // How an auto run is judged (plan 2026-12-22-2351-runs-and-sessions, Phase 1): when it goes on by itself, what it lives through, and where it stops.
 import { expect, test } from 'claude-code/testing'
-import type { World } from './register.fixture'
+import type { Given, World } from './register.fixture'
 import {
-  passes, MINUTE, READY, record, SETTLE, turn, builds, started, answered, failsWith, BUSY, always, TRIES, diskIsBack, paneOf,
+  PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, passes, MINUTE, READY, record, SETTLE, turn, builds, started, answered, asked, fullAt, failsWith, BUSY,
+  always, TRIES, diskIsBack, paneOf, put,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -45,4 +46,69 @@ test('deeds: a prompt that does not go in, and a run that nothing moves, are tol
   w.dropPrompts = true
   await turn($, w, 'Done.')
   expect(deeds(w).slice(1)).toEqual([{ act: 'fresh' }, { act: 'nudge' }, { act: 'stop', kind: 'cockpit', why: 'its prompt did not go in.' }])
+})
+
+/** A run whose session met its 5-hour limit in the middle of the build: `left` until the reset. */
+const waits = async ($: any, on: any, left = 4 * MINUTE, given: Given = {}) => {
+  const w = await started($, on, given)
+  fullAt(w, 'five_hour', left)
+  await turn($, w, '', 'error', () => builds(w))
+  return w
+}
+const PLAN_CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit."
+const NOT_BY_ITSELF = (why: string) => `the auto run did not go on by itself: ${why}`
+
+test('stood: a plan that somebody changed while the run waited is not gone on with by itself: told, and in the record (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  // Phase 3 is taken up elsewhere: its mark stays as it is, and the Log gets a line.
+  put(w, D1, `${PLAN_TEXT}- 2026-12-15 · phase 3 · taken up after a break; the writer was kept\n`, w.clock.now())
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, record(w).kind, record(w).auto, w.clears, w.prompts.length]).toEqual(['stopped', 'limit', undefined, 1, 1])
+  expect([w.logs, w.notices]).toEqual([[NOT_BY_ITSELF(PLAN_CHANGED)], [NOT_BY_ITSELF(PLAN_CHANGED)]])
+  expect(deeds(w)).toEqual([{ act: 'stop', kind: 'limit' }, { act: 'refused', why: PLAN_CHANGED }])
+  // It is the owner's now: nothing tries again, and their Go on takes it up.
+  await passes(w, 10 * MINUTE)
+  expect([w.logs.length, w.clears]).toEqual([1, 1])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+for (const [what, act] of [
+  ['an editor that saves the plan with other line ends and blanks', w => put(w, D1, `${PLAN_TEXT.replaceAll('\n', '  \r\n')}\r\n`, w.clock.now())],
+  ['a commit of the owner\'s', w => void (w.detect = detect({ revision: 'feedbeef00112233' }))],
+] as [string, (w: World) => void][])
+  test(`stood: ${what} holds nothing back (B3.60)`, async ($, on) => {
+    const w = await waits($, on)
+    act(w)
+    await passes(w, 6 * MINUTE)
+    expect([record(w).state, w.clears, w.logs]).toEqual(['running', 2, []])
+  })
+
+test('stood: a turn of the stopped session itself moves the plan on, and the run with it (B3.60)', async ($, on) => {
+  const w = await waits($, on, 6 * MINUTE)
+  await passes(w, MINUTE)
+  w.limits = LIMITS
+  // A command that it left has ended, and woke it.
+  await turn($, w, 'The gate has ended.', 'answer', () => builds(w, `${PLAN_TEXT}- 2026-12-15 · phase 3 · the gate passed\n`))
+  await passes(w, 7 * MINUTE)
+  expect([record(w).state, w.clears, w.logs]).toEqual(['running', 2, []])
+})
+
+test('stood: a plan that could not be read as the turn ended is held against nobody (B3.60)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect(record(w).stood).toBeDefined()
+  fullAt(w, 'five_hour', 4 * MINUTE)
+  await turn($, w, '', 'error', () => {
+    builds(w, HALF_BUILT)
+    w.failRead.add(`/repo/${D1}`)
+  })
+  await passes(w, MINUTE)
+  w.failRead.clear()
+  expect([record(w).kind, record(w).stood]).toEqual(['limit', undefined])
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, w.clears, w.logs]).toEqual(['running', 3, []])
 })
