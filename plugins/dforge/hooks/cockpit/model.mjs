@@ -600,6 +600,8 @@ export function notesIn(listings, plans) {
 const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
 /** One spelling for a folder: Windows spells it in more than one case. */
 export const folderKey = path => (/^(?:[A-Za-z]:|[\\/]{2})/.test(path) ? slashed(path).toLowerCase() : slashed(path));
+/** A path that somebody wrote, a drive as Git Bash has it, `/d/work`, read as one where the checkout's own path has a drive: elsewhere it is a folder (plan 2026-12-22-2352-removing-pressing-showing, D4a). */
+export const withDrive = (path, root) => (/^[A-Za-z]:/.test(root) ? path.replace(/^\/([A-Za-z])(?=\/)/, '$1:') : path);
 
 /** The folder a plan's Worktree line names, under the main checkout. */
 export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
@@ -669,7 +671,7 @@ export function whereOf(text) {
  * neither the note nor its plan says which of the worktrees it is.
  */
 export function noteStands({ where, plan, root, branch, worktrees }) {
-  const folder = where.folder ?? (plan?.branch == null ? (plan?.folder ?? null) : null);
+  const folder = where.folder === null ? (plan?.branch == null ? (plan?.folder ?? null) : null) : withDrive(where.folder, root);
   if (folder !== null && folderKey(folder) !== folderKey(root)) return { kind: 'folder', folder };
   if (branch === undefined) return folder === null && worktrees > 1 ? { kind: 'unknown' } : { kind: 'here' };
   const named = plan?.branch ?? where.branch;
@@ -714,7 +716,7 @@ export const hasForm = ({ text, isCode }) => PLAN_LINE.test(text) || BUILD_LINE.
 export function promptForm({ text, isCode }, root) {
   const found = PLAN_LINE.exec(text) ?? BUILD_LINE.exec(text);
   if (found === null) return isCode && COPIED.test(text) ? { kind: 'copy' } : null;
-  const given = found[1].replace(/\\/g, '/');
+  const given = withDrive(found[1].replace(/\\/g, '/'), root);
   const isInRoot = isAbsolute(given) && folderKey(given).startsWith(`${folderKey(root)}/`);
   const path = isInRoot ? given.slice(slashed(root).length + 1) : given;
   if (!/^docs\/dforge\/(?:work|plans)\/(?!\.+\/)[^/`]+\/(?:design|plan)\.md$/.test(path)) return null;

@@ -2,7 +2,7 @@
 // hands in what it saw and carries out the answer. The session's own words are
 // only ever shown: no prompt holds them.
 import { duration, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, itemsIn, namesNote, phaseWords, pieceName, placeOf, sessionOf, settledPhases, stuckOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, itemsIn, namesNote, phaseWords, pieceName, placeOf, sessionOf, settledPhases, stuckOf, withDrive } from './model.mjs';
 
 /** A running record whose session has not stamped it for this long belongs to a session that is gone. */
 export const STALE_MS = 3 * 60_000;
@@ -498,9 +498,6 @@ const isAnswered = result => Boolean(result?.answers) && result.afkTimeoutMs ===
 
 // A plan's path in either layout, at the end of one that may begin anywhere.
 const PLAN_PATH = /^(?:.*\/)?(docs\/dforge\/(?:plans\/[^/]+\.md|(?:work|plans)\/(?!\.+\/)[^/]+\/plan\.md))$/;
-
-// A drive as Git Bash writes it, `/d/work`, where the checkout's own path has one.
-const withDrive = (path, root) => (/^[A-Za-z]:/.test(root) ? path.replace(/^\/([A-Za-z])(?=\/)/, '$1:') : path);
 
 /**
  * A plan by its path as it was written, for the checkout at `root` (plan

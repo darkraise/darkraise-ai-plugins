@@ -2,7 +2,7 @@
 // session is told and when, what its note must hold, how big phases were, and
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
-import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf } from './model.mjs';
+import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf, withDrive } from './model.mjs';
 import { isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
@@ -77,7 +77,7 @@ function withoutCommands(text, files, root) {
  */
 function namesIn(text, root) {
   const base = folderKey(root);
-  const fromRoot = path => (folderKey(path.slice(0, base.length)) === base && path[base.length] === '/' ? path.slice(base.length + 1) : path);
+  const fromRoot = path => (folderKey(withDrive(path, root).slice(0, base.length)) === base && path[base.length] === '/' ? path.slice(base.length + 1) : path);
   const bare = token => fromRoot(token.replace(/^[[*_]+(?=[\w.@/])|[\].:!?*_]+$/g, '').replace(/:\d+(?:-\d+)?$/, '')).replace(/^(?:\.\/)+/, '');
   const paths = new Set();
   const folders = new Set();
@@ -141,7 +141,7 @@ export function noteLacks(text, { root, branch, head, note, plan, planText = '',
   const line = `its \`**Where:**\` line, which has to be: \`**Where:** ${clean(here)}\``;
   const lack = (words, isSoft = false) => gaps.push({ kind: 'where', words, detail: line, ...(isSoft ? { isSoft: true } : {}) });
   if (where.folder === null) lack('the folder');
-  else if (folderKey(where.folder) !== folderKey(root)) lack('the right folder');
+  else if (folderKey(withDrive(where.folder, root)) !== folderKey(root)) lack('the right folder');
   if (isGit) {
     if (where.branch === null && !where.isDetached) lack('the branch', true);
     else if (where.branch !== branch) lack('the right branch');
@@ -254,7 +254,7 @@ export function madeWork(text, before, after) {
 export function promptWork(text, root) {
   const found = /^`?(?:Continue(?: from)?|Build|Plan|Auto run) (.*?)(docs\/dforge\/(?:work|plans)\/[^\n]*)/.exec(String(text).replace(/\\/g, '/'));
   if (found === null) return null;
-  const before = found[1].replace(/^["'`]/, '');
+  const before = withDrive(found[1].replace(/^["'`]/, ''), root);
   if (!['', './'].includes(before) && folderKey(before) !== folderKey(root)) return null;
   return workNamed(found[2])[0] ?? null;
 }
