@@ -4,9 +4,9 @@ import { MECHANISMS, SWITCHES } from './settings.mjs'
 import type { Given, World } from './register.fixture'
 import {
   setOptions, optionsSet, world, START, TURN, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, rowText, headline, label, opened, start, toggleFetch,
-  expectSettings, inSettings, inAutomatic, fetchSwitch, pageTitle, budgetRows, budgetOf, always, asks, D1, DONE, DUE, ITEMS, UNMARKED, ITEM_FILE, LONG, MINUTE,
-  NOW, awayWords, answered, attended, buildsPhase, closedSession, closes, cockpitOf, crossesAgainTo, edits, endsRun, endsWith, fullAt, handButtons,
-  handRow, judges, keptIn, mainStep, noted, onPiece, opens, passes, prompts, put, record, remindOwn, remindPlain, says, set_stepNo, shell, started, stepNo,
+  expectSettings, inSettings, inAutomatic, fetchSwitch, pageTitle, budgetRows, budgetOf, always, asks, BEHIND_MAIN, D1, DONE, DUE, ITEMS, UNMARKED, ITEM_FILE, LONG, MINUTE,
+  NOW, PIECE_PLAN, PIECE_TEXT, READY, actsOf, awayWords, answered, attended, buildsPhase, closedSession, closes, cockpitOf, crossesAgainTo, edits, endsRun, endsWith, fullAt, handButtons,
+  handRow, judges, mainStep, noted, onPiece, opens, passes, prompts, put, record, remindOwn, remindPlain, says, set_stepNo, shell, started, stepNo,
   stopInside, told, tooBig, turn, waitsFor, wakeUps, wakeWords, working,
 } from './register.fixture'
 
@@ -289,11 +289,10 @@ async function turns(w: World, switches: Record<string, boolean>) {
   await w.clock.advance(1000)
   setOptions(w, switches)
 }
-/** What the project's file has a time of. */
-const acts = (w: World): Record<string, number> => keptIn(w, cockpitOf()).acted ?? {}
+/** Whether the project's file has a time of each. */
 const has = async (w: World, ...keys: string[]) => {
-  await w.clock.advance(1000)
-  return keys.map(key => key in acts(w))
+  const acts = await actsOf(w)
+  return keys.map(key => key in acts)
 }
 const OFF_NOTE = "dforge: the owner turned the handoff at the budget off: hand off for the size of the context only when the cockpit tells you to, and not where the plan's Sessions line breaks. After the last phase, or when the work stops, hand off as before."
 
@@ -483,15 +482,38 @@ test('last: a thing that comes again within a minute is written once, one after 
   const [writes, lastOf] = [() => w.calls.filter(one => one === `write ${cockpitOf()}`).length, async () => (await rowText(pane, 'settings')).filter(row => /last: today/.test(row)).length]
   await inAutomatic(pane, async () => {
     const [before, rows] = [writes(), await lastOf()]
-    for (let n = 0; n < 3; n += 1) await shell($)
-    await w.clock.advance(1000)
-    const first = acts(w).holdShell!
+    await shell($)
+    const first = (await actsOf(w)).holdShell!
+    for (let n = 0; n < 2; n += 1) {
+      await shell($)
+      await w.clock.advance(1000)
+    }
     expect([writes() - before, await lastOf() - rows, first >= NOW]).toEqual([1, 1, true])
     await w.clock.advance(MINUTE)
     await shell($)
-    await w.clock.advance(1000)
-    expect([writes() - before, acts(w).holdShell! - first >= MINUTE]).toEqual([2, true])
+    expect([(await actsOf(w)).holdShell! - first >= MINUTE, writes() - before]).toEqual([true, 2])
   })
+})
+
+test('last: what the owner cannot turn off leaves its time too', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE })
+  expect(await has(w, 'waits', 'noPush', 'checkPlan', 'strays')).toEqual([true, false, false, false])
+  await says($, w, 'busy')
+  await mainStep($)
+  await shell($, { command: 'git push', timeout: undefined })
+  await edits($, w, PIECE_PLAN, PIECE_TEXT)
+  expect(await has(w, 'noPush', 'checkPlan', 'strays')).toEqual([true, true, false])
+  await turn($, w, READY)
+  expect([record(w).kind, await has(w, 'strays')]).toEqual(['progress', [true]])
+})
+
+test('last: a fetch and the note of another budget leave theirs', async ($, on) => {
+  const w = world(on, { ...BEHIND_MAIN, options: { budget: 60 } })
+  const pane = await opened($)
+  await toggleFetch(pane)
+  expect([await has(w, 'fetch', 'informs'), w.fetches.length]).toEqual([[true, false], 1])
+  await mainStep($)
+  expect(await has(w, 'informs')).toEqual([true])
 })
 
 test('last: in a project without docs/dforge/ no file is made for it, and the page has this session\'s own', async ($, on) => {

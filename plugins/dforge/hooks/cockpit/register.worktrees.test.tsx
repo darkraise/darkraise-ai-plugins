@@ -7,7 +7,7 @@ import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
   norm, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, CLOSED, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, HOME, detect, status, CLEAN,
-  world, START, TURN, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, merged, words, itemRowsOf, rowText, headline, label, place, opened,
+  actsOf, world, START, TURN, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, merged, words, itemRowsOf, rowText, headline, label, place, opened,
   expectState, start, DAY, passes, ends, background, leaves, moved, shownTitle, past, remind, remindPlain, CSV, mainStep, crossesAgain, MINUTE, shell,
   ownerTypes, FIRST_PROMPT, NEXT_PROMPT, READY, LABELS, QUESTION, record, prompts, SETTLE, runSession, says, turn, builtNo, builds, wholeNote, picks,
   optionOf, isSentBack, started, answered, asked, changed, owners, DEAD, itsWork, askText, named, RUN, paneOf, BUILT_IN, WORKTREE, IN_WORKTREE,
@@ -1554,6 +1554,7 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(await cardText(pane, 'repo')).toContain('background session 5f3a9c1e will be stopped')
   await pressKey(pane, w, 'remove')
   expect(w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => [one.argv.join(' '), one.timeoutMs])).toEqual([['claude stop 5f3a9c1e', 30_000]])
+  expect(await actsOf(w)).toHaveProperty('removeEnds')
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
   expect(w.procs.find(one => one.argv.includes('remove'))?.timeoutMs).toBe(600_000)
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
