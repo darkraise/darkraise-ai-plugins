@@ -2098,24 +2098,30 @@ export const RM_BRANCH = `dforge/${RM_PIECE}`
 export const RM_ASIDE = `${RM_FOLDER}.dforge-check`
 export const LANDED = (text: string) => text.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678')
 export const PORCELAIN = (listed = true) => `worktree /repo\nHEAD a1\nbranch refs/heads/main\n\n${listed ? `worktree ${RM_FOLDER}\nHEAD b2\nbranch refs/heads/${RM_BRANCH}\n\n` : ''}`
-export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git' && ['worktree', 'branch'].includes(one.argv[1]!) && one.argv[2] !== 'list').map(one => one.argv.slice(1).join(' '))
-/** What git answers each command with, by its words after `git`; the rest end at once with nothing. */
-export function gitSays(w: World, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}) {
+/** A git call's words after `git` and the settings it is given (`-c …`). */
+export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ )+/, '')
+export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git').map(one => commandOf(one.argv)).filter(words => /^(?:worktree|branch) (?!list)/.test(words))
+/** What git says of a worktree whose changes are `w.status`: the paths whole, one entry ended by a NUL, as `status --porcelain -z --ignored=matching` prints them. */
+export const looseIn = (w: World, ...ignored: string[]) =>
+  [...(w.status as any).changes.map((one: any) => `${one.state === 'untracked' ? '??' : ' M'} ${one.path}`), ...ignored.map(name => `!! ${name}`)].map(line => `${line}\0`).join('')
+export type GitAnswers = Record<string, { exitCode: number | null; stdout?: string; stderr?: string; isStdoutTruncated?: boolean }>
+/** What git answers each command with, by the beginning of its words; else a worktree with its `node_modules`, a branch that main holds, and nothing for the rest. */
+export function gitSays(w: World, answers: GitAnswers = {}) {
   w.onProc = argv => {
-    const words = argv.slice(1).join(' ')
+    const words = commandOf(argv)
     if (argv[0] === 'claude' && argv[1] === 'stop') w.agentsList = []
     if (argv[0] !== 'git') return undefined
-    if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
-    // As git 2.56 answers: an untracked-files mode beside --ignored is refused.
-    if (words === 'status --porcelain --ignored=matching') return { exitCode: 0, stdout: '?? README.md\n!! node_modules/\n', stderr: '' }
-    if (words.startsWith('status --porcelain --ignored')) return { exitCode: 128, stdout: '', stderr: 'fatal: Unsupported combination of ignored and untracked-files arguments\n' }
     const found = Object.entries(answers).find(([start]) => words.startsWith(start))?.[1]
-    return found === undefined ? undefined : { stdout: '', stderr: '', ...found }
+    if (found !== undefined) return { stdout: '', stderr: '', ...found }
+    if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
+    if (words.startsWith('status ')) return { exitCode: 0, stdout: looseIn(w, 'node_modules/'), stderr: '' }
+    if (words.startsWith('for-each-ref --contains=')) return { exitCode: 0, stdout: 'refs/heads/main\n', stderr: '' }
+    return undefined
   }
 }
 
 /** A landed plan whose worktree is still there; the session in the main checkout, its pane up. */
-export async function removable($: any, on: any, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}, os: Record<string, string> = { OS: 'Windows_NT' }) {
+export async function removable($: any, on: any, answers: GitAnswers = {}, os: Record<string, string> = { OS: 'Windows_NT' }) {
   const w = await runSession($, on, { files: { [D1]: LANDED(UNMARKED) }, env: { HOME, CLAUDE_CONFIG_DIR: '', ...os } })
   placedAt(w, '/repo')
   for (const dir of ['/repo/.claude', '/repo/.claude/worktrees', RM_FOLDER, `${RM_FOLDER}/node_modules`]) w.dirs.add(dir)
@@ -2127,7 +2133,7 @@ export async function removable($: any, on: any, answers: Record<string, { exitC
   await w.clock.advance(SETTLE)
   return { w, pane }
 }
-export const REMOVED = ['worktree move', 'worktree move', 'worktree remove', 'branch -d'].length
+export const REMOVED = ['worktree move', 'worktree move', 'worktree remove', 'branch -D'].length
 
 // ---- Plan 2026-12-22-0422-runs-to-the-end, phase 5: a finished plan waits to land (D5-D7, D10, D11, D15) ----
 

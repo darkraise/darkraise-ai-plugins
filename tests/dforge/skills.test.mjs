@@ -1570,7 +1570,7 @@ test('worktrees: Remove is the owner\'s word in Close it, and the README names e
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
   const readme = flatText('README.md');
-  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -d dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
+  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -D dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
 });
 
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end) ----

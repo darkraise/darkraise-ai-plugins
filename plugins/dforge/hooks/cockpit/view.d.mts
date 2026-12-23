@@ -83,8 +83,20 @@ export type DeferredGroup = { piece: string; title: string; isKept: boolean; ite
 export function deferredKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isOpen: boolean; isList: boolean; items: number }): boolean
 export function deferredPages(groups: readonly DeferredGroup[]): number
 export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number): Card
-/** What a Remove reads in a worktree (D7). */
-export type Seen = { status: readonly { path: string; state: string }[]; ignored: readonly { name: string; bytes: number; isOver: boolean }[]; sessions: readonly string[]; branch: string; isUnseen?: boolean }
+/** An ignored entry of a worktree: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
+export type SeenEntry = { name: string; bytes: number | null; isOver: boolean }
+/** What a Remove reads in a worktree (D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
+export type Seen = {
+  status: readonly { path: string; state: string }[]
+  ignored: readonly SeenEntry[]
+  made?: readonly SeenEntry[]
+  more?: readonly { folder: string; count: number }[]
+  missing?: readonly string[]
+  sessions: readonly string[] | null
+  branch: string
+  stays?: string | null
+  isUnseen?: boolean
+}
 /** Where a landed worktree's removal stands (WT4-WT4i). */
 export type RemovalStep =
   | { kind: 'listed' }
@@ -93,9 +105,10 @@ export type RemovalStep =
   | { kind: 'seen'; seen: Seen; changed: string | null }
   | { kind: 'held'; session: string | null }
   | { kind: 'failed'; words: string }
-  | { kind: 'kept' }
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; step: RemovalStep }[] }, width: number): Card
+  | { kind: 'kept'; why: string }
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[] }, width: number): Card
 export function sizeText(bytes: number): string
+export function staysWords(of: { base: string | null; hasRemote: boolean; isAsked: boolean }): string
 export function goesWith(seen: Seen, width: number): { rows: Run[][]; button: 'Remove' | 'Force remove' }
 export function changedSince(before: Seen, now: Seen): string | null
 export const RESUME_LINE: string

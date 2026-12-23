@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -21,7 +21,7 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
@@ -29,7 +29,7 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEY
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -136,7 +136,7 @@ const worktreeAtom = atom({ plugin: 'dforge', key: 'worktree' } as const, null a
 // Repo in a linked worktree (WT3): its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5).
 const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { piece: string; refusal: string | null } | null)
 // The landed worktrees in the main checkout's Repo, and where each one's removal stands (D7, D8).
-const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[])
+const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[], { shape: 'removals-2' })
 // How the branches of the other plans here landed, or why they did not (plan 2026-12-22-0422-runs-to-the-end, D11).
 const landingsAtom = atom({ plugin: 'dforge', key: 'landings' } as const, [] as OtherLanding[])
 // What the runs left to the owner here, by plan, and the list of it while that stands in Plans: its page and the picks (plan 2026-12-22-0422-runs-to-the-end, D14).
@@ -5681,7 +5681,7 @@ async function sendPlan($: any, groups: readonly Group[]): Promise<string | null
   return null
 }
 
-// ---- Remove: a landed worktree goes, with what the owner saw go with it (plan 2026-12-21-2012-worktrees, D7, D8) ----
+// ---- Remove: a landed worktree goes, with what the owner saw go with it (plan 2026-12-21-2012-worktrees, D7, D8; plan 2026-12-22-2352-removing-pressing-showing, D1, D2) ----
 
 const REMOVE_LABELS = ['Remove', 'Force remove', 'Keep it', 'Retry', 'OK']
 const STOP_MS = 30_000
@@ -5692,6 +5692,8 @@ const HOLD_PAUSE_MS = 1000
 const GIT_MS = 30_000
 /** Ignored files counted under one entry before it reads "over". */
 const IGNORED_FILES = 20_000
+/** A copy's time counts as its original's within this much: what a coarse file system rounds off. */
+const COARSE_MS = 2000
 const CHECK_SUFFIX = '.dforge-check'
 let removalsReadAt = 0
 
@@ -5706,14 +5708,8 @@ function worktreesFrom(stdout: string): { folder: string; branch: string | null 
     .filter(one => one.folder !== '')
 }
 
-/** Whether the plan of `piece` here has its Landed line, in either layout. */
-async function isLandedHere($: any, at: string, piece: string): Promise<boolean> {
-  for (const path of [`${at}/${WORK_FOLDER}/${piece}/plan.md`, `${at}/${PLANS_FOLDER}/${piece}.md`]) {
-    const plan = await planText($, path)
-    if (plan !== null) return plan.landed !== null
-  }
-  return false
-}
+/** The plan of `piece` in the checkout at `at`, in either layout; null for none. */
+const pieceAt = async ($: any, at: string, piece: string): Promise<Plan | null> => (await planText($, `${at}/${WORK_FOLDER}/${piece}/plan.md`)) ?? planText($, `${at}/${PLANS_FOLDER}/${piece}.md`)
 
 /**
  * Repo's landed worktrees in a main checkout (WT4), read each LIST_MS at most:
@@ -5732,7 +5728,7 @@ async function readRemovals($: any, at: string, detect: any, isForced: boolean):
   const isThere = await $.fs.exists(base).catch(() => false)
   const folders = isThere ? ((await $.fs.list(base).catch(() => [])) as { name: string; kind: string }[]).filter(one => one.kind === 'dir') : []
   const landed: string[] = []
-  for (const { name } of folders) if (await isLandedHere($, at, name.replace(CHECK_TAIL, ''))) landed.push(name)
+  for (const { name } of folders) if (((await pieceAt($, at, name.replace(CHECK_TAIL, '')))?.landed ?? null) !== null) landed.push(name)
   let found: { piece: string; folder: string; branch: string }[] = []
   if (landed.length > 0) {
     const ran = await gitAt($, at, ['worktree', 'list', '--porcelain'])
@@ -5759,15 +5755,16 @@ const CHECK_TAIL = /\.dforge-check$/
 
 const isWindows = async ($: any): Promise<boolean> => String((await $.env.get('OS').catch(() => '')) || '') === 'Windows_NT'
 
-/** Bytes and files under an ignored entry, counted up to IGNORED_FILES. */
-async function sizeOf($: any, path: string, kind: string, size: number): Promise<{ bytes: number; isOver: boolean }> {
-  if (kind !== 'dir') return { bytes: size, isOver: false }
+/** The bytes under an ignored entry, its files counted up to IGNORED_FILES; null for one that cannot be read. A link goes by itself, never what it leads to. */
+async function sizeOf($: any, path: string, isFolder: boolean): Promise<{ bytes: number | null; isOver: boolean }> {
+  const top = await (isFolder ? $.fs.list(path) : $.fs.stat(path)).catch(() => null)
+  if (top === null || !isFolder) return { bytes: top === null ? null : top.isLink ? 0 : top.size, isOver: false }
   let bytes = 0
   let files = 0
   const folders = [path]
   while (folders.length > 0) {
     const dir = folders.shift()!
-    for (const one of await $.fs.list(dir).catch(() => [])) {
+    for (const one of dir === path ? top : await $.fs.list(dir).catch(() => [])) {
       if (one.kind === 'dir') folders.push(`${dir}/${one.name}`)
       else {
         files += 1
@@ -5779,24 +5776,91 @@ async function sizeOf($: any, path: string, kind: string, size: number): Promise
   return { bytes, isOver: false }
 }
 
-/** What goes with the worktree at `folder` (D7): its changes, its ignored entries at the top with their size, its background sessions, its branch. */
-async function seeIn($: any, folder: string, branch: string): Promise<CockpitSeen> {
-  const status = await $.vcs.status({ path: folder }).catch(() => null)
-  const changes = Array.isArray(status?.changes) ? status.changes.map((one: any) => ({ path: String(one.path), state: String(one.state) })) : []
-  // Git refuses --ignored beside an untracked-files mode: only the `!!` lines are read.
-  const ran = await gitAt($, folder, ['status', '--porcelain', '--ignored=matching'])
-  const tops = new Set<string>()
-  for (const line of String(ran?.stdout ?? '').split(/\r?\n/)) if (line.startsWith('!! ')) tops.add(line.slice(3).replace(/^"|"$/g, '').split('/')[0]!)
-  const entries = await $.fs.list(folder).catch(() => [])
-  const ignored = []
-  for (const name of [...tops].sort()) {
-    const entry = entries.find((one: { name: string }) => one.name === name)
-    const size = await sizeOf($, `${folder}/${name}`, entry?.kind ?? 'file', entry?.size ?? 0)
-    ignored.push({ name: entry?.kind === 'dir' ? `${name}/` : name, ...size })
-  }
-  const sessions = sessionsIn((await agentsListed($, 0)) ?? [], folder).filter(one => one.kind === 'background').map(one => one.id)
-  return { status: changes, ignored, sessions, branch, ...((await isWindows($)) ? {} : { isUnseen: true }) }
+/** What git said of a call that failed, in its own words. */
+const gitWords = (ran: any): string => firstLine(ran.stderr) || firstLine(ran.stdout) || `git ended with ${ran.exitCode ?? 'no exit code'}`
+const unread = (why: string): Error => new Error(`what goes with it could not be read: ${why.replace(/\.$/, '')}.`)
+/** The main checkout of a worktree of dforge's. */
+const mainOfTree = (folder: string): string => slash(dirOf(dirOf(dirOf(folder))))
+
+/** Who stands in a worktree: the owner's open session, null for none, and the background ones, which a removal stops; null when the sessions cannot be listed. */
+async function whoStands($: any, folder: string): Promise<{ open: string | null; background: string[] } | null> {
+  const list = await agentsListed($, 0)
+  if (list === null) return null
+  const there = sessionsIn(list, folder)
+  return { open: there.find(one => one.kind !== 'background')?.id ?? null, background: there.filter(one => one.kind === 'background').map(one => one.id) }
 }
+
+/**
+ * The files of dforge's that go with a worktree and that its main checkout
+ * lacks, or has in an older form (D1): the copy a landing made of them was not
+ * whole. `loose`: what git does not hold there, all else stands in the branch.
+ * One that is newer by its time alone is no other: the folder's copy was made
+ * with the worktree, after what it was made from.
+ */
+async function notBrought($: any, folder: string, piece: string, loose: readonly string[]): Promise<string[]> {
+  const main = mainOfTree(folder)
+  const top = 'docs/dforge/'
+  const near = loose.filter(one => one.startsWith(top) || top.startsWith(one))
+  const isLoose = (path: string): boolean => near.some(one => path === one || (one.endsWith('/') && path.startsWith(one)))
+  const textAt = (path: string): Promise<string | null> => $.fs.read(path).catch(() => null)
+  const found: string[] = []
+  const folders = near.length > 0 && (await $.fs.exists(`${folder}/${top}`)) ? [top] : []
+  for (let at = folders.shift(); at !== undefined; at = folders.shift()) {
+    const [there, here] = await Promise.all([$.fs.list(`${folder}/${at}`), $.fs.list(`${main}/${at}`).catch(() => [])])
+    for (const one of there) {
+      const path = `${at}${one.name}`
+      if (one.kind === 'dir') folders.push(`${path}/`)
+      if (one.kind === 'dir' || one.name === '.gitignore' || !isLoose(path)) continue
+      const copy = here.find((other: { name: string }) => other.name === one.name)
+      const isOlder = copy !== undefined && one.mtimeMs - copy.mtimeMs > COARSE_MS
+      const text = isOlder && copy.size === one.size ? await textAt(`${folder}/${path}`) : null
+      if (copy === undefined || (isOlder && (text === null || text !== (await textAt(`${main}/${path}`))))) found.push(path)
+    }
+  }
+  const own = `${WORK_FOLDER}/${piece}/`
+  return found.map(one => one.slice(one.startsWith(own) ? own.length : top.length)).sort()
+}
+
+/** Why the branch of a landed worktree stays (D2): no default branch holds its commits, the one here or origin's as last fetched, as git says now; null when one does. */
+async function branchStays($: any, { piece, folder, branch }: Pick<CockpitRemoval, 'piece' | 'folder' | 'branch'>): Promise<string | null> {
+  const main = mainOfTree(folder)
+  const copy = await $.vcs.detect({ path: main }).catch(() => null)
+  const hasRemote = Boolean(copy?.remote)
+  // With no remote nothing names a default branch: the one the plan's was made from is it, as landing.md says.
+  const base = copy?.defaultBranch || (copy === null || hasRemote ? null : (await pieceAt($, main, piece))?.from?.branch) || null
+  if (base === null) return staysWords({ base, hasRemote, isAsked: false })
+  const refs = [`refs/heads/${base}`, ...(hasRemote ? [`refs/remotes/origin/${base}`] : [])]
+  const ran = await gitAt($, main, ['for-each-ref', `--contains=refs/heads/${branch}`, '--format=%(refname)', ...refs])
+  const isAsked = ran.exitCode === 0
+  return isAsked && String(ran.stdout).trim() !== '' ? null : staysWords({ base, hasRemote, isAsked })
+}
+
+/**
+ * What a press of Remove finds (D7; D1, D2): the owner's open session that
+ * stands in the worktree, else what goes with it. Rejects when that cannot be
+ * read whole: nothing is said to go, and nothing goes, after such a look.
+ */
+async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; session: string } | { kind: 'seen'; seen: CockpitSeen; changed: null }> {
+  const { piece, folder, branch } = one
+  const who = await whoStands($, folder)
+  if (who !== null && who.open !== null) return { kind: 'held', session: who.open }
+  const ran = await gitAt($, folder, [...LOOSE_FILES])
+  if (ran.exitCode !== 0) throw unread(gitWords(ran))
+  if (ran.isStdoutTruncated) throw unread('git lists more than the cockpit reads')
+  const { status, ignored: names } = statusFrom(ran.stdout)
+  const { made, named, more } = ignoredIn(names)
+  const sized = async (list: readonly string[]): Promise<CockpitSeenEntry[]> => {
+    const entries: CockpitSeenEntry[] = []
+    for (const name of list) entries.push({ name, ...(await sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))) })
+    return entries
+  }
+  const missing = await notBrought($, folder, piece, [...status.map(({ path }) => path), ...names]).catch((error: unknown) => {
+    throw unread(String((error as Error)?.message ?? error))
+  })
+  const seen: CockpitSeen = { status, ignored: await sized(named), made: await sized(made), more, missing, sessions: who === null ? null : who.background, branch, stays: await branchStays($, one), ...((await isWindows($)) ? {} : { isUnseen: true }) }
+  return { kind: 'seen', seen, changed: null }
+}
+const seeFailed = (error: unknown): { kind: 'failed'; words: string } => ({ kind: 'failed', words: firstLine((error as Error)?.message ?? error) || 'it stopped.' })
 
 /** Sets the removal of `piece`, whatever it stood at. */
 const setRemoval = ($: any, piece: string, change: (one: CockpitRemoval) => CockpitRemoval | null) =>
@@ -5813,8 +5877,8 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
     // One removal at a time: another one's list goes back to its row.
     await update($, removalsAtom, rows => rows.map(row => (row.piece !== at && row.step.kind !== 'listed' && row.step.kind !== 'kept' ? { ...row, step: { kind: 'listed' }, shown: null } : row)))
     await setRemoval($, at, row => ({ ...row, step: { kind: 'reading' } }))
-    const seen = await seeIn($, one.folder, one.branch).catch(() => null)
-    await setRemoval($, at, row => (seen === null ? { ...row, step: { kind: 'failed', words: 'what goes with it could not be read.' } } : { ...row, step: { kind: 'seen', seen, changed: null }, shown: seen }))
+    const step = await seeIn($, one).catch(seeFailed)
+    await setRemoval($, at, row => ({ ...row, step, shown: step.kind === 'seen' ? step.seen : null }))
     return
   }
   const active = list.find(one => one.step.kind !== 'listed')
@@ -5822,7 +5886,7 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   if (label === 'Keep it') return void (await setRemoval($, active.piece, row => ({ ...row, step: { kind: 'listed' }, shown: null })))
   if (label === 'OK') return void (await setRemoval($, active.piece, () => null))
   const isForce = label === 'Force remove' || (label === 'Retry' && active.shown !== null && active.shown.status.length > 0)
-  await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: { kind: 'failed', words: firstLine((error as Error)?.message ?? error) || 'it stopped.' } })))
+  await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: seeFailed(error) })))
 }
 
 /** What is kept of a checkout that is gone goes after it, by its `spot`: its auto runs, their copy first, and its pick (plan 2026-12-22-2340-where-data-lives, A3.86). `at`: the main checkout. */
@@ -5840,38 +5904,52 @@ async function dropSpot($: any, at: string, { main, name }: Spot): Promise<void>
   ).catch(() => undefined)
 }
 
-/** The second press (D7, D8): read again, stop the background sessions there, check the hold, remove the folder and its branch. */
+/** The second press (D7, D8; D1, D2): look again, stop the background sessions there, check the hold, remove the folder, and its branch where a default branch holds its commits. */
 async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise<void> {
   const { piece, folder, branch } = one
   const step = (value: CockpitRemoval['step'], shown = one.shown) => setRemoval($, piece, row => ({ ...row, step: value, shown }))
   await step({ kind: 'reading' })
-  const now = await seeIn($, folder, branch)
+  const look = await seeIn($, one)
+  if (look.kind === 'held') return void (await step(look))
+  const now = look.seen
   const changed = one.shown === null ? null : changedSince(one.shown, now)
   if (one.shown === null || changed !== null) return void (await step({ kind: 'seen', seen: now, changed }, now))
+  const command = (force: boolean): string => `git worktree remove ${force ? '--force ' : ''}.claude/worktrees/${piece}`
+  // Only on Windows does the trial move below meet whoever stands there and is not listed.
+  const unlisted = { kind: 'failed' as const, words: `who stands in it could not be listed. Retry, or by hand: ${command(isForce)}` }
+  if (now.sessions === null && now.isUnseen) return void (await step(unlisted))
   await step({ kind: 'removing' })
   const profile = await profileOf($)
   const env = profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }
-  for (const id of now.sessions) await $.process.run(['claude', 'stop', id], { timeoutMs: STOP_MS, ...env }).catch(() => undefined)
+  const stopped = now.sessions ?? []
+  for (const id of stopped) await $.process.run(['claude', 'stop', id], { timeoutMs: STOP_MS, ...env }).catch(() => undefined)
   agentsSeen = null
-  const there = sessionsIn((await agentsListed($, 0)) ?? [], folder)[0]
-  if (there !== undefined) return void (await step({ kind: 'held', session: there.id }))
-  const main = slash(dirOf(dirOf(dirOf(folder))))
+  const who = await whoStands($, folder)
+  if (who === null && now.isUnseen) return void (await step(unlisted))
+  const session = who === null ? null : (who.open ?? who.background[0] ?? null)
+  if (session !== null) return void (await step({ kind: 'held', session }))
+  const main = mainOfTree(folder)
   const spot = await spotOf($, folder).catch(() => null)
   // Renamed there and back: a process standing in the folder refuses it on Windows, and git would half remove it (D8).
   const aside = `${folder}${CHECK_SUFFIX}`
   // A session just stopped lets go of the folder a few seconds later (phase 5's bg drive): ten tries, a second apart.
-  let tries = now.sessions.length === 0 ? 1 : HOLD_TRIES
-  while ((await gitAt($, main, ['worktree', 'move', folder, aside]))?.exitCode !== 0) {
+  let tries = stopped.length === 0 ? 1 : HOLD_TRIES
+  for (let ran = await gitAt($, main, ['worktree', 'move', folder, aside]); ran.exitCode !== 0; ran = await gitAt($, main, ['worktree', 'move', folder, aside])) {
+    // Only a folder that the system does not give away is held by somebody: anything else that git says no closed terminal mends.
+    const why = gitWords(ran)
+    if (!why.includes('failed to move')) return void (await step({ kind: 'failed', words: why.includes('submodule') ? `${why}. By hand: ${command(true)}` : why }))
     if ((tries -= 1) === 0) return void (await step({ kind: 'held', session: null }))
     await $.clock.sleep(HOLD_PAUSE_MS)
   }
-  if ((await gitAt($, main, ['worktree', 'move', aside, folder]))?.exitCode !== 0) return void (await step({ kind: 'failed', words: `the folder is now at ${aside}, and nothing else ran.` }))
-  const removed = await gitAt($, main, ['worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
-  if (removed?.exitCode === null || removed?.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
-  if (removed.exitCode !== 0) return void (await step({ kind: 'failed', words: firstLine(removed.stderr) || firstLine(removed.stdout) || `git worktree remove ended with ${removed.exitCode}.` }))
+  if ((await gitAt($, main, ['worktree', 'move', aside, folder])).exitCode !== 0) return void (await step({ kind: 'failed', words: `the folder is now at ${aside}, and nothing else ran.` }))
+  const removed = await gitAt($, main, [...SEES_ALL, 'worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
+  if (removed.exitCode === null || removed.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
+  if (removed.exitCode !== 0) return void (await step({ kind: 'failed', words: gitWords(removed) }))
   if (spot !== null) await dropSpot($, main, spot)
-  const gone = await gitAt($, main, ['branch', '-d', branch])
-  if (gone?.exitCode !== 0) return void (await step({ kind: 'kept' }))
+  // Asked anew, for a session that was stopped may have committed since the look; then by -D, for -d asks the branch's upstream or what is out here, and no default branch.
+  const stays = await branchStays($, one)
+  const gone = stays === null ? await gitAt($, main, ['branch', '-D', branch]) : null
+  if (gone?.exitCode !== 0) return void (await step({ kind: 'kept', why: stays ?? gitWords(gone) }))
   await setRemoval($, piece, () => null)
   await $.ui.toast(`Removed ${piece} and its branch.`).catch(() => undefined)
 }
@@ -7299,7 +7377,7 @@ export const register: Register = on => {
                 },
                 width,
               ),
-      repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, step }) => ({ piece, step })) }, width),
+      repo: repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })) }, width),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))
       .map(key => built[key])

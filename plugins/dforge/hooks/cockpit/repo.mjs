@@ -71,6 +71,64 @@ export const unlandedFrom = stdout =>
     return { branch, tip, folder: folder === '' ? null : slashes(folder) };
   });
 
+/**
+ * Git's settings for the two questions of a Remove (plan
+ * 2026-12-22-2352-removing-pressing-showing, D1). An owner's
+ * `status.showUntrackedFiles = no` has git refuse the first, and lets `git
+ * worktree remove`, the second, take untracked files along with no word.
+ */
+export const SEES_ALL = ['-c', 'status.showUntrackedFiles=normal'];
+/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. */
+export const LOOSE_FILES = [...SEES_ALL, 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
+
+/** What that prints: the untracked and the changed paths, and those git ignores, a folder with its slash. */
+export function statusFrom(stdout) {
+  const rows = String(stdout ?? '').split('\0');
+  const status = [];
+  const ignored = [];
+  for (let at = 0; at < rows.length; at += 1) {
+    const [code, path] = [rows[at].slice(0, 2), rows[at].slice(3)];
+    if (path === '') continue;
+    if (code === '!!') ignored.push(path);
+    else status.push({ path, state: code === '??' ? 'untracked' : 'changed' });
+    // The name that a renamed file had comes after its new one.
+    if (/[RC]/.test(code)) at += 1;
+  }
+  return { status, ignored };
+}
+
+/** How many names of one sort the list of a Remove gives. */
+export const NAMED = 20;
+// What an install or a build makes again, by its name: at the top of a checkout only, for further down it may be the owner's.
+const MADE = /^(?:node_modules|\.next|\.turbo|\.cache|\.venv|__pycache__|coverage|dist|build|target)\/$/;
+// What sorts a name with others of its kind: what stands behind its last dot, or all of a folder's.
+function kindOf(name) {
+  const last = name.slice(name.lastIndexOf('/', name.length - 2) + 1);
+  return last.endsWith('/') ? last : last.slice(Math.max(0, last.lastIndexOf('.')));
+}
+
+/**
+ * The ignored entries as a Remove lists them (D1): `made`, what an install or a
+ * build makes again; of the others the `named`, twenty at most, the rarest
+ * kinds first once there are more, so that a `.env` does not stand behind 2,000
+ * object files; and how many are left, by the first folder they stand in.
+ */
+export function ignoredIn(names) {
+  const made = names.filter(one => MADE.test(one)).sort();
+  const others = names.filter(one => !MADE.test(one)).map(name => ({ name, kind: kindOf(name), depth: name.slice(0, -1).split('/').length }));
+  const many = new Map();
+  if (others.length > NAMED) for (const { kind } of others) many.set(kind, (many.get(kind) ?? 0) + 1);
+  const rarity = ({ kind }) => many.get(kind) ?? 0;
+  others.sort((a, b) => rarity(a) - rarity(b) || a.depth - b.depth || (a.name < b.name ? -1 : 1));
+  const left = new Map();
+  for (const { name } of others.slice(NAMED)) {
+    const folder = name.slice(0, name.slice(0, -1).indexOf('/') + 1);
+    left.set(folder, (left.get(folder) ?? 0) + 1);
+  }
+  const more = [...left].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count);
+  return { made, named: others.slice(0, NAMED).map(one => one.name), more };
+}
+
 // A path with forward slashes, its `.` and `..` parts resolved.
 function normal(path) {
   const parts = [];
