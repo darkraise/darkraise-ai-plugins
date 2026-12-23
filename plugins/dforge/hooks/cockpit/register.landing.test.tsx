@@ -329,6 +329,9 @@ for (const [name, by, report, sent, after, extra] of [
   ['a gate on CI that the plan does not leave there', 'pull request', LINT_ON_CI, [], { state: 'open', why: 'the gate "Lint" was left to CI, and the plan does not leave it there' }, undefined],
   ['an ask not done', 'merge', HEADED(GAP_REPORT), [], { state: 'kept', why: 'ask 2 is not done' }, undefined],
   ["only the owner's own check missing", 'merge', GREEN.replace('| 5 | Excel opens the file | done and checked | e |', '| 5 | Excel opens the file | not verified | item 1 |'), [OWN_CLOSE()], LANDING_VIEW, 'phone'],
+  ["the owner's own check by the run's word alone", 'merge', GREEN.replace('| 5 | Excel opens the file | done and checked | e |', '| 5 | Excel opens the file | not verified | item 1 |'), [], { state: 'kept', why: 'no judge has confirmed item 1 as your check' }, 'unjudged'],
+  ['two phases that nobody built', 'merge', GREEN, [], { state: 'kept', why: 'phases 3-4 are not built' }, 'unbuilt'],
+  ['an open item that a phase waits for', 'merge', GREEN, [], { state: 'kept', why: 'item 1 is open' }, 'item'],
   ['a failed gate', 'merge', HEADED(RED_REPORT), [], { state: 'open', why: 'the gate "Lint" failed' }, undefined],
   ['a gate that did not run', 'merge', GREEN.replace('| E2E | npm run e2e | pass |', '| E2E | npm run e2e | not run: no docker here |'), [], { state: 'kept', why: 'the gate "E2E": not run: no docker here' }, undefined],
   ['nobody else has read the change', 'merge', GREEN.replace(/\*\*Reviewed:\*\* .*/, '**Reviewed:** nobody, the 312 lines are small and clear'), [], { state: 'kept', why: 'no review on record' }, undefined],
@@ -343,6 +346,9 @@ for (const [name, by, report, sent, after, extra] of [
       report,
       act: w => {
         if (extra === 'phone') put(w, ITEM_FILE, PHONE, NOW + 1000)
+        if (extra === 'unjudged') put(w, ITEM_FILE, PHONE.replace(/Judged: .*\n/, ''), NOW + 1000)
+        if (extra === 'unbuilt') put(w, D1, LANDS(by, PLAN_TEXT), NOW + 1001)
+        if (extra === 'item') put(w, ITEM_FILE, ITEMS, NOW + 1000)
         if (extra === 'ci' || extra === 'gates') put(w, D1, `${LANDS(by)}${gates}`, NOW + 1001)
       },
     })

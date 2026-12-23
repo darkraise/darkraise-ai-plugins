@@ -2221,7 +2221,7 @@ export const UNPLACED = PLAN_TEXT.replaceAll(' (done)', '')
 
 export const LINT_ON_CI = GREEN.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | on CI |')
 export const ON_CI_GATE = '\n## Gates\n\n- Unit: npm test\n- E2E: npm run e2e\n- Lint: on CI, after the push\n'
-export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\n`
+export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\nJudged: dforge:judge-opus\n`
 
 /** A run in the plan's worktree, whose session writes a clean report; the main checkout's copy has the same lines. */
 export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}) {

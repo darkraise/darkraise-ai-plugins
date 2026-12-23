@@ -1772,6 +1772,15 @@ test('runs to the end: Verify names an item for every row left open, and lands n
   assert.match(flatText('skills/verifying/reviewer.md'), /`Owner choice` line is not a finding, nor is one left to an item of `deferred\.md`/);
 });
 
+test("an item that is the owner's check names the judge who confirmed it, in the form the cockpit reads (E3.48)", async () => {
+  const { parseItems } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const at = deferredText().split('## At Verify')[1].split('## Planning the items')[0];
+  const [, line] = /That judge's seat goes on the item, `(- Judged: [^`]+)`: without that line `your check` keeps the branch too/.exec(at);
+  assert.equal(parseItems(`## 1. a\n\n- Kind: your check\n${line}\n`)[0].judged, 'dforge:judge-opus');
+  // A review that found nothing had none, and then every run with such an item would be kept.
+  assert.match(at, /A review without findings had no judge: start one for the items/);
+});
+
 test('runs to the end: the items picked become a plan, on their kept branch where they have one (D14)', async () => {
   const { takesOf } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
   const text = deferredText().split('## Planning the items')[1];

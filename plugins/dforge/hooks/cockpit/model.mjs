@@ -1032,8 +1032,8 @@ function saidBehind(rows, name) {
 // Who reads a change besides the one who built it: a judge, a reviewer, an agent or its model.
 const SEAT = /\b(?:judge|reviewer|agent|fable|opus|sonnet|haiku|gpt|codex|gemini)/i;
 const NOBODY = /^\W*(?:nobody|no|none|not|myself|me|itself|self(?:-\w+)?|(?:the|this) (?:builder|session|author)(?!'))\b/i;
-/** Whether a text names somebody else than the builder as who read it. */
-export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text);
+/** Whether a text names somebody else than the builder as who read it; the template's hint, left as it is, names nobody. */
+export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text) && !text.includes('<');
 
 /** How much of the line is looked at: it names a commit and who read it. */
 const REVIEWED_READ = 500;

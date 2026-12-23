@@ -31,12 +31,12 @@ import {
 import { unlandedFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { currentPhase, currentPhases, gatesWithoutRow, isClosed, parsePlan, parseReport, sessionOf, settledPhases, stuckOf, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 
-const planOf = ({ top = '', phases = '### Phase 1: a\n', gates = '', approvals = '', asks = 2 } = {}) =>
+const planOf = ({ top = '', phases = '### Phase 1: a (done)\n', gates = '', approvals = '', asks = 2 } = {}) =>
   `# Export CSV\n\n**Asked:** ${Array.from({ length: asks }, (_, i) => `${i + 1}. ask ${i + 1}`).join(' ')}\n**Approved:** 2026-12-22\n${top}\n## Approvals\n\n${approvals}\n## Phases\n\n${phases}\n## Gates\n\n${gates}\n`;
 const phasesOf = (phases, items) => withItems(parsePlan(planOf({ phases })), items === undefined ? null : parseItems(items)).phases;
 const numbers = phases => phases.filter(phase => phase.waits !== undefined).map(phase => phase.n);
-const item = (n, { what = `item ${n}`, kind = 'approval', affects = 'nothing', state = '' } = {}) =>
-  `## ${n}. ${what}\n\nKind: ${kind}\nWhy: no line covers it\nAffects: ${affects}\nClosing it takes: your word\n${state}\n`;
+const item = (n, { what = `item ${n}`, kind = 'approval', affects = 'nothing', state = '', judged = kind === 'your check' ? 'dforge:judge-opus' : null } = {}) =>
+  `## ${n}. ${what}\n\nKind: ${kind}\nWhy: no line covers it\nAffects: ${affects}\nClosing it takes: your word\n${judged === null ? '' : `Judged: ${judged}\n`}${state}\n`;
 
 // ---- phases left out ----
 
@@ -93,12 +93,12 @@ test('deferred.md: an item a heading, its lines in any of the ways a hand writes
   const [one, two, three] = parseItems(
     `# Deferred: Export CSV\n\n## 1. look at the file on a phone\n\nKind: your check\nWhy: no phone here,\n  and no emulator\nAffects: asked 2\nClosing it takes: open it, look\n\n## 2. delete the old exports\n\n- **Kind:** approval\n- **Affects:** phases 5, 6 and asked 1\n\n## 3. the store key\n**Kind:** Only yours.\n**State:** dropped — the store is gone\n\n## Not an item\n`,
   );
-  assert.deepEqual(one, { n: 1, what: 'look at the file on a phone', kind: 'your check', why: 'no phone here, and no emulator', affects: { phases: [], asks: [2] }, closing: 'open it, look', dropped: null });
+  assert.deepEqual(one, { n: 1, what: 'look at the file on a phone', kind: 'your check', why: 'no phone here, and no emulator', affects: { phases: [], asks: [2] }, closing: 'open it, look', judged: null, dropped: null });
   assert.deepEqual([two.kind, two.affects, two.closing], ['approval', { phases: [5, 6], asks: [1] }, null]);
   assert.deepEqual([three.kind, three.dropped, three.affects], ['only yours', 'the store is gone', null]);
   assert.equal(parseItems('# Deferred\n\nNone.\n').length, 0);
   assert.equal(parseItems(item(4, { kind: 'whatever' }))[0].kind, null, 'a kind that is none of the six');
-  for (const kind of ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done']) assert.equal(parseItems(item(1, { kind }))[0].kind, kind);
+  for (const kind of ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later']) assert.equal(parseItems(item(1, { kind }))[0].kind, kind);
   assert.equal(parseItems(`\`\`\`\n${item(1)}\`\`\`\n${item(2)}`).length, 1, 'a fenced example is none');
 });
 
@@ -498,6 +498,64 @@ test('D10: each ending', () => {
   // A report that cannot be read, or none, is no ending.
   assert.equal(outcomeOf(parsePlan(planOf()), null, []), null);
   assert.equal(outcomeOf(parsePlan(planOf()), { error: 'x' }, []), null);
+});
+
+// ---- phases and open items against a clean report (plan 2026-12-22-2350-what-lands, D1, D1a) ----
+
+const builtSo = (phases, items = '', by = 'merge') => {
+  const { kind, why } = outcomeOf(parsePlan(planOf({ ...LANDING_PLAN, top: LANDING_PLAN.top.replace('merge', by), phases })), REPORT({ gates: GREEN }), parseItems(items));
+  return why === null ? kind : [kind, why];
+};
+
+test('a phase that nobody built, or left out for an item on the list, keeps the branch, whatever the report says (C3.80)', () => {
+  const ONE = '### Phase 1: a (done)\n\n';
+  assert.equal(builtSo(`${ONE}### Phase 2: b (done)\n`), 'land');
+  for (const by of ['merge', 'pull request', 'keep']) {
+    assert.deepEqual(builtSo(`${ONE}### Phase 2: b\n`, '', by), ['kept', 'phase 2 is not built'], by);
+    assert.deepEqual(builtSo(`${ONE}### Phase 2: b (building from a817a595)\n`, '', by), ['kept', 'phase 2 is not built'], by);
+  }
+  assert.deepEqual(builtSo(`${ONE}### Phase 2: b\n\n### Phase 3: c\n`), ['kept', 'phases 2-3 are not built']);
+  const LEFT = `${ONE}### Phase 2: b (deferred 1)\n`;
+  assert.equal(builtSo(LEFT, item(1, { affects: 'nothing' })), 'land', 'left out for an item that nothing waits for');
+  assert.equal(builtSo(LEFT, item(1, { affects: 'phase 2', state: 'State: dropped — not wanted' })), 'land', 'and the owner has settled it');
+  assert.deepEqual(builtSo(LEFT, item(1, { affects: 'phase 2; asked 2' })), ['kept', 'item 1 is open']);
+  // An item that nobody can read is on no list: once the branch has landed nothing would name the phase.
+  for (const items of ['', item(2), item(1).replace('## 1.', '### 1.')]) assert.deepEqual(builtSo(LEFT, items), ['kept', 'phase 2 is not built'], items);
+  assert.deepEqual(builtSo(`${ONE}### Phase 2: b (deferred)\n`), ['kept', 'phase 2 is not built'], 'left out, and for no item');
+  assert.equal(builtSo('Nothing is read here.\n'), 'land', 'a plan whose phases nobody can read is told of already');
+});
+
+test('an open item that an ask or a phase waits for keeps the branch, whatever its row says (D3.21, A3.78)', () => {
+  const BUILT = '### Phase 1: a (done)\n';
+  for (const kind of ['approval', 'only yours', 'push or release', 'your file', 'not done', 'whatever']) {
+    for (const affects of ['asked 2', 'phase 5', 'asked 2, no later phase', 'the export of big files', '']) assert.deepEqual(builtSo(BUILT, item(1, { kind, affects })), ['kept', 'item 1 is open'], `${kind}: ${affects}`);
+    for (const affects of ['nothing', 'none']) assert.equal(builtSo(BUILT, item(1, { kind, affects })), 'land', `${kind}: ${affects}`);
+    assert.equal(builtSo(BUILT, item(1, { kind, affects: 'asked 2', state: 'State: dropped — settled: use the old one' })), 'land', kind);
+  }
+  assert.equal(builtSo(BUILT, item(1, { kind: 'your check', affects: 'asked 2' })), 'land', 'only a look of the owner is missing');
+  for (const affects of ['nothing', 'the next release', '']) assert.equal(builtSo(BUILT, item(1, { kind: 'later', affects })), 'land', 'what was put off holds nothing');
+  // Of two items with one number every one counts.
+  const check = { rows: [DONE, '| 2 | b | not verified | item 2 |'] };
+  for (const items of [item(2, { kind: 'approval' }) + item(2, { kind: 'your check' }), item(2, { kind: 'your check' }) + item(2, { kind: 'approval' })]) assert.deepEqual([outcome({ ...check, items }).kind, outcome({ ...check, items }).why], ['kept', 'ask 2 is not done']);
+  assert.equal(outcome({ ...check, items: item(2, { kind: 'approval', state: 'State: dropped — no' }) + item(2, { kind: 'your check' }) }).kind, 'land', 'but not one that is dropped');
+});
+
+test("what a run calls the owner's own check lands only on a judge's word (E3.48)", () => {
+  const check = { rows: [DONE, '| 2 | b | not verified | no phone here; item 1 |'] };
+  const why = 'no judge has confirmed item 1 as your check';
+  for (const judged of [null, '', '-', "<the judge's seat>", 'no', 'not yet', 'by myself', 'nobody, the review had no finding', 'dforge:judge-opus: not done', 'refuted by dforge:judge-opus']) {
+    const items = item(1, { kind: 'your check', judged });
+    assert.deepEqual([outcome({ ...check, items }).kind, outcome({ ...check, items }).why], ['kept', why], String(judged));
+    // One that no row names, though an ask waits for it, is no better.
+    assert.deepEqual([outcome({ items: item(1, { kind: 'your check', affects: 'asked 2', judged }) }).why], [why], String(judged));
+    assert.equal(outcome({ items }).kind, 'land', 'one that nothing waits for');
+  }
+  for (const judged of ['dforge:judge-opus', '`dforge:judge-fable`, 2026-12-22', 'by dforge:judge-opus: its kind holds', 'a fresh agent on Opus 5.5']) assert.equal(outcome({ ...check, items: item(1, { kind: 'your check', judged }) }).kind, 'land', judged);
+  assert.equal(parseItems('## 1. a\n\n- **Kind:** your check\n- **Judged:** dforge:judge-opus\n')[0].judged, 'dforge:judge-opus');
+  const plan = parsePlan(planOf(LANDING_PLAN));
+  const report = REPORT({ ...check, gates: GREEN });
+  const items = parseItems(item(1, { kind: 'your check', judged: null }));
+  assert.equal(landingOffer(plan, report, landingNow(plan, report, items), items), 'land', 'an item from before this line: the owner has the buttons');
 });
 
 // ---- a review on record (plan 2026-12-22-2350-what-lands, D1-D3) ----
