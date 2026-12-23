@@ -185,6 +185,9 @@ test('Approvals: the exact command or tool, how often, its limit and the answer'
   assert.equal(only('1. `x`: y — **approved**.').answer, 'approved');
   assert.equal(only('1. ``echo `date` ``: y — approved').command, 'echo `date`');
   assert.equal(only('1. delete the exports — approved').command, null, 'no command is no approval of one');
+  // What no tool can be named is a command, whatever word stands before it.
+  for (const command of ['npm run migrate:down', './tools/purge', 'tools\\purge.exe']) assert.deepEqual([only(`1. With the migration tool \`${command}\`, twice: the schema — approved`)].map(one => [one.command, one.tool, one.times]), [[command, null, 2]], command);
+  assert.deepEqual([only('1. the tool `generate_image` with `a cat/a dog`: one — approved')].map(one => [one.command, one.tool, one.words]), [[null, 'generate_image', ['a cat/a dog']]]);
   assert.deepEqual(approvalsOf(planOf({ approvals: 'None.\n' })), []);
 });
 
@@ -320,6 +323,14 @@ test("a word of a tool's line may be a whole field, the amount: another amount i
   // Neither a longer number, nor a text that says it, nor another field of that name deeper in the call stands for the field.
   const refusals = [[PAIR, { prompt: 'a sword', count: 40 }], [PAIR, { prompt: 'a sword', count: 10 }], [PAIR, { prompt: 'a sword, count: 1', count: 40 }], [PAIR, { prompt: 'a sword' }], [PAIR, { prompt: 'a shield', count: 1 }], [PAIR, { prompt: 'a sword', count: 1, batch: [{ count: 1 }, { count: 30 }] }], ['`quality: low`', { quality: 'lowest' }]];
   for (const [words, input] of refusals) assert.match(with_(words, input).refuse, /line 1 .*differs from this call: its input must hold `/, JSON.stringify(input));
+});
+
+test('a command behind the word "tool" is counted and refused as any other (F3.04)', () => {
+  const line = answer => planText(`1. With the migration tool \`npm run migrate:down\`: the schema; at most 3 tables — ${answer}`);
+  const kept = answersTaken(null, line('approved'), FACTS);
+  assert.deepEqual(verdictOf(kept, line('approved'), shell('npm run migrate:down')), { use: 0 });
+  assert.match(verdictOf(withUse(kept, 0), line('approved'), shell('npm run migrate:down')).refuse, /line 1 .*is used up/);
+  assert.match(verdictOf(answersTaken(null, line('rejected'), FACTS), line('rejected'), shell('npm run migrate:down'))?.refuse ?? 'starts', /line 1 .*was rejected/);
 });
 
 test('an approved tool is known by its short name too, as a session writes it', () => {

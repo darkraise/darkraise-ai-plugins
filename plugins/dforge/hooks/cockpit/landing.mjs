@@ -78,17 +78,18 @@ function approvalFrom({ at, n, text: whole }) {
   const spans = codeSpans(text);
   const none = { at, n, command: null, tool: null, words: [], times: 1, limit: oneLine(text), answer };
   if (spans.length === 0) return none;
-  const isTool = /\btool\s*$/i.test(text.slice(Math.max(0, spans[0].from - 20), spans[0].from));
+  const first = wordsOf(text, spans[0]).trim();
+  // With a blank or a slash in it, it is no tool's name, whatever word stands before it; the template's `<its full name, …>` holds the place of one.
+  const isTool = /^(?:<[^>]*>|[^\s/\\]*)$/.test(first) && /\btool\s*$/i.test(text.slice(Math.max(0, spans[0].from - 20), spans[0].from));
   let last = 0;
   if (isTool) while (last + 1 < spans.length && (last === 0 ? /^,?\s+with\s+$/i : /^\s*(?:,|,?\s*and)\s*$/i).test(text.slice(spans[last].to, spans[last + 1].from))) last += 1;
   const rest = text.slice(spans[last].to);
   const colon = rest.search(/:(?=\s|$)/);
   const most = rest.search(/\bat most\b/i);
-  const first = wordsOf(text, spans[0]);
   return {
     ...none,
-    command: isTool ? null : first.trim(),
-    tool: isTool ? first.trim() : null,
+    command: isTool ? null : first,
+    tool: isTool ? first : null,
     words: spans.slice(1, last + 1).map(span => wordsOf(text, span)),
     times: timesOf(colon < 0 ? rest : rest.slice(0, colon)),
     limit: oneLine((most < 0 ? rest : rest.slice(most)).replace(/^[\s,:]+|[\s.;]+$/g, '')),
