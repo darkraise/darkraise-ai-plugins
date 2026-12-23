@@ -44,6 +44,16 @@ async function startsAs($: any, w: World, id: string, store: Record<string, unkn
   await startsSlowly($, w, input)
   await w.clock.advance(1000)
 }
+/** The options that the mod holds: with `isEmpty` set nothing stands there until they are written again, as after a clear and in a new session. */
+function heldOptions(on: any): { isEmpty: boolean } {
+  const held = { isEmpty: false }
+  on('state.get', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => (held.isEmpty ? { value: { value: undefined, version: 0 } } : next(e)))
+  on('state.set', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => {
+    held.isEmpty = false
+    return next(e)
+  })
+  return held
+}
 
 // ---- One settings file, for every session of the owner's (D8) ----
 
@@ -180,18 +190,13 @@ test('settings: a file that is a link onto a network drive still holds', async (
 
 test('settings: a clear empties what the mod holds, and with the pane closed the budget still holds at the next step', async ($, on) => {
   const w = world(on, { options: { openAtStart: 'never', budget: 35 } })
-  let isEmptied = false
-  on('state.get', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => (isEmptied ? { value: { value: undefined, version: 0 } } : next(e)))
-  on('state.set', { plugin: 'dforge', key: 'options' }, async (_: unknown, e: any, next: any) => {
-    isEmptied = false
-    return next(e)
-  })
+  const held = heldOptions(on)
   await sessionStart($, START)
-  isEmptied = true
+  held.isEmpty = true
   w.sessionId = 's2'
   await mainStep($)
   expect(w.said()[0]).toBe(noted(35, '350k'))
-  expect(isEmptied).toBe(false)
+  expect(held.isEmpty).toBe(false)
 })
 
 test('settings: with no home folder they last as long as the session, the view says so, and nothing is written (D8)', async ($, on) => {
@@ -1073,6 +1078,7 @@ test('taking over: a disk that takes no file leaves the options in force in this
 
 test('taking over: with no home folder a profile\'s options hold in each of its sessions anew, and a press in that session alone', async ($, on) => {
   const w = world(on, { env: {}, stored: { budget: 35, ...NEVER, givenAt: 5 } })
+  const held = heldOptions(on)
   await sessionStart($, START)
   await mainStep($)
   expect([w.isPaneUp, w.said()[0]]).toEqual([false, noted(35, '350k')])
@@ -1080,9 +1086,27 @@ test('taking over: with no home folder a profile\'s options hold in each of its 
   const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
   await pane.press({ key: 'budget-raise' })
   expect(await budget()).toBe('40%')
+  held.isEmpty = true
   await startsAs($, w, 's2', w.stored)
   await pane.press({ key: 'pane-settings' })
   expect([await budget(), w.stored, w.logs]).toEqual(['35%', { budget: 35, ...NEVER, givenAt: 5 }, []])
+})
+
+test('taking over: with no home folder a press stays when the plugin is loaded anew in its session, and through a clear after that (D8)', async ($, on) => {
+  const w = world(on, { env: {}, stored: { budget: 35, givenAt: 5 } })
+  const held = heldOptions(on)
+  const pane = await inSettings($)
+  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  await pane.press({ key: 'budget-raise' })
+  // A fresh load of the plugin raises the start again, and what it had drawn still stands.
+  await sessionStart($, START)
+  await pane.press({ key: 'pane-settings' })
+  expect(await budget()).toBe('40%')
+  // A clear raises none, and empties it.
+  held.isEmpty = true
+  w.sessionId = 's2'
+  await w.clock.advance(1000)
+  expect([await budget(), w.logs]).toEqual(['40%', []])
 })
 
 test('taking over: a session that nobody sees goes by its profile\'s options and leaves the giving to one that is seen', async ($, on) => {
