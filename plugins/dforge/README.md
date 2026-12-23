@@ -815,14 +815,15 @@ done, a gate that failed, a conflict, words of yours in the main checkout's copy
 a worktree's plan. `Land it  [ Merge ]  [ Pull request ]` stays
 there for you, but after a failed gate. Each plan's landing has a row of its own
 also once another plan is on show; `Dismiss` takes it away. Where a session can mend
-what is missing, the prompt that goes on stands under the reason, `Continue <plan>:
-<why>`. A Close that you press or type, for this plan or another, begins with a look at
+what is missing, the prompt that goes on stands in place of the reason, `Continue
+<plan>: <why>`. A Close that you press or type, for this plan or another, begins with a look at
 the branch too: what the card has not told you, such as code committed after the report,
 the session asks you about before it lands anything. A plan with no landing line keeps
 its branch.
 
-You can end a landing while it goes on: with `/cockpit stop`, with Escape or with a no at
-its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, but typed in
+You can end a landing while it goes on: with `[ Stop ]` beside it in Plans (`x`), also when
+another session in the same checkout has it in hand, with `/cockpit stop`, with Escape or
+with a no at its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, but typed in
 its own terminal while its turn runs they are heard only once that turn is over, and by
 then it may have landed. From another session in the main checkout both forms of the
 command reach it. Nothing is sent after that, and a merge or a push that its turn still
