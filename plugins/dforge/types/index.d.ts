@@ -475,6 +475,8 @@ declare module 'claude-code' {
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]
+      /** The plan whose landing a press is sending, by its piece (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+      sending: string | null
       deferred: CockpitDeferred[]
       picking: CockpitPicking | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */

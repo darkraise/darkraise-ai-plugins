@@ -961,15 +961,18 @@ function worktreeRows(wt, land, width) {
   return [...wtParts([[run('✓ verification report', loud('green'))], counts], width), ...(land === null ? [] : landRows(land, width))];
 }
 
-// Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); a refusal under them.
-function landRows({ kind, refusal = null }, width, isRuled = true) {
-  const refused = refusal === null ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
+// In place of a landing's buttons while a press on one of them is at work.
+const SENDING = dim('sending…');
+
+// Land it with Merge and Pull request (D4), or a pull request open with It is merged (D3); the last press's refusal under them, until the next.
+function landRows({ kind, refusal = null, isSending = false }, width, isRuled = true) {
+  const refused = refusal === null || isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${refusal}`, width);
   if (kind === 'pull request') {
     const said = wrap('pull request opened, not merged yet', width - 2).map((text, index) => (index === 0 ? [run('⇡ ', loud('cyan')), run(text)] : [run(`  ${text}`)]));
-    const ask = [run('  Merged on the remote?'), run('  '), button('It is merged')];
+    const ask = [run('  Merged on the remote?'), run('  '), isSending ? SENDING : button('It is merged')];
     return [...said, ...(runsWidth(ask) <= width ? [ask] : [[ask[0]], [run('  '), ask[2]]]), ...refused];
   }
-  const keys = [button('Merge'), run('  '), button('Pull request')];
+  const keys = isSending ? [SENDING] : [button('Merge'), run('  '), button('Pull request')];
   return [...(isRuled ? [rule('magenta', width)] : []), ...(width >= NARROW - 4 ? [[run('Land it'), run('  '), ...keys]] : [[run('Land it')], keys]), ...refused];
 }
 
@@ -1029,7 +1032,7 @@ function toldRows(landing, items, width) {
 }
 
 // Another plan's landing (DF1, DF6, DF8): its title gives way to what happened, one button beside it, several below.
-function landingRows({ piece, title, landing, items = 0, refusal = null }, isListed, width) {
+function landingRows({ piece, title, landing, items = 0, refusal = null, isSending = false }, isListed, width) {
   const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
   const labels = LANDING_KEYS[landing.state] ?? [];
   const keys = labels.map(label => button(label, piece));
@@ -1040,8 +1043,9 @@ function landingRows({ piece, title, landing, items = 0, refusal = null }, isLis
   const head = [run(`${mark} `, loud(color)), run(text)];
   const isOne = keys.length === 1 && runsWidth(head) + 1 + cellWidth(keys[0].text) <= width;
   const rows = isOne ? besideRows(head, keys[0], width) : saidRows(`${mark} `, loud(color), text, width);
-  if (!isOne && keys.length > 0) rows.push(...wrapParts(keys.map(one => [one]), width - 2).map(row => [run('  '), ...row]));
-  if (refusal !== null) rows.push(...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width));
+  if (isSending) rows.push([run('  '), SENDING]);
+  else if (!isOne && keys.length > 0) rows.push(...wrapParts(keys.map(one => [one]), width - 2).map(row => [run('  '), ...row]));
+  if (refusal !== null && !isSending) rows.push(...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width));
   return items > 0 && !isListed && isFinished(landing) ? [...rows, ...finishedRows(items, width)] : rows;
 }
 

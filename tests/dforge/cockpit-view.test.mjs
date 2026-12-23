@@ -1215,16 +1215,20 @@ test('while the run still works, with its report written, nothing says that it f
   assert.doesNotMatch(cardText(dfHere(52, { run: running(), land: LAND })), /Land it/);
 });
 
-test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a gate that failed', () => {
+test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a press on its way, a gate that failed', () => {
   const says = (key, landing, over = {}) => assertState(key, width => ({ cards: [dfHere(width, { landing, ...over })] }));
   says('DF3', { state: 'landing', by: 'merge', into: 'main' });
   says('DF3b', { state: 'asked', by: 'merge', into: 'main' });
   says('DF3c', { state: 'waiting', why: 'session 4bdef421 is landing here' });
   says('DF4', { state: 'moved', by: 'merge', into: 'main' });
   says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
+  says('DF5b', null, { report: DF_CI, land: { kind: 'pull request', isSending: true } });
   const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts' };
   says('DF6', conflict, { land: LAND, landings: [IMPORT] });
   says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });
+  // What the last press was refused for goes with the next one.
+  says('DF6c', conflict, { land: { ...LAND, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }, landings: [IMPORT] });
+  says('DF6d', conflict, { land: LAND, landings: [{ ...IMPORT, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }] });
   says('DF7', { state: 'open', why: 'the gate "Unit" failed' }, { report: DF_RED });
   assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
 });

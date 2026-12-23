@@ -139,6 +139,8 @@ const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { pi
 const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[], { shape: 'removals-2' })
 // How the branches of the other plans here landed, or why they did not (plan 2026-12-22-0422-runs-to-the-end, D11).
 const landingsAtom = atom({ plugin: 'dforge', key: 'landings' } as const, [] as OtherLanding[])
+// The plan whose landing a press is sending (plan 2026-12-22-2352-removing-pressing-showing, D3).
+const sendingAtom = atom({ plugin: 'dforge', key: 'sending' } as const, null as string | null)
 // What the runs left to the owner here, by plan, and the list of it while that stands in Plans: its page and the picks (plan 2026-12-22-0422-runs-to-the-end, D14).
 const deferredAtom = atom({ plugin: 'dforge', key: 'deferred' } as const, [] as CockpitDeferred[])
 const pickingAtom = atom({ plugin: 'dforge', key: 'picking' } as const, null as CockpitPicking | null)
@@ -4992,6 +4994,18 @@ async function cdTo($: any, folder: string): Promise<string | null> {
   return `/cd was refused: ${withoutControls(ran.words.replace(/\.$/, '') || 'the session stayed where it is')}.`
 }
 
+/** Whether a press that leaves, lands or plans is at work: a second one meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+let isPressing = false
+async function pressOnce(press: () => Promise<void>): Promise<void> {
+  if (isPressing) return
+  isPressing = true
+  try {
+    await press()
+  } finally {
+    isPressing = false
+  }
+}
+
 /** Leave (WT3, UX-2): refused as Resume is, else the session goes to the main checkout, which the cockpit then draws. */
 async function pressLeave($: any): Promise<void> {
   const here = await currentRoot($)
@@ -5008,10 +5022,24 @@ async function pressLeave($: any): Promise<void> {
 async function leaveRefusal($: any, here: string): Promise<string | null> {
   if (writing !== null) return WRITING
   if (isStarting()) return START_DUE
-  return (await busyRefusal($)) ?? runRefusal($, here)
+  return (await busyRefusal($)) ?? (await requestDue($)) ?? runRefusal($, here)
+}
+
+/** A turn that has made no request yet, for a prompt that has just gone in; null for none. */
+async function requestDue($: any): Promise<string | null> {
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  return (state ?? doing).status === 'busy' ? WORKING : null
 }
 
 const LANDINGS_OF: Record<string, 'merge' | 'pr' | 'pr-merged'> = { Merge: 'merge', 'Pull request': 'pr', 'It is merged': 'pr-merged' }
+
+/** The same press with its row, which says `sending…` from the first moment on (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+async function pressLanding($: any, label: string, piece?: string): Promise<void> {
+  const shown = (await read($, snapshotAtom))?.shown ?? null
+  await update($, sendingAtom, () => piece ?? (shown === null ? null : pieceName(shown.path)))
+  await pressLand($, label, piece)
+  await update($, sendingAtom, () => null)
+}
 
 /** Merge, Pull request and It is merged (UX-1, UX-4): the Close prompt sent, or why not, shown under the buttons. `piece`: another plan's row (plan 2026-12-22-0422-runs-to-the-end, D11). */
 async function pressLand($: any, label: string, piece?: string): Promise<void> {
@@ -5458,10 +5486,8 @@ async function isCovered($: any, own: OwnLanding, { report }: Live, tip: string)
 async function landWait($: any, mainRoot: string): Promise<string | null> {
   if (writing !== null) return WRITING
   if (isStarting()) return START_DUE
-  const busy = await busyRefusal($)
+  const busy = (await busyRefusal($)) ?? (await requestDue($))
   if (busy !== null) return busy
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
-  if ((state ?? doing).status === 'busy') return WORKING
   const claim = await claimInWay($, await mergeFile($, mainRoot))
   return claim === null ? null : landingHereWords(claim)
 }
@@ -5775,8 +5801,10 @@ async function pressDeferred($: any, label: string, at?: string): Promise<void> 
       return { ...now, picks, said: hasLetGo ? NOT_ALONE : null }
     }))
   }
-  const said = await planPicked($).catch((error: unknown) => `Not planned: ${whyNot(error)}`)
-  await update($, pickingAtom, now => (now === null || said === null ? null : { ...now, said }))
+  await pressOnce(async () => {
+    const said = await planPicked($).catch((error: unknown) => `Not planned: ${whyNot(error)}`)
+    await update($, pickingAtom, now => (now === null || said === null ? null : { ...now, said }))
+  })
 }
 
 /** Plan them: one prompt that plans the picked items, a kept branch's where that branch stands; why it was not sent, null once it was. */
@@ -7419,7 +7447,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, landings, groups, picking] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -7449,6 +7477,7 @@ export const register: Register = on => {
       read($, landingsAtom),
       read($, deferredAtom),
       read($, pickingAtom),
+      read($, sendingAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -7465,7 +7494,9 @@ export const register: Register = on => {
     const isList = shelf.isList || picking !== null
     const deferred = deferredCount(groups, shown === null ? null : pieceName(shown.path))
     const itemsOf = (piece: string) => groups.find(one => one.piece === piece)?.items.length ?? 0
-    const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece) }))
+    // After a reload no press is at work, whatever the state still says.
+    const sending = isPressing ? pressed : null
+    const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
     // From the list the arrows lead to the plans.
     const hasArrows = count > (isList ? 0 : 1)
     const turnTo = (by: 1 | -1) => (isList ? showList($, false) : stepPlan($, by))
@@ -7508,7 +7539,7 @@ export const register: Register = on => {
                   isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
                   stands: shown.stands,
                   worktree: worktree?.path === shown.path ? worktreeShown(worktree.view, minute) : null,
-                  land: worktree?.path === shown.path ? (worktree.land ?? null) : null,
+                  land: worktree?.path === shown.path && worktree.land ? { ...worktree.land, isSending: sending === pieceName(shown.path) } : null,
                   landing: worktree?.path === shown.path ? (worktree.landing ?? null) : null,
                   landings: landed,
                   deferred,
@@ -7553,7 +7584,7 @@ export const register: Register = on => {
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressLeave($) : label in LANDINGS_OF ? pressLand($, label, at) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressRemove($, label, at) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce(() => pressLeave($)) : label in LANDINGS_OF ? pressOnce(() => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressRemove($, label, at) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })
