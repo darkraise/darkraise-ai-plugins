@@ -1,9 +1,11 @@
 // How an auto run is judged (plan 2026-12-22-2351-runs-and-sessions, Phase 1): when it goes on by itself, what it lives through, and where it stops.
 import { expect, test } from 'claude-code/testing'
+import { NUDGE } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
   FOLDER, PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, HOUR, LONG, passes, MINUTE, NEXT_PROMPT, READY, record, prompts, SETTLE, turn, builds, started,
-  answered, asked, fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf,
+  answered, asked, SHELL, turnWith, fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf, told, LANDING_VIEW, endsRun,
+  lands, putLanded,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -191,4 +193,32 @@ test('held plan: one that stays out of reach stops the run at a hand-off, and th
   await w.clock.advance(10 * SETTLE)
   expect([record(w).state, record(w).kind, w.clears]).toEqual(['stopped', 'cockpit', 1])
   expect(deeds(w)).toEqual([{ act: 'stop', kind: 'cockpit', why: 'its plan could not be read.' }])
+})
+
+for (const minutes of [45, 90])
+  test(`gates: a run whose session waits for its own gate of ${minutes} minutes goes on when it ends (B3.30)`, LONG, async ($, on) => {
+    const w = await started($, on)
+    const endsAt = w.clock.now() + minutes * MINUTE
+    await turnWith($, w, [SHELL], 'The gate runs in the background; its end wakes me.')
+    if (minutes > 50) {
+      await passes(w, 49 * MINUTE)
+      expect(w.prompts.length).toBe(1)
+      await passes(w, 2 * MINUTE)
+      // Asked once, it may say that it waits on: a hand-off here would have the gate stopped.
+      expect(prompts(w).at(-1)).toBe(`${NUDGE} If you still wait for what runs in the background (1 shell), say that in one line and end the turn: the run waits for it.`)
+      await turnWith($, w, [SHELL], 'The gate still runs.')
+    }
+    await passes(w, endsAt - w.clock.now())
+    expect([record(w).state, w.prompts.length, w.killed]).toEqual(['running', minutes > 50 ? 2 : 1, []])
+    await turn($, w, READY, 'answer', () => builds(w))
+    expect([record(w).state, w.clears, w.notices]).toEqual(['running', 2, []])
+  })
+
+test('gates: a landing by itself waits for its gates as long as the rules allow them (E3.132)', LONG, async ($, on) => {
+  const w = await endsRun($, on)
+  await turnWith($, w, [{ ...SHELL, description: 'the gates' }], 'main was merged in; the gates run again.')
+  await passes(w, 46 * MINUTE)
+  expect([prompts(w).length, told(w)]).toEqual([2, LANDING_VIEW])
+  await lands($, w, 'Landed: def5678', () => putLanded(w))
+  expect(told(w).state).toBe('landed')
 })
