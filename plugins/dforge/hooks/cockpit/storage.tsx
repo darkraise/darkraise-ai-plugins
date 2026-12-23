@@ -30,13 +30,16 @@ export async function homeOf($: any): Promise<string> {
  * The settings of every session; null with no home folder, where they last as
  * long as the session (D8). For a link, as into the owner's dotfiles, the file it
  * leads to: a conditional write follows none, and a link's version is its own.
+ * One onto a network drive stays the link: the engine reads through it, and
+ * refuses the network's own name.
  */
 export async function settingsPath($: any): Promise<string | null> {
   const home = await homeOf($)
   if (home === '') return null
   const path = `${home}/${SETTINGS_FILE}`
   const stat = await $.fs.stat(path, { resolve: true }).catch(() => null)
-  return stat?.isLink && stat.realPath ? slash(stat.realPath) : path
+  const real = stat?.isLink && stat.realPath ? slash(stat.realPath) : path
+  return real.startsWith('//') ? path : real
 }
 
 /** Why the disk refused a call, as the engine ends its words: `… failed: ENOENT`; null for words of another kind. */
