@@ -335,8 +335,8 @@ export type CockpitRun = {
   after?: number
   /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind; and of `branch`, whether the checkout was on another one than the plan names, or on the default one with none named. */
   why?: 'still' | 'verify' | 'idle' | 'cuts' | 'away' | 'default' | CockpitApiStop
-  /** Where a hand-off stood that stopped the run as `branch`: the branch checked out, null on a detached head, and the plan's own; with none (`default`) the commit from before the run's first one there (plan 2026-12-22-2351-runs-and-sessions, D3). */
-  stray?: { on: string | null; plan: string | null; before?: string }
+  /** Where a hand-off stood that stopped the run as `branch`: the branch checked out, null on a detached head, and the plan's own; with none (`default`) the commit from before the plan's first one there, null where the run does not know it (plan 2026-12-22-2351-runs-and-sessions, D3). */
+  stray?: { on: string | null; plan: string | null; before?: string | null }
   /** The phase that a stop of `cuts` names. */
   phase?: number
   /** The session was told what its note lacks (D8). */

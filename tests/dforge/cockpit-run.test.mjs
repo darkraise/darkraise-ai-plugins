@@ -1564,3 +1564,20 @@ test('branch: commits on the default branch with no Branch line stop the run at 
   assert.doesNotMatch(prompt, /stood on/);
   assert.match(freshPrompt(run(), NOTE, true, null, 'dforge/csv', { on: 'main', before: null }), /`\*\*From:\*\* main at <the sha7 of the commit before its first one>`/);
 });
+
+test('branch: such a stop names the commit from before the build only in the first session of a run that began with nothing built (B3.91)', () => {
+  const before = (record, over = {}) => {
+    const step = decide(record, seen({ answer: READY, head: 'ccc', branch: { on: 'main', plan: null, isDefault: true }, ...over }));
+    assert.equal(step.why, 'default');
+    return step.stray.before;
+  };
+  // Stopped with commits up to bbb, and gone on with in a fresh session.
+  const after = (step, phasesDone) => advance(advance(run(), { act: 'stop', ...step }, NOW, { phasesDone, head: 'bbb' }), { act: 'fresh' }, NOW, { session: 's2' });
+  assert.equal(before(run()), 'aaa');
+  assert.equal(before(run({ phasesDone: 1 }), { phasesDone: 2 }), null, 'a phase stood there before the run');
+  assert.equal(before(after({ kind: 'branch', why: 'default' }, 1), { phasesDone: 2 }), null, 'the second stop of the kind');
+  assert.equal(before(after({ kind: 'progress', why: 'cuts', phase: 1 }, 0)), null, 'a stop of another kind that took the head along');
+  const aside = setAside({ '/repo': run({ state: 'stopped', kind: 'owner' }) }, '/repo', run({ plan: 'docs/dforge/plans/other.md' }), 'bbb');
+  const back = advance(takeBack(aside, '/repo', PLAN, 'bbc')['/repo'], { act: 'fresh' }, NOW, { session: 's2' });
+  assert.equal(before(back), null, "taken back, with another plan's commits behind its own");
+});

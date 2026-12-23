@@ -97,6 +97,60 @@ test('stood: a plan that somebody changed while the run waited is not gone on wi
   expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
 
+/** What the cockpit of another session makes of the wait, once its owner goes on with the plan there (register.told.test.tsx, B3.49). */
+const goesOnElsewhere = (w: World) => {
+  const { auto: _, waitsIn: __, ...left } = record(w)
+  setRuns(w, { '/repo': { ...left, did: [...left.did, { at: w.clock.now(), act: 'refused', why: 'you went on with it in another session.' }] } })
+}
+
+test('stood: a wait that its owner ended by going on with the plan in another session is not taken up at the reset, though the plan stands as it did (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  goesOnElsewhere(w)
+  // It has committed and changed files since, and written nothing into the plan.
+  w.detect = detect({ revision: 'feedbeef00112233' })
+  w.status = uncommitted('src/export/writer.ts')
+  await passes(w, MINUTE)
+  expect(w.line).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm · go on with \/dforge:cockpit run$/)
+  await passes(w, 10 * MINUTE)
+  expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'limit', 1, 1])
+  expect([w.logs, w.notices]).toEqual([[], ['The 5-hour limit has reset: go on with /dforge:cockpit run']])
+})
+
+test('stood: ended so while the reset is being taken up, it is not taken up either (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  w.onMode = () => {
+    w.onMode = null
+    goesOnElsewhere(w)
+  }
+  await passes(w, 5 * MINUTE)
+  expect([w.onMode, record(w).state, w.clears, w.prompts.length]).toEqual([null, 'stopped', 1, 1])
+  expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+})
+
+for (const [what, ends] of [
+  ['going on with it elsewhere', goesOnElsewhere],
+  ['a Stop pressed elsewhere', w => setRuns(w, { '/repo': { ...record(w), kind: 'owner', limit: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, resetsAt: undefined } })],
+] as [string, (w: World) => void][])
+  test(`stood: nor one that ${what} ended between the look at the reset and the take-up (B3.60)`, async ($, on) => {
+    const w = await waits($, on)
+    const { resetsAt } = record(w)
+    let isEnded = false
+    // The draft is the last thing that is read before the take-up begins.
+    Object.defineProperty(w, 'draft', {
+      get: () => {
+        if (!isEnded && w.clock.now() >= resetsAt) {
+          isEnded = true
+          ends(w)
+        }
+        return ''
+      },
+    })
+    await passes(w, 5 * MINUTE)
+    expect([isEnded, record(w).state, record(w).auto, w.clears, w.prompts.length]).toEqual([true, 'stopped', undefined, 1, 1])
+    expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+  })
+
 for (const [what, act] of [
   ['an editor that saves the plan with other line ends and blanks', w => put(w, D1, `${PLAN_TEXT.replaceAll('\n', '  \r\n')}\r\n`, w.clock.now())],
   ['a commit of the owner\'s', w => void (w.detect = detect({ revision: 'feedbeef00112233' }))],
@@ -776,6 +830,16 @@ test('branch: a session that committed on main with no Branch line stops the run
   // It does, and the run goes on to its end.
   await handsOffOn($, w, 'dforge/2026-12-10-export-csv', ON('dforge/2026-12-10-export-csv', BUILT(PLAN_TEXT)), 2)
   expect([record(w).state, record(w).sessions.length]).toEqual(['running', 3])
+})
+
+test('branch: with phases built on main before the run its Go on names no commit for the From line, for the present one lies behind them (B3.91)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: PLAN_TEXT }, detect: commitsOn('main', 0) })
+  await handsOffOn($, w, 'main', BUILT(PLAN_TEXT))
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'branch'])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain('`**From:** main at <the sha7 of the commit before its first one>`')
 })
 
 for (const [what, text, at, isOn] of [
