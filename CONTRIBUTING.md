@@ -102,7 +102,9 @@ expected reason, then make it pass. Put each test at the lowest layer that can
 fail for the change. dagents' shell suites live in
 `tests/dagents/*.test.sh` and print one `ok` or `FAIL` line per check,
 ending with a `N passed, M failed` line; dforge 6's text checks are
-`tests/dforge/skills.test.mjs`.
+`tests/dforge/skills.test.mjs`. A check on a skill's words says in its title what
+reads them or what goes wrong without them, and matches the few words that carry
+it, not the whole sentence, which the next edit rewords.
 
 ## Pull requests
 
