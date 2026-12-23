@@ -2776,6 +2776,23 @@ test('compaction: a talk is told of its design, a session on nothing of nothing,
   await compacts($)
   expect(w.said()).toEqual([`dforge: this conversation was compacted. Before you go on, read again what it was on: the design ${design}.`])
 })
+
+test("compaction: one by hand takes the old context's figure along, and the hand-off that it asked for (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.10)", async ($, on) => {
+  const { w, pane } = await attended($, on, { tokens: 900_000 })
+  const shown = async () => [await headline(pane, 'context'), await handButtons(pane)]
+  const old = ['▲ 90% of 1M · past budget', ['Hand off']]
+  await compacts($, 'precompute')
+  expect(await shown()).toEqual(old)
+  // The host swaps the conversation once every hook is done: until then it still has the old figure.
+  await compacts($)
+  expect(await shown()).toEqual(['no reading yet', []])
+  w.tokens = undefined
+  await w.clock.advance(MINUTE)
+  expect(await shown()).toEqual(['no reading yet', []])
+  w.tokens = 40_000
+  await mainStep($)
+  expect(await shown()).toEqual(['4% of 1M', []])
+})
 // The kit raises no ui.key: what `h` does is handKey's test in tests/dforge, and the key itself is driven in a real session.
 
 for (const [how, press, given] of [

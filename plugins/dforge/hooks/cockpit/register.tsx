@@ -1339,10 +1339,20 @@ async function heardPrompt($: any, text: string): Promise<void> {
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
 
+/** Context has no figure after a compaction until the next reply. It is dropped and not read: until the hook is done, the host still answers with the old one. */
+async function dropTokens($: any): Promise<void> {
+  const context = await read($, contextAtom)
+  if (context === null) return
+  const { tokens: _, ...kept } = context
+  await update($, contextAtom, () => kept)
+  await showHand($)
+}
+
 /** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10). */
 async function compactedNow($: any): Promise<void> {
   const at = await currentRoot($)
   await countPhase($, at).catch(() => undefined)
+  await dropTokens($).catch(() => undefined)
   await setHandoff($, ({ idle: _, ...kept }) => ({ ...kept, noted: null, ...(kept.phase === undefined ? {} : { phase: { n: kept.phase.n, from: null } }) }))
   const kept = await handoffNow($)
   const run = held === null ? null : await readRun($, held.root).catch(() => null)
