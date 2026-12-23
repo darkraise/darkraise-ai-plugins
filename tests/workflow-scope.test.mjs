@@ -79,6 +79,23 @@ test('every job runs on GitHub\'s runners, and the Linux suites run as shard job
   assert.equal(condition(job('validate-dagents-shards')), condition(job('validate-dagents')), 'the dagents shards run when validate-dagents does');
 });
 
+// The mod's tests outgrew this step's limit twice in four days, and no green run before had said how near they were.
+test('the step that tests the mod says how long it took, and warns past three quarters of its limit, while there is still room', () => {
+  const step = job('validate').split(/\n {6}- /).find(text => text.startsWith('name: Validate dforge\n')) ?? '';
+  const body = /\n {8}run: \|\n((?: {10}.*(?:\n|$))+)/.exec(step)?.[1].replace(/^ {10}/gm, '') ?? '';
+  const limit = Number(/^timeout (\d+)s "\$CLAUDE" plugin test plugins\/dforge$/m.exec(body)?.[1]);
+  assert.ok(limit > 0, `a limit around the tests: ${body}`);
+  // Its own lines, as GitHub runs them, with a `timeout` that starts nothing and moves bash's clock on: by a minute for what comes before the tests.
+  const said = seconds => {
+    const r = spawnSync('bash', ['-ec', `timeout() { case "$*" in *"plugin test"*) SECONDS=$((SECONDS + ${seconds})) ;; *) SECONDS=$((SECONDS + 60)) ;; esac; }\n${body}`], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, CLAUDE: 'claude' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return r.stdout.trim();
+  };
+  const words = `claude plugin test plugins/dforge took \\d+s of its ${limit}s limit`;
+  assert.match(said(0.75 * limit - 5), new RegExp(`^${words}$`));
+  assert.match(said(0.75 * limit + 5), new RegExp(`^::warning::${words}$`));
+});
+
 test('the Windows jobs follow the scope', () => {
   assert.deepEqual(needsOf('windows'), ['scope']);
   assert.deepEqual(needsOf('windows-dagents'), ['scope', 'dagents-changes']);
