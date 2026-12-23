@@ -89,6 +89,16 @@ test('parsePlan reads the title, asks, panel, approval, phases and sessions of D
   }
 });
 
+test('the Run line of an auto run that is on in Codex is read as it stands; one that stopped or finished is none (plan 2026-12-22-2340-where-data-lives, D13)', () => {
+  const runOf = line => parsePlan(`# T\n\n**Asked:** 1. One.\n**Approved:** 2026-12-10\n${line}\n**Branch:** dforge/t\n\n## Phases\n\n### Phase 1: One\n`).codexRun;
+  const on = 'auto run in Codex since 2026-12-19 22:00';
+  for (const line of [`**Run:** ${on}`, `**Run:** \`${on}\``, `- **Run**: ${on}  `]) assert.equal(runOf(line), on, line);
+  assert.equal(runOf('**Run:** Auto run in Codex'), 'Auto run in Codex');
+  for (const line of ['', '**Run:**', '**Run:** -', '**Run:** stopped 2026-12-19 23:10 — the owner asked', '**Run:** finished 2026-12-20 02:00', `**Run:** ${on}, finished 2026-12-20 02:00`, `**Run:** ${on} (stopped 2026-12-19 23:10)`, `Codex writes **Run:** ${on}`]) assert.equal(runOf(line), null, line);
+  // Under its first section a plan only tells of such a line.
+  assert.equal(parsePlan(`# T\n\n**Asked:** 1. One.\n\n## Log\n\n**Run:** ${on}\n`).codexRun, null);
+});
+
 test('asks are counted 1, 2, 3 in sequence, so a number inside an item is not an ask', () => {
   assert.equal(parsePlan('# T\n\n**Asked:** 1. Support Node 22. 2. Keep 3.5 working.\n').asks, 2);
   assert.equal(parsePlan('# T\n\n**Asked:** 1. One\n2. Two on the next line\n3. Three\n\nNot part of it:\n4. A step\n').asks, 3);

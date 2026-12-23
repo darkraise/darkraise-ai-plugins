@@ -24,6 +24,8 @@ export type Plan = {
   pullRequest: string | null
   /** Its Takes line's words: the deferred items it takes up. */
   takes: string | null
+  /** The Run line of its auto run in Codex while that is on. */
+  codexRun: string | null
   gates: { name: string; isCi: boolean }[]
   /**
    * `building`: the commit the phase's work started from, or true when its mark names none.

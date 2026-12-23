@@ -57,7 +57,7 @@ function unfenced(rows) {
 export const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `. Asked may say more in brackets: a session noted there what the owner changed.
-const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Run', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
 const FIELD_PATTERNS = [...FIELDS.values()];
 // Every label begins its line with - or *: any other line is read no further.
 const mayBeField = line => line[0] === '-' || line[0] === '*';
@@ -231,6 +231,12 @@ function parseFrom(value) {
 
 // A line's words as they stand; null for one nobody has filled.
 const parseWords = value => (value === null || isPlaceholder(bare(value).trim()) ? null : bare(value).trim());
+
+// The Run line of an auto run that is on in Codex, as it stands (dforge:handoff's codex-run.md); null for one that stopped or finished, and for none.
+function parseCodexRun(value) {
+  const said = bare(value).trim();
+  return /^auto run in Codex\b/i.test(said) && !/\b(?:stopped|finished)\b/i.test(said) ? said : null;
+}
 
 const DONE = '(done)';
 
@@ -463,6 +469,7 @@ export function readPlan(text) {
     landsBy: parseLandsBy(fieldOf('Lands by')),
     pullRequest: parseWords(fieldOf('Pull request')),
     takes: parseWords(fieldOf('Takes')),
+    codexRun: parseCodexRun(fieldOf('Run')),
     gates: gatesOf(rows),
     ...withUnread(gatesUnreadIn(rows).map(one => one.said)),
     phases,

@@ -37,6 +37,8 @@ export type Plan = {
   pullRequest: string | null
   /** Its Takes line's words: takesOf reads them (deferred.mjs). */
   takes: string | null
+  /** The Run line of its auto run in Codex while that is on. */
+  codexRun: string | null
   gates: Gate[]
   /** The lines of its Gates that name none; left out when there is none. */
   gatesUnread?: string[]

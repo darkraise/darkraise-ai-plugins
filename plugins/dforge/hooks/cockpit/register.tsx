@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, codexWords, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -3963,8 +3963,8 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     if (!(await dropOver($, at, over, { isEnded: true, isPress: !isAuto }))) await refuse(`${over.get(plan.path)!.why}.`)
     return
   }
-  const elsewhere = standsOf(plan)
-  if (elsewhere !== null) return refuse(elsewhere)
+  const why = standsOf(plan) ?? codexRefusal(at, plan.path, plan.plan)
+  if (why !== null) return refuse(why)
   const mode = modeRefusal(await permissionMode($))
   if (mode !== null) return refuse(mode)
   if (!isHeld(before, at) && isTurnElsewhere(before, await $.clock.now())) return refuse(TURN_ELSEWHERE)
@@ -4069,6 +4069,23 @@ async function runElsewhere($: any, at: string): Promise<string | null> {
   return isLive(other) ? `The auto run is on: ${sessionWords(other)}.` : null
 }
 
+/** The Run line of a Codex run that the owner was told of here, by its plan: with their next press what they asked for is done all the same. */
+const codexTold = new Map<string, string>()
+
+/** Why a press on a plan does nothing beside an auto run of it in Codex, the first time that its Run line is met; null after that, and with no such line (plan 2026-12-22-2340-where-data-lives, D13). */
+function codexRefusal(at: string, path: string, { codexRun }: Plan, isResume = false): string | null {
+  const key = `${at}/${path}`
+  if (codexRun === null || codexTold.get(key) === codexRun) return null
+  codexTold.set(key, codexRun)
+  return codexWords(codexRun, isResume)
+}
+
+/** The same for the plan at `path` in the checkout at `at`, read now. */
+async function codexAt($: any, at: string, path: string, isResume = false): Promise<string | null> {
+  const plan = await planText($, `${at}/${path}`)
+  return plan === null ? null : codexRefusal(at, path, plan, isResume)
+}
+
 /** Why no run can start on a plan here, the permission mode aside; null when one can. */
 async function refusalOf($: any, at: string, path: string, plan: PlanAt | null, isSetAside = false): Promise<string | null> {
   if (plan === null) return `${path} cannot be read.`
@@ -4078,7 +4095,9 @@ async function refusalOf($: any, at: string, path: string, plan: PlanAt | null, 
   const run = isSetAside ? null : await readRun($, at)
   if (isLive(run)) return isHeld(run, at) ? `The auto run is on: ${sessionWords(run)}.` : ON_ELSEWHERE
   if (run?.state === 'stopped') return `The auto run of ${run.plan} is stopped: go on with it or dismiss it first.`
-  return cannotRun({ ...placed(plan), isTerminal, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, building: buildingPhases(plan.plan.phases), blocker: await blockerAt($, at, plan) })
+  const facts = { ...placed(plan), isTerminal, approved: plan.plan.approved, isClosed: plan.isClosed, hasReport: plan.hasReport, blocker: await blockerAt($, at, plan) }
+  // While Codex has the plan its phase in hand is not half built: the line is told ahead of that.
+  return cannotRun({ ...facts, building: [] }) ?? codexRefusal(at, path, plan.plan) ?? cannotRun({ ...facts, building: buildingPhases(plan.plan.phases) })
 }
 
 /** The deny that sends a start dialog back (D1), counted for its plan; null when it goes to the owner. */
@@ -4492,8 +4511,15 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
  */
 async function runPlanned($: any, path: string): Promise<string> {
   const facts = await questionFacts($, path)
-  const why = facts === null ? `${path} cannot be read.` : !isTerminal ? ONLY_TERMINAL : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal })
-  if (why !== null) return `Auto run not started: ${why}`
+  const cannot = (building: readonly number[]): string | null =>
+    facts === null ? `${path} cannot be read.` : !isTerminal ? ONLY_TERMINAL : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal, building })
+  let why = cannot([])
+  if (why === null) {
+    const codex = await codexAt($, await currentRoot($), path)
+    // A background session's first prompt: the press that started it has met the line, in the main checkout.
+    why = codex === null || (await isInBackground($)) ? cannot(facts!.building) : codex
+  }
+  if (why !== null) return NOT_STARTED_AS(why)
   wish = { kind: 'start', plan: path, isPicked: true }
   wake($)
   return `Auto run starting: ${path}.`
@@ -4548,22 +4574,28 @@ async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null>
   return list
 }
 
+/** Whether this session is itself a background one. */
+const isInBackground = async ($: any): Promise<boolean> => String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== ''
+
 type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
 const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
 
 /**
  * Starts the plan's background session in its worktree (D1): `claude --bg` with
  * the worktree as its folder, this session's mode never wider and its profile.
- * Nothing starts outside a terminal session, from a background session, or
- * while a session stands there.
+ * Nothing starts outside a terminal session, from a background session,
+ * while a session stands there, or beside a Codex run that the owner was not
+ * told of yet.
  */
 async function startBackground($: any, plan: string, worktree: string): Promise<Started> {
   const mode = backgroundArgv({ piece: '', mode: await permissionMode($), plan })[5]!
   const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree })
   if (!isTerminal) return refused('this session has no terminal')
-  if (String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== '') return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
+  if (await isInBackground($)) return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
   const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
   if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
+  const codex = await codexAt($, worktree, plan)
+  if (codex !== null) return refused(codex.replace(/\.$/, ''))
   const profile = await profileOf($)
   const argv = backgroundArgv({ piece: pieceName(plan), mode: await permissionMode($), plan: `${worktree}/${plan}` })
   const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
@@ -4622,6 +4654,9 @@ async function pressBackground($: any): Promise<void> {
   const shown = (await read($, snapshotAtom))?.shown ?? null
   if (shown === null) return
   const place = await worktreeOf($, shown.path)
+  // Not in place of the button: the next press goes.
+  const codex = place === null ? null : await codexAt($, place.worktree, shown.path)
+  if (codex !== null) return say($, `Background session not started: ${codex}`)
   const words = place === null ? `Background session not started: ${shown.path} has no worktree here.` : startedWords(await startBackground($, shown.path, place.worktree))
   const before = await read($, worktreeAtom)
   await update($, worktreeAtom, () => ({ path: shown.path, view: before?.path === shown.path ? before.view : null, said: words }))
@@ -5897,6 +5932,8 @@ async function askForRun($: any): Promise<string> {
     if (plan === null) return `Auto run not started: ${run.plan} cannot be read.`
     const elsewhere = standsOf(plan)
     if (elsewhere !== null) return elsewhere
+    const codex = codexRefusal(at, plan.path, plan.plan)
+    if (codex !== null) return NOT_STARTED_AS(codex)
     const ways = goOn(run, { isTurnRunning: isTurnLive, isSessionOpen: isHeld(run, at) })
     if (ways === 'unstop') {
       const on = await changeRun($, at, (now, time) => (now?.state === 'stopped' ? advance(now, { act: 'unstop' }, time) : undefined), BUSY_WAITS, true)
@@ -6356,8 +6393,13 @@ async function showResumed($: any, { kind, root: at, path }: ResumeTarget): Prom
 /** A press on a Resume, by a button, its key or the command: the wish, or why there is none (D1, D2). */
 async function pressResume($: any, due: Resumed): Promise<string | null> {
   if (writing !== null) return WRITING
-  const why = await resumeRefusal($, await currentRoot($), due)
+  const at = await currentRoot($)
+  const { kind, path } = due.target
+  const why = await resumeRefusal($, at, due)
   if (why !== null) return why
+  const plan = kind === 'note' ? await pathBeside($, at, path) : kind === 'build' ? path : null
+  const codex = typeof plan === 'string' ? await codexAt($, at, plan, true) : null
+  if (codex !== null) return codex
   // A turn or a start that began while all that was read.
   if (isTurnLive) return WORKING
   if (isStarting()) return START_DUE

@@ -22,6 +22,7 @@ import {
   asideRuns,
   cannotBuild,
   checkQuestion,
+  codexWords,
   countDenials,
   cannotRun,
   refusalWords,
@@ -1304,4 +1305,11 @@ test("path: a start dialog for another checkout's plan goes back with that folde
   const folder = '/work/other';
   const sent = checkQuestion(dialog({ question: `How should ${folder}/${PLAN} be built?`, where: null }), { ...FACTS, folder });
   assert.ok(sent.deny.includes(`Auto run cannot start: ${folder}/${PLAN} belongs to ${folder}: start it there.`), sent.deny);
+});
+
+test('a press beside a Codex run is refused with the line of its plan, and told how the next one goes (plan 2026-12-22-2340-where-data-lives, D13)', () => {
+  const line = 'auto run in Codex since 2026-12-19 22:00';
+  assert.equal(codexWords(line), `The plan's Run line says "${line}". If that run is over, press again to start all the same.`);
+  assert.equal(codexWords(`${line}\u0007`, true), `the plan's Run line says "${line}". If that run is over, press again to resume all the same.`);
+  assert.equal(refusalWords(codexWords(line)), `Auto run not started: ${codexWords(line)}`);
 });
