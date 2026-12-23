@@ -5,7 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
-import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText } from './kept.mjs'
+import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFile, runsFromFile, runsToFile } from './kept.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -84,9 +84,9 @@ export type World = {
   failRead: Set<string>
   /** The files that cannot be looked at, though they are there. */
   failStat: Set<string>
-  /** What each file the mod wrote stands at, and whether it may write none. */
+  /** What each file the mod wrote stands at, and whether it may write none, or none of this name. */
   fileVersions: Record<string, number>
-  failWrite: boolean
+  failWrite: boolean | string
   /** How many of the next writes the disk cuts half way: each leaves half its text, and rejects. */
   cutWrites: number
   /** Runs once a file was copied, and once as a conditional write comes, before its version is looked at: another session that gets in between. */
@@ -132,16 +132,17 @@ export type World = {
   notices: string[]
   hasChannel: boolean
   versions: Record<string, number>
-  /** The next conditional writes find that another session wrote first. */
+  /** The next conditional writes into a project's folder find that another session wrote first. */
   missedWrites: number
   /**
-   * Which call for what the cockpit keeps with the project rejects, as one that
-   * cannot get the lock: told what is written, and whether it is a versioned
-   * read. From the first one it names all of them do, until the test sets this
-   * to null again.
+   * Which write into a project's folder the disk refuses: told the runs that it
+   * would leave there, by their checkout's root. From the first one it names it
+   * refuses all of them, until the test sets this to null again.
    */
-  failProject: ((value: any, isRead: boolean) => boolean) | null
-  isStoreDown: boolean
+  failProject: ((runs: Record<string, any>) => boolean) | null
+  isProjectDown: boolean
+  /** Runs once a record of auto runs was written: a session of another profile, whose writes take no turns with this one's. */
+  onWritten: (() => void) | null
   /** Which call of the store of an older dforge rejects, as one that cannot get the lock: told what is written, and whether it is a versioned read. */
   failStore: ((value: any, isRead: boolean) => boolean) | null
   /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too. */
@@ -325,10 +326,6 @@ export const setOptions = (w: World, options: Record<string, unknown>): void => 
 /** The options that were ever set, as they are kept. */
 export const optionsSet = (w: World): Record<string, any> => JSON.parse(w.files[SETTINGS]?.text ?? '{}')
 
-/** The auto runs on record as another session leaves them: each under its checkout's root, those set aside beside it, under `<root>#aside:<plan>`. */
-export const setRuns = (w: World, runs: Record<string, unknown>): void => void (w.stored.runs = runs)
-export const runsOf = (w: World): Record<string, any> => (w.stored.runs as Record<string, any> | undefined) ?? {}
-
 // What the cockpit keeps with a project stands under its main checkout, whichever of its checkouts is asked for.
 const mainOf = (root: string) => norm(root).replace(/\/\.claude\/worktrees\/.*$/, '')
 /** The folder of it in the main checkout here, and what makes it and keeps the last fetch there, as `calls` has it: once, as Repo is first read. */
@@ -343,6 +340,22 @@ const alters = (w: World, path: string, value: Record<string, unknown>) => put(w
 const projects = (w: World, name: string): [string, Record<string, any>][] => Object.keys(w.files).flatMap(path => (path.endsWith(`/.dforge/${name}`) ? [[path.slice(0, -`/.dforge/${name}`.length), keptIn(w, path)]] : []))
 /** The root of the checkout that goes by `name` there. */
 const rootOf = (w: World, main: string, name: string): string => [main, ...w.dirs].find(root => checkoutName(main, root) === name) ?? `${main} ${name}`
+
+/** The file of a checkout's auto runs. */
+export const runsFileOf = (root = '/repo') => runsFile(mainOf(root), checkoutName(mainOf(root), norm(root)))
+const RUNS = /\/\.dforge\/runs\/([^/]+)\.json$/
+/** Every file of runs, as its path and the root of its checkout. */
+const runFiles = (w: World): [string, string][] =>
+  Object.keys(w.files).flatMap(path => {
+    const [end, name] = RUNS.exec(path) ?? []
+    return end === undefined || name!.endsWith('.last') ? [] : [[path, rootOf(w, path.slice(0, -end.length), name!)]]
+  })
+/** The auto runs on record as another session leaves them: each under its checkout's root, those set aside beside it, under `<root>#aside:<plan>`. */
+export function setRuns(w: World, runs: Record<string, unknown>): void {
+  const roots = new Set([...Object.keys(runs).map(key => key.split('#aside:')[0]!), ...runFiles(w).map(([, root]) => root)])
+  for (const root of roots) put(w, runsFileOf(root), keptText(runsToFile(runs, root)))
+}
+export const runsOf = (w: World): Record<string, any> => Object.assign({}, ...runFiles(w).map(([path, root]) => runsFromFile(keptIn(w, path), root)))
 
 /** The plan picked in each checkout, by its root. */
 export function setPicked(w: World, picked: Record<string, string>): void {
@@ -440,7 +453,8 @@ export function world(on: any, given: Given = {}): World {
     versions: {},
     missedWrites: 0,
     failProject: null,
-    isStoreDown: false,
+    isProjectDown: false,
+    onWritten: null,
     failStore: null,
     isStoreBroken: false,
     dialog: undefined,
@@ -650,7 +664,7 @@ export function world(on: any, given: Given = {}): World {
     await w.holdRead?.(path)
     return { value: text }
   })
-  const once = (name: 'onCopy' | 'onWrite') => {
+  const once = (name: 'onCopy' | 'onWrite' | 'onWritten') => {
     const act = w[name]
     w[name] = null
     act?.()
@@ -660,7 +674,17 @@ export function world(on: any, given: Given = {}): World {
   on('fs.write', (_: unknown, e: any) => {
     const at = norm(e.path)
     w.calls.push(`write ${at}`)
-    if (w.failWrite) return { deny: `${e.path} failed: EPERM` }
+    if (w.failWrite === true || w.failWrite === at) return { deny: `${e.path} failed: EPERM` }
+    const isProjects = at.includes('/.dforge/')
+    if (w.failProject === null) w.isProjectDown = false
+    else if (isProjects && (w.isProjectDown || w.failProject(RUNS.test(at) ? runsFromFile(JSON.parse(e.text), '/repo') : {}))) {
+      w.isProjectDown = true
+      return { deny: `${e.path} failed: EBUSY` }
+    }
+    if (isProjects && w.missedWrites > 0) {
+      w.missedWrites -= 1
+      return { value: { isSet: false, version: stands(at) } }
+    }
     if (e.ifVersion !== undefined) once('onWrite')
     if (e.ifVersion !== undefined && e.ifVersion !== stands(at)) return { value: { isSet: false, version: stands(at) } }
     const isCut = w.cutWrites > 0
@@ -671,12 +695,14 @@ export function world(on: any, given: Given = {}): World {
       return { deny: `${e.path} failed: ENOSPC` }
     }
     for (let dir = at.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
-    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: w.fileVersions[at] } }
+    const version = w.fileVersions[at]
+    if (RUNS.test(at) && !at.endsWith('.last.json')) once('onWritten')
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
   })
   on('fs.copy', (_: unknown, e: any) => {
     const [from, to] = [norm(e.from), norm(e.to)]
     w.calls.push(`copy ${from} ${to}`)
-    if (!(from in w.files) || w.failWrite) return { deny: `${e.from} failed: ${w.failWrite ? 'EPERM' : 'ENOENT'}` }
+    if (!(from in w.files) || w.failWrite === true) return { deny: `${e.from} failed: ${w.failWrite === true ? 'EPERM' : 'ENOENT'}` }
     put(w, to, w.files[from]!.text, w.files[from]!.mtimeMs)
     once('onCopy')
     return { value: undefined }
@@ -732,11 +758,6 @@ export function world(on: any, given: Given = {}): World {
   const locks = (value: unknown, isRead: boolean) => {
     answers()
     if (w.failStore?.(value, isRead)) throw new Error('the store is locked')
-    if (w.failProject === null) w.isStoreDown = false
-    else if (w.isStoreDown || w.failProject(value, isRead)) {
-      w.isStoreDown = true
-      throw new Error('the store is locked')
-    }
   }
   on('store.get', (_: unknown, e: any) => {
     w.storeGets += 1
@@ -746,10 +767,6 @@ export function world(on: any, given: Given = {}): World {
   })
   on('store.set', (_: unknown, e: any) => {
     locks(e.value, false)
-    if (e.ifVersion !== undefined && w.missedWrites > 0) {
-      w.missedWrites -= 1
-      w.versions[e.key] = (w.versions[e.key] ?? 0) + 1
-    }
     const version = w.versions[e.key] ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
     w.stored[e.key] = JSON.parse(JSON.stringify(e.value))
@@ -1501,27 +1518,27 @@ export const named = async (pane: any) => {
   return rows.slice(rows.findIndex(one => one.startsWith('▲ The last')) + 1).filter(one => one.startsWith('  ')).map(one => one.trim())
 }
 
-/** What the cockpit wrote and ran, but for the file of the plan's answers under the owner's home (plan 2026-12-22-0422-runs-to-the-end, D7). */
-export const doneIn = (w: World) => w.calls.filter(call => (call.startsWith('write ') && !call.startsWith(`write ${LANDINGS}/`)) || call.startsWith('process '))
+/** What the cockpit wrote and ran, but for its own folder of the project and the file of the plan's answers under the owner's home (plan 2026-12-22-0422-runs-to-the-end, D7). */
+export const doneIn = (w: World) => w.calls.filter(call => (call.startsWith('write ') && ![STATE, LANDINGS].some(folder => call.startsWith(`write ${folder}/`))) || call.startsWith('process '))
 
-// ---- The auto run when the store is busy, and its backstop ----
+// ---- The auto run when the disk will not take its record, and its backstop ----
 
 export const COULD_NOT = 'dforge auto run stopped: the cockpit could not start its next step · go on with /dforge:cockpit run'
-export const BUSY = "the cockpit's store is busy. Ask again."
+export const BUSY = `${STATE}/runs/main.json could not be written (EBUSY).`
 export const always = () => true
 /** Fails the write of a record in one of these states, and all that follows. */
-export const writing = (...states: (string | undefined)[]) => (value: any, isRead: boolean) => !isRead && states.includes(value?.['/repo']?.state)
+export const writing = (...states: (string | undefined)[]) => (runs: Record<string, any>) => states.includes(runs['/repo']?.state)
 /** Past every try of a write that a timer makes. */
 export const TRIES = 40_000
-/** The store answers again, and the next minute's beat has come. */
-export async function storeIsBack(w: World) {
+/** The disk takes the runs again, and the next minute's beat has come. */
+export async function diskIsBack(w: World) {
   w.failProject = null
   await w.clock.advance(MINUTE)
 }
 
 export const STOPPED_AT_CAP = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, planned: 3, sessions: [{ id: 'gone' }, { id: 'g2' }], phasesDone: 0, head: 'aaa', retries: 0, nudged: false, state: 'stopped', kind: 'cap', cap: 2, leftFiles: ['src/half.ts'], ownerFiles: ['src/a.ts'] }
 
-/** A run whose stop is owed: the store is down, and the owner was told. */
+/** A run whose stop is owed: the disk refuses it, and the owner was told. */
 export async function owesStop($: any, on: any, given: Given = {}) {
   const w = await started($, on, given)
   w.failProject = always
