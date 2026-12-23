@@ -105,8 +105,9 @@ With the cockpit you land it by a press. Under the report, in the worktree's own
 cockpit and in the main checkout's, Plans shows `Land it  [ Merge ]  [ Pull
 request ]`. A press is your word on the report as it stands. It is refused, with
 the reason under the buttons, while this session works, holds unsent text or runs
-an auto run; while the main checkout is not on its default branch, has a build in
-hand or has tracked changes; and while another session lands a plan into the same
+an auto run; while the main checkout is not on its default branch (where no remote
+names one, the branch the plan's was made from, else `main` or `master`), has a build
+in hand or has tracked changes; and while another session lands a plan into the same
 main checkout (press the same button again to land all the same). While a press is
 being sent its row says `sending…`, and no other lands anything. It is refused once, too, when
 you wrote into the main checkout's copy of the plan while the worktree built it:

@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, READ_AGAIN,
 } from './register.fixture'
 
 
@@ -1070,21 +1070,35 @@ test('worktrees: Leave is refused as Resume is, and a refused /cd shows its word
 })
 for (const [name, words, act] of [
   ['off the default branch', 'the main checkout is on feat/export-csv, not main.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo' }))],
+  ['off main with no remote, and no From line to say more', 'the main checkout is on feature/x, not main or master.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'feature/x', remote: null, defaultBranch: null }))],
+  ["off the branch of the plan's From line, where the remote names no default branch", 'the main checkout is on main, not trunk.', (w: World) => {
+    w.files[`${WORKTREE}/${D1}`] = { text: WT_MAIN().replace('**Worktree:**', '**From:** trunk at abc1234\n**Worktree:**'), mtimeMs: NOW + 60 }
+    placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'main', defaultBranch: null }))
+    return w.clock.advance(READ_AGAIN)
+  }],
   ['tracked changes', 'the main checkout has 4 uncommitted changes: modified-0, modified-1, added-0, and 1 more.', (w: World) => void (w.status = status({ modified: 2, added: 1, deleted: 1, untracked: 3 }, 0))],
   ['a build in hand', 'the main checkout has a build in hand: "Other plan".', (w: World) => void (w.files[`/repo/${SECOND}`] = { text: BUILT_OTHER, mtimeMs: NOW + 5 })],
   ['an auto run there, of a session of an older dforge (plan 2026-12-22-2340-where-data-lives, D12)', 'the main checkout has a build in hand: "Other plan".', (w: World) => {
     w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 5 }
     w.stored.runs = { '/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
   }],
-] as [string, string, (w: World) => void][]) {
+] as [string, string, (w: World) => unknown][]) {
   test(`worktrees: Close's refusals in the main checkout refuse Merge before anything moves: ${name} (WT2d)`, async ($, on) => {
     const { w, pane } = await landing($, on, WORKTREE, { tokens: 400_000 })
-    act(w)
+    await act(w)
     await pressKey(pane, w, 'land-merge')
     expect([w.exits, w.clears, prompts(w)]).toEqual([[], 0, []])
     expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${words}`)
   })
 }
+test('worktrees: with no default branch known a main checkout on main or master takes the plan, also a part whose From line names its parent (WT2d)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  w.files[`/repo/${D1}`] = { text: WT_MAIN().replace('**Worktree:**', '**From:** dforge/parent at abc1234\n**Worktree:**'), mtimeMs: NOW + 60 }
+  placedAt(w, '/repo', detect({ mainRoot: '/repo', branch: 'master', remote: null, defaultBranch: null }))
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+})
 
 test('worktrees: a second press on Merge or Pull request while the first is at work sends nothing more, the row says `sending…` from the first moment, and none is sent before the turn of the first begins (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
   const { w, pane } = await landing($, on)
