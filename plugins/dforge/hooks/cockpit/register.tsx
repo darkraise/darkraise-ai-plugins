@@ -6915,6 +6915,10 @@ async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; sessi
   const ran = await gitAt($, folder, [...LOOSE_FILES])
   if (ran.exitCode !== 0) throw unread(gitWords(ran))
   if (ran.isStdoutTruncated) throw unread('git lists more than the cockpit reads')
+  // A worktree without its .git file is a plain folder of the main checkout, and what git has just said is that one's.
+  const inside = await gitAt($, folder, ['rev-parse', '--show-prefix'])
+  if (inside.exitCode !== 0) throw unread(gitWords(inside))
+  if (String(inside.stdout).trim() !== '') throw new Error(`a removal of it broke off, and Git no longer knows the folder. Delete it by hand: ${folder}. Then: git worktree prune, and git branch -d ${branch}.`)
   const { status, ignored: names } = statusFrom(ran.stdout)
   const { made, named, more } = ignoredIn(names)
   const sized = async (list: readonly string[]): Promise<CockpitSeenEntry[]> => {
@@ -6980,6 +6984,12 @@ async function dropSpot($: any, at: string, { main, name }: Spot): Promise<void>
   ).catch(() => undefined)
 }
 
+/** Whether git lists a worktree no more, though its removal failed: then half of its files are gone, and git removes the rest for nobody. */
+async function isForgotten($: any, main: string, folder: string): Promise<boolean> {
+  const ran = await gitAt($, main, ['worktree', 'list', '--porcelain'])
+  return ran.exitCode === 0 && !worktreesFrom(ran.stdout).some(one => folderKey(one.folder) === folderKey(folder))
+}
+
 /** The second press (D7, D8; D1, D2): look again, stop the background sessions there, check the hold, remove the folder, and its branch where a default branch holds its commits. */
 async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise<void> {
   const { piece, folder, branch } = one
@@ -7016,14 +7026,17 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
     await $.clock.sleep(HOLD_PAUSE_MS)
   }
   if ((await gitAt($, main, ['worktree', 'move', aside, folder])).exitCode !== 0) return void (await step({ kind: 'failed', words: `the folder is now at ${aside}, and nothing else ran.` }))
-  const removed = await gitAt($, main, [...SEES_ALL, 'worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
-  if (removed.exitCode === null || removed.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
-  if (removed.exitCode !== 0) return void (await step({ kind: 'failed', words: gitWords(removed) }))
+  // Windows' own limit of 260 characters is met first under a worktree's node_modules: git stops there with half of it gone.
+  const removed = await gitAt($, main, [...SEES_ALL, '-c', 'core.longpaths=true', 'worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
+  const isLeft = removed.exitCode !== 0 && (await isForgotten($, main, folder))
+  if (!isLeft && (removed.exitCode === null || removed.exitCode === undefined)) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
+  if (!isLeft && removed.exitCode !== 0) return void (await step({ kind: 'failed', words: gitWords(removed) }))
   if (spot !== null) await dropSpot($, main, spot)
   // Asked anew, for a session that was stopped may have committed since the look; then by -D, for -d asks the branch's upstream or what is out here, and no default branch.
   const stays = await branchStays($, one)
   const gone = stays === null ? await gitAt($, main, ['branch', '-D', branch]) : null
-  if (gone?.exitCode !== 0) return void (await step({ kind: 'kept', why: stays ?? gitWords(gone) }))
+  const why = gone?.exitCode === 0 ? null : (stays ?? gitWords(gone))
+  if (why !== null || isLeft) return void (await step({ kind: 'kept', why, ...(isLeft ? { left: `${gitWords(removed).replace(/\.$/, '')}. Delete the rest by hand: ${folder}` } : {}) }))
   await setRemoval($, piece, () => null)
   await $.ui.toast(`Removed ${piece} and its branch.`).catch(() => undefined)
 }
