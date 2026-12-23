@@ -1126,7 +1126,7 @@ export const BEHIND_MAIN = { detect: detect({ branch: 'main' }), status: CLEAN, 
 export const repoRows = async (pane: any) => (await rowText(pane, 'repo')).join('\n')
 /** The clock moved on until the cockpit has fetched `n` times. */
 export async function untilFetched(w: World, n: number) {
-  for (let i = 0; i < 60 && w.fetches.length < n; i += 1) await w.clock.advance(30_000)
+  for (let i = 0; i < 15 && w.fetches.length < n; i += 1) await passes(w, 2 * MINUTE)
   expect(w.fetches.length).toBe(n)
 }
 // Tests that let half an hour of ticks pass.
