@@ -41,7 +41,7 @@ Start it as the host's own background task, for it may wait 15 minutes; one behi
 (Windows PowerShell 5.1 prints the first as a `NativeCommandError`; it is none): the
 command has 45 minutes from there (`--limit <minutes>` before it sets another). One
 that waited too long `runs beside` the other: a check that fails then is run once more,
-and that result counts. Without Node run the command as it is.
+alone, and that result counts. Without Node run the command as it is.
 
 ## An approved one
 

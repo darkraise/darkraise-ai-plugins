@@ -67,7 +67,7 @@ async function waitForTurn(number) {
   for (let isTold = false; ; isTold = true) {
     const first = tickets().find(one => one.pid !== process.pid && (one.number - number || one.pid - process.pid) < 0 && counts(one));
     if (!first) return;
-    if (Date.now() - arrived > WAIT * MINUTE) return say(`waited ${WAIT} minutes and runs beside ${holder(first)}: a check that fails now is run once more`);
+    if (Date.now() - arrived > WAIT * MINUTE) return say(`waited ${WAIT} minutes and runs beside ${holder(first)}: a check that fails now is run once more, alone`);
     if (!isTold) say(`waits for ${holder(first)}`);
     await new Promise(done => setTimeout(done, 500));
   }

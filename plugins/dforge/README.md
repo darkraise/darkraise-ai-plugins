@@ -221,8 +221,8 @@ turn. A small program, `hooks/heavy.mjs`, holds it back until no earlier heavy c
 is left, in any session, project or profile, of Claude Code or of Codex, and then runs
 it in the shell it was typed in, with its own output and exit code. No session asks
 another for quiet, and the wait is in the background. After 15 minutes a command runs
-beside the other and says so; a check that fails then is run once more. After 45
-minutes of its own it is ended, with all it started. The turns are small files in
+beside the other and says so; a check that fails then is run once more, alone. After
+45 minutes of its own it is ended, with all it started. The turns are small files in
 `~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
 Node 18 or newer: without it a gate runs as it is.
 
