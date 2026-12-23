@@ -40,9 +40,10 @@ jobs:
   # change can reach dagents, and the Windows portability slice. The nightly
   # schedule and a dispatch run the full scope: every Windows shard, dagents
   # included, and then release dispatches release.yml with the validated
-  # commit. A green push slice of main releases too, unless the last full run
-  # of main failed. A nightly run whose commit a full run already validated, or that
-  # only release commits follow, runs nothing.
+  # commit. A green push slice of main releases too, while the last full run of
+  # main is green; one that was cancelled does not count. A nightly run whose
+  # commit a full run already validated, or that only release commits follow,
+  # runs nothing.
   # A record dispatch runs only the record jobs: every other job needs scope.
   scope:
     if: ${{ !inputs.record }}
@@ -661,7 +662,7 @@ jobs:
           if-no-files-found: error
 
   # ci-scope.mjs releases a run of main in which every job it runs passed: a
-  # full run, or a push slice while the last full run of main is not red. The
+  # full run, or a push slice while the last full run of main is green. The
   # dispatch carries the commit, and release.mjs releases nothing if main
   # moved past it.
   release:
