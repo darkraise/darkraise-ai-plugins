@@ -804,7 +804,8 @@ export function world(on: any, given: Given = {}): World {
   // The kit has no answer for a swap that goes through: only a vetoed one can be played.
   on('session.load', () => ({ skip: 'vetoed by the test' }))
   on('prompt.submit', (_: unknown, e: any) => {
-    if (e.origin?.kind !== 'plugin') return { text: e.text }
+    // What came beside it for the model alone is told back, as the engine does.
+    if (e.origin?.kind !== 'plugin') return { text: e.text, ...(e.context === undefined ? {} : { context: e.context }) }
     if (w.dropPrompts) return { drop: 'refused by the test' }
     w.prompts.push({ text: e.text, asUser: e.origin.asUser })
     return { text: e.text }

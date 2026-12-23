@@ -481,6 +481,22 @@ const takeAlong = (branch, { on, before }) =>
 const lookFirst = ({ on, plan }) =>
   `This checkout stood on ${branchWords(on)} as the last session handed off, and the plan is built on ${withoutControls(plan)}: the run stopped for it. Look first where that session's commits are. Those that went to ${branchWords(on)} you bring over with git cherry-pick, and you change nothing on ${branchWords(on)}.`;
 
+// What holds for the whole of a run's session: the approved steps left, where they are known, and whose files are whose.
+const heldRows = (run, approvals) => [...(approvals === null ? [] : [approvedRow(approvals)]), ...(run.ownerFiles.length === 0 ? [] : [ownersLine(run.ownerFiles, run.leftFiles)])];
+
+/**
+ * What a run's session hears after a compaction beside the files to read again
+ * (plan 2026-12-22-2351-runs-and-sessions, D6): what held for all of it stood in
+ * its first prompt alone. `isAlone`: its owner has not written into its turn.
+ */
+export function rulesAgain(run, { approvals = null, skills = null, isAlone = true } = {}) {
+  return [
+    `This is an auto run of ${run.plan}${isAlone ? ', and nobody is at the prompt: ask nothing' : ''}. ${rulesFrom(skills)}`,
+    ...heldRows(run, approvals),
+    "Your last message ends with the note's `Continue from …` line after dforge:handoff, or with `Auto run stopped: <reason>`; the one that follows Verify's report needs neither.",
+  ].join('\n');
+}
+
 /**
  * The first prompt of a fresh session (D5, D13): from the note, or from the
  * plan when there is none; `isClean`, a stop judged clean at Go on (D3).
@@ -495,10 +511,7 @@ export function freshPrompt(run, note, isClean = false, approvals = null, branch
   ];
   if (branch !== null) rows.push(withoutControls(built === null ? makeBranch(branch) : takeAlong(branch, built)));
   if (run.state === 'stopped' && run.why === 'away') rows.push(lookFirst(run.stray));
-  if (approvals !== null) rows.push(approvedRow(approvals));
-  if (run.ownerFiles.length > 0) {
-    rows.push(ownersLine(run.ownerFiles, run.leftFiles));
-  }
+  rows.push(...heldRows(run, approvals));
   if (run.cutFiles !== undefined) rows.push(...cutRows(run));
   // Taken back from aside, its own commits end where it was set aside (D2).
   const { back } = run;
