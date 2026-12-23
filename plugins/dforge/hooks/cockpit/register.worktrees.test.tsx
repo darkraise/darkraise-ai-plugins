@@ -1054,6 +1054,12 @@ test('worktrees: Leave in a worktree this session entered goes by ExitWorktree a
 
 /** Where the mod put the ring, in order. The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even one as old as the button. */
 const ringsOf = (w: World) => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+/** The buttons that were not drawn in the moment the mod put the ring on them: the host loses it again. */
+const undrawn = (w: World, pane: any) => {
+  const missing: string[] = []
+  w.atRing = async key => void ((await pane.find({ key })) === undefined && missing.push(key))
+  return missing
+}
 
 test("worktrees: once the session has left, Repo stands with the main checkout's name while Git reads it, and the ring on its title, for Leave is gone; a refused one moves nothing (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
   const { w, pane } = await landing($, on, WORKTREE)
@@ -1064,15 +1070,18 @@ test("worktrees: once the session has left, Repo stands with the main checkout's
   let release = () => {}
   const held = new Promise<void>(done => (release = done))
   Object.defineProperty(w, 'hold', { get: () => (w.sessionRoot === '/repo' && w.calls.at(-1) === 'vcs.status' ? held : null) })
+  const missing = undrawn(w, pane)
   await pressKey(pane, w, 'leave')
   expect([w.sessionRoot, await headline(pane, 'repo')]).toEqual(['/repo', 'reading'])
   release()
   await w.clock.advance(0)
   expect(await cardText(pane, 'repo')).toContain('🌿 main ')
+  const rings = ringsOf(w)
+  // One that is as old as the buttons says whether this kit hears a ring at all.
   await pressKey(pane, w, 'pane-settings')
   await pressKey(pane, w, 'options-reset')
   if (ringsOf(w).length === 0) return
-  expect(ringsOf(w)).toEqual(['repo-title', 'reset-keep'])
+  expect([rings, missing]).toEqual([['repo-title'], []])
 })
 
 test('worktrees: Leave is refused as Resume is, and a refused /cd shows its words (WT3b, WT3c)', async ($, on) => {
@@ -1491,22 +1500,24 @@ test('worktrees: after the list of Remove, after one that changed or could not b
 
 test("worktrees: the ring stays in Repo after each answer to Remove: after Keep it on that row's Remove, beside a branch that stayed on its OK, after OK on the card's title (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
   const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
+  const missing = undrawn(w, pane)
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   await pressKey(pane, w, 'remove-keep')
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   await pressKey(pane, w, 'remove')
   await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
   if (ringsOf(w).length === 0) return
-  expect(ringsOf(w)).toEqual(['remove-keep', `remove-${RM_PIECE}`, 'remove-keep', `remove-ok-${RM_PIECE}`, 'repo-title'])
+  expect([ringsOf(w), missing]).toEqual([['remove-keep', `remove-${RM_PIECE}`, 'remove-keep', `remove-ok-${RM_PIECE}`, 'repo-title'], []])
 })
 
 test("worktrees: once a worktree is gone with its branch the ring stands on Repo's title (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
   const { w, pane } = await removable($, on)
+  const missing = undrawn(w, pane)
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   await pressKey(pane, w, 'remove')
   expect(gits(w).length).toBe(REMOVED)
   if (ringsOf(w).length === 0) return
-  expect(ringsOf(w)).toEqual(['remove-keep', 'repo-title'])
+  expect([ringsOf(w), missing]).toEqual([['remove-keep', 'repo-title'], []])
 })
 
 test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {
