@@ -71,7 +71,7 @@ export function handoffPrompt(note: string, step: string | null): string
 export function claudeLines(folder: string, args: (quote: (text: string) => string) => string, profile: string | null): string[]
 export function endingWith(lines: readonly string[]): string
 export function profileWords(profile: string): string
-export function pasteLine(folder: string, note: string, step: string | null): string
+export function pasteLine(folder: string, note: string, step: string | null, profile?: string | null): string
 export function standsRefusal(stands: NoteStands, note: string, step: string | null, profile?: string | null): string | null
 export function hasPrompt(answer: string, path: string): boolean
 export function isEnding(answer: string): boolean

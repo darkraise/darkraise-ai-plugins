@@ -439,7 +439,8 @@ session works or a dialog is open, while the input holds text you have not sent,
 while an auto run is on in this checkout, when the note has changed since it was
 drawn, when its plan is closed or has a report, and when it belongs to another
 folder or branch: for a folder the line to paste there comes with it, once for
-bash and once for PowerShell when your session has a profile of its own. A press on
+bash and once for PowerShell when your session has a profile of its own or the path
+holds a quote. A press on
 a note that another session went on from, by a press or by its `Continue from …`
 line, is told who took it; pressing again takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
