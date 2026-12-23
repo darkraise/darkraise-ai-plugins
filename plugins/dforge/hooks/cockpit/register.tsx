@@ -2619,6 +2619,8 @@ let held: Held | null = null
 let wish: Wish | null = null
 /** The owner went on in the run's conversation once its report was there: it is theirs, whatever the run's end finds (plan 2026-12-22-2350-what-lands, D8). */
 let isTakenUp = false
+/** The run's end in hand, or the last one: `isTheirs` once the owner stopped or left that run, so that nothing lands or follows by itself (plan 2026-12-22-0422-runs-to-the-end, D8). They may do so while it is carried out. */
+let runEnd = { isTheirs: false }
 /** How often each plan's start dialog was sent back in the main turn in hand (D1, F23). */
 let denials: Record<string, number> = {}
 /**
@@ -3434,8 +3436,8 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   const { root: at, owner } = held
   const { base = {}, keep, isOver = never, isCut = false } = ending
   isResetTold = false
+  const end = (runEnd = { isTheirs: isCut })
   let hasEnded = false
-  let isTheirs = isCut
   let run: CockpitRun | null
   try {
     run = await changeRun(
@@ -3445,7 +3447,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
         hasEnded = false
         if (now === null || now.owner !== owner || isOver()) return undefined
         hasEnded = isLive(now) || (why.act === 'finish' && now.state === 'stopped')
-        isTheirs = isCut || (now.state === 'stopped' && (now.kind === 'owner' || now.kind === 'interrupted'))
+        if (now.state === 'stopped' && (now.kind === 'owner' || now.kind === 'interrupted')) end.isTheirs = true
         const kept = keep === undefined ? now : keep(now)
         return hasEnded ? advance(kept, why, time, base) : keep === undefined ? undefined : kept
       },
@@ -3458,10 +3460,10 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   if (!hasEnded || run === null) return
   // The plan kept to follow a finished run starts as a first auto run (D2), once the landing of the first has ended (plan 2026-12-22-0422-runs-to-the-end, D13).
   const then = dueThen(run)
-  const after = why.act === 'finish' ? await landAfter($, at, run, isTheirs).catch(() => NOTHING_AFTER) : NOTHING_AFTER
+  const after = why.act === 'finish' ? await landAfter($, at, run, end).catch(() => NOTHING_AFTER) : NOTHING_AFTER
   const news = after.kept === null ? [] : [after.kept]
   // What the owner has taken into their hands starts nothing by itself (plan 2026-12-22-2350-what-lands, D8).
-  if (then !== null && !after.isOn && (isTheirs || isTakenUp)) news.push(await waitsToo($, at, then))
+  if (then !== null && !after.isOn && (end.isTheirs || isTakenUp)) news.push(await waitsToo($, at, then))
   else if (then !== null && !after.isOn) {
     wish = { kind: 'start', plan: then, isPicked: false, follows: true }
     $.ui.log(`the auto run finished; the auto run of ${then}, kept to follow it, starts.`)
@@ -5331,10 +5333,10 @@ const NOTHING_AFTER: AfterRun = { isOn: false, kept: null }
 /**
  * A run has finished with its report: its landing begins when the report lets
  * the branch land and the plan's line says so (D8); else what keeps the branch
- * is told (D10). `isTheirs`: the owner had stopped or interrupted the run, so
- * nothing lands by itself.
+ * is told (D10). `end` says whether the owner has stopped or left the run, so
+ * that nothing lands by itself.
  */
-async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean): Promise<AfterRun> {
+async function landAfter($: any, at: string, run: CockpitRun, end: typeof runEnd): Promise<AfterRun> {
   const place = { at, path: run.plan, mainRoot: await mainAt($, at) }
   const live = await landingPlan($, place)
   if (live === null) return NOTHING_AFTER
@@ -5344,7 +5346,7 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   const theirs = theirFiles(run)
   const record = await changeLanding($, file, one => (one === null ? undefined : { ...seenNow(one, plan, report, items, now), ...(theirs.length === 0 ? {} : { theirs }) }))
   const isOpen = plan.landed === null && plan.closed === null && plan.pullRequest === null
-  if (isTheirs || !isOpen) return NOTHING_AFTER
+  if (end.isTheirs || !isOpen) return NOTHING_AFTER
   if (!isToLand(plan)) {
     const why = await landsNot($, at, run.plan, plan)
     if (why === null) return NOTHING_AFTER
@@ -5702,6 +5704,7 @@ async function endLanding($: any, own: OwnLanding, view: LandingView | null, { i
 
 /** The owner's clear, resume or rewind, or the end of the process: a landing in hand ends there. */
 async function leaveLanding($: any, why: string): Promise<void> {
+  runEnd.isTheirs = true
   if (ownLanding !== null) await endLanding($, ownLanding, notLanded(why), { isLeft: true })
 }
 
@@ -5715,11 +5718,10 @@ async function goneOn($: any, text: string): Promise<void> {
     wish = null
     say($, await waitsToo($, await currentRoot($), plan))
   }
+  if (ownLanding === null && held !== null && isRunOn && !/^go on\b/i.test(text.trim())) isTakenUp = await $.fs.exists(`${held.root}/${placeOf(held.plan).report}`)
+  // The landing may have begun while the disk was asked.
   const own = ownLanding
-  if (own === null) {
-    if (held !== null && isRunOn && !/^go on\b/i.test(text.trim())) isTakenUp = await $.fs.exists(`${held.root}/${placeOf(held.plan).report}`)
-    return
-  }
+  if (own === null) return
   own.isTaken = true
   if (!own.isSent) return endLanding($, own, notLanded(WENT_ON))
   // Its turn is over and not judged yet: what it said comes first.
@@ -5744,12 +5746,14 @@ async function stopOthers($: any): Promise<string | null> {
   return said.length === 0 ? null : said.join(' ')
 }
 
-/** The owner's stop of the landing that follows a run, or a Dismiss of its run in Plans (the same plan, D8): the words of it, null with none in hand. */
+/** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8): the words of it, null with none in hand. */
 async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promise<string | null> {
+  const of = ownLanding ?? (held === null ? null : { at: held.root, path: held.plan })
+  // A button is of the run that is drawn in this checkout, which may be another session's.
+  if (only !== undefined && (of === null || of.at !== (await currentRoot($)) || (await readRun($, of.at).catch(() => null))?.plan !== of.path)) return null
+  runEnd.isTheirs = true
   const own = ownLanding
   if (own === null) return only === undefined ? stopOthers($) : null
-  if (only === 'stop') return null
-  if (only === 'dismiss' && (own.at !== (await currentRoot($)) || (await readRun($, own.at).catch(() => null))?.plan !== own.path)) return null
   isHalted = true
   await endLanding($, own, notLanded(YOU_STOPPED), { isLeft: true, isSaid: true })
   // Its last turn may have done it before the word came.
@@ -6257,7 +6261,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
   const at = isHeldMeant ? held!.root : here
   // The landing is the run's last step, and a pick its first: the same word ends them, whatever the record says.
-  const over = [await stopLanding($, only), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
+  const ends = async (): Promise<string> => [await stopLanding($, only), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
+  let over = await ends()
   const andRun = (said: string): string => (over === '' ? said : `${over} ${said}`)
   wish = null
   // A start that waits for the mode is stopped as well; a Dismiss is of the record alone.
@@ -6303,9 +6308,12 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   // The stamp of a session under another profile may have gone over it in the same moment (plan 2026-12-22-2340-where-data-lives, D7b).
   const kept = hasStopped && older === null ? await readRun($, at).catch(() => null) : null
   if (isLive(kept) && kept.owner === run?.owner) run = await changeRun($, at, change, BUSY_WAITS, true)
+  // It may have finished since the first look, and its landing begun.
+  over ||= await ends()
   if (!hasRun) return over || 'No auto run here.'
   if (notDone !== null) {
     await showRunRow($)
+    if (only === 'stop' && over !== '') return over
     return andRun(hadWait ? 'Auto run stopped.' : notDone)
   }
   // Your Stop and Dismiss drop the plan kept to follow the run (D2).
