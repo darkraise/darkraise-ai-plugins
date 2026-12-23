@@ -863,6 +863,7 @@ async function standsThere($: any, on: any, main: Record<string, unknown> = {}, 
 for (const [name, main, changes, why] of [
   ['has an uncommitted change', {}, ['src/a.ts'], 'the main checkout has 1 uncommitted change: src/a.ts'],
   ['is on another branch', { branch: 'fix/tax' }, [], 'the main checkout is on fix/tax, not main'],
+  ['is on another branch, with no remote', { branch: 'fix/tax', remote: null, defaultBranch: null }, [], 'the main checkout is on fix/tax, not main'],
   ['is free', {}, [], null],
 ] as [string, Record<string, unknown>, string[], string | null][]) {
   test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'the question says so, and the transcript as the run starts'} (A3.210)`, async ($, on) => {
@@ -1299,6 +1300,7 @@ test("landing by itself: a worktree whose folder is gone before anything landed 
 
 for (const [name, act, why] of [
   ['the main checkout stands on another branch', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'fix/tax' })), 'the main checkout is on fix/tax, not main'],
+  ['the main checkout stands on another branch and no remote names the default one', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'fix/tax', remote: null, defaultBranch: null })), 'the main checkout is on fix/tax, not main'],
   ['the main checkout has uncommitted changes', (w: World) => (w.status = status({ modified: 1 }, 0)), 'the main checkout has 1 uncommitted change: modified-0'],
   ['the session cannot leave', (w: World) => (w.cdRefusal = 'the folder is not trusted'), '/cd was refused: the folder is not trusted'],
   ["the owner wrote into the main checkout's copy meanwhile (plan 2026-12-22-2352-removing-pressing-showing, D6)", (w: World) => put(w, D1, w.files[`/repo/${D1}`]!.text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000), 'your copy of the plan in the main checkout says more: "7. Leave out the test orders."'],

@@ -5544,7 +5544,8 @@ async function pressOther($: any, landing: 'merge' | 'pr' | 'pr-merged', piece: 
 /** Lands a plan that a worktree built, from the main checkout. */
 async function landWorktrees($: any, mainRoot: string, worktree: string, path: string, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
   const folder = worktreeFolder({ worktree }, mainRoot)
-  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const plan = await planText($, `${mainRoot}/${path}`)
+  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot, plan)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   return why ?? sendClose($, landingPrompt(`${folder}/${path}`, landing))
 }
 
@@ -5565,7 +5566,7 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   if (!isInside && plan.worktree === null) return landHere($, mainRoot, path, plan.branch, landing)
   if (!(isInside && stands === 'here') && plan.worktree === null) return null
   const folder = isInside && stands === 'here' ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
-  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot, plan)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   if (why !== null) return why
   if (isInside) {
     const left = await leaveWorktree($, mainRoot)
@@ -5656,11 +5657,19 @@ const LISTED = 3
 /** The first three of these names, and how many more there are. */
 const firstOf = (names: readonly string[]): string => String(withoutControls(`${names.slice(0, LISTED).join(', ')}${names.length > LISTED ? `, and ${names.length - LISTED} more` : ''}`))
 
-/** Close's step 2, read in the main checkout (WT2d): off its default branch, a build in hand there, tracked files changed; null when none. */
-async function closeRefusal($: any, mainRoot: string): Promise<string | null> {
+/** The default branch that a checkout is not on, null while it is; where the engine names none, as with no remote, the one the plan's was made from is it (a part's parent never is), else main or master. */
+function offDefault(copy: any, plan: Plan | null): string | null {
+  if (!copy) return null
+  const wanted = copy.defaultBranch || (plan?.from?.branch.startsWith('dforge/') ? null : plan?.from?.branch)
+  if (wanted) return copy.branch === wanted ? null : wanted
+  return isOnDefault(copy) ? null : 'main or master'
+}
+
+/** Close's step 2 for `plan`, read in the main checkout (WT2d): off its default branch, a build in hand there, tracked files changed; null when none. */
+async function closeRefusal($: any, mainRoot: string, plan: Plan | null): Promise<string | null> {
   const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
-  const wanted = typeof copy?.defaultBranch === 'string' && copy.defaultBranch !== '' ? copy.defaultBranch : null
-  if (wanted !== null && copy?.branch !== wanted) return `the main checkout is on ${withoutControls(copy?.branch ?? 'a detached head')}, not ${withoutControls(wanted)}.`
+  const wanted = offDefault(copy, plan)
+  if (wanted !== null) return `the main checkout is on ${withoutControls(copy?.branch ?? 'a detached head')}, not ${withoutControls(wanted)}.`
   const run = await readRun($, mainRoot)
   const building = run !== null && isLive(run) ? await thenTitle($, mainRoot, run.plan) : await buildAt($, mainRoot)
   if (building !== null) return `the main checkout has a build in hand: "${building}".`
@@ -6191,7 +6200,7 @@ async function landWait($: any, mainRoot: string): Promise<string | null> {
 async function inItsWay($: any, { at, path, mainRoot }: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>, plan: Plan, copy: any, on: string | null = null): Promise<string | null> {
   const base = baseWhy(plan, copy, on)
   if (base !== null) return base
-  const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot)
+  const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot, plan)
   if (main !== null) return reasonOf(main)
   const waits = plan.branch === null ? null : await builtNext($, at, path, plan.branch)
   return waits === null ? null : waitsWords(waits)
