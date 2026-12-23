@@ -4095,6 +4095,7 @@ function notStarted($: any, why: string): void {
   say($, `Auto run not started: ${why}`)
 }
 const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
+const ENDED_MEANWHILE = 'you stopped it or went on with it meanwhile.'
 const UNREAD = 'the question was not in the words the cockpit reads.'
 // What the model reads for a dialog with nobody at the prompt: in a turn of an auto run, and of the landing after it (plan 2026-12-22-2351-runs-and-sessions, D4).
 const NOT_ASKED = "dforge: this is an auto run and nobody is at the prompt, so the question was not asked. Take the option you would recommend and write it in the plan's Log as an Owner choice, or defer it as an item, as dforge:handoff's auto-run.md says; then go on."
@@ -4169,6 +4170,8 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const before = await readRun($, at)
   if (isOver()) return
   if (before === null || before.state !== 'stopped') return refuse('it is no longer stopped.')
+  // Ended since the look that found it due: what follows compares with this very reading.
+  if (isAuto && before.auto !== true) return refuse(ENDED_MEANWHILE)
   if (!isAskedRun(before, due)) return refuse('the run is no longer the one you were asked about. Ask again.')
   const other = await runElsewhere($, at)
   if (other !== null) return refuse(other)
@@ -4237,7 +4240,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     PATIENT_WAITS,
     !isAuto,
   )
-  if (!hasClaimed || !(await isClaimed($, at, current))) return refuse(isAuto ? 'you stopped it or went on with it meanwhile.' : 'it is no longer stopped.')
+  if (!hasClaimed || !(await isClaimed($, at, current))) return refuse(isAuto ? ENDED_MEANWHILE : 'it is no longer stopped.')
   const isOn = await nextSession($, isOver, {
     at,
     from,
