@@ -19,7 +19,7 @@ import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, g
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
@@ -1493,8 +1493,7 @@ const changedFiles = new Set<string>()
 
 /** Those of them in the checkout `at`, by their path from its root. */
 function changedIn(at: string): string[] {
-  const base = `${folderKey(at)}/`
-  return [...changedFiles].filter(path => folderKey(path).startsWith(base)).map(path => path.slice(base.length))
+  return [...changedFiles].map(path => insideOf(path, at)).filter(path => path !== null)
 }
 
 const wholePath = async ($: any, file: string): Promise<string> => plainPath(/^(?:[A-Za-z]:)?[\\/]/.test(file) ? file : `${slash(await $.session.root())}/${file}`)

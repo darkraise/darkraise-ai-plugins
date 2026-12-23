@@ -135,6 +135,8 @@ export function namedNote<T extends { path: string; mtimeMs: number }>(fresh: re
 export type NoteEntry = { path: string; mtimeMs: number; name: string; plan: string | null; isQuestions: boolean }
 export function notesIn(listings: readonly Listed[], plans: Readonly<Record<string, { title: string; isOver: boolean }>>): NoteEntry[]
 export function folderKey(path: string): string
+/** The path of `path` from the checkout at `root`; null outside it and in a worktree inside it. */
+export function insideOf(path: string, root: string): string | null
 export type Where = { folder: string | null; branch: string | null; isDetached: boolean; commit: string | null }
 export function whereOf(text: string | null | undefined): Where
 /** Where a note belongs: here, to another folder or branch, null being a detached head, or nobody can say. */

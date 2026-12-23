@@ -3,7 +3,7 @@
 // prompt cache expires: it is woken while work runs, and hands off when its
 // owner has not answered. Pure.
 import { duration, withoutControls } from './meter.mjs';
-import { folderKey } from './model.mjs';
+import { folderKey, insideOf } from './model.mjs';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -206,8 +206,8 @@ export function plainPath(path) {
 
 /** Whether a file has to stay as it is while a judge reads the checkout at `root`: all of it but a work's `evidence/`. */
 export function isHeldFile(path, root) {
-  const [file, folder] = [folderKey(path), `${folderKey(root)}/`];
-  return file.startsWith(folder) && !/^docs\/dforge\/(?:.+\/)?evidence\//.test(file.slice(folder.length));
+  const file = insideOf(folderKey(path), root);
+  return file !== null && !/^docs\/dforge\/(?:.+\/)?evidence\//.test(file);
 }
 
 /** What the session reads when it would change such a file. */
@@ -415,17 +415,13 @@ export function awayText(idleMs, isDialog) {
   return `dforge: the owner has not answered for ${Math.round(idleMs / MINUTE)} minutes, and the prompt cache expires soon. ${isDialog ? 'The question was closed. ' : ''}Run dforge:handoff now, its part "When the owner is away". If nothing waits for their answer, write nothing and say so in one line.`;
 }
 
-const isUnder = (path, folder) => {
-  const [inner, outer] = [folderKey(path), folderKey(folder)];
-  return inner === outer || inner.startsWith(`${outer}/`);
-};
-
 /**
  * The Claude sessions of `claude agents --json`, its text or its list, that
- * stand in `folder` or under it (plan 2026-12-21-2012-worktrees): `id` is the
- * short one that claude attach and claude stop take: a background session's
- * own `id`, which outlives its conversation (each clear gives a new
- * sessionId), else the first eight of `sessionId`. Only this profile's are listed.
+ * stand in `folder` or under it, but in no worktree inside it (plan
+ * 2026-12-21-2012-worktrees): `id` is the short one that claude attach and
+ * claude stop take: a background session's own `id`, which outlives its
+ * conversation (each clear gives a new sessionId), else the first eight of
+ * `sessionId`. Only this profile's are listed.
  */
 export function sessionsIn(agentsJson, folder) {
   let list = agentsJson;
@@ -438,6 +434,6 @@ export function sessionsIn(agentsJson, folder) {
   }
   if (!Array.isArray(list)) return [];
   return list
-    .filter(one => typeof one?.cwd === 'string' && typeof one.sessionId === 'string' && isUnder(one.cwd, folder))
+    .filter(one => typeof one?.cwd === 'string' && typeof one.sessionId === 'string' && insideOf(one.cwd, folder) !== null)
     .map(one => ({ id: typeof one.id === 'string' && one.id !== '' ? one.id : one.sessionId.slice(0, 8), sessionId: one.sessionId, kind: String(one.kind ?? ''), status: String(one.status ?? ''), cwd: one.cwd }));
 }

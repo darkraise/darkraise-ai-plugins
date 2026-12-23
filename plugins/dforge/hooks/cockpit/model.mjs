@@ -601,6 +601,17 @@ const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
 /** One spelling for a folder: Windows spells it in more than one case. */
 export const folderKey = path => (/^(?:[A-Za-z]:|[\\/]{2})/.test(path) ? slashed(path).toLowerCase() : slashed(path));
 
+/**
+ * The path of `path` from the checkout at `root`, '' for the root itself; null
+ * outside it, and in a worktree that lies inside it: what stands there belongs
+ * to that one alone (plan 2026-12-22-2351-runs-and-sessions, D8a).
+ */
+export function insideOf(path, root) {
+  const [inner, outer] = [folderKey(path), folderKey(root)];
+  if (inner !== outer && !inner.startsWith(`${outer}/`)) return null;
+  return /^\/\.claude\/worktrees\/[^/]/.test(inner.slice(outer.length)) ? null : slashed(path).slice(slashed(root).length + 1);
+}
+
 /** The folder a plan's Worktree line names, under the main checkout. */
 export const worktreeFolder = (plan, mainRoot) => `${slashed(mainRoot)}/${plan.worktree.replace(/^(\.\/)+/, '')}`;
 

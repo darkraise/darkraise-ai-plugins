@@ -1,6 +1,6 @@
 // What a session and its owner are told (plan 2026-12-22-2351-runs-and-sessions, Phase 2): of who else is at work here, of a run's rules and its start, and of what runs on.
 import { expect, test } from 'claude-code/testing'
-import { D1, READY, SETTLE, TO_BUILD, TURN, answered, builds, compacts, mainStep, record, runSession, says, started, turn, turnEnd } from './register.fixture'
+import { D1, READS, READY, SETTLE, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, compacts, cutRun, cutTurn, edits, judges, mainStep, passes, put, record, runSession, says, started, turn, turnEnd } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
   const w = await started($, on)
@@ -52,4 +52,22 @@ test('the owner writes with no run on, or in one that they stopped: nothing goes
   await turn($, w, 'The cockpit starts it.')
   await answered($, 'stop')
   expect(await beside($, 'how far are you?')).toEqual([])
+})
+
+test('worktrees: a judge of the main checkout holds no file of a worktree inside it (A3.201)', async ($, on) => {
+  const w = await closedSession($, on)
+  await judges($, w)
+  await passes(w, 1000)
+  expect([await changes($, `${WORKTREE}/src/a.ts`), await changes($, '/repo/src/a.ts')]).toEqual([undefined, READS])
+})
+
+test("worktrees: what a run's session wrote in a worktree inside the main checkout is none of the files it left there (A3.201)", async ($, on) => {
+  const w = await cutRun($, on)
+  await cutTurn($, w, async () => {
+    await edits($, w, 'src/b.ts', 'mine')
+    put(w, '.claude/worktrees/export-csv/.git', 'gitdir: /repo/.git/worktrees/export-csv')
+    await edits($, w, '.claude/worktrees/export-csv/src/a.ts', 'theirs')
+    w.status = { changes: [{ path: 'src/b.ts', state: 'modified' }, { path: '.claude/worktrees/export-csv/', state: 'untracked' }], unpublished: 0 }
+  })
+  expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['.claude/worktrees/export-csv/'] })
 })
