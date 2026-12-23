@@ -253,10 +253,15 @@ export function madeWork(text, before, after) {
   return name === undefined ? null : `${WORK_FOLDER}/${name}`;
 }
 
-/** The piece a prompt starts with, when it names one of the checkout at `root`: a folder in work/, or a plan in plans/; null for any other words. */
+/** The piece a prompt starts with, when it names one of the checkout at `root`, by its path or, after Continue, by its name alone, as the cockpit's own lines give it: a folder in work/, or a plan in plans/; null for any other words. */
 export function promptWork(text, root) {
   const found = /^`?(?:Continue(?: from)?|Build|Plan|Auto run) (.*?)(docs\/dforge\/(?:work|plans)\/[^\n]*)/.exec(String(text).replace(/\\/g, '/'));
-  if (found === null) return null;
+  if (found === null) {
+    // A folder in work/ has the hour in its name, an older plan has none.
+    const [, name, hour] = /^`?Continue (\d{4}-\d\d-\d\d-(\d{4}-)?[\w.-]*\w)`?[.]?\s*$/.exec(String(text)) ?? [];
+    if (name === undefined) return null;
+    return hour === undefined ? `${PLANS_FOLDER}/${name}.md` : `${WORK_FOLDER}/${name}`;
+  }
   const before = withDrive(found[1].replace(/^["'`]/, ''), root);
   if (!['', './'].includes(before) && folderKey(before) !== folderKey(root)) return null;
   return workNamed(found[2])[0] ?? null;
