@@ -329,6 +329,27 @@ test('an approved tool is known by its short name too, as a session writes it', 
   for (const tool of ['mcp__img__regenerate_image', 'mcp__img__generate_image_2', 'charge']) assert.equal(verdictOf(record, plan, call(tool, 'a cat, x')), null, tool);
 });
 
+// With `Write` on a line, a run could write no file of the build.
+test("a line that names a tool of Claude Code's own speaks of its step alone: the tool's other calls go on (F3.04)", () => {
+  const verdict = (line, call, was = line) => {
+    const text = planText(`1. the tool ${line}`);
+    return verdictOf(answersTaken(null, planText(`1. the tool ${was}`), FACTS), text, call);
+  };
+  const write = (file_path, content = 'x') => ({ tool: 'Write', file_path, content });
+  const YES = '`Write` with `prod.env`: the live settings; at most 1 file — approved';
+  assert.deepEqual(verdict(YES, write('/repo/prod.env')), { use: 0 });
+  for (const line of [YES, YES.replace('approved', 'rejected'), YES.replace(' — approved', ''), '`Write`: files; at most 9 — approved']) assert.equal(verdict(line, write('/repo/src/a.mjs')), null, line);
+  assert.match(verdict(YES.replace('approved', 'rejected'), write('/repo/prod.env')).refuse, /line 1 .* was rejected\./);
+  assert.match(verdict(YES.replace(' — approved', ''), write('/repo/prod.env')).refuse, /line 1 .* is not approved as it stands\./);
+  // With no words the line is the whole tool: one that its owner rejected, or has not answered, goes in no call, whatever a run has written there.
+  const NO = '`WebFetch`: what it asks for goes out — rejected';
+  const fetches = { tool: 'WebFetch', url: 'https://a.b' };
+  for (const line of [NO, NO.replace('rejected', 'approved')]) assert.match(verdict(line, fetches, NO).refuse, /line 1 .* was rejected, and no other approves this call/, line);
+  assert.match(verdict(NO.replace(' — rejected', ''), fetches).refuse, /line 1 .* is not approved as it stands, and no other approves this call/);
+  // A server's tool does its line's step alone: with other words it is a step that nobody has approved.
+  assert.match(verdict('`mcp__db__query` with `DELETE FROM old`: rows; at most 40 — approved', { tool: 'mcp__db__query', sql: 'SELECT 1' }).refuse, /line 1 .* differs from this call/);
+});
+
 test('D7: a write takes only the answers it changed itself: one that a run changed stays as the owner gave it', () => {
   const plan = (approvals = LINES, by = 'keep', more = '') => planOf({ approvals, top: `**Lands by:** ${by}\n${more}` });
   const record = withUse(answersTaken(null, plan(), FACTS), 0);
