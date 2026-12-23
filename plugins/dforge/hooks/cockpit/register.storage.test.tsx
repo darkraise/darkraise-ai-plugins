@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -1266,7 +1266,7 @@ test('taking over: the project\'s file cannot be read: a press on the store\'s r
 /** Whether the poll runs: a pane that is drawn asks for its folder each second. */
 async function ticks(w: World): Promise<boolean> {
   const before = w.calls.length
-  await w.clock.advance(MINUTE)
+  await eachSecond(w, MINUTE)
   return w.calls.length - before > 100
 }
 

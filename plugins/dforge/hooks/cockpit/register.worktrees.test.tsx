@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond,
 } from './register.fixture'
 
 
@@ -951,10 +951,10 @@ test('worktrees: a list of sessions that cannot be read is no empty one: Plans s
   expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ its session cannot be looked up', '  claude agents could not be read'])
   expect(await buttonsOf(pane)).toEqual([])
   const before = agentsAsked(w)
-  await w.clock.advance(30_000)
+  await eachSecond(w, 30_000)
   expect(agentsAsked(w) - before).toBe(1)
   w.agentsList = [BG_SESSION]
-  await w.clock.advance(30_000)
+  await eachSecond(w, 30_000)
   expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
 })
 
