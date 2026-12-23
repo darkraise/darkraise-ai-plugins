@@ -974,8 +974,12 @@ export function gatesHeld(plan, report) {
     return row !== undefined;
   };
   const byName = plan.gates.map(gate => take(gate, row => gateKey(row.name) === gateKey(gate.name)));
-  // What the push runs may have any name in the report: the row left to CI, else the one that speaks of it.
-  const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, row => row.result === 'ci') || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
+  // What the push runs may have any name in the report: a row left to CI, or one that a run of it has answered, else the one that speaks of it.
+  const isCis = row => row.result === 'ci' || row.commit !== undefined;
+  const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, isCis) || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
+  // One line of the plan stands for all that runs there, and the report may have a row for each.
+  const onCi = plan.gates.find(gate => gate.name === 'On CI');
+  if (onCi !== undefined) for (const row of rows) if (row.gate === null && isCis(row)) row.gate = onCi;
   return { rows, missing };
 }
 

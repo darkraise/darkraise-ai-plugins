@@ -867,6 +867,22 @@ test("D8, D10: on CI counts only for a gate the plan leaves to CI, and only with
   assert.equal(outcome({ ...wrong, gates: `${GATES}- On CI: the Linux suites\n`, gateRows: [...wrong.gateRows, '| On CI | x | on CI | |'] }).kind, 'open');
 });
 
+test('D8, D10: one line of the plan for all that the push runs takes a row for each suite, left to CI or read from its run', () => {
+  const suites = (result, other = result, first = '| Unit tests | x | pass | |') => ({ gates: `${GATES}- On CI: the Linux suites and the Windows slice\n`, gateRows: [first, '| The types | x | pass | |', `| Linux suites | x | ${result} | |`, `| Windows slice | x | ${other} | |`] });
+  const end = given => { const { kind, isOnCi, why } = outcome(given); return [kind, isOnCi, why]; };
+  const [CI, RUN] = ['on CI', 'pass (run #12 on a817a595)'];
+  assert.deepEqual(end({ by: 'pull request', ...suites(CI) }), ['land', true, null]);
+  assert.deepEqual(end({ by: 'keep', ...suites(CI) }), ['open', false, 'the gate "Linux suites" is still on CI']);
+  assert.deepEqual(end({ by: 'pull request', ...suites(RUN, CI) }), ['land', true, null]);
+  // The runs read: nothing is left there, and each proves its own commit alone.
+  assert.deepEqual(end({ by: 'keep', ...suites(RUN) }), ['closed', false, null]);
+  assert.deepEqual(end({ by: 'pull request', ...suites(RUN, 'pass (run #12 on bbbbbbb)') }), ['kept', false, 'the gate "Windows slice" passed on bbbbbbb, and the report is for a817a595']);
+  // That line hides no gate that the plan runs here, by its name or by another.
+  assert.deepEqual(end({ by: 'pull request', ...suites(CI, CI, '| Unit tests | x | on CI | |') }), ['open', false, 'the gate "Unit tests" was left to CI, and the plan does not leave it there']);
+  assert.deepEqual(end({ by: 'pull request', ...suites(CI, CI, '| Unit suite | x | on CI | |') }), ['open', false, 'no row for the gate "Unit tests"']);
+  assert.deepEqual(end({ by: 'pull request', ...suites(CI), gates: GATES }), ['open', false, 'the gate "Linux suites" was left to CI, and the plan does not leave it there'], 'nor does a plan without it');
+});
+
 test("decision 1: only the owner's own check missing lets the branch land; the kind says so, never a gap", () => {
   const check = { rows: [DONE, '| 2 | b | not verified | no phone here; item 1 |'] };
   assert.equal(outcome({ ...check, items: item(1, { kind: 'your check' }) }).kind, 'land');
