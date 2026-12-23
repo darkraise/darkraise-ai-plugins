@@ -2552,7 +2552,8 @@ export const listRows = async (pane: any) => (await rowText(pane, 'plans')).map(
 /** Each handoff on the page of their list: its name, and how old it is with what is said of it. */
 export const listedHandoffs = async (pane: any): Promise<string[]> => {
   const blocks: string[][] = [[]]
-  for (const row of (await rowText(pane, 'plans')).map(one => one.trim())) isRule(row) ? blocks.push([]) : blocks.at(-1)!.push(row)
+  // The app draws a rule as a line without a text.
+  for (const row of (await rowText(pane, 'plans')).map(one => one.trim())) row === '' || isRule(row) ? blocks.push([]) : blocks.at(-1)!.push(row)
   return blocks.filter(([head]) => head?.startsWith('📝 ')).map(rows => `${rows[0]!.slice('📝 '.length).trim()}: ${rows.at(-1)}`)
 }
 /** A session in the main checkout, on main, with these plans and branches; the pane read. */
