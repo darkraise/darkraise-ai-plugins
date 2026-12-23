@@ -2794,7 +2794,8 @@ type AskedRun = { plan: string; owner: string; sessions: number }
 type Wish =
   // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run; `isTyped`: by the command, and so no part of the turn that it may have come in.
   | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true; isTyped?: true }
-  | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isAuto?: true } & AskedRun)
+  // `left`: the files that the owner said are the run's; with `isUnsure`, those that nobody was asked about.
+  | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isUnsure?: true; isAuto?: true } & AskedRun)
   | { kind: 'nudge'; root: string; owner: string }
   | ({ kind: 'resume' } & Resumed)
   | { kind: 'handoff' }
@@ -4370,7 +4371,8 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
   const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
-  const from: CockpitRun = isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
+  const isUnsure = due.isUnsure === true
+  const from: CockpitRun = isUnsure ? { ...going, leftFiles: [], cutFiles: { phase: null, ours: [], unknown: due.left! } } : isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' && isAskedRun(now, due) ? advance({ ...now, ...whose }, { act: 'here' }, time) : undefined), PATIENT_WAITS, true)
@@ -4384,7 +4386,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     return drive($, herePrompt(before, going.ownerFiles.filter(path => !before.ownerFiles.includes(path))))
   }
   // Clean when its note was written at today's head, nothing is building and only the owner's files are uncommitted (D3).
-  const isClean = await isCleanAt($, at, plan, from, going.ownerFiles)
+  const isClean = !isUnsure && (await isCleanAt($, at, plan, from, going.ownerFiles))
   if (isOver()) return
   // Claimed before the clear, so that a second session cannot take it up too; put back when the clear fails.
   const current = await $.session.id()
@@ -4776,9 +4778,20 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
   return goOnWith($, at, back, step)
 }
 
-/** A stopped run goes on in a fresh session, as Go on does (D3): when its files were never listed, the pane asks whose they are first. */
+/**
+ * A stopped run goes on in a fresh session, as Go on does (D3): when its files
+ * were never listed and some stand there, the pane asks whose they are first. In
+ * a background session nobody sees a question: its first prompt has them as not
+ * known whose, and the note says which are the run's.
+ */
 async function goOnWith($: any, at: string, run: CockpitRun, step: Step): Promise<void> {
-  if (run.leftFiles !== undefined || isHeld(run, at)) return grant($, { kind: 'fresh', root: at, left: null, ...askedRun(run) }, step)
+  const goes = (left: string[] | null, more: { isUnsure?: true } = {}) => grant($, { kind: 'fresh', root: at, left, ...more, ...askedRun(run) }, step)
+  if (run.leftFiles !== undefined || isHeld(run, at)) return goes(null)
+  const open = await uncommittedAt($, at, run.plan)
+  const unknown = open === null ? null : unknownFiles(run, open.files)
+  if (step.isOver) return
+  if (unknown?.length === 0) return goes([])
+  if (unknown !== null && (await isBackground($))) return goes(unknown, { isUnsure: true })
   const said = await askRun($)
   $.ui.log(said === OPENED ? `the auto run of ${run.plan} goes on once you say in the cockpit whose its uncommitted files are.` : said)
 }
