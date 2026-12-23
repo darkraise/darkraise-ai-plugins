@@ -1448,9 +1448,11 @@ test('worktrees: a file added between the presses shows what changed and removes
   expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Copy', 'Force remove', 'Keep it']])
 })
 
+/** Where the mod put the ring, in order. The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even one as old as the button. */
+const ringsOf = (w: World) => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+
 test('worktrees: after the list of Remove, after one that changed or could not be done, and after Reset options the ring stands on the button that destroys nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.54)', async ($, on) => {
   const { w, pane } = await removable($, on)
-  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   // A file has come since: the list is shown anew.
   w.status = status({ untracked: 1 }, 0)
@@ -1463,9 +1465,28 @@ test('worktrees: after the list of Remove, after one that changed or could not b
   await pressKey(pane, w, 'pane-settings')
   await pressKey(pane, w, 'options-reset')
   await pressKey(pane, w, 'reset-keep')
-  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even the last, which is as old as the button.
-  if (rings().length === 0) return
-  expect(rings()).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+  if (ringsOf(w).length === 0) return
+  expect(ringsOf(w)).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+})
+
+test("worktrees: the ring stays in Repo after each answer to Remove: after Keep it on that row's Remove, beside a branch that stayed on its OK, after OK on the card's title (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
+  const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove-keep')
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
+  if (ringsOf(w).length === 0) return
+  expect(ringsOf(w)).toEqual(['remove-keep', `remove-${RM_PIECE}`, 'remove-keep', `remove-ok-${RM_PIECE}`, 'repo-title'])
+})
+
+test("worktrees: once a worktree is gone with its branch the ring stands on Repo's title (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
+  const { w, pane } = await removable($, on)
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).length).toBe(REMOVED)
+  if (ringsOf(w).length === 0) return
+  expect(ringsOf(w)).toEqual(['remove-keep', 'repo-title'])
 })
 
 test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {

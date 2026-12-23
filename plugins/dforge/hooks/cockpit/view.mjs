@@ -973,7 +973,6 @@ function wtLead(lead, look, what, width) {
 }
 
 const WT_WAITS = { 'permission prompt': 'a permission prompt', 'input needed': 'a question', you: 'you' };
-const keyRows = (...labels) => [labels.flatMap(label => [run('  '), button(label)])];
 
 // The run of a plan a background session builds, seen from the main checkout (WT1-WT1f).
 function backgroundRunRows({ record, id, now }, width) {
@@ -1300,6 +1299,12 @@ function removalRows(removals, width, ic) {
     }
   }
   return rows;
+}
+
+/** The worktree whose question Escape answers, as Keep it does (plan 2026-12-23-0010-cockpit-layout, RM-6): the one that Repo asks about, where that is drawn; null for none. */
+export function escapeKeeps({ hidden, collapsed, removals }) {
+  if (hidden.includes('repo') || collapsed.includes('repo')) return null;
+  return removals.find(({ step }) => ['seen', 'held', 'failed'].includes(step.kind))?.piece ?? null;
 }
 
 // The left-over branches that have a row of their own.

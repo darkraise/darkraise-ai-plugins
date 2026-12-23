@@ -121,6 +121,7 @@ export function repoCard(input: { repo: RepoReading | null; failed: boolean; sta
 export function sizeText(bytes: number): string
 export function staysWords(of: { base: string | null; hasRemote: boolean; isAsked: boolean }): string
 export function goesWith(seen: Seen, width: number, ic?: IconsOfSet): { rows: Run[][]; button: 'Remove' | 'Force remove' }
+export function escapeKeeps(of: { hidden: readonly string[]; collapsed: readonly string[]; removals: readonly { piece: string; step: { kind: string } }[] }): string | null
 export function changedSince(before: Seen, now: Seen): string | null
 export const RESUME_LINE: string
 export function resumeRows(): Run[]

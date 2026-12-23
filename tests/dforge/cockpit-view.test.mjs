@@ -28,6 +28,7 @@ import {
   contextCard,
   deferredCard,
   deferredKey,
+  escapeKeeps,
   deferredPages,
   dueWords,
   heatOf,
@@ -1373,6 +1374,16 @@ test('WT4: while one worktree is looked at or removed the buttons of the others 
       assert.deepEqual(runs(step, width).filter(one => ['Remove', 'OK'].includes(one.text)).map(one => one.dim), [true, true]);
     }
   }
+});
+
+test("Escape answers Remove's question as Keep it does, where Repo shows one; a row, a look, a removal at work and a branch that stayed ask nothing (plan 2026-12-23-0010-cockpit-layout, RM-6, D13)", () => {
+  const row = (piece, kind) => ({ piece, branch: `dforge/${piece}`, step: { kind } });
+  const kept = (steps, over = {}) => escapeKeeps({ hidden: [], collapsed: [], removals: steps.map((kind, index) => row(`p${index}`, kind)), ...over });
+  assert.deepEqual(['seen', 'held', 'failed'].map(kind => kept(['kept', 'listed', kind, 'listed'])), ['p2', 'p2', 'p2']);
+  assert.deepEqual([[], ['listed'], ['reading'], ['removing'], ['kept', 'listed']].map(steps => kept(steps)), [null, null, null, null, null]);
+  assert.equal(kept(['seen'], { collapsed: ['repo'] }), null, 'folded: nobody sees it');
+  assert.equal(kept(['seen'], { hidden: ['repo'] }), null);
+  assert.equal(kept(['seen'], { collapsed: ['plans'], hidden: ['agents'] }), 'p0');
 });
 
 test('Remove at every width: a size stays with its unit, the branch that goes is whole, and the command that deletes one that stayed is one row wherever it fits (plan 2026-12-23-0010-cockpit-layout, RM-8, RM-9)', () => {
