@@ -5817,6 +5817,21 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: { kind: 'failed', words: firstLine((error as Error)?.message ?? error) || 'it stopped.' } })))
 }
 
+/** What is kept of a checkout that is gone goes after it, by its `spot`: its auto runs, their copy first, and its pick (plan 2026-12-22-2340-where-data-lives, A3.86). `at`: the main checkout. */
+async function dropSpot($: any, at: string, { main, name }: Spot): Promise<void> {
+  const path = runsFile(main, name)
+  for (const file of [copyFile(path), path]) await $.fs.remove(file).catch(() => undefined)
+  await changeCockpit(
+    $,
+    at,
+    value => {
+      const { [name]: own, ...picked } = recordsFrom(value.picked)
+      return own === undefined ? value : { ...value, picked }
+    },
+    BUSY_WAITS,
+  ).catch(() => undefined)
+}
+
 /** The second press (D7, D8): read again, stop the background sessions there, check the hold, remove the folder and its branch. */
 async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise<void> {
   const { piece, folder, branch } = one
@@ -5833,6 +5848,7 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
   const there = sessionsIn((await agentsListed($, 0)) ?? [], folder)[0]
   if (there !== undefined) return void (await step({ kind: 'held', session: there.id }))
   const main = slash(dirOf(dirOf(dirOf(folder))))
+  const spot = await spotOf($, folder).catch(() => null)
   // Renamed there and back: a process standing in the folder refuses it on Windows, and git would half remove it (D8).
   const aside = `${folder}${CHECK_SUFFIX}`
   // A session just stopped lets go of the folder a few seconds later (phase 5's bg drive): ten tries, a second apart.
@@ -5845,6 +5861,7 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
   const removed = await gitAt($, main, ['worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
   if (removed?.exitCode === null || removed?.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
   if (removed.exitCode !== 0) return void (await step({ kind: 'failed', words: firstLine(removed.stderr) || firstLine(removed.stdout) || `git worktree remove ended with ${removed.exitCode}.` }))
+  if (spot !== null) await dropSpot($, main, spot)
   const gone = await gitAt($, main, ['branch', '-d', branch])
   if (gone?.exitCode !== 0) return void (await step({ kind: 'kept' }))
   await setRemoval($, piece, () => null)

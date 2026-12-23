@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, removable, REMOVED, told, lands, set_builtNo,
-  setRuns, linked, pickedOf,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
 } from './register.fixture'
 
 
@@ -1108,6 +1108,23 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
   expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
   expect(gits(w).length).toBe(REMOVED)
+})
+
+test('worktrees: what the cockpit kept of a removed one goes with it, its auto runs with their copy and its pick, and all else stays (A3.86)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'branch -d': { exitCode: 1, stderr: 'error: the branch is not fully merged' } })
+  linked(w, RM_FOLDER)
+  w.detect = detect({ mainRoot: '/repo' })
+  setRuns(w, { '/repo': OLD_RUN, [RM_FOLDER]: { ...RUN, state: 'finished' } })
+  put(w, runsFileOf(RM_FOLDER).replace(/json$/, 'last.json'), '{}')
+  setPicked(w, { '/repo': SECOND, [RM_FOLDER]: D1 })
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 90_000, done: true } } }] })
+  const others = w.files[runsFileOf()]!.text
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect(recordAt(w, RM_FOLDER).state).toBe('finished')
+  await pressKey(pane, w, 'remove')
+  expect([gits(w).length, w.files[runsFileOf()]!.text, pickedOf(w)]).toEqual([REMOVED, others, { '/repo': SECOND }])
+  expect(sizesOf(w)[0].plan).toBe(D1)
+  expect(Object.keys(w.files).filter(path => path.startsWith('/repo/.dforge/runs/'))).toEqual([runsFileOf()])
 })
 
 test('worktrees: after claude stop the hold check waits for the stopped session to let go of the folder, ten seconds at most (phase 5, bg drive)', async ($, on) => {
