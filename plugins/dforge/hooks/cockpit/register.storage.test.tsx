@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -1112,6 +1112,14 @@ test('taking over: a run that nobody stamped for a day goes into the file by its
   await sessionStart($, START)
   await w.clock.advance(2000)
   expect([inFile(w), inStore(w), w.logs]).toEqual([[[D1, 'stopped']], [], [OVER('its plan is closed')]])
+})
+
+test('taking over: of two runs whose plans are over the project\'s own goes at once, and that of an older session waits its day (R5)', async ($, on) => {
+  const w = world(on, { files: { [D1]: CLOSED(PLAN_TEXT, '2026-12-15 — done'), [SECOND]: CLOSED_OTHER }, status: CLEAN, stored: { runs: { [ASIDE]: OLD_RUN } } })
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
+  await sessionStart($, START)
+  await w.clock.advance(2000)
+  expect([inFile(w), inStore(w).length, w.logs]).toEqual([[null], 1, ['the auto run of "Export orders to CSV" is over: its plan is closed.']])
 })
 
 test('taking over: a session that nobody sees moves nothing by itself', async ($, on) => {

@@ -2669,8 +2669,8 @@ const isLive = (run: CockpitRun | null): run is LiveRun => run !== null && (run.
 const isHeld = (run: CockpitRun | null, at: string) => run !== null && held !== null && held.root === at && held.owner === run.owner
 const recordsFrom = (value: unknown): Record<string, unknown> => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 
-/** Whether a run is on, or a stop that the cockpit carries on by itself: a limit's wait, a full context (plan 2026-12-18-2202-cockpit-run-stops, D6). */
-const isOn = (run: CockpitRun | null): run is CockpitRun => isLive(run) || (run?.state === 'stopped' && run.auto === true)
+/** Whether a run is live, or stopped in a way that the cockpit carries on by itself: a limit's wait, a full context (plan 2026-12-18-2202-cockpit-run-stops, D6). */
+const isUnderWay = (run: CockpitRun | null): boolean => isLive(run) || (run?.state === 'stopped' && run.auto === true)
 
 // This process's own run is never stale: the machine may have slept past its stamp.
 function checkedRun(raw: unknown, at: string, now: number): CockpitRun | null {
@@ -2735,7 +2735,7 @@ async function runsKeptAt($: any, at: string): Promise<{ value: Values; shown: V
   const own = ownKept(path, at)
   if (kept.is !== 'unreadable') {
     toldOfFiles.delete(path)
-    const value = kept.is === 'none' && own !== null && isOn(runFrom(own.run, 0)) ? await remadeRuns($, at, main, path, own) : kept.value
+    const value = kept.is === 'none' && own !== null && isUnderWay(runFrom(own.run, 0)) ? await remadeRuns($, at, main, path, own) : kept.value
     return { value, shown: value, isUnread: false }
   }
   if (own !== null) return { value: own, shown: own, isUnread: true }
@@ -5959,13 +5959,12 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   // A start that waits for the mode is stopped as well; a Dismiss is of the record alone.
   const hadWait = only !== 'dismiss' && modeWait !== null
   if (hadWait) dropModeWait($, 'you stopped it')
-  // What the cockpit would carry on by itself, a limit's wait or a full context, is stopped by Stop and the command, and forgotten by Dismiss (D7).
-  const isStoppable = (run: CockpitRun | null): boolean => isLive(run) || (run?.state === 'stopped' && run.auto === true)
+  // What is under way is stopped by Stop and the command, and a wait of it is forgotten by Dismiss (D7).
   if (only === undefined) {
     const shown = await readRun($, at)
     // The waiting start was what the command stopped: a run that is over stays for the next one.
-    if (hadWait && !isStoppable(shown)) return 'Auto run stopped.'
-    doingWhat.isStop = shown?.state !== 'stopped' || isStoppable(shown)
+    if (hadWait && !isUnderWay(shown)) return 'Auto run stopped.'
+    doingWhat.isStop = shown?.state !== 'stopped' || isUnderWay(shown)
   }
   let hasRun = false
   let isTurnOn = false
@@ -5984,14 +5983,14 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     isTurnOn = !(isHeld(now, at) || isOwnClear || now?.owner === session) || isBusy()
     notDone = null
     if (now === null) return undefined
-    if (only === 'stop' && !isStoppable(now)) notDone = `Not stopped: it has ${now.state === 'finished' ? 'finished' : 'stopped already'}.`
+    if (only === 'stop' && !isUnderWay(now)) notDone = `Not stopped: it has ${now.state === 'finished' ? 'finished' : 'stopped already'}.`
     else if (only === 'dismiss' && isLive(now)) notDone = 'Not dismissed: the auto run is on.'
     // What that turn still writes would be nobody's (plan 2026-12-20-1946-cockpit-bugs, asked 9).
     else if (isTurnOnElsewhere(now, at, time)) notDone = STILL_ON
-    else if (older !== null && (only === 'dismiss' || !isStoppable(now))) notDone = `Not dismissed: ${IN_OLDER}`
+    else if (older !== null && (only === 'dismiss' || !isUnderWay(now))) notDone = `Not dismissed: ${IN_OLDER}`
     if (notDone !== null) return undefined
     // Stopped by you, the wait keeps its sessions, head and files.
-    const isWaitStopped = !isLive(now) && isStoppable(now) && only !== 'dismiss'
+    const isWaitStopped = !isLive(now) && isUnderWay(now) && only !== 'dismiss'
     hasStopped = isLive(now) || isWaitStopped
     if (isWaitStopped) return ownerStop(now, time)
     return isLive(now) ? advance(now, { act: 'stop', kind: 'owner', ...(isTurnOn ? { isTurnOn } : {}) } as Stop, time) : null
