@@ -229,7 +229,8 @@ test('the cockpit writes no file but the settings at a press and, with the proje
   await stepTurn($, STEP)
   await turnEnd($, TURN)
   await $.command.run(run())
-  expect(w.calls.filter(call => call.startsWith('write ') || (call.startsWith('process ') && !call.startsWith('process git branch --list ')))).toEqual([...KEEPS_FETCH, `write ${SETTINGS}`, `write ${SETTINGS}`])
+  // The last one: when it told the session of the budget (plan 2026-12-23-0010-cockpit-layout, D20).
+  expect(w.calls.filter(call => call.startsWith('write ') || (call.startsWith('process ') && !call.startsWith('process git branch --list ')))).toEqual([...KEEPS_FETCH, `write ${SETTINGS}`, `write ${SETTINGS}`, KEEPS_FETCH[1]])
 })
 
 test('prompt: a turn that wrote a note and names it, not ending with the prompt, gets it as a row; one that does not name it hands nothing off', async ($, on) => {

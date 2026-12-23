@@ -41,9 +41,7 @@ import {
   CARDS,
   HIDEABLE,
   DEFAULT_OPTIONS,
-  ESCAPE_FOCUS,
   effectiveBudget,
-  escapeStep,
   optionsFrom,
   stepBudget,
 } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
@@ -573,20 +571,6 @@ test('the cockpit plan itself reads', { skip: !fs.existsSync(own) && 'local plan
   assert.equal(plan.sessions.length, 3);
 });
 
-test('settings: Escape steps back one level, and leaves the cards view alone', () => {
-  assert.equal(escapeStep('reset'), 'settings');
-  assert.equal(escapeStep('settings'), 'cards');
-  assert.equal(escapeStep('run'), 'cards');
-  assert.equal(escapeStep('cards'), null);
-});
-
-test('settings: after each Escape step the focus lands on the control that led into what was left, one the pane draws', () => {
-  assert.deepEqual({ ...ESCAPE_FOCUS }, { reset: 'options-reset', settings: 'pane-settings', run: 'run-ask' });
-  const pane = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
-  for (const key of Object.values(ESCAPE_FOCUS)) assert.match(pane, new RegExp(`<Button key="${key}"|key: '${key}'`));
-  assert.match(pane, /ESCAPE_FOCUS\[view\]/);
-});
-
 test('isInFlight: approved, not closed, no report, and a phase marked or a handoff note', () => {
   const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
   const report = parseReport(fixture('export-csv.verify.md'));
@@ -606,7 +590,10 @@ test('isInFlight: approved, not closed, no report, and a phase marked or a hando
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
   assert.deepEqual(CARDS, ['account', 'context', 'shells', 'agents', 'plans', 'repo']);
-  assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50, fetch: false });
+  assert.deepEqual(DEFAULT_OPTIONS, {
+    hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50, icons: 'picture', fetch: false,
+    handOff: true, handOffInside: true, offerHandoff: true, keepWarm: true, away: true, carryOn: true, defer: true, land: true, holdShell: true,
+  });
   assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
   assert.deepEqual(optionsFrom(old), { ...DEFAULT_OPTIONS, limits: false, openAtStart: 'never', collapsed: ['context'] });

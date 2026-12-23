@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond, OLD_STORE,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond, OLD_STORE, budgetOf, inAutomatic, fetchSwitch,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -68,7 +68,7 @@ test('settings: one file under the home folder holds them for every profile, and
   await startsAs($, w, 'p2', {})
   expect(reads(w)).toBeGreaterThan(before)
   await pane.press({ key: 'pane-settings' })
-  expect([(await pane.find({ key: 'budget-value' }))?.text.trim(), await label(pane, 'card-agents')]).toEqual(['45%', '· Agents'])
+  expect([await budgetOf(pane), await label(pane, 'card-agents')]).toEqual(['45%', '○ Agents'])
 })
 
 test('settings: what the owner pressed stands in the file, a default too, and what a later dforge keeps there stays', async ($, on) => {
@@ -131,11 +131,11 @@ test('settings: the view shows what stands in the file as it opens, by its butto
   const pane = await opened($)
   setOptions(w, { fetch: true })
   await pane.press({ key: 'pane-settings' })
-  expect(await label(pane, 'option-fetch')).toBe('✓ every 15 min')
+  expect(await fetchSwitch(pane)).toBe('✓ Fetch from the remote')
   await pane.press({ key: 'settings-back' })
   setOptions(w, { fetch: false })
   await $.command.run(run('settings'))
-  expect(await label(pane, 'option-fetch')).toBe('· every 15 min')
+  expect(await fetchSwitch(pane)).toBe('○ Fetch from the remote')
 })
 
 test('Fetch remote: turned off in another session, a fetch that comes due here is not made (A3.35)', LONG, async ($, on) => {
@@ -154,7 +154,7 @@ test('settings: a file that is a link into the owner\'s dotfiles is read, change
   const dotfile = `${HOME}/dotfiles/dforge.json`
   const w = world(on, { files: { [D1]: PLAN_TEXT, [dotfile]: '{"budget":35}' }, real: { [SETTINGS]: dotfile } })
   const pane = await inSettings($)
-  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  const budget = () => budgetOf(pane)
   expect(await budget()).toBe('35%')
   await pressSlowly(pane, w, 'budget-lower')
   expect([await budget(), keptIn(w, dotfile), SETTINGS in w.files, w.logs]).toEqual(['30%', { budget: 30 }, false, []])
@@ -172,7 +172,7 @@ test('settings: with the home folder on a network drive the file is taken where 
   const w = world(on, { options: { budget: 35 } })
   const pane = await inSettings($)
   await pressSlowly(pane, w, 'budget-lower')
-  expect([(await pane.find({ key: 'budget-value' }))?.text.trim(), optionsSet(w), w.logs]).toEqual(['30%', { budget: 30 }, []])
+  expect([await budgetOf(pane), optionsSet(w), w.logs]).toEqual(['30%', { budget: 30 }, []])
 })
 
 // As Claude Code 2.1.357 answers for a link that leads onto a mapped drive: it reads through the link, and refuses each call by the name of the network.
@@ -203,15 +203,15 @@ test('settings: with no home folder they last as long as the session, the view s
   const w = world(on, { env: {} })
   const pane = await inSettings($)
   const view = async () => (await itemRowsOf(pane, 'settings-row-')).flat().map(one => (Array.isArray(one) ? one[0] : '')).join(' ')
-  expect(await view()).toContain('No home folder: these settings last as long as this session.')
+  expect(await view()).toContain('No home folder: these last as long as the session.')
   await pane.press({ key: 'budget-lower' })
   await pane.press({ key: 'card-agents' })
-  expect([(await pane.find({ key: 'budget-value' }))?.text.trim(), await label(pane, 'card-agents')]).toEqual(['45%', '· Agents'])
+  expect([await budgetOf(pane), await label(pane, 'card-agents')]).toEqual(['45%', '○ Agents'])
   await mainStep($)
   expect(w.said()[0]).toBe(noted(45, '450k'))
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
-  expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('50%')
+  expect(await budgetOf(pane)).toBe('50%')
   expect([w.calls.filter(call => call.startsWith('write ') && !call.startsWith(`write ${STATE}/`)), w.logs]).toEqual([[], []])
 })
 
@@ -350,10 +350,11 @@ test('settings: a press that the disk does not take says so, and leaves what is 
   for (const key of ['repo-title', 'plans-title']) await pressSlowly(pane, w, key)
   expect(await drawn('repo-title', 'plans-title')).toEqual(cards)
   await pane.press({ key: 'pane-settings' })
-  const settings = ['open-never', 'card-repo', 'option-fetch', 'option-limits']
-  const before = await drawn(...settings)
+  const settings = ['open-never', 'card-repo', 'option-limits']
+  const before = [...(await drawn(...settings)), await fetchSwitch(pane)]
   for (const key of settings) await pressSlowly(pane, w, key)
-  expect(await drawn(...settings)).toEqual(before)
+  await inAutomatic(pane, () => pressSlowly(pane, w, 'option-fetch'))
+  expect([...(await drawn(...settings)), await fetchSwitch(pane)]).toEqual(before)
   await pressSlowly(pane, w, 'budget-lower')
   await pane.press({ key: 'options-reset' })
   await pressSlowly(pane, w, 'reset-confirm')
@@ -602,7 +603,7 @@ async function starts($: any, w: World, path = D1): Promise<string> {
 
 test('runs: a run stands in a file of its checkout, with a copy of its last change beside it, and nothing goes into the store (A1, D6)', async ($, on) => {
   const w = await started($, on)
-  expect([inState(w), inFile(w), w.stored]).toEqual([[`${STATE}/.gitignore`, RUNS, COPY], [[D1, 'running']], {}])
+  expect([inState(w), inFile(w), w.stored]).toEqual([[`${STATE}/.gitignore`, `${STATE}/cockpit.json`, RUNS, COPY], [[D1, 'running']], {}])
   const copied = w.files[COPY]!.text
   expect(copied).toBe(w.files[RUNS]!.text)
   // The minute's stamp is no change: it is the write that a power cut hits.
@@ -1087,7 +1088,7 @@ test('taking over: with no home folder a profile\'s options hold in each of its 
   await mainStep($)
   expect([w.isPaneUp, w.said()[0]]).toEqual([false, noted(35, '350k')])
   const pane = await inSettings($)
-  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  const budget = () => budgetOf(pane)
   await pane.press({ key: 'budget-raise' })
   expect(await budget()).toBe('40%')
   held.isEmpty = true
@@ -1100,7 +1101,7 @@ test('taking over: with no home folder a press stays when the plugin is loaded a
   const w = world(on, { env: {}, stored: { budget: 35, givenAt: 5 } })
   const held = heldOptions(on)
   const pane = await inSettings($)
-  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  const budget = () => budgetOf(pane)
   await pane.press({ key: 'budget-raise' })
   // A fresh load of the plugin raises the start again, and what it had drawn still stands.
   await sessionStart($, START)
@@ -1118,7 +1119,7 @@ test('taking over: a session that nobody sees goes by its profile\'s options and
   await startsAs($, w, 'p1', { budget: 35, limits: false }, { ...START, surface: null, isInteractive: false })
   const pane = await paneOf($)
   await pane.press({ key: 'pane-settings' })
-  expect([await label(pane, 'option-limits'), optionsSet(w), 'givenAt' in w.stored, w.logs]).toEqual(['· shown in Account', { budget: 60 }, false, []])
+  expect([await label(pane, 'option-limits'), optionsSet(w), 'givenAt' in w.stored, w.logs]).toEqual(['○ shown in Account', { budget: 60 }, false, []])
 })
 
 const GONE_TREE = '/repo/.claude/worktrees/2026-12-01-gone'

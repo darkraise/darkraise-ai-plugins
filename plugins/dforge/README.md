@@ -332,14 +332,38 @@ branch or in a worktree the card says where, or that the worktree is gone, and n
 of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
 switch of branch shows within seconds; a closed plan you open again by hand, after
-the next turn or at Refresh. A card's title folds it; `s` opens the settings and `b` leaves them, `r` reads again. The
-settings choose the cards shown, the usage limits, fetching the remote, the
-handoff budget and when the pane opens at start (Always, With a plan, Never),
-and show the work folder, which is fixed. Fetch remote, off by default, runs
+the next turn or at Refresh. A card's title folds it; `s` opens the settings, `b` or
+Escape goes back one step, `r` reads again.
+
+The settings choose the cards shown, the usage limits, the handoff budget and when
+the pane opens at start (Always, With a plan, Never); Reset options asks first, puts
+all of them back and says so. Two pages stand behind them. Icons picks the signs of
+the cards: picture icons, which every terminal draws, those of a Nerd Font, for a
+terminal that has one, or plain shapes. Automatic lists what dforge does without a
+press of yours, group by group, with when it does it and when it last did it in this
+project. Each row has a switch, on by default but for the fetch; those under Safety
+say `always` and have none, for they guard your work or tell you something. A switch
+holds in every session of yours from the next time it would matter. Turned off:
+
+| Switch | What happens then |
+|---|---|
+| Hand off at the budget | No session on a plan is told to at the first line. It hears once that you turned that off, and an auto run goes on in one session until the next line, or until its context is full. |
+| Hand off by the budget and 10% | It is not told to at the second line. |
+| Offer a handoff without a plan | A session on no plan hears nothing, and Context has no `Hand off`; its figure still turns yellow. |
+| Keep the cache warm | No wake-up while work runs in the background. |
+| Hand off when you are away | A question stands until you answer it. |
+| Carry on by itself | A run stops at a usage limit, an API error or a full context and waits for Go on; one that waits already stops for good, and says so. |
+| Defer what only you can do | A run stops at the first step that only you can settle, and names it. |
+| Land as agreed in the plan | The branch is kept, and the row says that landing is turned off; Merge and Pull request work as ever. |
+| Hold a command to 2 minutes | A command of the main agent runs as long as it asks to. A judge's is held all the same. |
+
+Fetch from the remote is off by default: it runs
 `git fetch --quiet` of the branch's remote at once and then whenever the last
 fetch is 15 minutes old, while Repo is shown and unfolded and no turn and no
 auto run is live; it never asks a password, is cut off after ten minutes, and a
-failure shows on Repo with git's own words. Plans left in `docs/plans`, dforge 6.0's
+failure shows on Repo with git's own words.
+
+Plans left in `docs/plans`, dforge 6.0's
 default, are counted but not shown: `git mv` them to `docs/dforge/plans`.
 
 The handoff budget is the share of the context window past which a session
@@ -376,7 +400,7 @@ skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 | `~/.darkraise/dforge/landings` | One file a plan: how its branch lands, the [steps you approved](#what-a-run-leaves-to-you) with how often each was used, and how the landing went. |
 | `~/.darkraise/dforge/claims` | Who went on from a note, for thirty days, and who lands a plan at the moment. |
 | `.dforge/runs/<checkout>.json` | The [auto run](#auto-run) of one checkout and the runs set aside there. `<checkout>.last.json` beside it is the same as of its last change. |
-| `.dforge/cockpit.json` | The plan you picked in each checkout, how much context each built phase took, by which the next plan is sized, and when the remote was last fetched. |
+| `.dforge/cockpit.json` | The plan you picked in each checkout, how much context each built phase took, by which the next plan is sized, when the remote was last fetched, and when dforge last did each thing of the page Automatic. |
 
 `.dforge/` stands in the project's main checkout. It is made where the project has
 a `docs/dforge/`, or once a run starts, and a `.gitignore` in it hides it from Git.
