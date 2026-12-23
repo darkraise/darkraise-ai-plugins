@@ -9,6 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
+import { appRow, appRun } from './desktop'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, keyName, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreAgainWords, moreTurnWords, moreWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
@@ -18,7 +19,7 @@ import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
-import { paint, paletteFor } from './palette.mjs'
+import { APP, paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, designOf, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
@@ -94,7 +95,7 @@ const LONG_WAIT_MS = 60 * MINUTE_MS
 // How long a command of the main agent may hold the session in the foreground.
 const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
-// The desktop's card fill, a faint gray that lifts a card off the pane.
+// The desktop's card fill, a faint gray that lifts a card off the pane in either theme.
 const FILL = '#8080800f'
 const ACCENT = 'magenta'
 
@@ -2385,6 +2386,26 @@ async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; 
   return opened
 }
 
+/** Whether the pane is to open by itself. The one reading made while it is closed: is there a plan to show? Where nobody can tell, it opens. */
+async function opensAtStart($: any, openAtStart: CockpitOptions['openAtStart']): Promise<boolean> {
+  if (openAtStart !== 'with-plan') return openAtStart === 'always'
+  await readFiles($, true).catch(() => undefined)
+  return read($, snapshotAtom).then(one => (one?.plans.length ?? 0) > 0, () => true)
+}
+
+/** Whether the app has joined this session, and whether its owner closed the pane in it. */
+let hasAppJoined = false
+let isClosedByOwner = false
+
+/** The app's window can join after the session's start: the pane opens then as it would have, once, and not where its owner has closed it (plan 2026-12-23-0011-cockpit-desktop, D6). */
+async function appJoined($: any): Promise<void> {
+  if (isTerminal || hasAppJoined) return
+  hasAppJoined = true
+  if (isClosedByOwner || (await isPlaced($))) return
+  await loadOptions($).catch(() => undefined)
+  if (await opensAtStart($, (await read($, optionsAtom)).openAtStart)) await openPane($, false)
+}
+
 /** The open plans, and the shown one's place among them. */
 function shownAt(snapshot: CockpitSnapshot | null): { index: number; list: string[] } {
   const list = snapshot?.plans ?? []
@@ -2567,6 +2588,7 @@ function compactPct(context: CockpitContext | null): number | null {
 }
 
 function drawRuns(table: any, key: string, runs: Run[]) {
+  if (table.isDesktop) return runs.map((one, index) => appRun(table, `${key}-${index}`, one))
   const { Text } = table
   return runs.map((one, index) => (
     <Text key={`${key}-${index}`} color={paint(table.palette, one.color)} backgroundColor={paint(table.palette, one.on)} bold={one.bold} dimColor={one.dim}>
@@ -2575,8 +2597,9 @@ function drawRuns(table: any, key: string, runs: Run[]) {
   ))
 }
 
-// The pane's own title, a filled chip: the one name above the cards', which are coloured words.
+// The pane's own title, a filled chip: the one name above the cards', which are coloured words. The app, whose cards have their own look, draws it as such words too.
 function drawChip(table: any, text: string) {
+  if (table.isDesktop) return drawRuns(table, 'chip', [{ text, on: ACCENT, bold: true }])
   const { Text } = table
   return (
     <Text color={table.palette.ink} backgroundColor={paint(table.palette, ACCENT)} bold>
@@ -2631,6 +2654,21 @@ const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
 // One row of the view, already cut to its width: its words, and its buttons among them. The key is the one's alone that `at` does not tell from another.
 function drawRow(table: any, key: string, row: Run[], onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
+  const drawButton = (one: Run) => {
+    const label = one.button!
+    const { key: name, hotkey } = BUTTONS[label]!
+    const own = one.at === undefined ? name : `${name}-${one.at}`
+    // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
+    if (one.text !== `[ ${label} ]`) {
+      return (
+        <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+          {drawRuns(table, own, [one])}
+        </Button>
+      )
+    }
+    return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+  }
+  if (table.isDesktop) return appRow(table, key, row, drawButton)
   if (!row.some(one => one.button !== undefined)) {
     return (
       <Box key={key}>
@@ -2640,28 +2678,25 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
   }
   return (
     <Box key={key} flexDirection="row">
-      {row.map((one, index) => {
-        const label = one.button
-        if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
-        const { key: name, hotkey } = BUTTONS[label]!
-        const own = one.at === undefined ? name : `${name}-${one.at}`
-        // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
-        if (one.text !== `[ ${label} ]`) {
-          return (
-            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
-              {drawRuns(table, own, [one])}
-            </Button>
-          )
-        }
-        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
-      })}
+      {row.map((one, index) => (one.button === undefined ? <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text> : drawButton(one)))}
     </Box>
   )
 }
 
+/** The rows of a page that a surface draws: the app's stand apart by the layout, with no blank ones between them (plan 2026-12-23-0011-cockpit-desktop, D1). */
+const rowsFor = (table: any, rows: Run[][]): Run[][] => (table.isDesktop ? rows.filter(row => row.some(one => one.text.trim() !== '')) : rows)
+
 // What the pane holds: its first row stays, the header or a page's title with Back, and of the rest the terminal counts
-// what lies below its edge (plan 2026-12-23-0010-cockpit-layout, D8).
-function drawPage({ Box }: any, first: unknown, rest: unknown[]) {
+// what lies below its edge (plan 2026-12-23-0010-cockpit-layout, D8). The app scrolls the whole of it, and sets apart by `gap`.
+function drawPage({ Box, isDesktop }: any, first: unknown, rest: unknown[], gap = 'sm') {
+  if (isDesktop) {
+    return (
+      <Box key="page" flexDirection="column" gap={gap}>
+        {first}
+        {rest}
+      </Box>
+    )
+  }
   return (
     <Box key="page" flexDirection="column">
       {first}
@@ -2678,17 +2713,20 @@ function drawPage({ Box }: any, first: unknown, rest: unknown[]) {
 function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() => unknown) | null, onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   const label = `${isCollapsed ? '▸' : '▾'} ${card.title}`
-  const tint = paint(table.palette, card.color)
+  // The app sizes a title, and has the account's own colour on the frame alone (plan 2026-12-23-0011-cockpit-desktop, D2).
+  const isDesktop: boolean = table.isDesktop
+  const loud = isDesktop ? { size: 'heading', weight: 'semibold' } : { bold: true }
+  const tint = isDesktop ? (table.palette[card.color] ?? table.palette.gray) : paint(table.palette, card.color)
   const title = [
-    <Text key="mark" color={tint}>{isCollapsed ? '▸ ' : '▾ '}</Text>,
+    <Text key="mark" size={isDesktop ? 'heading' : undefined} color={tint}>{isCollapsed ? '▸ ' : '▾ '}</Text>,
     ...(card.titleColor === ''
       ? // A title of its own (the email) in the ink: the account's pastels do not read on a light theme (D7).
-        [<Text key="icon" color={tint} bold>{`${card.icon} `}</Text>, <Text key="title" bold>{card.title}</Text>]
-      : [<Text key="title" color={tint} bold>{`${card.icon} ${card.title}`}</Text>]),
+        [<Text key="icon" color={tint} {...loud}>{`${card.icon} `}</Text>, <Text key="title" {...loud}>{card.title}</Text>]
+      : [<Text key="title" color={tint} {...loud}>{`${card.icon} ${card.title}`}</Text>]),
   ]
   return (
-    <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={paint(table.palette, card.color)} backgroundColor={table.isDesktop ? FILL : undefined} paddingX={1}>
-      <Box key={`${card.key}-head`} flexDirection="row" justifyContent="space-between">
+    <Box key={card.key} flexDirection="column" borderStyle="round" borderColor={paint(table.palette, card.color)} {...(isDesktop ? { backgroundColor: FILL, paddingX: 'md', paddingY: 'sm', gap: 'xs' } : { paddingX: 1 })}>
+      <Box key={`${card.key}-head`} flexDirection="row" justifyContent="space-between" {...(isDesktop ? { alignItems: 'center', columnGap: 'sm' } : {})}>
         {onToggle === null ? (
           <Box key={`${card.key}-title`} flexDirection="row">
             {title}
@@ -2698,8 +2736,8 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() =>
             {title}
           </Button>
         )}
-        <Box key={`${card.key}-headline`}>
-          <Text wrap="truncate-end">{drawRuns(table, `${card.key}-headline`, card.headline)}</Text>
+        <Box key={`${card.key}-headline`} flexShrink={isDesktop ? 1 : undefined}>
+          <Text size={isDesktop ? 'footnote' : undefined} wrap="truncate-end">{drawRuns(table, `${card.key}-headline`, card.headline)}</Text>
         </Box>
       </Box>
       {!isCollapsed &&
@@ -2718,12 +2756,12 @@ async function drawSettings($: any, table: any, columns: number) {
   const rows: unknown[] = []
   const row = (children: unknown, props: Record<string, unknown> = {}) => {
     rows.push(
-      <Box key={`settings-row-${rows.length}`} flexDirection="row" {...props}>
+      <Box key={`settings-row-${rows.length}`} flexDirection="row" {...(table.isDesktop ? { alignItems: 'center', columnGap: 'sm' } : {})} {...props}>
         {children}
       </Box>,
     )
   }
-  const blank = () => row(<Text> </Text>)
+  const blank = () => table.isDesktop || row(<Text> </Text>)
   row([
     <Box key="settings-title" flexGrow={1}>
       {drawChip(table, 'dforge · settings')}
@@ -2858,7 +2896,7 @@ async function drawSettings($: any, table: any, columns: number) {
     )
   } else {
     row([heading('settings-limits-label', 'Usage limits'), limits])
-    row([heading('settings-fetch-label', 'Fetch remote'), fetching, fetchNote('  ')])
+    row([heading('settings-fetch-label', 'Fetch remote'), fetching, fetchNote(table.isDesktop ? '' : '  ')])
     row([heading('settings-budget-label', 'Handoff budget'), ...budget])
     tailRow()
     row([
@@ -7440,7 +7478,7 @@ async function drawAsk($: any, table: any, columns: number) {
       <Button key="run-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />
     </Box>
   )
-  return drawPage(table, title, askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label))))
+  return drawPage(table, title, rowsFor(table, askRows(ask, columns)).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label))))
 }
 
 // ---- Resume: the conversation is cleared and goes on from a note, or from the step an answer ended with (plan 2026-12-20-1505-resume-button) ----
@@ -8089,6 +8127,7 @@ export const register: Register = on => {
     timer = $.clock.every(POLL_MS, () => tick($).catch(() => undefined))
     isInteractive = e.isInteractive
     isTerminal = e.surface === 'terminal' && isInteractive
+    hasAppJoined = isClosedByOwner = false
     modeWait?.look.cancel()
     modeWait = null
     actTimer?.cancel()
@@ -8120,11 +8159,7 @@ export const register: Register = on => {
     // A session starts on the cards, whatever view the last one left.
     await showView($, 'cards').catch(() => undefined)
     const { openAtStart } = await read($, optionsAtom).catch(() => optionsFrom(settings.value ?? {}))
-    // The one reading made while the pane is closed: is there a plan to show? Where nobody can tell, it opens.
-    if (openAtStart === 'with-plan') await readFiles($, true).catch(() => undefined)
-    const hasPlan = () => read($, snapshotAtom).then(one => (one?.plans.length ?? 0) > 0, () => true)
-    const isDue = openAtStart === 'always' || (openAtStart === 'with-plan' && (await hasPlan()))
-    const opened = isDue ? await openPane($, false).catch(() => null) : null
+    const opened = (await opensAtStart($, openAtStart)) ? await openPane($, false).catch(() => null) : null
     // A session with no surface has no terminal to widen (D10).
     if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
     if (isInteractive && opened?.isPlaced !== true) $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
@@ -8325,8 +8360,14 @@ export const register: Register = on => {
   // Remote Control clients joining and leaving; the terminal raises neither.
   on('session.attach', async ($, e, next) => {
     const joined = await next(e)
+    if (e.surface === 'desktop') later($, () => appJoined($))
     await readRemote($)
     return joined
+  }).catch(($, e, next) => next(e))
+
+  on('ui.close', { id: PANE }, ($, e, next) => {
+    if (e.origin.kind !== 'unload') isClosedByOwner = true
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.detach', async ($, e, next) => {
@@ -8733,7 +8774,7 @@ export const register: Register = on => {
       read($, designingAtom),
       read($, sendingAtom),
     ])
-    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
+    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme) }
     const { Box, Button, Text } = table
     if (view === 'run') return drawAsk($, table, columns)
     if (view !== 'cards') return drawSettings($, table, columns)
@@ -8820,6 +8861,7 @@ export const register: Register = on => {
       table,
       drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label)),
       cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' ? pressCopy($, e.surface) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
+      'md',
     )
   })
 }
