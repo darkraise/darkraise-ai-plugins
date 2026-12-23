@@ -221,18 +221,23 @@ export function approvalsLeft(record, text) {
 
 // A shell that is given a text to run: its name, the quote that ends its path, and its options, one with a word of its own too.
 const SHELL = String.raw`(?<![\w.])(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?(?: +(?:-[\w-]*|/{1,2}[\w:]+)(?: +\w+)?)+ +`;
-// An environment variable's value: what stands in quotes or in `$(…)` holds its blanks, and nothing in it can be read in two ways, which would freeze on a long one.
-const VALUE = String.raw`(?:"(?:[^"\\]|\\[^])*"|'[^']*'|\\[^]|\$\([^()]*\)|(?!\$\()[^\s"'\\])*`;
+// An environment variable's value: what stands in quotes or in `$(…)`, with brackets in it two deep, holds its blanks, and nothing in it can be read in two ways, which would freeze on a long one.
+const VALUE = String.raw`(?:"(?:[^"\\]|\\[^])*"|'[^']*'|\\[^]|\$\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(?!\$\()[^\s"'\\])*`;
 // What may stand before a command that begins there: the text's start, a separator or a shell's own word, then words that only start another.
 const BEGINS = new RegExp(String.raw`(?:^|[;&|({\n]|\b(?:then|do|else)\s|${SHELL}["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|if|elif|while|until|!|[A-Za-z_]\w*=${VALUE})\s+)*$`);
-const BEFORE = 200;
+// How far back that is looked for. Where it is not found near by, a value as long as a picture's prompt may stand there: so many commands of a line are looked at again, further back.
+const NEAR = 200;
+const FAR = 2000;
+const FAR_LOOKS = 40;
 
 // Whether `command` stands in a shell line as it is written, among others or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
 function beginsIn(line, command, isSo = () => true) {
+  // A line cut short does not begin where it was cut.
+  const begins = (at, back) => BEGINS.test(at > back ? `x${line.slice(at - back, at)}` : line.slice(0, at));
+  let looks = FAR_LOOKS;
   for (let at = line.indexOf(command); at >= 0; at = line.indexOf(command, at + 1)) {
     if (!/^(?:$|[\s;&|)<>}"'])/.test(line.slice(at + command.length, at + command.length + 1))) continue;
-    // A line cut short does not begin where it was cut.
-    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at)) && isSo(line.slice(at + command.length))) return true;
+    if ((begins(at, NEAR) || (at > NEAR && looks-- > 0 && begins(at, FAR))) && isSo(line.slice(at + command.length))) return true;
   }
   return false;
 }
@@ -318,13 +323,15 @@ function notApproved(line, now, kept) {
   return line.answer === 'approved' && now.includes(line) && isAmong(line, kept) ? null : 'is not approved as it stands';
 }
 
+// Claude Code's own tools that a build is done with, whatever a line says of one call of them.
+const BUILDS = new Set(['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep', 'Agent', 'Task', 'Skill', 'WebFetch', 'WebSearch']);
+
 // A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused. `whyNot`: how an approved line is run is said of no other.
 function besideLine(lines, whyNot, { command, plain, tool }) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, plain, line.command));
   if (held !== undefined) return refused(held, `${whyNot(held) ?? 'is run alone, exactly as it stands'}: \`${held.command}\`. ${TEXT_GOES}`);
-  // A server's tool with other words is another step. One of Claude Code's own, as Write, does the whole build too: a line holds its other calls only where it names the whole tool and is not approved.
-  const isServers = String(tool).startsWith('mcp__');
-  const named = lines.filter(line => isTool(line, tool) && (isServers || (line.words.length === 0 && whyNot(line) !== null)));
+  // A tool that sends or starts something, a server's or one of Claude Code's own, does another step with other words. One of the build's does that whole build too: a line holds its other calls only where it names the whole tool and is not approved.
+  const named = lines.filter(line => isTool(line, tool) && (!BUILDS.has(tool) || (line.words.length === 0 && whyNot(line) !== null)));
   if (named.length === 0) return null;
   const own = named.find(line => whyNot(line) === null);
   if (own === undefined) return refused(named[0], `${whyNot(named[0])}, and no other approves this call.`);
@@ -336,7 +343,7 @@ const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', '
 const TEXT = /(?<=^|[\s=(,])(?:"(?!@)(?:[^"\\]|\\[^])*"|'(?!@)[^']*')(?=$|[\s)}\],;|&>])/g;
 const IS_GIVEN = new RegExp(`${SHELL}$`);
 // Such a text names commands and runs none, so its last word alone stays, which may be a shell's own; but what a shell is given to run, or what holds a `$(`, stays whole.
-const withoutTexts = line => line.replace(TEXT, (text, at) => (text.includes('$(') || IS_GIVEN.test(line.slice(Math.max(0, at - BEFORE), at)) ? text : text.replace(/^(.)[^]*\s/, '$1')));
+const withoutTexts = line => line.replace(TEXT, (text, at) => (text.includes('$(') || IS_GIVEN.test(line.slice(Math.max(0, at - NEAR), at)) ? text : text.replace(/^(.)[^]*\s/, '$1')));
 // What follows such a command, up to the next one, when it is only tried or asked about: by one of these `flags`.
 const tried = flags => new RegExp(String.raw`^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s(?:${flags})(?![\w=-])`);
 const IS_TRIED = tried('--dry-run|--help');

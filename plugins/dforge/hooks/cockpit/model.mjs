@@ -985,8 +985,11 @@ export function gatesHeld(plan, report) {
     return row !== undefined;
   };
   const byName = plan.gates.map(gate => take(gate, row => gateKey(row.name) === gateKey(gate.name)));
+  // The default branch's own run, which a session tells beside the gates, says nothing of this branch.
+  const local = name => name.replace(/^origin\//, '');
+  const isOthers = row => plan.from != null && row.name.split(/[^\w./-]+/).some(word => local(word) === local(plan.from.branch));
   // What the push runs may have any name in the report: a row left to CI, or one that a run of it has answered, else the one that speaks of it.
-  const isCis = row => row.result === 'ci' || row.commit !== undefined;
+  const isCis = row => row.result === 'ci' || (row.commit !== undefined && !isOthers(row));
   const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, isCis) || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
   // One line of the plan stands for all that runs there, and the report may have a row for each.
   const onCi = plan.gates.find(gate => gate.name === 'On CI');
