@@ -16,6 +16,7 @@ import {
   endOfLanding,
   goOnPrompt,
   isEvidence,
+  isLandingStep,
   isOnOwners,
   isSpent,
   landingFrom,
@@ -1016,6 +1017,11 @@ test("D11: other plans' rows: this checkout's, until a Dismiss, and a day for on
 });
 
 // ---- The cockpit lands it by itself (D7-D9, D12) ----
+
+test('the step of a landing that its owner stopped is known in a line of any shell; what asks, or puts back, is none', () => {
+  for (const line of ['git merge dforge/x', 'git merge --ff-only dforge/x', 'git -C "D:/a b" merge x', 'cd x && git merge --no-edit x', 'git push -u origin x', 'git pull', 'gh pr create --fill', 'gh pr merge 7', 'git -c user.name=x merge y', 'git status; git merge x']) assert.equal(isLandingStep(line), true, line);
+  for (const line of ['git merge --abort', 'git merge-base --is-ancestor a b', 'git log --merges', 'git status', 'git switch main', 'git branch -d x', 'gh pr view 7', 'git diff HEAD...x --name-only', 'npm run push', 'git log --grep merge', undefined, '']) assert.equal(isLandingStep(line), false, String(line));
+});
 
 test("D12: a landing's end is the last line of its message, one of four, and nothing else counts", () => {
   const end = text => endOfLanding(text);

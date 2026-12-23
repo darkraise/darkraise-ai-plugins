@@ -391,6 +391,11 @@ export function isEvidence(report, path) {
   return EVIDENCE.some(heading => (section(rows, heading) ?? []).some(row => named.test(row)));
 }
 
+// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own.
+const STEP = /\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+(?:=\S+)?)*\s+(?:push|pull|merge(?![^;&|\n]*--abort))(?![\w-])|\bgh\s+pr\s+(?:create|merge)\b/;
+/** Whether a shell line takes a step that lands a branch: a merge, a push, a pull or a pull request. */
+export const isLandingStep = line => isText(line) && STEP.test(line);
+
 // The four last lines of a landing's message (dforge:verifying's landing.md §4).
 const ENDS = { landed: 'landed', 'pull request': 'pull request', 'brought up to date': 'moved', 'not landed': 'not landed' };
 /** How much of why it did not land is kept: a row says a few words. */
@@ -436,7 +441,10 @@ export function closeLookWords({ landing, skills, branch = null, into = null, do
 
 // What the landing itself leaves, told as long as the report lets the branch land.
 const OF_LANDING = ['landing', 'asked', 'moved', 'waiting', 'not landed'];
-const isUnderWay = view => view !== null && ['landing', 'asked', 'moved', 'waiting'].includes(view.state);
+export const isLandingOn = view => view !== null && ['landing', 'asked', 'moved', 'waiting'].includes(view.state);
+/** Why a landing ended at the owner's stop, and whether a plan's file says so: a stop said in another session stands there (plan 2026-12-22-2350-what-lands, D8). */
+export const YOU_STOPPED = 'you stopped it';
+export const isStopped = record => record?.landing?.state === 'not landed' && record.landing.why === YOU_STOPPED;
 
 /**
  * What Plans tells of a plan's landing, from the plan and its report as they
@@ -460,7 +468,7 @@ export function landingNow(plan, report, items, before = null) {
 /** What the plan offers: 'land' for Merge and Pull request, 'pull request' for It is merged, null while it lands by itself, for a gate that is not passed, and when there is nothing to land. `view` is landingNow's. */
 export function landingOffer(plan, report, view, items) {
   if (view?.state === 'pull request') return 'pull request';
-  if (plan.landed !== null || plan.closed !== null || isUnderWay(view)) return null;
+  if (plan.landed !== null || plan.closed !== null || isLandingOn(view)) return null;
   if (view !== null) return view.state === 'kept' || view.state === 'not landed' ? 'land' : null;
   return isToLand(plan) && outcomeOf(plan, report, items)?.kind === 'land' ? 'land' : null;
 }
@@ -470,7 +478,7 @@ const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state ===
 
 const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };
 // One under way is stamped each minute by the session that carries it out: with no stamp for a claim's ten minutes that session has died.
-const isLost = (landing, now) => isUnderWay(landing) && now - landing.at > MERGE_STALE_MS;
+const isLost = (landing, now) => isLandingOn(landing) && now - landing.at > MERGE_STALE_MS;
 
 /** What a plan's file tells of its landing at `now`, null for nothing. */
 export const toldIn = (record, now) => (record?.landing ? (isLost(record.landing, now) ? LOST : viewOf(record.landing)) : null);
