@@ -2202,7 +2202,8 @@ const RESET_QUESTION = 'Reset every option to the defaults? The handoff budget g
 async function changeOption<K extends keyof CockpitOptions>($: any, key: K, change: (options: CockpitOptions) => CockpitOptions[K] | undefined): Promise<void> {
   await changeSettings($, value => {
     const next = change(optionsFrom(value) as CockpitOptions)
-    return next === undefined ? undefined : { ...value, [key]: next }
+    // What the file holds already needs no write: the card is drawn as it stands there.
+    return next === undefined || same(value[key], next) ? undefined : { ...value, [key]: next }
   })
 }
 

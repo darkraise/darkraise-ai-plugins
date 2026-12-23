@@ -164,6 +164,19 @@ test('settings: with the home folder on a network drive the file is taken where 
   expect([(await pane.find({ key: 'budget-value' }))?.text.trim(), optionsSet(w), w.logs]).toEqual(['30%', { budget: 30 }, []])
 })
 
+// As Claude Code 2.1.357 answers for a link that leads onto a mapped drive: it reads through the link, and refuses each call by the name of the network.
+test('settings: a file that is a link onto a network drive still holds', async ($, on) => {
+  for (const event of ['fs.stat', 'fs.read', 'fs.write', 'fs.exists'] as const) on(event, { path: /^[\\/]{2}/ }, (_: unknown, e: any) => ({ deny: `${e.path} refused: a network location is not reached from here` }))
+  on('fs.stat', { path: /settings\.json$/ }, async (_: unknown, e: any, next: any) => {
+    const { value } = await next(e)
+    return { value: { ...value, isLink: true, ...(e.resolve ? { realPath: '\\\\server\\shared\\dforge.json' } : {}) } }
+  })
+  const w = world(on, { options: { budget: 35, openAtStart: 'never' } })
+  await waited(w, sessionStart($, START))
+  await mainStep($)
+  expect([w.isPaneUp, w.said()[0], w.logs]).toEqual([false, noted(35, '350k'), []])
+})
+
 test('settings: a clear empties what the mod holds, and with the pane closed the budget still holds at the next step', async ($, on) => {
   const w = world(on, { options: { openAtStart: 'never', budget: 35 } })
   let isEmptied = false
@@ -358,6 +371,9 @@ for (const [name, args, stands] of [['the Deferred list', 'deferred', 'deferred'
     await w.clock.advance(5000)
     expect([await said, await headline(pane, 'plans'), await label(pane, 'repo-title'), w.logs]).toEqual(['Cockpit opened.', stands, '▸ Repo', []])
     expect(optionsSet(w)).toEqual({ collapsed: ['plans', 'repo'], budget: 35 })
+    // Folding it again is what the file holds, and needs no write.
+    await pressSlowly(pane, w, 'plans-title')
+    expect([await label(pane, 'plans-title'), w.logs]).toEqual(['▸ Plans', []])
   })
 }
 
