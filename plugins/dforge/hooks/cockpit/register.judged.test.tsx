@@ -7,7 +7,7 @@ import {
   sessionStart, turnEnd, run, HOUR, LONG, passes, spawns, ends, stepNo, mainStep, MINUTE, DONE, ownerTypes, NEXT_PROMPT, READY, record, prompts,
   SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES,
   diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told,
-  LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
+  LANDING_VIEW, endsRun, lands, putLanded, set_stepNo, uncommitted,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -94,6 +94,37 @@ test('stood: a plan that somebody changed while the run waited is not gone on wi
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
   expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+/** What the cockpit of another session makes of the wait, once its owner goes on with the plan there (register.told.test.tsx, B3.49). */
+const goesOnElsewhere = (w: World) => {
+  const { auto: _, waitsIn: __, ...left } = record(w)
+  setRuns(w, { '/repo': { ...left, did: [...left.did, { at: w.clock.now(), act: 'refused', why: 'you went on with it in another session.' }] } })
+}
+
+test('stood: a wait that its owner ended by going on with the plan in another session is not taken up at the reset, though the plan stands as it did (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  goesOnElsewhere(w)
+  // It has committed and changed files since, and written nothing into the plan.
+  w.detect = detect({ revision: 'feedbeef00112233' })
+  w.status = uncommitted('src/export/writer.ts')
+  await passes(w, MINUTE)
+  expect(w.line).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm · go on with \/dforge:cockpit run$/)
+  await passes(w, 10 * MINUTE)
+  expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'limit', 1, 1])
+  expect([w.logs, w.notices]).toEqual([[], ['The 5-hour limit has reset: go on with /dforge:cockpit run']])
+})
+
+test('stood: ended so while the reset is being taken up, it is not taken up either (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  w.onMode = () => {
+    w.onMode = null
+    goesOnElsewhere(w)
+  }
+  await passes(w, 5 * MINUTE)
+  expect([w.onMode, record(w).state, w.clears, w.prompts.length]).toEqual([null, 'stopped', 1, 1])
+  expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
 })
 
 for (const [what, act] of [

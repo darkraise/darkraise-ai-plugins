@@ -1340,6 +1340,9 @@ async function marked($: any, at: string, piece: string, begun: number | null, e
   return isNextTooBig(size) ? inRun($, phaseEndWords(size)) : null
 }
 
+/** Whether a prompt that names a piece of work only plans there, and goes on with no plan. */
+const isPlanning = (text: string): boolean => /^`?Plan /.test(text)
+
 /** A prompt that starts on a piece of work says which plan the session is on, until it marks a phase itself (D2); the phase in hand there is taken up with it. */
 async function heardPrompt($: any, text: string): Promise<void> {
   if ((await handoffNow($)).plan !== undefined) return
@@ -1347,7 +1350,7 @@ async function heardPrompt($: any, text: string): Promise<void> {
   const piece = promptWork(text, at)
   if (piece === null) return
   const { phases, times } = await pieceNow($, at, piece)
-  const hasPlan = times.split(' ')[0] !== '' && !/^`?Plan /.test(text)
+  const hasPlan = times.split(' ')[0] !== '' && !isPlanning(text)
   const n = buildingPhases(phases).at(-1)
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
@@ -1367,9 +1370,7 @@ async function elseOn($: any, text: string): Promise<string | null> {
   const run = await readRun($, at).catch(() => undefined)
   if (run === undefined ? held?.root === at : isHeld(run, at)) return null
   if (run === undefined) return 'an auto run may be on here, for its record could not be read'
-  if (run !== null && pieceOf(run.plan) === piece && isUnderWay(run)) {
-    return isLive(run) ? 'an auto run of this plan is on in another session' : 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
-  }
+  if (run !== null && pieceOf(run.plan) === piece && isUnderWay(run)) return runBeside($, at, run, !isPlanning(text))
   const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
   const { plan, phase } = await handoffNow($)
   if (n !== undefined && plan === planIn(piece) && phase?.n === n) return null
@@ -1383,6 +1384,20 @@ async function elseOn($: any, text: string): Promise<string | null> {
   const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
   if (other === undefined) return null
   return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} took this handoff and works in this checkout`
+}
+
+/**
+ * The auto run of the plan that is under way in another session, in words. One
+ * that waits for a limit is the owner's once they go on with the plan here
+ * (`isGoneOn`), as after words typed in its own session: at its reset it would
+ * build beside this one. Their prompt waits for that no longer than a hook
+ * may, and a wait that still stands then is told as one.
+ */
+async function runBeside($: any, at: string, run: CockpitRun, isGoneOn: boolean): Promise<string> {
+  const plain = isGoneOn && isLimitWait(run) ? await within($, plainStop($, at, run, 'you went on with it in another session.'), HOOK_LIST_MS) : null
+  const left = plain ?? run
+  if (isLimitWait(left)) return 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
+  return isUnderWay(left) ? 'an auto run of this plan is on in another session' : 'an auto run of this plan waited for a usage limit in another session, and goes on by itself no more'
 }
 
 /** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10), a run's with the rules that bind it (plan 2026-12-22-2351-runs-and-sessions, D6). */
@@ -3511,9 +3526,9 @@ async function tellAgents($: any, at: string, plan: string): Promise<void> {
 const askedRun = (run: CockpitRun): AskedRun => ({ plan: run.plan, owner: run.owner, sessions: run.sessions.length })
 const isAskedRun = (run: CockpitRun | null, { plan, owner, sessions }: AskedRun): run is CockpitRun => run !== null && run.plan === plan && run.owner === owner && run.sessions.length === sessions
 
-/** Whether the record is still the stop `before` was: the owner's Stop, Dismiss or Go on meanwhile wins (D6). */
+/** Whether the record is still the stop `before` was: the owner's Stop, Dismiss or Go on meanwhile wins (D6), and so does a wait that they ended. */
 const isSameStop = (now: CockpitRun | null, before: CockpitRun): boolean =>
-  now?.state === 'stopped' && now.owner === before.owner && now.kind === before.kind && now.stoppedAt === before.stoppedAt && now.resetsAt === before.resetsAt
+  now?.state === 'stopped' && now.owner === before.owner && now.kind === before.kind && now.auto === before.auto && now.stoppedAt === before.stoppedAt && now.resetsAt === before.resetsAt
 
 /**
  * A stop the cockpit carries on by itself (D6): a full context at once, a
@@ -3551,13 +3566,13 @@ async function leaveWait($: any): Promise<void> {
   if (plain !== null) await showRun($, plain)
 }
 
-/** The stop `before` with nothing the cockpit carries on by itself, `why` in its list: a limit's reset taken up once (D7). Null when the record is another one by now. */
+/** The stop `before` with nothing the cockpit carries on by itself, `why` in its list: a limit's reset taken up once (D7). Answers the record as it then stands, which may be another one by now; null when it could not be written. */
 async function plainStop($: any, at: string, before: CockpitRun, why: string): Promise<CockpitRun | null> {
   return changeRun(
     $,
     at,
     (now, time) => {
-      if (!isSameStop(now, before) || now!.auto !== true) return undefined
+      if (!isSameStop(now, before)) return undefined
       const { auto: _, waitsIn: __, ...rest } = now!
       const plain = withDeed(rest, { at: time, act: 'refused', why })
       // Before its reset nothing was taken up: a Go on that meets the same limit waits for it again.

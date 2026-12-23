@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { claimName, claimText } from './claims.mjs'
 import type { World } from './register.fixture'
 import {
-  CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  CLAIMS, D1, GREEN, HALF_BUILT, HOME, HOUR, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, always, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
   stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, resumable, resumes,
 } from './register.fixture'
@@ -112,6 +112,10 @@ const NOTHING = [[], []]
 /** The run of the plan at D1 as another session keeps it. */
 const theirRun = (w: World, over: Record<string, unknown> = {}) => setRuns(w, { '/repo': { ...RUN, owner: 'other', sessions: [{ id: 'other' }], stampedAt: w.clock.now(), ...over } })
 const IS_ON = 'an auto run of this plan is on in another session'
+const WAITS_ON = 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
+const WAITS_NO_MORE = 'an auto run of this plan waited for a usage limit in another session, and goes on by itself no more'
+/** That run as it waits for the reset of its limit, an hour away. */
+const theirWait = (w: World) => theirRun(w, { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, waitsIn: 'other', stoppedAt: w.clock.now(), resetsAt: w.clock.now() + HOUR })
 
 test('another session: its run of the plan that the owner goes on with is told, live, waiting for them or for its limit (B3.49)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
@@ -121,11 +125,37 @@ test('another session: its run of the plan that the owner goes on with is told, 
   expect(await hears($, w, goesOn)).toEqual(ASKS_FIRST(IS_ON))
   theirRun(w, { state: 'waiting' })
   expect(await hears($, w, `Continue ${D1}`, 'bridge')).toEqual(ASKS_FIRST(IS_ON))
-  theirRun(w, { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: w.clock.now() + 3_600_000 })
-  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST('an auto run of this plan waits for a usage limit in another session, and goes on by itself'))
+  // Its context is full: it goes on in a fresh session at once.
+  theirRun(w, { state: 'stopped', kind: 'context', auto: true })
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST(IS_ON))
+  theirWait(w)
+  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST(WAITS_NO_MORE))
+  // From here on that stop is the owner's, as after words typed in its own session: at the reset it would build beside this one.
+  const { auto, waitsIn, takenUp, ...left } = record(w)
+  expect([left.state, left.kind, auto, waitsIn, takenUp]).toEqual(['stopped', 'limit', undefined, undefined, undefined])
+  expect(left.did.at(-1)).toMatchObject({ act: 'refused', why: 'you went on with it in another session.' })
+  expect(await hears($, w, `Build ${D1}`)).toEqual(NOTHING)
   // Nothing of it is a row of the transcript.
   expect(w.said()).toEqual([])
 })
+
+for (const [what, text, holds] of [
+  ['beside a prompt that only plans', `Plan ${D1} part 2 with dforge:planning.`, () => undefined],
+  ['where the disk does not let it be ended', `Continue ${D1}`, (w: World) => void (w.failProject = always)],
+  ['in a session of an older dforge', `Continue ${D1}`, (w: World) => {
+    w.stored.runs = { '/repo': { ...record(w), leftFiles: [] } }
+    setRuns(w, {})
+  }],
+] as [string, string, (w: World) => void][])
+  test(`another session: a wait that goes on by itself all the same, ${what}, is told as one (B3.49)`, async ($, on) => {
+    const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
+    theirWait(w)
+    holds(w)
+    const heard = hears($, w, text)
+    await w.clock.advance(5000)
+    expect(await heard).toEqual(ASKS_FIRST(WAITS_ON))
+    expect(((w.stored.runs as any)?.['/repo'] ?? record(w)).auto).toBe(true)
+  })
 
 test('another session: no word of a run that has stopped, or ended, or is of another plan, and none for any other prompt (B3.49)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
