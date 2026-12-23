@@ -266,9 +266,11 @@ function readStays(text, keys) {
  * of an answer: the ones `kept`, each with its reason, and the ones to be
  * `stopped`. A line counts by the id or the exact name. When one names nothing
  * on the list nothing is stopped, since what was meant to stay cannot be
- * brought back: all are kept, and `unknown` says what the line named. What the
- * answer `before` the list named is kept too; its words that name nothing were
- * written without the list and count for nothing.
+ * brought back: all are kept, and `unknown` says what the line named. A command
+ * whose id the answer names in other words is kept as well: in doubt it runs on
+ * (plan 2026-12-22-2351-runs-and-sessions, D8). What a line of the answer
+ * `before` the list named is kept too; its words that name nothing were written
+ * without the list and count for nothing.
  */
 export function settleLeftover(work, answer, before = '') {
   const keysOf = one => [one.id, unmarked(nameOf(one.name))].filter(key => key !== '');
@@ -284,7 +286,8 @@ export function settleLeftover(work, answer, before = '') {
     for (const key of read.named) whys.set(key, nameOf(read.why.replace(/^[\s–—:;.-]+/, '').replace(/[\s.]+$/, '')));
     if (read.unknown !== null && hasList) unknown.push(nameOf(read.unknown));
   }
-  const isNamed = one => keysOf(one).some(key => whys.has(key));
+  const words = new Set(String(answer).match(/[\w-]+/g) ?? []);
+  const isNamed = one => words.has(one.id) || keysOf(one).some(key => whys.has(key));
   const withWhy = one => ({ ...one, why: keysOf(one).map(key => whys.get(key)).find(why => why !== undefined) ?? '' });
   const isAllKept = unknown.length > 0;
   return { kept: work.filter(one => isAllKept || isNamed(one)).map(withWhy), stopped: work.filter(one => !isAllKept && !isNamed(one)), unknown };

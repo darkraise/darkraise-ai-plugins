@@ -312,3 +312,14 @@ test('leftover: what the first answer named runs on too, and a name of its that 
   const { kept, stopped, unknown } = settleLeftover(LEFT, 'Stays: vite — you use it', 'Stays: bsa6k8nt7 — it waits for CI\nStays: the old server — x\n\nContinue from D:/r/handoff.md: go on.');
   assert.deepEqual([kept.map(one => [one.id, one.why]), stopped.map(one => one.id), unknown], [[['bsa6k8nt7', 'it waits for CI'], ['b77', 'you use it']], ['bj8o5nge1'], []]);
 });
+
+test('leftover: a command whose id the answer names in other words than the line runs on too: in doubt nothing is stopped (F3.74)', () => {
+  for (const said of ['The watch (bsa6k8nt7) keeps running, CI needs four more hours.', 'bsa6k8nt7 stays: the owner asked for it.', 'Leaving `bsa6k8nt7` running, for CI is not done.']) {
+    assert.deepEqual(settled(said), { kept: [['bsa6k8nt7', '']], stopped: ['bj8o5nge1', 'b77'], unknown: [] }, said);
+  }
+  assert.deepEqual(leftoverRows(settleLeftover(LEFT, 'b77 stays up for you.')), ['stopped what was left running: gh run watch, npm test', 'left running: vite']);
+  // Words that name no id say nothing of which one is meant, and a part of one is another word.
+  for (const said of ['The watch has to run on, it needs four more hours.', 'bsa6k8nt and b770 stay.']) assert.deepEqual(settled(said).stopped, LEFT.map(one => one.id), said);
+  // Before the list was read an id only says what ran: it is asked about.
+  assert.deepEqual(settleLeftover(LEFT, '', 'The watch runs as bsa6k8nt7.').stopped.map(one => one.id), LEFT.map(one => one.id));
+});
