@@ -281,8 +281,8 @@ test("approvals: the owner's answers are taken from a plan written in their own 
 const RUNS = runsFileOf()
 const COPY = RUNS.replace(/\.json$/, '.last.json')
 const ZEROS = '\0'.repeat(64)
-/** The plugin loaded anew in a session that builds a run: it knows what the host holds of that run, and what it reads itself. */
-async function loadedInRun($: any, on: any, isRunsTurn: boolean, breaks: (w: World) => void) {
+/** A session that builds a run, whose plugin is about to be loaded anew: what the host holds of that run is all that will be left of it. */
+async function buildsRun($: any, on: any, isRunsTurn: boolean, breaks: (w: World) => void) {
   let isAnew = false
   const known = { root: '/repo', owner: 's1', ended: null, left: [], retryAt: null, hasOwnerTyped: false, isRunsTurn, files: [], isTakenUp: false }
   on('state.get', { plugin: 'dforge', key: 'known' }, (_: unknown, e: any, next: any) => (isAnew ? { value: { version: 1, value: { shape: 'known-1', value: known } } } : next(e)))
@@ -294,7 +294,12 @@ async function loadedInRun($: any, on: any, isRunsTurn: boolean, breaks: (w: Wor
   breaks(w)
   w.doing = { status: isRunsTurn ? 'busy' : 'idle' }
   isAnew = true
-  await inTime(w, sessionStart($, START))
+  return w
+}
+/** The plugin loaded anew in it: it knows what the host holds of that run, and what it reads itself. */
+async function loadedInRun(...given: Parameters<typeof buildsRun>) {
+  const w = await buildsRun(...given)
+  await inTime(w, sessionStart(given[0], START))
   // Its own look at the run is over before the session's next call.
   await w.clock.advance(SETTLE)
   return w
@@ -323,6 +328,7 @@ test("approvals: a run's turn is still one when the plugin is loaded anew in it 
   await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
   expect(landingRecord(w)).toEqual(before)
   expect(await denied($, 'git push')).toContain(NOT_SENT)
+  expect(await asksNow($)).toContain('this is an auto run')
   // The owner's own turn after it is theirs, though the record is asked for once more in it.
   await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
   await says($, w, 'idle')
@@ -333,6 +339,45 @@ test("approvals: a run's turn is still one when the plugin is loaded anew in it 
   await inTime(w, writesPlan($, w, TO_BUILD))
   await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
   expect(landingRecord(w).approvals[2].answer).toBe('approved')
+})
+
+test("approvals: the owner's next turn is theirs, also when it begins while the plugin, loaded anew in the run's turn, still looks for the record (D7)", async ($, on) => {
+  const w = await buildsRun($, on, true, w => [RUNS, COPY].forEach(path => put(w, path, ZEROS)))
+  const starting = sessionStart($, START)
+  await w.clock.advance(100)
+  await starting
+  // The run's turn ends within that look, and what its owner typed meanwhile goes in at once.
+  await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
+  await says($, w, 'idle')
+  await ownerTypes($, 'the purge is fine too, write it down')
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(SETTLE)
+  await inTime(w, writesPlan($, w, TO_BUILD))
+  await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
+  expect([landingRecord(w).approvals[2].answer, await denied($, 'git push')]).toEqual(['approved', undefined])
+})
+test("approvals: a landing's turn stays the landing's when the plugin is loaded anew in it and the run's record cannot be read: its question is refused, and what it writes answers nothing (D7, E3.152)", async ($, on) => {
+  // What the host holds of the landing, for a process that has read nothing of its run: the run ended with the turn before.
+  let isAnew = false
+  const kept = {
+    known: { shape: 'known-1', value: { root: '/repo', owner: 's1', ended: null, left: [], retryAt: null, hasOwnerTyped: false, isRunsTurn: false, files: [], isTakenUp: false } },
+    carried: { shape: 'carried-1', value: { session: 's1', isHalted: false, files: [], landing: { at: '/repo', path: D1, mainRoot: '/repo', title: CSV, owner: 's1', then: null, theirs: [], known: [], loose: [], by: 'merge', into: 'main', view: LANDING_VIEW, isSent: true, hasPrompt: true, ended: null, isAsked: false, isBeaten: false, isTaken: false, moves: 0, waitsSince: null, quiet: 0 } } },
+  }
+  const holds = (value: unknown) => (_: unknown, e: any, next: any) => (isAnew ? { value: { version: 1, value } } : next(e))
+  on('state.get', { plugin: 'dforge', key: 'known' }, holds(kept.known))
+  on('state.get', { plugin: 'dforge', key: 'carried' }, holds(kept.carried))
+  const w = await runSession($, on, { shellAnswer: DONE, files: {} })
+  branchIs(w)
+  await writesPlan($, w, LANDS('merge'))
+  for (const path of [RUNS, COPY]) put(w, path, ZEROS)
+  w.doing = { status: 'busy' }
+  isAnew = true
+  await inTime(w, sessionStart($, START))
+  await w.clock.advance(SETTLE)
+  expect(await asksNow($)).toContain('the cockpit sent this landing')
+  await inTime(w, writesPlan($, w, LANDS('pull request')))
+  expect(landingRecord(w).landsBy).toBe('merge')
 })
 
 test('approvals: a run takes the answers at its start only when none were taken before (D7)', async ($, on) => {
