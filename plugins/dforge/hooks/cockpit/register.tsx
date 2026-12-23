@@ -22,7 +22,7 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { APP, paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, designOf, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, LOOSE_FILES, NAMED, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset, codexSays, stoppedWords } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
@@ -876,7 +876,7 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
     if (before !== null && !before.isStale) await update($, contextAtom, () => ({ ...before, isStale: true }))
     throw error
   }
-  let compactAt = before?.compactAt ?? null
+  let compactAt: number | null | undefined
   if (withBreakdown) {
     try {
       const detail = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
@@ -885,8 +885,9 @@ async function readContext($: any, withBreakdown = false): Promise<void> {
       // No breakdown on this host: the meter shows the budget alone.
     }
   }
-  const context: CockpitContext = { ...(typeof figures.context.tokens === 'number' ? { tokens: figures.context.tokens } : {}), window: figures.context.window, compactAt, startedAt: figures.startedAt }
-  if (!same(before, context)) await update($, contextAtom, () => context)
+  // Without a breakdown the point that stands as this is written stays: a turn's own reading may have come since.
+  const context = (now: CockpitContext | null): CockpitContext => ({ ...(typeof figures.context.tokens === 'number' ? { tokens: figures.context.tokens } : {}), window: figures.context.window, compactAt: compactAt === undefined ? (now?.compactAt ?? null) : compactAt, startedAt: figures.startedAt })
+  if (!same(before, context(before))) await update($, contextAtom, context)
   const limits = limitsFrom(figures)
   const usage = await read($, usageAtom)
   const next: CockpitUsage = { limits, hasReply: usage.hasReply || limits.length > 0 }
@@ -1599,7 +1600,7 @@ let questionAt: number | null = null
 let hasOwnerQueued = false
 /** An answer named the note it wrote: the row is shown once nothing runs here (D14); `isOver` as showPrompt's, `isStop` the stopped run's row (plan 2026-12-18-2202-cockpit-run-stops, D1), `hasLine` that the answer ended with the prompt. */
 let rowDue: { isOver: boolean; isStop: boolean; hasLine: boolean } | null = null
-/** The last answer named the note it wrote, with no press of Hand off that asked for it: past the budget nothing is due here but Resume, until the owner writes (plan 2026-12-23-0010-cockpit-layout, X13). */
+/** The last answer, but for a wake-up's, named the note it wrote, with no press of Hand off that asked for it: past the budget nothing is due here but Resume, until an answer that does not or a word of the owner's (plan 2026-12-23-0010-cockpit-layout, X13). */
 let hasHandedOff = false
 
 /** The handoff notes in this checkout now, by their whole path. */
@@ -1804,14 +1805,17 @@ async function appendStop($: any, { why, way }: { why: string; way: string }): P
 /**
  * At a main turn's end: an answer that names the note this conversation wrote
  * hands off, and its row is due; one that does not name it hands nothing off (D14). Then the due row, if nothing runs.
+ * `wasPressed`: a press of Hand off asked for this turn.
  */
-async function handOff($: any, answer: string, isOver: boolean): Promise<void> {
+async function handOff($: any, answer: string, isOver: boolean, wasPressed: boolean): Promise<void> {
   const note = await writtenNote($)
-  if (note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null) {
+  const isNamed = note !== null && namedNote([note], noteNames(answer.replace(/\\/g, '/'))) !== null
+  if (isNamed) {
     // While the run of its plan stays stopped, the row says how it goes on, whatever the answer's last line (D1).
     rowDue = { isOver, isStop: (await stoppedFor($, note.path)) !== null, hasLine: hasPrompt(answer, note.path) }
-    hasHandedOff = writing === null
   }
+  // Each answer says it anew, but for a wake-up's, which only keeps the cache warm.
+  if (ownTurn !== 'wake') hasHandedOff = isNamed && !wasPressed
   await showDue($)
 }
 
@@ -2545,7 +2549,7 @@ async function headNow($: any): Promise<{ count: number; isList: boolean }> {
 /** A press on a button of the header or on a page's Back, or on its key in the dock (plan 2026-12-23-0010-cockpit-layout, D13). */
 async function pressHead($: any, label: string): Promise<void> {
   if (label === 'Settings') return openSettings($)
-  if (label === 'Refresh') return $.ui.toast(await refreshNow($))
+  if (label === 'Refresh') return pressOnce('reread', async () => $.ui.toast(await refreshNow($)))
   if (label === 'Back') return backToCards($, (await read($, viewAtom)) === 'run' ? 'run' : 'settings')
   // From a list the arrows lead to the plans.
   if ((await headNow($)).isList) return showList($, false)
@@ -2680,7 +2684,7 @@ const DEFERRED_BUTTONS = ['Deferred', 'Show', 'Pick', 'Plan them', 'Close list']
 
 const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
 
-// One row of the view, already cut to its width: its words, and its buttons among them. The key is the one's alone that `at` does not tell from another.
+// One row of the view, already cut to its width: its words, and its buttons among them, whose presses answer soon, whatever they wait for. The key is the one's alone that `at` does not tell from another.
 function drawRow(table: any, key: string, row: Run[], onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   const drawButton = (one: Run) => {
@@ -2690,12 +2694,12 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
     // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
     if (one.text !== `[ ${label} ]`) {
       return (
-        <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+        <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => table.answers(() => onPress(label, one.at))}>
           {drawRuns(table, own, [one])}
         </Button>
       )
     }
-    return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+    return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => table.answers(() => onPress(label, one.at))} />
   }
   if (table.isDesktop) return appRow(table, key, row, drawButton)
   if (!row.some(one => one.button !== undefined)) {
@@ -5738,9 +5742,14 @@ async function cdTo($: any, folder: string): Promise<string | null> {
   return `/cd was refused: ${withoutControls(ran.words.replace(/\.$/, '') || 'the session stayed where it is')}.`
 }
 
-/** The presses at work: one that leaves, lands or plans sends into this conversation, one removes. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
-const pressing = new Set<'send' | 'remove'>()
-async function pressOnce(what: 'send' | 'remove', press: () => Promise<void>): Promise<void> {
+/** How long the host waits for a press that is still at work: it gives one ten seconds, and then writes into the chat that dforge did not answer. */
+const ANSWER_MS = 1000
+/** Answers a press once it is done, or while it goes on: its row says what it does (plan 2026-12-23-0010-cockpit-layout, RM-14). */
+const answersSoon = ($: any) => async (press: () => unknown): Promise<void> => void (await within($, Promise.resolve(press()), ANSWER_MS))
+
+/** The presses at work: one that leaves, lands or plans sends into this conversation, one removes, one rereads. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+const pressing = new Set<'send' | 'remove' | 'reread'>()
+async function pressOnce(what: 'send' | 'remove' | 'reread', press: () => Promise<void>): Promise<void> {
   if (pressing.has(what)) return
   pressing.add(what)
   try {
@@ -7269,11 +7278,13 @@ async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; sessi
   const inside = await gitAt($, folder, ['rev-parse', '--show-prefix'])
   if (inside.exitCode !== 0) throw unread(gitWords(inside))
   if (String(inside.stdout).trim() !== '') throw new Error(`a removal of it broke off, and Git no longer knows the folder. Delete it by hand: ${folder}. Then: git worktree prune, and git branch -d ${branch}.`)
-  const { status, ignored: names } = statusFrom(ran.stdout)
+  const { status: found, ignored: names } = statusFrom(ran.stdout)
   const { made, named, more } = ignoredIn(names)
-  const sized = (list: readonly string[]): Promise<CockpitSeenEntry[]> =>
-    Promise.all(list.map(async name => ({ name, ...(await sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))) })))
-  const missing = await notBrought($, folder, piece, [...status.map(({ path }) => path), ...names]).catch((error: unknown) => {
+  const weigh = (name: string) => sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))
+  const sized = (list: readonly string[]): Promise<CockpitSeenEntry[]> => Promise.all(list.map(async name => ({ name, ...(await weigh(name)) })))
+  const shown = new Set(found.filter(one => one.state === 'untracked').slice(0, NAMED).map(one => one.path))
+  const status = await Promise.all(found.map(async one => (shown.has(one.path) ? { ...one, ...(await weigh(one.path)) } : one)))
+  const missing = await notBrought($, folder, piece, [...found.map(({ path }) => path), ...names]).catch((error: unknown) => {
     throw unread(String((error as Error)?.message ?? error))
   })
   const seen: CockpitSeen = { status, ignored: await sized(named), made: await sized(made), more, missing, sessions: who === null ? null : who.background, branch, stays: await branchStays($, one), ...((await isWindows($)) ? {} : { isUnseen: true }) }
@@ -8391,6 +8402,7 @@ export const register: Register = on => {
       const isJudged = held !== null && isLive(await readRun($, held.root).catch(() => null))
       if (e.reason === 'answer' && saysMore(e.answer)) await passEnding($)
       const said = sayEnd($, e.reason, e.answer, isJudged || lands !== null)
+      const wasPressed = writing !== null
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
@@ -8402,7 +8414,7 @@ export const register: Register = on => {
       if (lands !== null) await heardLanding($, lands, reason, said.answer).catch(() => undefined)
       else if (!isJudged && said.isNew) {
         if (asksOwner(said.answer)) questionAt = await $.clock.now()
-        await handOff($, said.answer, (await awayNow($)).isTold).catch(() => undefined)
+        await handOff($, said.answer, (await awayNow($)).isTold, wasPressed).catch(() => undefined)
       } else if (!isJudged) await showDue($).catch(() => undefined)
       isOwnerNext = hasOwnerQueued
       if (hasOwnerQueued) forgetNotes()
@@ -8976,7 +8988,7 @@ export const register: Register = on => {
       read($, workerAtom),
       read($, handoffAtom),
     ])
-    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme) }
+    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme), answers: answersSoon($) }
     const { Box, Button, Text } = table
     if (view === 'run') return drawAsk($, table, columns)
     if (view !== 'cards') return drawSettings($, table, columns)

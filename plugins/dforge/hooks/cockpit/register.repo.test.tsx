@@ -610,12 +610,12 @@ const strays = async (pane: any): Promise<string[] | null> => {
 
 test("Repo: the branch of a plan that was kept or given up stands there until a default branch has it; not one whose plan is open or has landed, nor the one out here (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)", async ($, on) => {
   const { w, pane, git } = await defers($, on, FOUR_PLANS, { ...FIVE_BRANCHES(), 'dforge/out-here': { folder: '/repo' } })
-  expect(await strays(pane)).toEqual(['🌿 not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`, `  dforge/${KEPT}`])
+  expect(await strays(pane)).toEqual(['🌿 not in main or origin/main:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`, `  dforge/${KEPT}`])
   // Merged on the remote, and fetched since.
   git.branches[`dforge/${KEPT}`]!.isFetched = true
   put(w, '/repo/.git/refs/remotes/origin/main', 'x\n', w.clock.now())
   await w.clock.advance(35_000)
-  expect(await strays(pane)).toEqual(['🌿 not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`])
+  expect(await strays(pane)).toEqual(['🌿 not in main or origin/main:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`])
   // Given up in its turn, the open one joins them; landed, it leaves with the rest.
   put(w, `/repo/${IN_PIECE(STILL_OPEN)}`, FOUR_PLANS[IN_PIECE(STILL_OPEN)]!.replace('**Lands by:** merge', '**Closed:** 2026-12-22 — given up'), w.clock.now())
   await w.clock.advance(35_000)
@@ -636,14 +636,14 @@ test('Repo: the row on these branches names what git was asked of; where no defa
     return strays(pane)
   }
   w.onProc = argv => (gone.some(ref => argv[2]?.endsWith(`=${ref}`)) ? { exitCode: 128, stdout: '', stderr: `fatal: malformed object name ${argv[2]}` } : answers(argv))
-  expect(await without()).toEqual(['🌿 not in main here or as last fetched:', `  dforge/${KEPT}`])
-  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main here:', `  dforge/${KEPT}`])
-  expect(await without('refs/heads/main')).toEqual(['🌿 not in origin/main as last fetched:', `  dforge/${KEPT}`])
+  expect(await without()).toEqual(['🌿 not in main or origin/main:', `  dforge/${KEPT}`])
+  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main:', `  dforge/${KEPT}`])
+  expect(await without('refs/heads/main')).toEqual(['🌿 not in origin/main:', `  dforge/${KEPT}`])
   expect(await without('refs/heads/main', 'refs/remotes/origin/main')).toBe(null)
   expect(await without('refs/heads/main', 'refs/remotes/origin/main', 'HEAD')).toBe(null)
   // With no remote only a plan names the default branch, by the line that says what it was made from.
   w.detect = detect({ mainRoot: '/repo', branch: 'main', defaultBranch: null, remote: null })
-  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main here:', `  dforge/${KEPT}`])
+  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main:', `  dforge/${KEPT}`])
   delete w.files[`/repo/${IN_PIECE(SQUASHED)}`]
   expect(await without('refs/remotes/origin/main')).toBe(null)
 })

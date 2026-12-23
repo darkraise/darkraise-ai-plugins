@@ -881,12 +881,14 @@ test('worktrees: a second press of Run in background while the first is at work 
   await w.clock.advance(SETTLE)
   let answer = () => {}
   w.holdProc = argv => (argv[1] === '--bg' ? new Promise(resolve => (answer = resolve)) : undefined)
-  const presses = [pane.press({ key: 'run-background' }), pane.press({ key: 'run-background' })]
+  let answers = 0
+  const press = () => pane.press({ key: 'run-background' }).then(() => (answers += 1))
+  const presses = [press(), press()]
   await w.clock.advance(0)
   expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
   // The card's own readings meanwhile, each of 5 s, bring no button back.
   await w.clock.advance(12_000)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane), answers]).toEqual(['◷ its background session starts…', [], 2])
   // The line typed beside it is one start too, and hears how that went.
   const typed = answered($, `run ${D1}`)
   await w.clock.advance(0)
@@ -1598,6 +1600,13 @@ test("worktrees: once a worktree is gone with its branch the ring stands on Repo
   expect([ringsOf(w), missing]).toEqual([['remove-keep', 'repo-title'], []])
 })
 
+const LOOK_AT = `remove-${RM_PIECE}`
+/** Holds the first of these for twelve seconds. */
+const held = <T,>(w: World, isIt: (one: T) => boolean) => {
+  let isHeld = false
+  return (one: T) => (isHeld || !isIt(one) ? undefined : ((isHeld = true), w.clock.sleep(12_000)))
+}
+
 test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {
   const { w, pane } = await removable($, on)
   const asked = (what: string) => w.procs.filter(one => one.argv.join(' ').includes(what)).length
@@ -1608,6 +1617,31 @@ test('worktrees: Remove pressed twice at once looks once, and removes once (D3, 
   await w.clock.advance(MINUTE)
   expect([asked('worktree move'), asked('worktree remove'), asked('branch -D')]).toEqual([2, 1, 1])
 })
+
+// The host gives a press ten seconds and then writes into the chat that dforge did not answer (plan 2026-12-23-0010-cockpit-layout, RM-14).
+for (const [what, key, holds, asked, reads, stands] of [
+  ['Remove', LOOK_AT, w => void (w.holdList = held(w, path => path === `${RM_FOLDER}/node_modules`)), ' status ', '  ⏳ reading what goes with it…', 'Goes with it:'],
+  ['its second look and the removal', 'remove', w => void (w.holdProc = held(w, argv => argv.includes('move'))), 'worktree move', '  ⏳ removing…', '🌿 main'],
+  ['Refresh', 'pane-refresh', w => void (w.holdProc = held(w, argv => argv.join(' ').includes('worktree list'))), 'worktree list', '🌳 landed, to remove:', '🌳 landed, to remove:'],
+] as [string, string, (w: World) => void, string, string, string][]) {
+  test(`a press that works for twelve seconds has answered within one, and a second one meanwhile starts nothing: ${what}`, async ($, on) => {
+    const { w, pane } = await removable($, on)
+    if (key === 'remove') await pressKey(pane, w, LOOK_AT)
+    holds(w)
+    const before = w.procs.length
+    let answers = 0
+    const press = () => pane.press({ key }).then(() => (answers += 1))
+    const presses = [press(), press()]
+    await w.clock.advance(1000)
+    expect(answers).toBe(2)
+    expect(await rowText(pane, 'repo')).toContain(reads)
+    await w.clock.advance(MINUTE)
+    await Promise.all(presses)
+    expect(await cardText(pane, 'repo')).toContain(stands)
+    expect(w.procs.slice(before).filter(one => one.argv.join(' ').includes(asked)).length).toBe(key === 'remove' ? 2 : 1)
+    expect(w.toasts.filter(one => one === 'Rereading…').length).toBe(key === 'pane-refresh' ? 1 : 0)
+  })
+}
 
 test('worktrees: Remove stops the background session there, checks the hold, removes the folder in ten minutes at most and the branch (UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)
@@ -1775,8 +1809,8 @@ test('worktrees: a branch that no default branch holds stays: the list says so, 
   // Closed unmerged, or landed as a squash: git says the same of both.
   const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
   await pressKey(pane, w, `remove-${RM_PIECE}`)
-  const why = 'not in main here nor in origin/main as last fetched (a squash reads so too)'
-  expect(await cardText(pane, 'repo')).toContain(`▲ its branch stays: ${why}`)
+  const why = 'its commits are not in main or origin/main: not merged, or squashed into one new commit'
+  expect(await cardText(pane, 'repo')).toContain(`▲ Its branch stays: ${why}`)
   expect(await cardText(pane, 'repo')).not.toContain('🌿 its branch')
   // No file of the owner's goes for it: the button is no forced one.
   expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove', 'Keep it'])
@@ -1951,10 +1985,11 @@ test('worktrees: past 20,000 files under one entry nothing more of it is counted
 test('worktrees: untracked and changed files are all named, ahead of what is ignored (R4)', async ($, on) => {
   const { w, pane } = await removable($, on)
   w.status = status({ untracked: 12, modified: 5 }, 0)
+  holds(w, { 'untracked-0': 90, 'untracked-1': 3072 })
   await pressKey(pane, w, LOOK)
   const text = await goes(pane)
-  expect(text).toContain('? 12 untracked: untracked-0, untracked-1, untracked-2, untracked-3,')
-  expect(text).toContain('untracked-11 ● 5 changed: modified-0,')
+  expect(text).toContain('? 12 untracked: untracked-0 90 B, untracked-1 3 KB, untracked-2 size not read,')
+  expect(text).toContain('untracked-11 size not read ● 5 changed: modified-0,')
   expect(text).toContain('modified-4 ◌ ')
 })
 
@@ -2027,7 +2062,7 @@ test("worktrees: where git tracks docs/dforge only what it ignores there can be 
 test('worktrees: when git cannot say whether a default branch holds the commits, the folder goes and the branch stays (D2, R1)', async ($, on) => {
   const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 128, stderr: 'fatal: bad object' } })
   await pressKey(pane, w, LOOK)
-  expect(await goes(pane)).toContain('▲ its branch stays: whether main has its commits could not be asked')
+  expect(await goes(pane)).toContain('▲ Its branch stays: whether main has its commits could not be asked')
   await pressKey(pane, w, 'remove')
   expect(gits(w).filter(one => one.startsWith('branch'))).toEqual([])
   expect(await cardText(pane, 'repo')).toContain(`Its branch is kept: whether main has its commits could not be asked. Once it is not needed: git branch -D ${RM_BRANCH}`)
@@ -2051,7 +2086,7 @@ test("worktrees: a branch that origin's default branch alone holds goes, whateve
   await w.clock.advance(31_000)
   await pressKey(pane, w, LOOK)
   expect(asked()).toEqual([[`--contains=refs/heads/${RM_BRANCH}`, '--format=%(refname)', 'refs/heads/trunk']])
-  expect(await goes(pane)).toContain('▲ its branch stays: not in trunk (a squash reads so too)')
+  expect(await goes(pane)).toContain('▲ Its branch stays: its commits are not in trunk: not merged, or squashed into one new commit')
 })
 
 test('worktrees: a commit that a stopped session made at the last moment keeps the branch (D2)', async ($, on) => {
@@ -2065,7 +2100,7 @@ test('worktrees: a commit that a stopped session made at the last moment keeps t
   }
   await pressKey(pane, w, 'remove')
   expect(gits(w).at(-1)).toBe(`worktree remove ${RM_FOLDER}`)
-  expect(await cardText(pane, 'repo')).toContain('Its branch is kept: not in main here')
+  expect(await cardText(pane, 'repo')).toContain('Its branch is kept: its commits are not in main')
 })
 
 test("worktrees: a folder that git never moves is told in git's words at the first try, a submodule's with the way by hand (D2, D3.75)", async ($, on) => {
