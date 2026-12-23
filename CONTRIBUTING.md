@@ -16,7 +16,7 @@ Everyone taking part is expected to follow the
 | `plugins/<name>/` | One plugin as it installs: its manifests, skills, hooks and scripts, plus a mod's `*.test.ts` files and the fixtures they import, which `claude plugin test` finds only inside the plugin. |
 | `scripts/` | Repository validation and the full test runner. |
 | `tests/` | Repository-level tests (catalog layout, shards, UI discovery), and in `tests/<name>/` each plugin's shell and Node suites, kept out of the installed plugin. |
-| `docs/` | The marketplace's design record, the migration guide and the README images. Maintainers' dforge working records stay local and are ignored. |
+| `docs/` | The marketplace's design record, the migration guide, the README images and, in `constraints/`, what dforge has to hold and what shows it. Maintainers' dforge working records stay local and are ignored. |
 
 ## Conventions
 
