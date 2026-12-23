@@ -7,7 +7,7 @@ import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, 
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
-import type { Given, Branch } from './register.fixture'
+import type { Given, Branch, File, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
@@ -528,6 +528,65 @@ test('Account: with no answer on Remote Control the card has no word of it, and 
   w.failConfig = true
   await pane.press({ key: 'pane-refresh' })
   expect(await remote()).toBe('◎ remote off  ⌂ ~/.claude')
+})
+
+const loginOf = (emailAddress: string): File => ({ text: JSON.stringify({ oauthAccount: { emailAddress, planDisplayName: 'Claude Max' } }), mtimeMs: NOW })
+
+for (const [when, isDoneFirst, limits, row] of [
+  ['once its dialog is done', true, limitsOf(['five_hour', 3, 4 * HOUR]), expect.stringMatching(/ 3%/)],
+  ['as its dialog opens', false, [], '◷ no usage limits on this account'],
+] as [string, boolean, World['limits'], unknown][]) {
+  test(`Account: after /login, which comes back ${when}, the card is the second account's, with none of the first one's limits (plan 2026-12-22-2352-removing-pressing-showing, D4, G3.12)`, async ($, on) => {
+    const signsIn = () => (w.files[ACCOUNT_FILE] = loginOf('second@example.com'))
+    on('command.run', { command: 'login' }, () => {
+      if (isDoneFirst) signsIn()
+      return { text: 'Login successful' }
+    })
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: loginOf('first@example.com') }, limits: limitsOf(['five_hour', 97, HOUR]) })
+    const pane = await opened($)
+    const shown = async () => [await label(pane, 'account-title'), await headline(pane, 'account'), (await rowText(pane, 'account')).slice(2).join(' ')]
+    const first = ['▾ first@example.com', '▲ 5h 97% · Claude Max', expect.stringMatching(/ 97%/)]
+    expect(await shown()).toEqual(first)
+    await $.command.run({ command: 'login', args: '' } as any)
+    await w.clock.advance(0)
+    expect(await shown()).toEqual(isDoneFirst ? ['▾ second@example.com', 'Claude Max', '◷ limits after the first reply'] : first)
+    signsIn()
+    w.limits = limits
+    await turnEnd($, TURN)
+    expect(await shown()).toEqual(['▾ second@example.com', 'Claude Max', row])
+    // Read for that one command, and not at every turn's end from then on.
+    const reads = () => w.calls.filter(call => /\.claude\.json$/.test(call)).length
+    const before = reads()
+    await turnEnd($, TURN)
+    expect(reads()).toBe(before)
+  })
+}
+
+test('Account: another theme or Remote Control turned on in /config shows at once (D4, G3.12)', async ($, on) => {
+  on('command.run', { command: 'config' }, () => {
+    w.remoteControl = 'true'
+    return { text: '' }
+  })
+  const w = world(on, { remoteControl: 'false' })
+  const pane = await opened($)
+  await $.command.run({ command: 'config', args: '' } as any)
+  await w.clock.advance(0)
+  expect((await rowText(pane, 'account'))[1]).toBe('◉ remote on  ⌂ ~/.claude')
+})
+
+test('Account: a file that was half written as the pane opened, or at a Refresh, is read again within a minute (D4, G3.20)', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [ACCOUNT_FILE]: '{"oauthAcc' } })
+  const pane = await opened($)
+  expect(await label(pane, 'account-title')).toBe('▾ Account')
+  w.files[ACCOUNT_FILE] = loginOf('first@example.com')
+  await w.clock.advance(MINUTE)
+  expect(await label(pane, 'account-title')).toBe('▾ first@example.com')
+  w.files[ACCOUNT_FILE] = { text: '{"oauthAcc', mtimeMs: NOW }
+  await pane.press({ key: 'pane-refresh' })
+  expect(await headline(pane, 'account')).toMatch(/^stale · /)
+  w.files[ACCOUNT_FILE] = loginOf('second@example.com')
+  await w.clock.advance(MINUTE)
+  expect([await label(pane, 'account-title'), await headline(pane, 'account')]).toEqual(['▾ second@example.com', 'Claude Max'])
 })
 
 test('Account: the limits read "after the first reply" until a turn ends, then "no usage limits"', async ($, on) => {
