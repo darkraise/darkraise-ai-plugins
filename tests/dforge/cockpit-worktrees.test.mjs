@@ -374,8 +374,13 @@ test("Remove's two questions, put to a real git: every name as it is, and no unt
     const folder = path.join(main, '.claude/worktrees/p1');
     assert.equal(git(main, 'worktree', 'add', '-q', folder, '-b', 'dforge/p1').status, 0);
     for (const name of ['Dữ liệu/a.txt', 'dist/a.js', '.env', 'packages/api/.env', 'with space.db', 'ghi chú.txt']) put(folder, name);
+    // A file touched and unchanged: a plain `git status` writes the index anew for it, with a lock that a git of the owner's would meet.
+    const index = path.join(main, '.git/worktrees/p1/index');
+    fs.utimesSync(path.join(folder, '.gitignore'), 1, 1);
+    const before = fs.readFileSync(index);
     const asked = git(folder, ...LOOSE_FILES);
     assert.equal(asked.status, 0, asked.stderr);
+    assert.deepEqual(fs.readFileSync(index), before, 'the look leaves the index as it was (A3.211)');
     const { status, ignored } = statusFrom(asked.stdout);
     assert.deepEqual(status, [{ path: 'ghi chú.txt', state: 'untracked' }]);
     assert.deepEqual([...ignored].sort(), ['.env', 'Dữ liệu/', 'dist/', 'packages/api/.env', 'with space.db'].sort());

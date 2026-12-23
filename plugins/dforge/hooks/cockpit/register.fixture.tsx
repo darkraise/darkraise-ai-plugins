@@ -2143,8 +2143,8 @@ export const RM_BRANCH = `dforge/${RM_PIECE}`
 export const RM_ASIDE = `${RM_FOLDER}.dforge-check`
 export const LANDED = (text: string) => text.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678')
 export const PORCELAIN = (listed = true) => `worktree /repo\nHEAD a1\nbranch refs/heads/main\n\n${listed ? `worktree ${RM_FOLDER}\nHEAD b2\nbranch refs/heads/${RM_BRANCH}\n\n` : ''}`
-/** A git call's words after `git` and the settings it is given (`-c …`). */
-export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ )+/, '')
+/** A git call's words after `git` and what it is given ahead of its command (`-c …`, `--no-optional-locks`). */
+export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ |--[a-z-]+ )+/, '')
 export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git').map(one => commandOf(one.argv)).filter(words => /^(?:worktree|branch) (?!list)/.test(words))
 /** What git says of a worktree whose changes are `w.status`: the paths whole, one entry ended by a NUL, as `status --porcelain -z --ignored=matching` prints them. */
 export const looseIn = (w: World, ...ignored: string[]) =>

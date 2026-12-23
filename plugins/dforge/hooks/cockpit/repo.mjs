@@ -95,8 +95,8 @@ export const committedFrom = stdout => [...new Set(String(stdout).split('\0').fi
  * worktree remove`, the second, take untracked files along with no word.
  */
 export const SEES_ALL = ['-c', 'status.showUntrackedFiles=normal'];
-/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. */
-export const LOOSE_FILES = [...SEES_ALL, 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
+/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. It only looks, so it leaves the index as it is (A3.211). */
+export const LOOSE_FILES = [...SEES_ALL, '--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
 
 /** What that prints: the untracked and the changed paths, and those git ignores, a folder with its slash. */
 export function statusFrom(stdout) {
