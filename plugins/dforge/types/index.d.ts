@@ -406,7 +406,7 @@ export type CockpitLandingView =
 /** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */
 export type CockpitLanding = { piece: string; title: string; landing: CockpitLandingView; items?: number; refusal?: string | null }
 
-/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, none, a list of sessions that could not be read, or its report; `said`, the last start's answer. For any plan on a branch of dforge's: what it offers for its landing. */
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, one that starts, none, a list of sessions that could not be read, or its report; `said`, why the last start came to nothing. For any plan on a branch of dforge's: what it offers for its landing. */
 export type CockpitWorktree = {
   path: string
   view:
@@ -414,6 +414,7 @@ export type CockpitWorktree = {
     | { kind: 'session'; id: string }
     | { kind: 'none'; said?: string | null }
     | { kind: 'unlisted' }
+    | { kind: 'starting' }
     | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
     | null
   said: string | null
