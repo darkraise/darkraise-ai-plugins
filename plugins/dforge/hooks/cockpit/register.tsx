@@ -425,6 +425,9 @@ async function textOf($: any, path: string, mtimeMs: number): Promise<string> {
   return text
 }
 
+/** Whether Git does not say where a checkout stands. While another program holds its HEAD the engine names neither a branch nor a commit; a detached one has its commit. */
+const isUnread = (copy: any): boolean => copy !== null && typeof (copy?.branch ?? copy?.revision) !== 'string'
+
 /** The branch checked out at a root, read now; one that cannot be read again is the last one known. */
 function readBranch($: any, at: string): Promise<string | null | undefined> {
   const inFlight = branchReads.get(at)
@@ -433,7 +436,7 @@ function readBranch($: any, at: string): Promise<string | null | undefined> {
     const startedAt = await $.clock.now()
     const found = await $.vcs.detect({ path: at }).catch(() => undefined)
     const readAt = await $.clock.now()
-    const branch = found === undefined ? branches.get(at)?.branch : found?.branch
+    const branch = isUnread(found) ? branches.get(at)?.branch : found?.branch
     branches.set(at, { branch, readAt, tookMs: readAt - startedAt })
     return branch
   })().finally(() => branchReads.delete(at))
@@ -3793,7 +3796,7 @@ async function leftAt($: any, at: string, run: CockpitRun, plan: PlanAt & { note
   const isNew = (path: string): Promise<boolean> => $.fs.stat(`${at}/${path}`).then((one: any) => one.mtimeMs > startedAt, () => false)
   const rest = (changes ?? []).filter(isWork)
   return {
-    gaps: isUnknown(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note: plan.note, plan: plan.path, planText: plan.text, changes, ownerFiles }),
+    gaps: isUnread(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note: plan.note, plan: plan.path, planText: plan.text, changes, ownerFiles }),
     hasWritten: mine.some(isWork) || (await Promise.all(rest.map(isNew))).some(Boolean),
     files: groupFiles(rest, { ownerFiles, written: mine, before }),
   }
@@ -3823,7 +3826,7 @@ async function judgeTurn($: any, { reason, answer, stopReason, failure: heard }:
     failure: heard,
     isNoteFresh: (plan?.noteMtimeMs ?? 0) > (run.sessions[run.sessions.length - 1]?.startedAt ?? 0),
     isMoved: (await currentRoot($)) !== at,
-    branch: copy === null || plan === null ? null : { on: copy.branch ?? null, plan: plan.plan.branch, isDefault: isOnDefault(copy) },
+    branch: plan === null || copy === null || isUnread(copy) ? null : { on: copy.branch, plan: plan.plan.branch, isDefault: isOnDefault(copy) },
     phasesDone: plan?.phasesDone ?? run.phasesDone,
     isBuilt: plan !== null && currentPhase(plan.plan.phases) === 'built',
     // The phases left all wait for items: a fresh session could build nothing (plan 2026-12-22-0422-runs-to-the-end, D2).
@@ -6339,7 +6342,7 @@ async function worktreesAt($: any, mainRoot: string): Promise<number> {
 /** The checkout as the engine tells it now; undefined when it cannot: the last reading is no answer for a press (D3). */
 async function copyNow($: any, at: string): Promise<{ root?: string; mainRoot?: string | null; branch?: string | null } | null | undefined> {
   const copy = await $.vcs.detect({ path: at }).catch(() => undefined)
-  return isUnknown(copy) ? undefined : copy
+  return isUnread(copy) ? undefined : copy
 }
 const NO_BRANCH = 'the branch of this checkout cannot be read.'
 
@@ -6748,7 +6751,7 @@ async function gapsOf($: any, at: string, { path, text }: { path: string; text: 
     $.vcs.detect({ path: at }),
     ownerFilesAt($, at, plan ?? `${dirOf(note)}/plan.md`, changedIn(at)),
   ])
-  return isUnknown(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note, plan, planText, changes })
+  return isUnread(copy) ? null : noteLacks(text, { root: at, branch: copy === null ? undefined : copy.branch, head: copy?.revision ?? null, note, plan, planText, changes })
 }
 
 /** The note is written and nothing of it runs any more: it is checked, and Resume's own path clears and sends, all its reasons read anew. */
