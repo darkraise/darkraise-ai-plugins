@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, THERE, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN, NO_STEP, compacts,
 } from './register.fixture'
 
 
@@ -179,6 +179,25 @@ test('landing: a landed row and one kept by its own line go after a day, with th
   expect([landingRecord(w), landingRecord(w, 'prices'), landingRecord(w, 'import').title, landingRecord(w, 'theirs').title]).toEqual([null, null, 'Import', 'Theirs'])
 })
 
+const squeezed = async (pane: any) => (await cardText(pane, 'plans')).replace(/\s+/g, ' ')
+test('landing: a plan whose landing line a run changed to keep says so in its row, with the buttons (A3.81)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('keep'), [REPORT]: GREEN })
+  putLanding(w)
+  await w.clock.advance(READ_AGAIN)
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringMatching(/▲ Export orders.* · not landed: its landing line is not as you answered it/), ['Merge', 'Pull request', 'Dismiss']])
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([CLOSE_HERE('merge')])
+})
+test('landing: the same of a plan that a worktree built, which stays on show until it lands (A3.81)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const lines = (by: string) => WT_MAIN(BUILT(PLAN_TEXT)).replace('**Branch:** dforge/export-csv', `**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** ${by}`)
+  put(w, D1, lines('merge'), NOW + 20)
+  put(w, `${WORKTREE}/${D1}`, lines('keep'), NOW + 20)
+  putLanding(w, { branch: 'dforge/export-csv', worktree: BUILT_IN })
+  await w.clock.advance(2 * READ_AGAIN)
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringContaining('▲ not landed its landing line is not as you answered it Land it'), ['Merge', 'Pull request']])
+})
+
 test("landing: a plan's file that a program holds at the first look at it is read at the next one (A3.18)", async ($, on) => {
   const { w, pane } = await landsHere($, on, {})
   w.failRead.add(landingAt('import'))
@@ -299,6 +318,15 @@ test('approvals: a run\'s first prompt names the approved steps not used up, and
   await charge($)
   await turn($, w, READY, 'answer', () => builds(w, ASKED_FOR(LANDS('merge', PLAN_TEXT))))
   expect(prompts(w).at(-1)).toContain("not used up: line 2, the tool `mcp__pay__charge` with `invoice-7`, once more. Run each alone")
+})
+
+test('approvals: a run whose plan names no step hears that each destructive or paid one is deferred, in its first prompt and again after a compaction (B3.99)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: LANDS('merge', UNMARKED) } })
+  expect(prompts(w).at(-1)!.split('\n')).toContain(NO_STEP)
+  await says($, w, 'busy')
+  await mainStep($)
+  await compacts($, 'auto')
+  expect(w.said().at(-1)!.split('\n')).toContain(NO_STEP)
 })
 
 test('approvals: in a run an approved command and tool are counted before they start, then refused, in the next session too; a rejected or altered one never runs (D5)', async ($, on) => {
@@ -545,6 +573,20 @@ test('approvals: what the owner has not answered is told in their own session, a
   await says($, w, 'busy')
   await mainStep($)
   expect((await writes(unanswered.replace('# Export', '# The export'))).context ?? []).toEqual([])
+})
+
+test('approvals: outside Git nobody is asked how a plan lands, until a repository is made there; Git is asked nothing for it (D15)', async ($, on) => {
+  const w = await runSession($, on, { files: {}, detect: null, dirs: new Set(['/repo']), fetchedAt: null })
+  const writes = async (title: string) => {
+    const text = ASKED_FOR(LANDS(null, UNMARKED), APPROVALS.replace(' — rejected', '')).replace('# Export', title)
+    return ((await edits($, w, PIECE_PLAN, text, { tool: 'Write', file_path: `/repo/${PIECE_PLAN}`, content: text })).context ?? []).join('\n')
+  }
+  const [LANDING, STEP] = ['No "**Lands by:**" line', 'line 3 of the Approvals ends in neither']
+  const asked = w.vcsPaths.length
+  const first = await writes('# The export')
+  expect([first.includes(LANDING), first.includes(STEP), w.vcsPaths.length]).toEqual([false, true, asked])
+  w.dirs.add('/repo/.git')
+  expect(await writes('# One export')).toContain(LANDING)
 })
 
 test('deferred: a phase left out counts as progress for a run, and one that waits for its item stops it when none can be built (D2, D3)', async ($, on) => {
@@ -1333,6 +1375,11 @@ for (const [name, copy, sent, why] of [
   })
 }
 
+test("landing by itself: the landing line was changed to keep in the run: the run's end says why the branch stays, as its row does (A3.81)", async ($, on) => {
+  const why = 'its landing line is not as you answered it'
+  const w = await endsRun($, on, { act: w => put(w, D1, LANDS('keep'), NOW + 1001) })
+  expect([closes(w), told(w), w.notices]).toEqual([[], NOT_LANDED(why), [`dforge auto run finished. ${KEPT_SAID(why, false)}`]])
+})
 test("landing by itself: with no answer of the owner's kept nothing is sent, and the notice of the run's end says why (D7)", async ($, on) => {
   const w = await endsRun($, on, { act: w => delete w.files[landingAt()] })
   expect([closes(w), landingRecord(w)]).toEqual([[], null])

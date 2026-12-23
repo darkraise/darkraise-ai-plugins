@@ -383,6 +383,9 @@ async function findRoot($: any, start: string): Promise<string> {
   }
 }
 
+/** Whether a folder is in a repository, as the files there tell it: Git is not asked. */
+const isInGit = async ($: any, at: string): Promise<boolean> => $.fs.exists(`${await findRoot($, at)}/.git`).catch(() => true)
+
 /** Where a path really is, as the disk names it; the path itself when it cannot be resolved. */
 async function realOf($: any, path: string): Promise<string> {
   const real = (await $.fs.stat(path, { resolve: true }).catch(() => null))?.realPath
@@ -1555,9 +1558,11 @@ async function problemsAt($: any, file: string): Promise<string | null> {
   const beside = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/plan.md`).catch(() => null) : null
   // The items a Takes line may name; none is said to be missing when they cannot be read (plan 2026-12-22-0422-runs-to-the-end, D15).
   const known = kind === 'plan' && parsePlan(text).takes !== null ? await readItems($, true).then(({ plans, old }) => itemNumbers(plans, old)).catch(() => null) : null
-  // What only the owner answers is told while they are here, and in no run (D15).
   const items = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/deferred.md`).then(parseItems).catch(() => []) : null
-  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere: isInteractive && !(await isRuns($)) })
+  // What only the owner answers is told while they are here, and in no run (D15).
+  const isOwnerHere = isInteractive && !(await isRuns($))
+  const hasGit = kind !== 'plan' || !isOwnerHere || (await isInGit($, whole === path ? await currentRoot($) : whole.slice(0, -path!.length - 1)))
+  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere, isInGit: hasGit })
   const words = problems.map(one => one.words)
   const told = toldProblems.get(folderKey(whole)) ?? []
   toldProblems.set(folderKey(whole), words)
@@ -4562,7 +4567,7 @@ async function sayStart($: any, at: string, path: string, plan: Plan): Promise<v
   if (held?.root !== at || held.plan !== path) return
   // The first prompt of a session: no request of its own has named the model yet.
   await readEngine($).catch(() => undefined)
-  const [approvals, against, engine, figures] = await Promise.all([approvedAt($, at, path).then(found => found ?? [], () => null), landsNot($, at, path, plan), read($, engineAtom), $.session.usage().catch(() => null)])
+  const [approvals, against, engine, figures] = await Promise.all([approvedAt($, at, path).catch(() => null), landsNot($, at, path, plan), read($, engineAtom), $.session.usage().catch(() => null)])
   const week = limitsFrom(figures).find(one => one.kind === 'seven_day')?.percent ?? null
   say($, startWords({ approvals, landsBy: plan.landsBy, against, model: engine?.model ?? null, effort: engine?.effort ?? null, week }))
 }
@@ -5150,7 +5155,7 @@ const NO_LANDING: LandingShown = { land: null, landing: null }
 async function landOf($: any, mainRoot: string, main: Plan | null, live: Live, before: CockpitWorktree | null, path: string): Promise<LandingShown> {
   const record = await landingAt($, mainRoot, path)
   const { plan, report, items } = main === null ? live : withMain(main, live)
-  const view = landingNow(plan, report, items, toldIn(record, await $.clock.now()))
+  const view = landingNow(plan, report, items, toldIn(record, await $.clock.now()), record?.landsBy)
   let kind = landingOffer(plan, report, view, items)
   if (main !== null && view === null) {
     const track = live.plan.worktree === null && main.branch !== null ? await readTrack($, mainRoot, main.branch) : null
@@ -5250,10 +5255,10 @@ async function hearAnswers($: any, at: string, path: string, was: string | null 
   if (lost !== null) say($, lost)
 }
 
-/** The approved steps of a run's plan that are not used up, for its next session's first prompt (D7); null for a plan with none to approve. */
-async function approvedAt($: any, at: string, path: string): Promise<ReturnType<typeof approvalsLeft> | null> {
+/** The approved steps of a run's plan that are not used up, for its next session's first prompt (D7); none for a plan that names none, whose sessions hear that too (B3.99). */
+async function approvedAt($: any, at: string, path: string): Promise<ReturnType<typeof approvalsLeft>> {
   const text = await $.fs.read(`${at}/${path}`)
-  if (approvalsOf(text).length === 0) return null
+  if (approvalsOf(text).length === 0) return []
   return approvalsLeft(await readLanding($, await answersFile($, at, path)), text)
 }
 
@@ -5865,9 +5870,11 @@ async function landAfter($: any, at: string, run: CockpitRun, end: typeof runEnd
   if (end.isTheirs || !isOpen) return NOTHING_AFTER
   if (!isToLand(plan)) {
     const why = await landsNot($, at, run.plan, plan)
-    if (why === null) return NOTHING_AFTER
+    // One that its line keeps lands nothing, and says so where the run has changed that line.
+    const view = why === null ? landingNow(plan, report, items, null, record?.landsBy) : toMend(why)
+    if (view?.state !== 'not landed') return NOTHING_AFTER
     // On a branch of the owner's there is none to land, by a press or a session.
-    return { isOn: false, kept: plan.from === null ? `"${titleOf(plan.title)}" is not landed: ${why}.` : landingWords(plan.title, toMend(why), namedPath(place)) }
+    return { isOn: false, kept: plan.from === null ? `"${titleOf(plan.title)}" is not landed: ${why}.` : landingWords(plan.title, view, namedPath(place)) }
   }
   const outcome = outcomeOf(plan, report, items)
   if (outcome?.kind === 'kept' || outcome?.kind === 'open') return { isOn: false, kept: landingWords(plan.title, { state: outcome.kind, why: outcome.why! }, namedPath(place)) }

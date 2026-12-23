@@ -1218,6 +1218,9 @@ test('check: a label in another form is named with its line and the right one', 
     assert.match(first.words, /write "\*\*Asked:\*\*"/, label);
   }
   assert.match(told('plan', plan('**Asked:** 1. a\n**Design** x'))[0], /^4: .*"\*\*Design:\*\*"/);
+  // What the owner changed at the approval stands on that label: the reader takes it, and nobody is sent to take it out.
+  assert.deepEqual(told('plan', plan('**Asked (changed by the owner at approval: 2024 stays):** 1. a\n**Approved:** -')), []);
+  for (const label of ['- **Asked (2024 stays):**', '**Asked (2024 stays)**:', '**asked (2024 stays):**']) assert.match(told('plan', plan(`${label} 1. a`))[0], /^3: a label in another form/, label);
 });
 
 test('check: what the reader leaves out of a plan, by line', () => {

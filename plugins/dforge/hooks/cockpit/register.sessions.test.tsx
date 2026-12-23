@@ -22,7 +22,7 @@ import {
   PIECE_QUESTIONS, OTHER_REPORT, SUB_PIECE, SUB_PLAN, DROPPED, STILL_ON, READS, JUDGE_LIMIT, JUDGE_STOPPED, judges, changes, GATE, DEV, starts, stopsWith,
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
-  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes,
+  notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, NO_STEP,
 } from './register.fixture'
 
 
@@ -1726,7 +1726,7 @@ test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from
   expect(await answered($, 'run')).toBe('Cockpit opened.')
   await pane.press({ key: 'run-start' })
   await w.clock.advance(SETTLE)
-  expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [`${START_PROMPT.replace(D1, SUB_PLAN)}\n${MAKE_BRANCH(SUB_PIECE.split('/').at(-1))}`]])
+  expect([record(w)?.plan, prompts(w)]).toEqual([SUB_PLAN, [`${START_PROMPT.replace(D1, SUB_PLAN)}\n${MAKE_BRANCH(SUB_PIECE.split('/').at(-1))}\n${NO_STEP}`]])
   await turn($, w, READY.replace(NOTE, `${SUB_PIECE}/handoff.md`), 'answer', () => {
     put(w, SUB_PLAN, STUDIO(PLAN_TEXT))
     commits(w)

@@ -1420,8 +1420,11 @@ export const RUN_RULES = 'No session of a run pushes, releases or merges into an
 export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`
 // A plan with no branch and nothing built is told to make it first, on the second row (Verify of 2026-12-22-0422-runs-to-the-end, FE4).
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
-export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}`
-export const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
+// What each session of a run hears whose plan approves no step, or none any more (B3.99).
+export const NO_STEP = "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log."
+export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}\n${NO_STEP}`
+export const NEXT_START = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
+export const NEXT_PROMPT = `${NEXT_START}\n${NO_STEP}`
 const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here."
 export const OWNERS = `These files have uncommitted changes of the owner's, made outside the run: src/a.ts. ${BESIDE_THEM}`
 export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
