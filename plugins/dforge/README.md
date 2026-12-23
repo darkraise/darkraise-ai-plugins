@@ -271,8 +271,9 @@ and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings, which are [one file](#what-it-keeps-and-where) for all your sessions.
 By default it opens at every session start, also when you closed it the last
-time; `Never` in the settings keeps it closed. Below 144 columns it waits until
-the terminal is wide enough or you open it, and a line at the start says so.
+time; `Never` in the settings keeps it closed. Below 144 columns (110 once you have
+opened it by its command and not closed it since) it waits until the terminal is wide
+enough or you open it, and a line at the start says so.
 
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
 in `docs/dforge/plans`, and draws five cards in this order:
@@ -398,7 +399,9 @@ start. A session that you opened before the update still keeps its runs in that
 store, and sees none of the newer sessions': end such sessions once the update is
 in. Until then a newer one shows their run, starts none beside it, and reaches it
 with a Stop alone. A run whose own terminal loads the update while it is on ends
-with it, this once, and Go on takes it up.
+with it, this once, and Go on takes it up. Whoever goes back to 6.16 finds the settings
+as they stood before the update, and none of the runs, picks and sizes that went over:
+those wait in `.dforge/` for the newer version.
 
 ### Resume
 
