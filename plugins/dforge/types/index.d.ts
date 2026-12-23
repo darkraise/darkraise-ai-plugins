@@ -75,6 +75,8 @@ export type Report =
       gateRows: { name: string; result: 'pass' | 'fail' | 'ci' }[]
       /** The commit it was written for. */
       head: string | null
+      /** The last commit somebody else has read, and the confirmed findings left, '' for none; null for what it does not say. */
+      review: { read: string | null; open: string | null }
     }
   | { error: string }
 

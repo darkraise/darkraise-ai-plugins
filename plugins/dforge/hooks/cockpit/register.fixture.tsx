@@ -261,6 +261,12 @@ export const REPORT_TEXT = `# Verification: Export orders to CSV
 | Unit | npm test | pass | 41 s |
 | E2E | npm run e2e | pass | 180 s |
 | Lint | npm run lint | pass | 12 s |
+
+## Review
+
+**Reviewed:** b0b1b2b3 by dforge:judge-opus; 2 confirmed, 0 refuted
+**Confirmed and not fixed:** none
+**Not confirmed by the review:** none
 `
 export const FINISHED_REPORT = REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |')
 export const FAILED_GATE = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | fail |')

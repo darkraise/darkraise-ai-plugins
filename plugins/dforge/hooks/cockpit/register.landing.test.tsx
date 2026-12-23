@@ -330,6 +330,10 @@ for (const [name, by, report, sent, after, extra] of [
   ['an ask not done', 'merge', HEADED(GAP_REPORT), [], { state: 'kept', why: 'ask 2 is not done' }, undefined],
   ["only the owner's own check missing", 'merge', GREEN.replace('| 5 | Excel opens the file | done and checked | e |', '| 5 | Excel opens the file | not verified | item 1 |'), [OWN_CLOSE()], LANDING_VIEW, 'phone'],
   ['a failed gate', 'merge', HEADED(RED_REPORT), [], { state: 'open', why: 'the gate "Lint" failed' }, undefined],
+  ['a gate that did not run', 'merge', GREEN.replace('| E2E | npm run e2e | pass |', '| E2E | npm run e2e | not run: no docker here |'), [], { state: 'kept', why: 'the gate "E2E": not run: no docker here' }, undefined],
+  ['nobody else has read the change', 'merge', GREEN.replace(/\*\*Reviewed:\*\* .*/, '**Reviewed:** nobody, the 312 lines are small and clear'), [], { state: 'kept', why: 'no review on record' }, undefined],
+  ['a report from before the review had its lines', 'pull request', GREEN.replace(/\*\*Reviewed:\*\*[^]*$/, 'One reviewer, one judge; 2 confirmed.\n'), [], { state: 'kept', why: 'no review on record' }, undefined],
+  ['a confirmed finding is left', 'merge', GREEN.replace('not fixed:** none', 'not fixed:** F1 [High] src/export.ts:12'), [], { state: 'kept', why: 'a confirmed finding is not fixed: F1 [High] src/export.ts:12' }, undefined],
   ['a gate of the plan with no row', 'merge', GREEN.replace(/\| Lint .*\n/, ''), [], { state: 'open', why: 'no row for the gate "Lint"' }, 'gates'],
 ] as [string, string | null, string, string[], unknown, string | undefined][]) {
   test(`landing by itself: ${name}: ${sent.length > 0 ? 'it lands' : 'nothing is sent'} (D10)`, async ($, on) => {

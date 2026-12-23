@@ -272,6 +272,15 @@ function doubtOf({ name, result, said, isUnread }) {
   return result === 'pass' ? `the result of ${quoted(name)} says more than "pass"` : `the result of ${quoted(name)} cannot be read: "${cutTo(said, SAID)}"`;
 }
 
+/** Why the review keeps the branch (plan 2026-12-22-2350-what-lands, D1, D2), null when it does not: nobody but its builder has read it, or a confirmed finding that had to be fixed is left. */
+export function reviewWhy({ review }) {
+  // A report that the pane had read before an update has none.
+  const { read = null, open = null } = review ?? {};
+  if (read === null) return 'no review on record';
+  if (open === null) return 'its report does not say what the review left open';
+  return open === '' ? null : `a confirmed finding is not fixed: ${cutTo(open, SAID)}`;
+}
+
 /** The plan's gates that a run of CI for another commit than the report's `head` answers: it proves only its own. */
 export const ranElsewhere = (plan, report) => (report.head === null ? [] : gatesHeld(plan, report).rows.filter(row => row.gate !== null && row.commit !== undefined && !isSameCommit(row.commit, report.head)));
 
@@ -288,9 +297,10 @@ function gateDoubt(plan, report, isLanding) {
 /**
  * What the end of a report does with the plan's branch (D8, D10): 'land' as its
  * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
- * and nothing lands; 'kept' when an ask is not done, or a gate has no verdict
- * or cannot be read; 'open' when a gate failed or is missing. `why` says what
- * kept it. Null for no report, or one that cannot be read: it ends nothing.
+ * and nothing lands; 'kept' when an ask is not done, nobody else has read the
+ * change, a confirmed finding is left, or a gate has no verdict or cannot be
+ * read; 'open' when a gate failed or is missing. `why` says what kept it. Null
+ * for no report, or one that cannot be read: it ends nothing.
  */
 export function outcomeOf(plan, report, items) {
   if (report === null || 'error' in report) return null;
@@ -301,6 +311,8 @@ export function outcomeOf(plan, report, items) {
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);
+  const review = isLanding ? reviewWhy(report) : null;
+  if (review !== null) return end('kept', review);
   const doubt = gateDoubt(plan, report, isLanding);
   if (doubt !== null) return end('kept', doubt);
   const onCi = report.gateRows.find(row => row.result === 'ci');
