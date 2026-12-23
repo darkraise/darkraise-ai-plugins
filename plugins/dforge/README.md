@@ -469,7 +469,9 @@ asked about.
 A run's sessions never push, merge or release: the branch lands [after the
 report](#after-a-runs-report), as you said when you approved the plan. A run leaves
 alone the files you had changed before it, and those with uncommitted changes you make while it is
-stopped, but for a file its last session left half done. When that session died
+stopped, but for a file its last session left half done. What an install or a
+generator wrote as the cockpit's new worktree was set up is the build's: a phase
+may change it. When that session died
 before it could say which files those are (a killed terminal, a crash), Go on
 names every uncommitted file it does not know and asks: `The run's work` hands
 them to the next session, `Mine` leaves them alone. Once you commit or

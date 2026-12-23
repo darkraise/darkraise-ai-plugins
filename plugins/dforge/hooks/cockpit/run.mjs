@@ -39,8 +39,8 @@ export function plannedSessions(plan) {
   return at === null ? sessions.length : sessions.length - sessions.findIndex(one => one.k === at.k);
 }
 
-/** The record of a run that starts now, in the session `owner`. */
-export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles }) {
+/** The record of a run that starts now, in the session `owner`. `isNewWorktree`: in a worktree just made for its plan, where what is uncommitted came with the set-up or is the owner's. */
+export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles, isNewWorktree = false }) {
   return {
     plan,
     owner,
@@ -52,6 +52,7 @@ export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles
     phasesDone,
     head,
     ownerFiles,
+    ...(isNewWorktree && ownerFiles.length > 0 ? { setUp: ownerFiles } : {}),
     retries: 0,
     nudged: false,
   };
@@ -481,8 +482,20 @@ const takeAlong = (branch, { on, before }) =>
 const lookFirst = ({ on, plan }) =>
   `This checkout stood on ${branchWords(on)} as the last session handed off, and the plan is built on ${withoutControls(plan)}: the run stopped for it. Look first where that session's commits are. Those that went to ${branchWords(on)} you bring over with git cherry-pick, and you change nothing on ${branchWords(on)}.`;
 
+// A lock file that the install rewrote is nobody's: called the owner's, the phase that has to change it would wait for them.
+const setUpLine = files =>
+  `Uncommitted as the run began in this new worktree: ${filesText(files)}. What its set-up wrote (an install, a generator) is the build's: a phase may change it, and commits it then. Any other is the owner's: list it in the plan's Log and leave it alone.`;
+
 // What holds for the whole of a run's session: the approved steps left, where they are known, and whose files are whose.
-const heldRows = (run, approvals) => [...(approvals === null ? [] : [approvedRow(approvals)]), ...(run.ownerFiles.length === 0 ? [] : [ownersLine(run.ownerFiles, run.leftFiles)])];
+function heldRows(run, approvals) {
+  const atStart = new Set(run.setUp);
+  const [setUp, theirs] = [run.ownerFiles.filter(path => atStart.has(path)), run.ownerFiles.filter(path => !atStart.has(path))];
+  return [
+    ...(approvals === null ? [] : [approvedRow(approvals)]),
+    ...(setUp.length === 0 ? [] : [setUpLine(setUp)]),
+    ...(theirs.length === 0 ? [] : [ownersLine(theirs, run.leftFiles)]),
+  ];
+}
 
 /**
  * What a run's session hears after a compaction beside the files to read again

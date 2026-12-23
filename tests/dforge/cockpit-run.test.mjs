@@ -394,6 +394,18 @@ test('rulesAgain: after a compaction the session of a run hears its rules, the a
   assert.match(rulesAgain(run(), { isAlone: false }), new RegExp(`^This is an auto run of ${PLAN}\\. No session of a run`));
 });
 
+test('freshPrompt: what stood uncommitted in a new worktree as the run began is told apart from what the owner changed since (D3.06)', () => {
+  const mine = newRun({ plan: PLAN, owner: 'a', now: 0, planned: 2, phasesDone: 0, head: null, ownerFiles: ['package-lock.json', 'gen/x\u001b[2J.ts'], isNewWorktree: true });
+  const SET_UP = "Uncommitted as the run began in this new worktree: package-lock.json, gen/x.ts. What its set-up wrote (an install, a generator) is the build's: a phase may change it, and commits it then. Any other is the owner's: list it in the plan's Log and leave it alone.";
+  assert.deepEqual(freshPrompt(mine, null).split('\n').slice(1), [SET_UP]);
+  // The next session, and one after a compaction, hear the same; and what the owner changed while the run was stopped is theirs.
+  const later = withOwnerEdits({ ...mine, leftFiles: ['package-lock.json', 'gen/x\u001b[2J.ts'] }, ['package-lock.json', 'src/mine.ts']);
+  const both = [SET_UP.replace(', gen/x.ts', ''), "These files have uncommitted changes of the owner's, made outside the run: src/mine.ts. List them in the plan's Log and leave them alone."];
+  assert.deepEqual(freshPrompt(later, NOTE).split('\n').slice(1), both);
+  assert.deepEqual(rulesAgain(later).split('\n').slice(1, -1), both);
+  assert.equal('setUp' in newRun({ plan: PLAN, owner: 'a', now: 0, planned: 2, phasesDone: 0, head: null, ownerFiles: [], isNewWorktree: true }), false, 'nothing uncommitted there');
+});
+
 test('D13: past 100 files the prompt names their folders', () => {
   const files = Array.from({ length: 130 }, (_, i) => `src/part${i % 4}/f${i}.ts`);
   const line = freshPrompt(run({ ownerFiles: files }), null).split('\n')[1];

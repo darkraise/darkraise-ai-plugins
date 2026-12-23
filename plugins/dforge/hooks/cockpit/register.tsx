@@ -4332,7 +4332,9 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   if (ownerFiles === null) return void notStarted($, NO_CHANGES)
   await takeAnswers($, at, path, { isFirst: true }).catch(() => undefined)
   const planned = plannedSessions(plan.plan)
-  const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles })
+  const isNew = await isNewWorktree($, at, path, plan.plan)
+  if (isOver()) return
+  const make = (owner: string, now: number) => newRun({ plan: path, owner, now, planned, phasesDone: plan.phasesDone, head, ownerFiles, isNewWorktree: isNew })
   // Claimed before the clear: two sessions that start at once make one run.
   let hasClaimed = false
   let claimed = null as CockpitRun | null
@@ -4700,6 +4702,7 @@ async function backgroundSaid($: any, plan: string, said?: string): Promise<stri
   return backgroundWords({ mainRoot: await mainRootOf($, here), plan, mode: await permissionMode($), profile }, said)
 }
 
+const isBackground = async ($: any): Promise<boolean> => String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== ''
 const profileOf = async ($: any): Promise<string | null> => String((await $.env.get('CLAUDE_CONFIG_DIR').catch(() => '')) || '') || null
 async function mainRootOf($: any, here: string): Promise<string> {
   const copy = await $.vcs.detect({ path: here }).catch(() => null)
@@ -4750,7 +4753,7 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const mode = backgroundArgv({ piece: '', mode: await permissionMode($), plan })[5]!
   const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree })
   if (!isTerminal) return refused('this session has no terminal')
-  if (String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== '') return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
+  if (await isBackground($)) return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
   const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
   if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
   const profile = await profileOf($)
@@ -4785,10 +4788,25 @@ async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: s
   return backgroundSaid($, start.plan, `dforge: the background session did not start: ${started.why}. Give the owner the line that starts it: end your message with`)
 }
 
+/** The worktree that this session was moved into, and the plan that it was made for. */
+let movedInto: { worktree: string; plan: string } | null = null
+/**
+ * Whether a run of the plan starts in the worktree just made for it, by a start
+ * of the cockpit's: what stands uncommitted there came with its set-up, or is
+ * the owner's (plan 2026-12-22-2351-runs-and-sessions, D6).
+ */
+async function isNewWorktree($: any, at: string, path: string, plan: Plan): Promise<boolean> {
+  if (plan.worktree === null || plan.marked) return false
+  return (movedInto?.plan === path && folderKey(movedInto.worktree) === folderKey(at)) || (await isBackground($))
+}
+
 /** New worktree (D2): this session moves into it and asks Build there; when the move fails, the line to open Claude there. */
 async function moveIn($: any, worktree: string, plan: string): Promise<string> {
   const called = await $.tool.call({ tool: 'EnterWorktree', path: worktree }).catch((error: unknown) => ({ isError: true, text: String((error as Error)?.message ?? error) }))
-  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
+  if (called !== null && called !== undefined && !called.isError && called.deny === undefined) {
+    movedInto = { worktree, plan }
+    return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
+  }
   const why = firstLine(called?.text ?? called?.result ?? called?.deny) || 'the move was refused'
   return `dforge: this session could not move into ${worktree} (${why}). End your message with this line, last and alone in backticks: cd '${worktree}'; claude 'Ask how ${worktree}/${plan} is built (dforge:planning §5).'`
 }

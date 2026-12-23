@@ -319,6 +319,8 @@ export type CockpitRun = {
   leftFiles?: string[]
   /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
   ownerFiles: string[]
+  /** Those of `ownerFiles` that stood in the worktree made for the plan as the run began: its set-up's, or the owner's (plan 2026-12-22-2351-runs-and-sessions, D6). */
+  setUp?: string[]
   retries: number
   nudged: boolean
   /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */
