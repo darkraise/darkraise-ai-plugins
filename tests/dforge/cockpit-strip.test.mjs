@@ -246,8 +246,6 @@ test('the last row is the first of nine that there is (D6)', () => {
   const stuck = { ...PLANS.DF9b, run: null };
   const order = [
     [STEP.text, { next: { ...STEP, canResume: false } }],
-    // Its need stands before what is waited for, any other why after it and after its own items.
-    ['Phase 3 needs the staging S3 key, which is not in this checkout.', { shown: stuck }],
     ['waiting 6m05s · 2 agents, 1 shell: Build phase 3', { waiting: null }],
     ['2 deferred items: a phone · the store key', { items: [] }],
     ['1 phase deferred', { shown: { ...stuck, plan: PAUSED.shown.plan } }],
@@ -258,11 +256,10 @@ test('the last row is the first of nine that there is (D6)', () => {
     ['Export CSV · merged into main', { landings: [] }],
     [null, {}],
   ];
-  let facts = { ...PAUSED, shown: { ...stuck, run }, next: STEP, waiting, items: ['a phone', 'the store key'], landings: [landedRow(), other('Orders', NOT_DONE), IMPORT], designs: 1, deferred: { items: 3, plans: 2 }, left: ['a phone'] };
-  // Beside `Go on` a step has no button, so it is no way on here.
-  assert.equal(said(facts)[2], order[1][0]);
-  facts = { ...facts, shown: stuck };
-  for (const [words, without] of order.filter((_, i) => i !== 1)) {
+  let facts = { ...PAUSED, shown: stuck, next: STEP, waiting, items: ['a phone', 'the store key'], landings: [landedRow(), other('Orders', NOT_DONE), IMPORT], designs: 1, deferred: { items: 3, plans: 2 }, left: ['a phone'] };
+  // Beside `Go on` a step has no button. Why the owner is needed then stands before what is waited for, any other why after it.
+  assert.equal(said({ ...facts, shown: { ...stuck, run } })[2], 'Phase 3 needs the staging S3 key, which is not in this checkout.');
+  for (const [words, without] of order) {
     assert.equal(said(facts)[2], words);
     facts = { ...facts, ...without };
   }
