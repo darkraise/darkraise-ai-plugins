@@ -33,6 +33,7 @@ const finish = () => {
   const tests = files.filter(file => /\\.test\\.tsx?$/.test(file));
   const ran = tests.reduce((sum, file) => sum + readFileSync(file, 'utf8').match(/^[ \\t]*test\\(/gm).length, 0);
   console.log(KIT_RAN ?? 'Ran ' + ran + (ran === 1 ? ' test' : ' tests') + ' across ' + tests.length + (tests.length === 1 ? ' file' : ' files') + '. [0.01s]');
+  if (KIT_CODE.startsWith('SIG')) process.kill(process.pid, KIT_CODE);
   process.exitCode = Number(KIT_CODE);
 };
 if (KIT_HANGS) {
@@ -141,6 +142,19 @@ test("the kit's words come as it says them, and a kit that fails fails the shard
   assert.match(run.out, /^Ran 7 tests across 2 files\./m);
   assert.deepEqual(readdirSync(w.temp), []);
 });
+
+// On Windows a shell starts the kit, and has a code of its own for one that is not there.
+for (const [what, env, code] of [
+  ['something else kills', { KIT_CODE: 'SIGKILL' }, 137],
+  ['is not there', { CLAUDE: 'no-claude' }, WINDOWS ? 1 : 127],
+]) {
+  test(`a kit that ${what} fails the shard, and no copy stays`, { skip: WINDOWS && 'KIT_CODE' in env && 'no program on Windows ends by a signal' }, async t => {
+    const w = world(t);
+    const run = w.start([w.plugin, '--shard', '1/2'], env);
+    assert.equal(await run.ended, code, run.said);
+    assert.deepEqual(readdirSync(w.temp), []);
+  });
+}
 
 test('fewer tests or files than were counted fail a shard that the kit calls green, and it says so', async t => {
   const w = world(t);
