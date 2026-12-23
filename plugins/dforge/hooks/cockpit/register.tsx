@@ -234,18 +234,19 @@ async function showOptions($: any): Promise<CockpitOptions> {
  * Reset. They hold in this session at once, whatever becomes of the file; a
  * session that nobody sees leaves the rest to the next one that is seen, for
  * what gives way is told. A store or a file that cannot be read is asked again
- * at the next start.
+ * at the next start; with no home folder no file takes them, and each session
+ * goes by them anew.
  */
 async function takeOver($: any): Promise<void> {
   const path = await settingsPath($)
-  if (path === null || settings.value === null || (await $.store.get('givenAt')) !== undefined) return
+  if (path !== null && (settings.value === null || (await $.store.get('givenAt')) !== undefined)) return
   const stored: Values = {}
   for (const key of OPTION_KEYS) stored[key] = await $.store.get(key)
   const given = givenOptions(stored)
   if (Object.keys(given).length === 0) return
-  settings = { ...settings, value: withGiven(settings.value, given).value }
+  settings = { ...settings, value: withGiven(settings.value ?? {}, given).value }
   await showOptions($)
-  if (isInteractive) later($, () => giveOptions($, path, given))
+  if (path !== null && isInteractive) later($, () => giveOptions($, path, given))
 }
 
 /** The same in the file. The store keeps what it has, for a session or a dforge that is older, and when it gave it. */
