@@ -36,6 +36,7 @@ export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
 export function switcherText(place: { index: number; open: number; isNarrow?: boolean; isList?: boolean }): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
+export function builtCard(key: string, build: () => Card | null, width: number): Card | null
 export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
   input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: boolean | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },

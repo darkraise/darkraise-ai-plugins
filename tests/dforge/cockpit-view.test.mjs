@@ -21,6 +21,7 @@ import {
   agentsCard,
   askFocus,
   askRows,
+  builtCard,
   contextCard,
   deferredCard,
   deferredKey,
@@ -319,6 +320,14 @@ test('B3, B4: the context before, at and past the handoff budget', () => {
 test('B5: the headline of a folded card warns', () => {
   const week = percent => [['five_hour', 12, 4 * H], ['seven_day', percent, DAY]];
   assertState('B5', width => ({ cards: [...[380_000, 490_000, 560_000].map(tokens => context(tokens, width)), limitsAt(width, ...week(89)), limitsAt(width, ...week(92))] }));
+});
+
+test('B7: a card that cannot be drawn has its name and the reason, and the others are drawn (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.37)', () => {
+  const nameless = width => limitsAt(width, [undefined, 12, H]);
+  assertState('B7', width => ({ cards: [builtCard('account', () => nameless(width), width), builtCard('context', () => nameless(width), width), builtCard('repo', () => repo(width, CLEAN), width)] }));
+  assert.equal(builtCard('repo', () => null, 52), null);
+  const long = builtCard('plans', () => { throw new Error(`\u001b[2J${'a/b '.repeat(300)}`); }, 36).rows.map(text);
+  assert.ok(long.length <= 3 && long.every(row => cellWidth(row) <= 36 && !row.includes('\u001b')), long.join('\n'));
 });
 
 test('B6: a limit whose reset has passed is not used up, and no forecast stands without its figure (G3.08, G3.14)', () => {
