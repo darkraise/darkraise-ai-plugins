@@ -118,6 +118,8 @@ function letGo(run, { plan, reportExists, reportError = null }) {
   return plan !== null && parsePlan(plan).closed !== null ? gone('stopped', 'the plan is closed') : null;
 }
 
+// Where the build goes on with no note to say so, in deferred.md's words: a phase left out for an item is not done, and is not to be built.
+const TO_BUILD = 'first phase that is neither done, deferred nor waiting';
 const WAITING = 'The owner wrote during the auto run: answer them. The run waits until they write go on; if they ask to stop it, stop it as codex-run.md says.';
 
 /** UserPromptSubmit: the owner's start line binds this session; another prompt of theirs is D4's. */
@@ -133,7 +135,7 @@ export function decidePrompt({ input, run, owner, plan, note, reportExists, repo
   if (run.state !== 'waiting') return NOTHING(run);
   if (/^go on\b/i.test(String(input.prompt ?? '').trim())) {
     const text = note === null
-      ? `dforge auto run of ${run.plan}: the run goes on from the plan's first phase not done (there is no note yet).`
+      ? `dforge auto run of ${run.plan}: the run goes on from the plan's ${TO_BUILD} (there is no note yet).`
       : `dforge auto run of ${run.plan}: the run goes on from the note's \`## Next\` (${run.note}).`;
     return { answer: context('UserPromptSubmit', text), run: { ...run, state: 'on', counted: 0, lastReason: null }, owner: null, log: 'on: go on' };
   }
@@ -154,7 +156,7 @@ function start({ input, owner, plan, note, reportExists, now, planPath, beside, 
   };
   // With no note yet a session told "the note is …" goes looking for it and stops: say there is none, and where it goes.
   let text = note === null
-    ? `dforge's Codex hooks hold this auto run of ${planPath}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's first phase not done, and write the note at ${place.note} at its end.`
+    ? `dforge's Codex hooks hold this auto run of ${planPath}: read dforge:handoff's codex-run.md; there is no note yet, which is no stop: build from the plan's ${TO_BUILD}, and write the note at ${place.note} at its end.`
     : `dforge's Codex hooks hold this auto run of ${planPath}: read dforge:handoff's codex-run.md; the note is ${place.note}.`;
   if (owner !== null && owner.session !== input.session_id) text += ` ${owner.session} held this run; it stops at its next turn end.`;
   return { answer: context('UserPromptSubmit', text), run: bound, owner: { session: input.session_id }, log: `start ${planPath}` };
@@ -262,7 +264,7 @@ export function decideStart({ input, run, owner, plan, note, reportExists, repor
   const text = [
     `dforge auto run of ${run.plan}, after a compaction (dforge:handoff's codex-run.md):`,
     note === null
-      ? `1. Read the plan ${run.plan} again, and go on from its first phase not done (there is no note yet).`
+      ? `1. Read the plan ${run.plan} again, and go on from its ${TO_BUILD} (there is no note yet).`
       : `1. Read the note ${run.note} and the plan ${run.plan} again, and go on from the note's \`## Next\`.`,
     '2. Do not end your turn while a phase or the report is left, and ask nothing: "phase done, shall I go on?" is no stop.',
     '3. At each phase end commit and rewrite the note; never push, merge or release.',
