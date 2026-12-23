@@ -601,6 +601,72 @@ test('approvals: the push of a Close typed into the turn of a run is no push of 
   expect(await denied($, 'git push')).toBe(undefined)
 })
 
+/** A run in whose turn its owner typed a Close, which begins its own turn once that one is over: what it did there, and the claim it holds, as `does` finds them. */
+async function closeInRun($: any, on: any) {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await says($, w, 'busy')
+  await mainStep($)
+  await ownerTypes($, CLOSE_HERE(PR_CLOSE))
+  await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
+  await mainStep($)
+  expect([await denied($, 'git push'), claimOf(w)?.session]).toEqual([undefined, w.sessionId])
+  return w
+}
+/** A turn of the run that somebody else than its owner began. */
+const nextTurn = async ($: any, w: World) => {
+  await says($, w, 'busy')
+  await mainStep($)
+}
+test("approvals: a Close typed into a run opens the way for its own turn and those that the host begins behind it; the owner's next prompt ends that, and the claim to merge goes (F3.301)", async ($, on) => {
+  const w = await closeInRun($, on)
+  await stopsWith($, [SHELL], 'The gates run.')
+  await turnEnd($, { ...TURN, answer: 'The gates run.' })
+  await says($, w, 'idle')
+  await $.prompt.submit({ text: 'the gates ended', origin: { kind: 'task-notification' } } as any)
+  await nextTurn($, w)
+  expect([await denied($, 'git push'), claimOf(w)?.session]).toEqual([undefined, w.sessionId])
+  await turnEnd($, { ...TURN, answer: 'Not landed: the plan has no report yet.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  await ownerTypes($, 'go on')
+  for (let n = 0; n < 2; n += 1) {
+    await nextTurn($, w)
+    for (const command of ['git push', 'npm publish']) expect(await denied($, command)).toContain(NOT_SENT)
+    expect([claimOf(w), ['running', 'waiting'].includes(record(w).state)]).toEqual([null, true])
+    await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
+    await says($, w, 'idle')
+    await w.clock.advance(SETTLE)
+  }
+})
+test("approvals: a prompt typed into the turn of a Close leaves that turn its way, and ends it with the turn (F3.301)", async ($, on) => {
+  const w = await closeInRun($, on)
+  await ownerTypes($, 'and how many phases are left?')
+  expect(await denied($, 'git push')).toBe(undefined)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the plan has no report yet. One phase is left.' })
+  await nextTurn($, w)
+  expect([await denied($, 'git push'), claimOf(w)]).toEqual([expect.stringContaining(NOT_SENT), null])
+})
+test("approvals: a prompt of the run's own ends the way that a Close had opened (F3.301)", async ($, on) => {
+  const w = await closeInRun($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the plan has no report yet.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect(record(w).state).toBe('waiting')
+  await answered($, 'run')
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toBe(NUDGE)
+  await nextTurn($, w)
+  expect([await denied($, 'git push'), claimOf(w)]).toEqual([expect.stringContaining(NOT_SENT), null])
+})
+test("close: outside a run a typed one holds its claim in each turn of the owner's until the plan has landed (F3.301)", async ($, on) => {
+  const w = await runSession($, on, { shellAnswer: DONE, files: { [D1]: LANDS('merge') } })
+  await ownerTypes($, CLOSE_HERE('merge'))
+  await turn($, w, 'main has a conflict. Shall I take ours?')
+  await ownerTypes($, 'yes, ours')
+  await nextTurn($, w)
+  expect([await denied($, 'git push'), claimOf(w)?.session]).toEqual([undefined, w.sessionId])
+})
+
 test("approvals: in the owner's own session, and once a run is stopped, a push is theirs to order (F3.01)", async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
   await says($, w, 'busy')
