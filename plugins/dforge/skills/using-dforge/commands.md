@@ -1,12 +1,12 @@
 # Long, heavy and approved commands
 
-For dforge:using-dforge's "Nobody waits for a long command".
+For dforge:using-dforge's "Nobody waits for a long command", and a plan's Gates.
 
 ## The limit
 
 45 minutes: on Claude Code an hour's silence costs the session its prompt cache. A
-server gets none, nor does a long job that a limit would throw away. The command
-carries it itself:
+server gets none, nor does a long job that a limit would throw away; a heavy one,
+below, has its own. The command carries it itself:
 
 - bash, Git Bash on Windows too; `-k` ends what does not listen to the first signal:
   `timeout -k 10 45m gh run watch …`
@@ -29,17 +29,18 @@ is an item (dforge:handoff's deferred.md).
 
 A suite, a build or a render that fills the machine, one that measures time, and a gate
 marked `heavy` take turns with those of every session here, whatever its project or
-profile. Ask no session for quiet: this does it.
+profile. A program has the turns, so ask no session for quiet, and it holds the limit
+itself, so put no `timeout` around it, which would leave the command running:
 
 - bash: `node '<this folder>/../../hooks/heavy.mjs' '<command>' > <file> 2>&1`
 - PowerShell: `node '<this folder>/../../hooks/heavy.mjs' '<command>' *> <file>`
 
-It runs in the background as the others do, but with no `timeout`: it ends the command
-itself, with all it started, after 45 minutes of its own (`--limit <minutes>` before the
-command sets another), and passes its exit code on. The head of the file says that it
-`waits for the run in <folder>, since 14:02`, which is no hang, then that it `starts`.
-After 15 minutes it `runs beside` the other: a check that fails then is run once more,
-and that result counts. Without Node run the command as it is.
+Start it in the background, for it may wait 15 minutes. The head of the file says that
+it `waits for the run in <folder>, since 14:02`, which is no hang, then that it
+`starts`. From there the command has 45 minutes (`--limit <minutes>` before it sets
+another) and ends with all it started; its exit code is passed on. One that waited too
+long `runs beside` the other: a check that fails then is run once more, and that result
+counts. Without Node run the command as it is.
 
 ## An approved one
 
