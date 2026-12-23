@@ -583,7 +583,8 @@ cockpit refuses `git push`, `gh pr create`, `gh pr merge`, `gh release create` a
 `npm publish`, in whatever permission mode, unless you approved the command in the
 plan's [Approvals](#what-a-run-leaves-to-you); a `--dry-run` goes. It reads the
 command that is typed, not what a script of yours does. To have the run's own session
-push something for you, stop the run first. A run leaves
+push something for you, stop the run first; a `Close` that you type into it may push and
+merge until your next prompt, or the run's. A run leaves
 alone the files you had changed before it, and those with uncommitted changes you make while it is
 stopped, but for a file its last session left half done. What an install or a
 generator wrote as the cockpit's new worktree was set up is the build's: a phase
@@ -760,6 +761,9 @@ command reach it. Nothing is sent after that, and a merge or a push that its tur
 tries is refused; the branch is kept, and the buttons wait for you. A prompt of your own
 ends a landing that still waits. Typed while its turn runs it only keeps the cockpit
 from sending more: that turn may still merge or push, so stop it or press Escape first.
+From its prompt until it has ended a landing has the conversation: an auto run, a
+hand-off, `Resume` or `Plan them` asked for there is refused and names it. One that only
+waits gives way to a start.
 A landing that stands at a permission prompt says so in the card, and after a minute in
 a notification. A plan kept to follow the run starts when the landing has ended; when
 you ended it, `/dforge:cockpit run <plan>` starts that plan.
