@@ -29,10 +29,10 @@ Run what the change can reach; CI runs the rest.
 - For dforge's mod (`plugins/dforge/hooks/cockpit`) also `npx -y -p typescript@5
   tsc --noEmit -p plugins/dforge`: its tests check no types. The types it reads are
   laid there when a session loads the plugin from this folder.
-- For a change of dforge's landing, runs or removals: one real session that does it,
-  in a toy checkout, with `HOME`, `USERPROFILE` and `CLAUDE_CONFIG_DIR` in a scratch
-  folder, so that the owner's settings stay as they are. The commit names what was
-  not driven.
+- Every real start of dforge for a test stands in a toy checkout, with `HOME`,
+  `USERPROFILE` and `CLAUDE_CONFIG_DIR` in a scratch folder, so that the owner's
+  settings stay as they are. A change of its landing, runs or removals gets one that
+  does it; the commit names what was not driven.
 - For a changed skill description, or a rule by which sessions enter dforge: three
   fresh sessions that are told nothing else.
 - For a changed `reviewer.md`, or an agent that reviews with other words, another
