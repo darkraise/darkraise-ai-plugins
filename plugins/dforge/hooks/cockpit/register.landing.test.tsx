@@ -1629,6 +1629,19 @@ test("landing by itself: the landing line was changed to keep in the run: the ru
   const w = await endsRun($, on, { act: w => put(w, D1, LANDS('keep'), NOW + 1001) })
   expect([closes(w), told(w), w.notices]).toEqual([[], NOT_LANDED(why), [`dforge auto run finished. ${KEPT_SAID(why, false)}`]])
 })
+for (const [name, report, view] of [
+  ['an ask not done', HEADED(GAP_REPORT), { state: 'kept', why: 'ask 2 is not done' }],
+  ['a failed gate', HEADED(RED_REPORT), { state: 'open', why: 'the gate "Lint" failed' }],
+] as [string, string, { state: string; why: string }][]) {
+  test(`landing by itself: ${name}, the landing line changed to keep in the run: the run's end says what keeps the branch (A3.81)`, async ($, on) => {
+    const w = await endsRun($, on, { report, act: w => put(w, D1, LANDS('keep'), NOW + 1001) })
+    expect([closes(w), told(w), w.notices]).toEqual([[], view, [`dforge auto run finished. ${KEPT_SAID(view.why)}`]])
+  })
+  test(`landing by itself: ${name}, on a branch that its owner keeps: the run's end says nothing of the branch (A3.81)`, async ($, on) => {
+    const w = await endsRun($, on, { by: 'keep', report })
+    expect([closes(w), told(w), w.notices]).toEqual([[], view, ['dforge auto run finished']])
+  })
+}
 test("landing by itself: with no answer of the owner's kept nothing is sent, and the notice of the run's end says why (D7)", async ($, on) => {
   const w = await endsRun($, on, { act: w => delete w.files[landingAt()] })
   expect([closes(w), landingRecord(w)]).toEqual([[], null])

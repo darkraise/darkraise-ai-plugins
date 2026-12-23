@@ -1391,6 +1391,19 @@ test('designOf: of a roadmap the parts with no folder are left, and the next is 
     // No number of its own: by its place. Two that wait for each other: the first.
     ['2', ['1 One', '-', 'x'], ['The import', '-', '']],
     ['1', ['1 One', '2', ''], ['2 Two', '1', '']],
+    // A capital letter that is a word of the name is no label; with a blank behind it one only where every part has one.
+    ['1', ['A settings page', '-', ''], ['Icons', '-', '']],
+    ['1', ['A settings page', '-', '']],
+    ['1', ['I/O layer', '-', ''], ['Store', '-', '']],
+    ['1', ['E-mail import', '-', ''], ['2 Store', '-', '']],
+    ['B', ['B Worktrees', '-', ''], ['C1 Handoff', '-', '']],
+    ['A', ['A — the cockpit', '-', ''], ['B — the store', '-', '']],
+    ['A', ['A: the cockpit', '-', ''], ['Icons', '-', '']],
+    ['B', ['A', 'B', ''], ['B', '-', '']],
+    ['C', ['A) the cockpit', '-', 'x'], ['B) the store', 'C', ''], ['C) the list', '-', '']],
+    // Two that begin with the same letter have no label by it; a part struck out has kept its own.
+    ['1', ['A settings page', '-', ''], ['A list of files', '-', '']],
+    ['C', ['~~A Bugs~~', '-', ''], ['B Worktrees', 'C', ''], ['C Handoff', '-', '']],
     // Struck out it is not to be planned, and nothing waits for it.
     ['3', ['~~2 Two~~', '-', ''], ['3 Three', '2', '']],
   ]) assert.equal(parts(...rows)?.next, next, JSON.stringify(rows));

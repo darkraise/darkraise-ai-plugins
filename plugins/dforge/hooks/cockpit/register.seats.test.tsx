@@ -2,9 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { Given, World } from './register.fixture'
 import {
-  ACCOUNT_FILE, attended, BAND, D1, GREEN, LANDING_VIEW, LANDS, MIDWAY, NOTE_TEXT, NOT_LANDED, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, READ_AGAIN, REPORT, RUN,
+  ACCOUNT_FILE, attended, BAND, D1, GREEN, LANDING_VIEW, LANDS, MIDWAY, NOTE_TEXT, NOT_LANDED, ON, OTHER, OTHER_PIECE, PANE, PIECE_NOTE, PLAN_TEXT, READY, READ_AGAIN, REPORT, RUN,
   SECOND, SETTLE, START, TURN, UNMARKED, clock, detect, eachSecond, endsRun, hasKey, itemRowsOf, mainStep, mergedItems, noteTurn, paneOf, picks, presses as pressesHandOff, putLanding, real, record, rowText,
-  run, runsIn, setOptions, setRuns, told, turn, turnEnd, uncommitted, without, world,
+  run, runsIn, setOptions, setRuns, stopRowsOf, told, turn, turnEnd, uncommitted, without, world,
 } from './register.fixture'
 import { ICONS } from './icons.mjs'
 import LAYOUT from './mockups.fixture.mjs'
@@ -283,6 +283,16 @@ test('card: its Stop beside a landing ends that landing, and the card says so at
   await card.unmount()
   await w.clock.advance(0)
   expect([told(w), textOf(await cardOf()).join(' ').includes('not landed')]).toEqual([NOT_LANDED('you stopped it'), true])
+})
+
+test("card: the row of a stop names for Dismiss what works beside the card: the command forgets the run (A1)", async ($, on) => {
+  const w = await sits($, on, { given: { files: { [D1]: UNMARKED } } })
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await turn($, w, READY)
+  expect([await seatOf(w), record(w).state]).toEqual(['card', 'stopped'])
+  const named = / · Dismiss: \/dforge:cockpit (\w+)$/.exec(stopRowsOf(w)[0]![1]!)?.[1]
+  expect([named, await types($, w, named), record(w)]).toEqual(['stop', 'Auto run dismissed.', null])
 })
 
 const REFUSED = 'not resumed: the input holds text you have not sent.'

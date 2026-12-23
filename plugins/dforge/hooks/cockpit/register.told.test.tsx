@@ -521,6 +521,7 @@ test('pane closed: a run that stopped is named first, ahead of a handoff that wa
 for (const [what, over, line] of [
   ['by its owner', { state: 'stopped', kind: 'owner' }, 'the auto run of "Export orders to CSV" stopped by you · go on with /dforge:cockpit run'],
   ['for what it asked for', { state: 'stopped', kind: 'session', reason: 'phase 3 needs the key of the shop' }, 'the auto run of "Export orders to CSV" stopped: phase 3 needs the key of the shop · go on with /dforge:cockpit run'],
+  ['for an item that its owner has to decide on', { state: 'stopped', kind: 'stuck', reason: 'phases 5 and 6 need item 1' }, 'the auto run of "Export orders to CSV" stopped: phases 5 and 6 need item 1 · say what you decide on item 1, then go on with /dforge:cockpit run'],
   ['at a limit that nobody waits for any more', { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, waitsIn: 'gone', stoppedAt: NOW, resetsAt: NOW + HOUR }, 'the auto run of "Export orders to CSV" stopped: 5-hour limit reached · go on with /dforge:cockpit run'],
 ] as [string, Record<string, unknown>, string][])
   test(`pane closed: a run that stopped ${what} is named with its way on (F3.321)`, async ($, on) => {

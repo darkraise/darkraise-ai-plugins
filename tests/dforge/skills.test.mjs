@@ -523,7 +523,7 @@ test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-s
   assert.match(readme, /waits out a 5-hour or 7-day usage limit by itself, once, and goes on from the note in a fresh session/);
   assert.match(readme, /a full context goes on once in a fresh session/);
   assert.match(readme, /two sessions in a row that finish no phase/);
-  assert.match(readme, /the row under the stop says how to go on: `\/dforge:cockpit run`, or `a` in the cockpit/);
+  assert.match(readme, /the row under the stop says how to go on: `\/dforge:cockpit run`\. Plans adds/);
 });
 
 test('D3: a phase is marked when its work starts, from which commit, and whose files were open then', () => {
