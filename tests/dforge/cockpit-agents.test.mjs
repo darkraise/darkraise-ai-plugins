@@ -199,7 +199,7 @@ test('the wake-ups show with what is waited for between turns, and not in a turn
 });
 
 // As classic.Stop listed them on 2.1.353 (plan 2026-12-20-1505-resume-button, evidence/probe/results.md).
-const WATCH = { id: 's2mfbsnji', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/VrEFTyV4n33MvUCAGEzYAC (watch requested)' };
+const WATCH = { id: 's2mfbsnji', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/0000 (watch requested)' };
 const CI = { id: 'ba1co6j50', type: 'monitor', status: 'running', description: 'sleep 200 timer', command: 'sleep 200' };
 
 test("watch: an artifact's comments and an MCP server's monitor only watch; a monitor with a command and an MCP task are work", () => {

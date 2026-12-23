@@ -187,7 +187,7 @@ describe('heavy runs', { concurrency: 4 }, () => {
     fs.mkdirSync(m.tickets);
     const write = (name, minutes) => {
       const file = path.join(m.tickets, name);
-      fs.writeFileSync(file, JSON.stringify({ folder: 'D:/plant-tycoon', command: 'npm run e2e', since: new Date(2026, 11, 22, 14, 2) }));
+      fs.writeFileSync(file, JSON.stringify({ folder: 'D:/tower-shop', command: 'npm run e2e', since: new Date(2026, 11, 22, 14, 2) }));
       const at = new Date(Date.now() - minutes * 60_000);
       fs.utimesSync(file, at, at);
       return file;
@@ -202,7 +202,7 @@ describe('heavy runs', { concurrency: 4 }, () => {
     // Number 0: a live one that still picks its number may turn out to be the older. The limit does not run meanwhile.
     const held = write(`0-${process.pid}.json`, 0);
     const waits = m.start('echo ran', { options: '--limit 0.06' });
-    await m.until('it says for whom', () => /waits for the run in D:\/plant-tycoon, since 14:02\r?\n/.test(waits.said));
+    await m.until('it says for whom', () => /waits for the run in D:\/tower-shop, since 14:02\r?\n/.test(waits.said));
     await pause(4500);
     assert.equal(waits.out, '');
     fs.rmSync(held);
