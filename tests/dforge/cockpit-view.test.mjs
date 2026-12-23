@@ -56,6 +56,7 @@ import {
   ACCOUNT,
   BG,
   builtOn,
+  CARDS,
   CHANGED,
   CHECKED,
   chosen,
@@ -736,19 +737,45 @@ test('X10: folded, Shells and Agents alone name the longest, since when, and how
   assert.equal(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: true }).rows.length, 4, 'not woken yet');
 });
 
-test('M1, M8: Shells and Agents as they stand among the other cards, with each set of icons', () => {
-  const beside = (key, work, over, totals) => {
-    for (const set of SETS) for (const [outer, width] of SIZES) {
-      const [state, ic] = [set === 'picture' ? key : `${key} ${set}`, iconsOf(set)];
-      const mocks = mockOf(state, outer).filter(one => one.key === 'shells' || one.key === 'agents');
-      [shells(work, width, over, ic), agents(totals, width, ic)].forEach((card, i) => assertCard(card, mocks[i], `${state}@${outer}`));
-    }
+test('M1 to M4, M7, M8: every card of the mockup that the owner approved, in the main checkout and in a worktree, with each set of icons', () => {
+  const [HERE, TREE] = ['D:/work/customers/acme/projects/webshop/shop', 'D:/work/acme/shop/.claude/worktrees/2026-12-20-0930-export-csv'];
+  const piece = TREE.split('/').pop();
+  const repoAt = (root, branch) => repoFrom({ ...SESSION_REPO, root, remote: 'https://github.com/acme/shop.git' }, detect({ root, branch }), { changes: changes({ modified: 3, untracked: 1 }), unpublished: 2 }, trackFrom(`origin/${branch}\tahead 2, behind 5\n`), fetched(NOW - 120 * MINUTE));
+  const inMain = [repoAt(HERE, 'main'), {}];
+  const inTree = [repoAt(TREE, `dforge/${piece}`), { worktree: { piece } }];
+  // Of each: the cache, the calls and who of them runs, the shells, and what else the picture has.
+  const pictures = {
+    M1: [96, [['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]], [['Run the export tests', 250]]],
+    M2: [94, [['Explore', 6], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]]],
+    M3: [97, [['Explore', 9], ['judge-fable', 3], ['judge-opus', 3]]],
+    M4: [93, [['judge-opus', 4], ['judge-fable', 3], ['general-purpose', 2]]],
+    M7: [95, [['Explore', 4], ['general-purpose', 2]], [], [], { index: [0, 1] }],
+    M8: [
+      71,
+      [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
+      [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
+      [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]],
+      { watches: { watching: 'Comments on the mockup page', kept: 1 }, sevenDay: 170_000_000 },
+    ],
   };
-  beside('M1', [['Run the export tests', 250]], {}, counted([['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]]));
-  beside('M8', [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]], { watching: 'Comments on the mockup page', kept: 1 }, counted(
-    [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
-    [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
-  ));
+  const held = Object.entries(pictures).filter(([key]) => !PLANS_AS_TODAY.landing.includes(key));
+  for (const [key, [cache, calls, running = [], work = [], { index = [0, 3], watches = {}, sevenDay = null } = {}]] of held) {
+    const { facts } = CARDS[key];
+    const limits = facts.limits.map(one => (sevenDay !== null && one.kind === 'seven_day' ? { ...one, resetsAt: NOW + sevenDay } : one));
+    for (const [state, [reading, over]] of [[key, inMain], ...(LAYOUT[`${key}w`] === undefined ? [] : [[`${key}w`, inTree]])]) {
+      inEverySet(state, (width, ic) => ({
+        header: header(...index, width),
+        cards: [
+          account(width, { account: facts.account, limits }, ic),
+          contextCard({ context: facts.context, effective: facts.effective, hand: facts.hand ?? null, ...hit(cache) }, width, ic),
+          ...(work.length === 0 ? [] : [shells(work, width, watches, ic)]),
+          agents(counted(calls, running), width, ic),
+          PLANS[key] === undefined ? noPlansCard({ oldPlans: 0 }, width, ic) : planOf(key, width, {}, ic),
+          repo(width, reading, over, ic),
+        ],
+      }), SETS.filter(set => set === 'picture' || LAYOUT[`${state} ${set}`] !== undefined));
+    }
+  }
 });
 
 test('Shells is no wider than its frame, however narrow and whatever runs', () => {
