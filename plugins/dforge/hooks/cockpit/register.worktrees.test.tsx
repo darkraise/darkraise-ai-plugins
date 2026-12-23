@@ -837,12 +837,14 @@ test('worktrees: a second press of Run in background while the first is at work 
   await w.clock.advance(SETTLE)
   let answer = () => {}
   w.holdProc = argv => (argv[1] === '--bg' ? new Promise(resolve => (answer = resolve)) : undefined)
-  const presses = [pane.press({ key: 'run-background' }), pane.press({ key: 'run-background' })]
+  let answers = 0
+  const press = () => pane.press({ key: 'run-background' }).then(() => (answers += 1))
+  const presses = [press(), press()]
   await w.clock.advance(0)
   expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
   // The card's own readings meanwhile, each of 5 s, bring no button back.
   await w.clock.advance(12_000)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane), answers]).toEqual(['◷ its background session starts…', [], 2])
   // The line typed beside it is one start too, and hears how that went.
   const typed = answered($, `run ${D1}`)
   await w.clock.advance(0)
@@ -1535,6 +1537,13 @@ test("worktrees: once a worktree is gone with its branch the ring stands on Repo
   expect([ringsOf(w), missing]).toEqual([['remove-keep', 'repo-title'], []])
 })
 
+const LOOK_AT = `remove-${RM_PIECE}`
+/** Holds the first of these for twelve seconds. */
+const held = <T,>(w: World, isIt: (one: T) => boolean) => {
+  let isHeld = false
+  return (one: T) => (isHeld || !isIt(one) ? undefined : ((isHeld = true), w.clock.sleep(12_000)))
+}
+
 test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {
   const { w, pane } = await removable($, on)
   const asked = (what: string) => w.procs.filter(one => one.argv.join(' ').includes(what)).length
@@ -1545,6 +1554,30 @@ test('worktrees: Remove pressed twice at once looks once, and removes once (D3, 
   await w.clock.advance(MINUTE)
   expect([asked('worktree move'), asked('worktree remove'), asked('branch -D')]).toEqual([2, 1, 1])
 })
+
+// The host gives a press ten seconds and then writes into the chat that dforge did not answer (plan 2026-12-23-0010-cockpit-layout, RM-14).
+for (const [what, key, holds, asked, reads, stands] of [
+  ['Remove', LOOK_AT, w => void (w.holdList = held(w, path => path === `${RM_FOLDER}/node_modules`)), ' status ', '  ⏳ reading what goes with it…', 'Goes with it:'],
+  ['its second look and the removal', 'remove', w => void (w.holdProc = held(w, argv => argv.includes('move'))), 'worktree move', '  ⏳ removing…', '🌿 main'],
+  ['Refresh', 'pane-refresh', w => void (w.holdProc = held(w, argv => argv.join(' ').includes('worktree list'))), 'worktree list', '🌳 landed, to remove:', '🌳 landed, to remove:'],
+] as [string, string, (w: World) => void, string, string, string][]) {
+  test(`a press that works for twelve seconds has answered within one, and a second one meanwhile starts nothing: ${what}`, async ($, on) => {
+    const { w, pane } = await removable($, on)
+    if (key === 'remove') await pressKey(pane, w, LOOK_AT)
+    holds(w)
+    const before = w.procs.length
+    let answers = 0
+    const press = () => pane.press({ key }).then(() => (answers += 1))
+    const presses = [press(), press()]
+    await w.clock.advance(1000)
+    expect(answers).toBe(2)
+    expect(await rowText(pane, 'repo')).toContain(reads)
+    await w.clock.advance(MINUTE)
+    await Promise.all(presses)
+    expect(await cardText(pane, 'repo')).toContain(stands)
+    expect(w.procs.slice(before).filter(one => one.argv.join(' ').includes(asked)).length).toBe(key === 'remove' ? 2 : 1)
+  })
+}
 
 test('worktrees: Remove stops the background session there, checks the hold, removes the folder in ten minutes at most and the branch (UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)

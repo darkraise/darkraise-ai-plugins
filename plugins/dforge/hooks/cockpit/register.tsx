@@ -2471,7 +2471,7 @@ async function headNow($: any): Promise<{ count: number; isList: boolean }> {
 /** A press on a button of the header or on a page's Back, or on its key in the dock (plan 2026-12-23-0010-cockpit-layout, D13). */
 async function pressHead($: any, label: string): Promise<void> {
   if (label === 'Settings') return openSettings($)
-  if (label === 'Refresh') return $.ui.toast(await refreshNow($))
+  if (label === 'Refresh') return pressOnce('reread', async () => $.ui.toast(await refreshNow($)))
   if (label === 'Back') return backToCards($, (await read($, viewAtom)) === 'run' ? 'run' : 'settings')
   // From a list the arrows lead to the plans.
   if ((await headNow($)).isList) return showList($, false)
@@ -2601,7 +2601,7 @@ const DEFERRED_BUTTONS = ['Deferred', 'Pick', 'Plan them', 'Close list']
 
 const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
 
-// One row of the view, already cut to its width: its words, and its buttons among them. The key is the one's alone that `at` does not tell from another.
+// One row of the view, already cut to its width: its words, and its buttons among them, whose presses answer soon, whatever they wait for. The key is the one's alone that `at` does not tell from another.
 function drawRow(table: any, key: string, row: Run[], onPress: (label: string, at?: string) => unknown) {
   const { Box, Button, Text } = table
   if (!row.some(one => one.button !== undefined)) {
@@ -2621,12 +2621,12 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
         // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
         if (one.text !== `[ ${label} ]`) {
           return (
-            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => table.answers(() => onPress(label, one.at))}>
               {drawRuns(table, own, [one])}
             </Button>
           )
         }
-        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => table.answers(() => onPress(label, one.at))} />
       })}
     </Box>
   )
@@ -5549,9 +5549,14 @@ async function cdTo($: any, folder: string): Promise<string | null> {
   return `/cd was refused: ${withoutControls(ran.words.replace(/\.$/, '') || 'the session stayed where it is')}.`
 }
 
-/** The presses at work: one that leaves, lands or plans sends into this conversation, one removes. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
-const pressing = new Set<'send' | 'remove'>()
-async function pressOnce(what: 'send' | 'remove', press: () => Promise<void>): Promise<void> {
+/** How long the host waits for a press that is still at work: it gives one ten seconds, and then writes into the chat that dforge did not answer. */
+const ANSWER_MS = 1000
+/** Answers a press once it is done, or while it goes on: its row says what it does (plan 2026-12-23-0010-cockpit-layout, RM-14). */
+const answersSoon = ($: any) => async (press: () => unknown): Promise<void> => void (await within($, Promise.resolve(press()), ANSWER_MS))
+
+/** The presses at work: one that leaves, lands or plans sends into this conversation, one removes, one rereads. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+const pressing = new Set<'send' | 'remove' | 'reread'>()
+async function pressOnce(what: 'send' | 'remove' | 'reread', press: () => Promise<void>): Promise<void> {
   if (pressing.has(what)) return
   pressing.add(what)
   try {
@@ -8645,7 +8650,7 @@ export const register: Register = on => {
       read($, pickingAtom),
       read($, sendingAtom),
     ])
-    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
+    const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme), answers: answersSoon($) }
     const { Box, Button, Text } = table
     if (view === 'run') return drawAsk($, table, columns)
     if (view !== 'cards') return drawSettings($, table, columns)
