@@ -1182,19 +1182,20 @@ test('agents: the age of one that runs goes on every five seconds, and nothing i
     return next(e)
   })
   const pane = await opened($)
-  await w.clock.advance(20_000)
+  await w.clock.advance(15_000)
   expect(beats).toBe(0)
   await spawns($, w, 'a', 'Look')
   const age = async () => /\S+$/.exec((await rowText(pane, 'agents'))[0]!)?.[0]
   const seen = [await age()]
-  for (const ms of [12_000, 48_000]) {
+  // In steps that the poll of each second does not rest in.
+  for (const ms of [12_000, 16_000, 16_000, 16_000]) {
     await w.clock.advance(ms)
     seen.push(await age())
   }
   // An age is told to the nearest five seconds: it is another every five.
-  expect([seen, beats]).toEqual([['0s', '10s', '1m00s'], 12])
+  expect([seen, beats]).toEqual([['0s', '10s', '30s', '45s', '1m00s'], 12])
   await ends($, w, 'a')
-  await w.clock.advance(20_000)
+  await w.clock.advance(15_000)
   expect(beats).toBe(12)
 })
 
