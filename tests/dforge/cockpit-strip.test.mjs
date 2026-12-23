@@ -97,14 +97,15 @@ test('at every width from 35 to 200 no row is wider than its room and no button 
 });
 
 test('with one row the first line stands alone, three rows are two lines, and more than four change nothing', () => {
-  const at = (glance, columns, maxRows) => stripRows(glance, { columns, maxRows });
-  for (const [key, glance] of GLANCES) {
-    for (const columns of [35, 47, 48, 105]) {
-      assert.deepEqual(at(glance, columns, 1), at(glance, columns, 2).slice(0, 1), key);
-      assert.deepEqual(at(glance, columns, 3), at(glance, columns, 2), key);
-      for (const maxRows of [5, 6]) assert.deepEqual(at(glance, columns, maxRows), at(glance, columns, 4), key);
-    }
-  }
+  const same = (key, glance, columns) => {
+    const at = maxRows => stripRows(glance, { columns, maxRows });
+    assert.deepEqual(at(1), at(2).slice(0, 1), `${key}@${columns}`);
+    assert.deepEqual(at(3), at(2), `${key}@${columns}`);
+    for (const maxRows of [5, 6]) assert.deepEqual(at(maxRows), at(4), `${key}@${columns}`);
+  };
+  // What the rows do is no matter of the state: every state at four widths, every width with one of each kind.
+  for (const [key, glance] of GLANCES) for (const columns of [35, 47, 48, 105]) same(key, glance, columns);
+  for (const key of ['C2', 'W1', 'M5']) for (let columns = 35; columns <= 200; columns += 1) same(key, glanceOf(CARDS[key].facts), columns);
 });
 
 test('names as long as they come keep to the room too, and characters of two cells', () => {
