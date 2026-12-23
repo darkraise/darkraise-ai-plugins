@@ -631,6 +631,25 @@ test('runs: what a later dforge keeps in the file stays, whatever a run becomes'
   expect([inFile(w), keptIn(w, RUNS).later]).toEqual([[[D1, 'stopped']], { a: 1 }])
 })
 
+test('runs: one in a state that a later dforge gave it is on in that session while it is stamped, and is left as it stands; then it is closed (A3.42)', async ($, on) => {
+  const theirs = { ...DEAD, state: 'paused', stampedAt: NOW - MINUTE, until: NOW + HOUR }
+  const w = world(on, { files: MIDWAY, status: CLEAN })
+  setRuns(w, { '/repo': theirs })
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run is on in another session')
+  expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
+  expect(await starts($, w)).toBe(`Auto run not started: ${ON_ELSEWHERE}`)
+  expect([w.clears, keptIn(w, RUNS).run]).toEqual([0, theirs])
+  await passes(w, 3 * MINUTE)
+  await answered($, 'run')
+  await w.clock.advance(0)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(5000)
+  expect([inFile(w), record(w).owner]).toEqual([[[D1, 'running']], 'n1'])
+})
+
 /** The record of a run whose session a power cut ended: its file is zeros, written at `writtenAt`, its copy as the last change left it. */
 const cutShort = (w: World, writtenAt: number) => {
   const at = writtenAt - 9 * MINUTE
