@@ -2259,6 +2259,12 @@ async function showView($: any, view: CockpitView): Promise<void> {
 
 const focus = ($: any, key: string) => $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 
+/** Asks before the options are reset, the ring on the button that keeps them (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+async function askReset($: any): Promise<void> {
+  await showView($, 'reset')
+  await focus($, 'reset-keep')
+}
+
 // Back to the cards, the focus on the button that left them (UX-3, UX-4).
 async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
   await showView($, 'cards')
@@ -2609,7 +2615,7 @@ async function drawSettings($: any, table: any, columns: number) {
     ])
   }
   blank()
-  row(<Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => showView($, 'reset')} />, { justifyContent: 'flex-end' })
+  row(<Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => askReset($)} />, { justifyContent: 'flex-end' })
   return <Box flexDirection="column">{rows}</Box>
 }
 
@@ -4994,15 +5000,15 @@ async function cdTo($: any, folder: string): Promise<string | null> {
   return `/cd was refused: ${withoutControls(ran.words.replace(/\.$/, '') || 'the session stayed where it is')}.`
 }
 
-/** Whether a press that leaves, lands or plans is at work: a second one meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
-let isPressing = false
-async function pressOnce(press: () => Promise<void>): Promise<void> {
-  if (isPressing) return
-  isPressing = true
+/** The presses at work: one that leaves, lands or plans sends into this conversation, one removes. A second of the same kind meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+const pressing = new Set<'send' | 'remove'>()
+async function pressOnce(what: 'send' | 'remove', press: () => Promise<void>): Promise<void> {
+  if (pressing.has(what)) return
+  pressing.add(what)
   try {
     await press()
   } finally {
-    isPressing = false
+    pressing.delete(what)
   }
 }
 
@@ -5801,7 +5807,7 @@ async function pressDeferred($: any, label: string, at?: string): Promise<void> 
       return { ...now, picks, said: hasLetGo ? NOT_ALONE : null }
     }))
   }
-  await pressOnce(async () => {
+  await pressOnce('send', async () => {
     const said = await planPicked($).catch((error: unknown) => `Not planned: ${whyNot(error)}`)
     await update($, pickingAtom, now => (now === null || said === null ? null : { ...now, said }))
   })
@@ -6045,7 +6051,7 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
     await setRemoval($, at, row => ({ ...row, step: { kind: 'reading' } }))
     const step = await seeIn($, one).catch(seeFailed)
     await setRemoval($, at, row => ({ ...row, step, shown: step.kind === 'seen' ? step.seen : null }))
-    return
+    return ringOnKeep($, at)
   }
   const active = list.find(one => one.step.kind !== 'listed')
   if (active === undefined) return
@@ -6053,6 +6059,13 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   if (label === 'OK') return void (await setRemoval($, active.piece, () => null))
   const isForce = label === 'Force remove' || (label === 'Retry' && active.shown !== null && active.shown.status.length > 0)
   await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: seeFailed(error) })))
+  await ringOnKeep($, active.piece)
+}
+
+/** A press that leads to a question about a folder leaves the ring on the button that destroys nothing: by itself it stays where the pressed one was (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+async function ringOnKeep($: any, piece: string): Promise<void> {
+  const step = (await read($, removalsAtom)).find(one => one.piece === piece)?.step.kind
+  if (step === 'seen' || step === 'held' || step === 'failed') await focus($, BUTTONS['Keep it']!.key)
 }
 
 /** What is kept of a checkout that is gone goes after it, by its `spot`: its auto runs, their copy first, and its pick (plan 2026-12-22-2340-where-data-lives, A3.86). `at`: the main checkout. */
@@ -7495,7 +7508,7 @@ export const register: Register = on => {
     const deferred = deferredCount(groups, shown === null ? null : pieceName(shown.path))
     const itemsOf = (piece: string) => groups.find(one => one.piece === piece)?.items.length ?? 0
     // After a reload no press is at work, whatever the state still says.
-    const sending = isPressing ? pressed : null
+    const sending = pressing.has('send') ? pressed : null
     const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
     // From the list the arrows lead to the plans.
     const hasArrows = count > (isList ? 0 : 1)
@@ -7584,7 +7597,7 @@ export const register: Register = on => {
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce(() => pressLeave($)) : label in LANDINGS_OF ? pressOnce(() => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressRemove($, label, at) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })

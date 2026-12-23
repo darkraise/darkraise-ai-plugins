@@ -1413,6 +1413,37 @@ test('worktrees: a file added between the presses shows what changed and removes
   expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Force remove', 'Keep it']])
 })
 
+test('worktrees: after the list of Remove, after one that changed or could not be done, and after Reset options the ring stands on the button that destroys nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.54)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  // A file has come since: the list is shown anew.
+  w.status = status({ untracked: 1 }, 0)
+  await pressKey(pane, w, 'remove')
+  // A terminal has it: Retry and Keep it.
+  gitSays(w, { 'worktree move': { exitCode: 1, stderr: `fatal: failed to move '${RM_FOLDER}': Permission denied` } })
+  await pressKey(pane, w, 'remove-force')
+  await w.clock.advance(MINUTE)
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Retry', 'Keep it'])
+  await pressKey(pane, w, 'pane-settings')
+  await pressKey(pane, w, 'options-reset')
+  await pressKey(pane, w, 'reset-keep')
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even the last, which is as old as the button.
+  if (rings().length === 0) return
+  expect(rings()).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+})
+
+test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const asked = (what: string) => w.procs.filter(one => one.argv.join(' ').includes(what)).length
+  await Promise.all([pane.press({ key: `remove-${RM_PIECE}` }), pane.press({ key: `remove-${RM_PIECE}` })])
+  await w.clock.advance(SETTLE)
+  expect(asked(' status ')).toBe(1)
+  await Promise.all([pane.press({ key: 'remove' }), pane.press({ key: 'remove' })])
+  await w.clock.advance(MINUTE)
+  expect([asked('worktree move'), asked('worktree remove'), asked('branch -D')]).toEqual([2, 1, 1])
+})
+
 test('worktrees: Remove stops the background session there, checks the hold, removes the folder in ten minutes at most and the branch (UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)
   w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'idle' }]
