@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
@@ -5099,8 +5099,10 @@ async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
 
 /** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6). */
 let closing: { mainRoot: string; main: string; isTold: boolean } | null = null
-/** The merge claim this turn holds, and the version it stands at. */
-let mergeHeld: { file: string; version: number } | null = null
+/** The merge claim this turn holds, the version it stands at, and the minute's stamp that keeps it (plan 2026-12-22-2352-removing-pressing-showing, D5). */
+let mergeHeld: { file: string; version: number; beat: { cancel: () => void } } | null = null
+/** The stamp under way: the next one, and the giving back, go by the version that it leaves. */
+let stamping: Promise<void> | null = null
 
 /** A Close prompt, typed or sent by a press, in a main checkout: this session is closing that plan (D6). */
 async function heardClose($: any, text: string): Promise<void> {
@@ -5130,8 +5132,7 @@ async function takeMerge($: any): Promise<void> {
   const own = claimText(session, now)
   const made = await $.fs.write(file, own, { ifVersion: 0 })
   if (made?.isSet) {
-    mergeHeld = { file, version: made.version }
-    if (toldMerge?.file === file) toldMerge = null
+    holdMerge($, file, made.version)
     await tellWhere($)
     return
   }
@@ -5147,9 +5148,17 @@ async function takeMerge($: any): Promise<void> {
   }
   const over = await $.fs.write(file, own, { ifVersion: version })
   if (!over?.isSet) return
-  mergeHeld = { file, version: over.version }
-  toldMerge = null
+  holdMerge($, file, over.version)
   await tellWhere($)
+  // Of a claim pressed over a second time the owner was told.
+  if (!isTold && (claim === null || !ownSessions.has(claim.session))) await tell($, mergeTakenWords(claim))
+}
+
+/** The claim is this turn's from here on: stamped each minute, for a turn that waits at a permission prompt takes no step (D5). */
+function holdMerge($: any, file: string, version: number): void {
+  mergeHeld?.beat.cancel()
+  mergeHeld = { file, version, beat: $.clock.every(MINUTE_MS, () => void stampMerge($).catch(() => undefined)) }
+  if (toldMerge?.file === file) toldMerge = null
 }
 
 /** Once a Close: where this session stands, whatever folder a cd left its shell in (phase 5's pr drive). */
@@ -5159,17 +5168,31 @@ async function tellWhere($: any): Promise<void> {
   await tell($, closeWhereWords(closing.mainRoot))
 }
 
-/** At each later step of that turn the claim is stamped anew. */
-async function stampMerge($: any): Promise<void> {
-  if (mergeHeld === null) return
-  const done = await $.fs.write(mergeHeld.file, claimText(await $.session.id(), await $.clock.now()), { ifVersion: mergeHeld.version })
-  mergeHeld = done?.isSet ? { ...mergeHeld, version: done.version } : null
+/** At each later step of that turn, and each minute, the claim is stamped anew. */
+const stampMerge = ($: any): Promise<void> => (stamping ??= stampHeld($).finally(() => (stamping = null)))
+
+/** One stamp. The session hears it when another one has taken its claim, before it goes on (D5). */
+async function stampHeld($: any): Promise<void> {
+  const kept = mergeHeld
+  if (kept === null) return
+  const done = await $.fs.write(kept.file, claimText(await $.session.id(), await $.clock.now()), { ifVersion: kept.version })
+  if (done?.isSet) return void (kept.version = done.version)
+  // A stamp that the disk refused may have left the file half written: only another session's claim is a lost one.
+  const stat = await $.fs.stat(kept.file).catch(() => null)
+  const claim = stat === null ? null : claimFrom(await $.fs.read(kept.file))
+  if (claim === null || ownSessions.has(claim.session)) return void (kept.version = stat?.version ?? 0)
+  kept.beat.cancel()
+  if (mergeHeld !== kept) return
+  mergeHeld = null
+  await tell($, mergeLostWords(claim))
 }
 
 /** At the turn's end, whatever it did, the claim is given back; a plan landed ends the closing. */
 async function giveMerge($: any): Promise<void> {
   const kept = mergeHeld
   mergeHeld = null
+  kept?.beat.cancel()
+  await stamping?.catch(() => undefined)
   if (kept !== null) await $.fs.remove(kept.file, { ifVersion: kept.version }).catch(() => undefined)
   if (closing !== null && (await hasLanded($, closing.main))) closing = null
 }
@@ -5273,13 +5296,12 @@ function wakeLanding($: any, wait = SETTLE_MS): void {
   landTimer = $.clock.after(wait, () => void stepLanding($).catch(() => undefined))
 }
 
-/** Each minute of a landing: stamped, so that no other session takes it for a dead one's, with its claim and the run that another plan follows; then its next step, if one is due. */
+/** Each minute of a landing: stamped, so that no other session takes it for a dead one's, with the run that another plan follows (its claim has a beat of its own); then its next step, if one is due. */
 async function beatLanding($: any, own: OwnLanding): Promise<void> {
   if (ownLanding !== own) return
   const now = await $.clock.now()
   if (own.stepSince !== null && now - own.stepSince >= STEP_MS) return endLanding($, own, notLanded('the cockpit was stopped in the middle of it'))
   await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own ? undefined : stamped(one, own.view, now))).catch(() => undefined)
-  await stampMerge($).catch(() => undefined)
   if (own.then !== null) await changeRun($, own.at, (run, time) => (run?.state === 'finished' && run.owner === own.owner ? { ...run, stampedAt: time } : undefined)).catch(() => undefined)
   if (own.isSent && isTurnLive) {
     // The session merged the default branch in: the report covers the branch's last commit no more (DF4).

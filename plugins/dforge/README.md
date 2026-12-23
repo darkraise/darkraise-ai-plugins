@@ -101,11 +101,14 @@ budget. The pull request's Close pushes `dforge/<name>` with `-u`; you open the
 pull request. Once the branch is pushed, Plans shows `[ It is merged ]`, which
 sends `… pull request, merged.` after you merge it on the remote. One session at a
 time lands into a main checkout: it holds a claim under
-`~/.darkraise/dforge/claims/` during its turns only, and one stamped over ten
-minutes ago is taken over. In a linked worktree, Repo shows `⌂ worktree <name>
-[ Leave ]`, which takes this session back to the main checkout. Without the
-cockpit a session in a worktree never moves itself or merges from there: it gives
-the `cd '<the main checkout>'; claude 'Close …'` line the report ends with.
+`~/.darkraise/dforge/claims/` during its turns only, stamped each minute, also
+while it waits at a permission prompt. One stamped over ten minutes ago is taken
+over: the session that takes it is told to look first for a landing half done,
+and one that loses its claim is told as well. In a linked worktree, Repo shows
+`⌂ worktree <name>  [ Leave ]`, which takes this session back to the main
+checkout. Without the cockpit a session in a worktree never moves itself or merges
+from there: it gives the `cd '<the main checkout>'; claude 'Close …'` line the
+report ends with.
 
 In the main checkout, Repo lists each landed worktree under `⌂ landed, to
 remove:` with `[ Remove ]`. The first press shows what goes with it, and removes

@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
-import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
+import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -955,7 +955,8 @@ test('worktrees: another session\'s merge claim refuses the press with its id; a
   await turnEnd($, { ...TURN, answer: 'Landed.' })
   await says($, w, 'idle')
   await turn($, w, 'Something else.')
-  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(4)
+  // Asked for beside theirs, taken over, stamped by the minute and by the step, and taken again.
+  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(5)
 })
 
 test('worktrees: a refusal told of is forgotten once that claim has gone: the same session\'s next claim refuses again (D6, Verify F2)', async ($, on) => {
@@ -1033,6 +1034,67 @@ test('worktrees: a typed Close gets the words while another session lands; a cla
   await says($, w, 'busy')
   await mainStep($)
   expect(claimOf(w)?.session).toBe('s1')
+})
+
+test('worktrees: a Close holds its claim as long as its turn lasts, at a permission prompt too, and no longer (D5, A3.06)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  await says($, w, 'waiting', 'permission prompt')
+  w.isPlaced = false
+  for (let n = 0; n < 11; n += 1) await w.clock.advance(MINUTE)
+  expect(claimOf(w)).toEqual({ session: 's1', at: w.clock.now() })
+  expect(w.said()).not.toContain('took over the landing')
+  await turnEnd($, { ...TURN, answer: 'Merged; the note asks a question.' })
+  expect(claimOf(w)).toBe(null)
+  const written = () => w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length
+  const before = written()
+  await w.clock.advance(3 * MINUTE)
+  expect(written()).toBe(before)
+})
+
+test('worktrees: a Close hears it once when another session took its claim, and leaves that one alone; a stamp of its own that the disk cut is no other session (D5, A3.06)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  w.isPlaced = false
+  w.cutWrites = 1
+  await w.clock.advance(MINUTE)
+  await w.clock.advance(2 * MINUTE)
+  expect(claimOf(w)?.session).toBe('s1')
+  expect(w.said().filter((one: string) => one.includes('took over the landing'))).toEqual([])
+  const theirs = THEIRS(w, 0)
+  put(w, MERGE_CLAIM, claimText(theirs.session, theirs.at))
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  await w.clock.advance(MINUTE)
+  expect(w.said().filter((one: string) => one === mergeLostWords(theirs)).length).toBe(1)
+  await turnEnd($, { ...TURN, answer: 'Another session lands here.' })
+  expect(claimOf(w)).toEqual(theirs)
+})
+
+test('worktrees: who takes over a claim that lapsed is told to look for a landing half done; after a second press over a live one it is not (D5, A3.08)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const old = THEIRS(w, 11 * MINUTE)
+  put(w, MERGE_CLAIM, claimText(old.session, old.at))
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  await mainStep($)
+  expect(w.said().filter((one: string) => one === mergeTakenWords(old)).length).toBe(1)
+  await turnEnd($, { ...TURN, answer: 'Asked a question.' })
+  await says($, w, 'idle')
+  // A press that was refused for a session at work, and pressed again: of that one the owner was told.
+  const now = THEIRS(w, MINUTE)
+  put(w, MERGE_CLAIM, claimText(now.session, now.at))
+  await pressKey(pane, w, 'land-merge')
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)?.session).toBe('s1')
+  expect(w.said().filter((one: string) => one.includes('never said that it ended')).length).toBe(1)
 })
 
 test('worktrees: a Close is told once that it stands in the main checkout, whatever folder its shell was left in (phase 5, pr drive)', async ($, on) => {
