@@ -366,7 +366,7 @@ test('settings: a press that the disk does not take says so, and leaves what is 
 })
 
 // No press on a setting: what was asked for is the list.
-for (const [name, args, stands] of [['the Deferred list', 'deferred', 'deferred'], ['the list of handoffs', 'resume', 'handoffs']] as const) {
+for (const [name, args, stands] of [['the Deferred list', 'deferred', 'deferred'], ['the list of handoffs', 'resume', '2 handoffs']] as const) {
   test(`plans: ${name} opens in the folded card where the disk does not take that it is unfolded, and stays`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${FOLDER}/2026-12-01-other.handoff.md`]: NOTE_TEXT }, options: { collapsed: ['plans', 'repo'], budget: 35 } })
     const pane = await opened($)

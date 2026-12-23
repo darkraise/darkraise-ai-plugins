@@ -20,6 +20,7 @@ import {
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
   notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, cachedBy, buttonsOf, NO_STEP,
+  listedHandoffs,
 } from './register.fixture'
 
 
@@ -1590,13 +1591,12 @@ test('resume: a note written anew since it was drawn is not sent, and is drawn a
 
 test('resume: the list: a new conversation with two notes shows both with a button each; the arrow shows the first plan, Handoffs the list again', async ($, on) => {
   const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_PLAN]: { text: STUDIO(PLAN_TEXT), mtimeMs: NOW - 90_000 }, [PIECE_NOTE]: { text: NOTE_TEXT.replace('Phase 3: write the streaming writer test', 'Phase 2: draw it'), mtimeMs: NOW - 2 * HOUR } } })
-  const heads = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
-  expect([await headline(pane, 'plans'), await place(pane), (await rowText(pane, 'plans'))[0], await heads()]).toEqual(['handoffs', '2 plans', '2 handoffs here', [`→ ${CSV} · 1m ago`, '→ Studio roadmap · 2h ago']])
+  expect([await headline(pane, 'plans'), await place(pane), await listedHandoffs(pane)]).toEqual(['2 handoffs', '2 plans', [`${CSV}: 1m ago`, 'Studio roadmap: 2h ago']])
   await pane.press({ key: 'plan-next' })
   expect([await place(pane), (await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['1 of 2', CSV, true])
   expect((await rowText(pane, 'plans')).at(-1)).toContain('+1 other handoff')
   await pane.press({ key: 'handoffs' })
-  expect([(await rowText(pane, 'plans'))[0], await hasKey(pane, 'resume')]).toEqual(['2 handoffs here', false])
+  expect([await headline(pane, 'plans'), await hasKey(pane, 'resume')]).toEqual(['2 handoffs', false])
   // Each button sends its own note.
   await pane.press({ key: `resume-${PIECE_NOTE}` })
   await w.clock.advance(SETTLE)
@@ -1606,14 +1606,15 @@ test('resume: the list: a new conversation with two notes shows both with a butt
 test('resume: the list: not by itself after a turn, with a run on record or one note; alone with no open plan; five to a page', async ($, on) => {
   const TWO = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT }
   const { w, pane } = await panedWith($, on, { files: TWO })
-  const first = async () => (await rowText(pane, 'plans'))[0]
-  expect(await first()).toBe('2 handoffs here')
+  // The plan by its first row, the list by its headline.
+  const first = async () => ((await listedHandoffs(pane)).length > 0 ? headline(pane, 'plans') : (await rowText(pane, 'plans'))[0])
+  expect(await first()).toBe('2 handoffs')
   setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
   expect(await first()).toBe(CSV)
   setRuns(w, {})
   await w.clock.advance(1000)
-  expect(await first()).toBe('2 handoffs here')
+  expect(await first()).toBe('2 handoffs')
   w.usage = { input_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 5 }
   await mainStep($)
   await turnEnd($, TURN)
@@ -1622,16 +1623,16 @@ test('resume: the list: not by itself after a turn, with a run on record or one 
   delete w.files[`/repo/${D1}`]
   delete w.files[`/repo/${NOTE}`]
   await w.clock.advance(1000)
-  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff here', true, '', false])
+  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff', true, '', false])
   for (const n of [1, 2, 3, 4, 5]) put(w, `${WORK}/2026-12-0${n}-0900-piece-${n}/handoff.md`, NOTE_TEXT)
   await turnEnd($, TURN)
   await w.clock.advance(1000)
-  const count = async () => (await rowText(pane, 'plans')).filter(row => row.startsWith('→ ')).length
-  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+  const count = async () => (await listedHandoffs(pane)).length
+  expect([await first(), await count()]).toEqual(['6 handoffs', 5])
   await pane.press({ key: 'handoffs-more' })
-  expect([await first(), await count()]).toEqual(['6 handoffs here · 6', 1])
+  expect([await first(), await count()]).toEqual(['6 of 6 handoffs', 1])
   await pane.press({ key: 'handoffs-more' })
-  expect([await first(), await count()]).toEqual(['6 handoffs here', 5])
+  expect([await first(), await count()]).toEqual(['6 handoffs', 5])
 })
 
 test('resume: the list: the command opens it, and a press there is the last word', async ($, on) => {
@@ -1639,20 +1640,19 @@ test('resume: the list: the command opens it, and a press there is the last word
   await pane.press({ key: 'plan-next' })
   expect((await rowText(pane, 'plans'))[0]).toBe(CSV)
   expect(await answered($, 'resume')).toBe('Cockpit opened.')
-  expect([(await rowText(pane, 'plans'))[0], w.clears]).toEqual(['2 handoffs here', 0])
+  expect([await headline(pane, 'plans'), w.clears]).toEqual(['2 handoffs', 0])
 })
 
 test("notes: a questions note has its own row beside the plan's; one in a folder of plans/ is listed, and is gone once its plan is closed; none has a button on the desktop", async ($, on) => {
   const SUB = `${FOLDER}/2026-12-10-plant-physics`
   const files = { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [PIECE_QUESTIONS]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * MINUTE }, [`${SUB}/plan.md`]: PLAN_TEXT.replace(CSV, 'Plant physics'), [`${SUB}/handoff.md`]: { text: NOTE_TEXT, mtimeMs: NOW - HOUR } }
   const { w, pane } = await panedWith($, on, { files })
-  const heads = async (of: any) => (await rowText(of, 'plans')).filter(row => row.startsWith('→ ')).map(row => row.trim())
-  expect(await heads(pane)).toEqual(['→ Studio roadmap · 1m ago', '→ Studio roadmap · questions for you · 2m', '→ Plant physics · 1h ago'])
+  expect(await listedHandoffs(pane)).toEqual(['Studio roadmap: 1m ago', 'Studio roadmap: questions for you, 2m ago', 'Plant physics: 1h ago'])
   const desktop = await $.ui.mount({ ...PANE(), surface: 'desktop' })
-  expect([await heads(desktop), (await desktop.findAll({ type: 'Button' })).filter((one: any) => one.props.label === 'Resume').length]).toEqual([await heads(pane), 0])
+  expect([await listedHandoffs(desktop), (await desktop.findAll({ type: 'Button' })).filter((one: any) => one.props.label === 'Resume').length]).toEqual([await listedHandoffs(pane), 0])
   put(w, `${SUB}/plan.md`, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
   await w.clock.advance(1000)
-  expect((await heads(pane)).length).toBe(2)
+  expect((await listedHandoffs(pane)).length).toBe(2)
 })
 
 test("notes: in use by the run while that plan's run is on, waits or goes on by itself; its Resume again once it has stopped", async ($, on) => {

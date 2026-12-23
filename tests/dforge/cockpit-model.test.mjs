@@ -12,6 +12,7 @@ import {
   choicesOf,
   currentPhase,
   currentPhases,
+  designOf,
   findReport,
   inTheWay,
   isClosed,
@@ -1369,4 +1370,52 @@ test('check: no text freezes it', () => {
   for (const [shape, text] of Object.entries({ ...HOSTILE, 'fences': '```a\n'.repeat(MB / 5), 'growing fences': Array.from({ length: 1400 }, (_, i) => '`'.repeat(1403 - i)).join('\n'), 'backticks': '` `` '.repeat(MB / 5) })) {
     for (const kind of ['plan', 'design', 'verify']) quick(`${kind}, ${shape}`, () => problemsOf(kind, `# T\n\n**Asked** 1. ${text}\n\n${text}\n\n## Asked items\n\n| a | b | c |\n|---|---|---|\n| 1 | ${text.replaceAll('\n', ' ')} | gap |\n`, { plan: askedPlan(1) }));
   }
+});
+
+// ---- Designs without a plan (plan 2026-12-23-0010-cockpit-layout, D5) ----
+
+const design = (status, table = '') => `# Nursery characters\n\n${status}\n\n## Asked\n\n1. a\n${table === '' ? '' : `\n## Roadmap\n\n${table}\n`}`;
+const roadmap = (...rows) => ['| Part | Asks | Areas it changes | Depends on | Folder |', '|---|---|---|---|---|', ...rows.map(([part, needs, folder]) => `| ${part} | 1 | \`a.mjs\` | ${needs} | ${folder} |`)].join('\n');
+
+test('designOf: only a Status that says not or partly planned asks for a plan', () => {
+  for (const [status, isPlanned] of [
+    ['**Status:** not planned', false],
+    ['**Status**: Not planned — waits for the drawings', false],
+    ['**Status:** partly planned — 1 of 3 parts', false],
+    ['**Status:** planned — plan.md', true],
+    ['**Status:** done — 2026-12-20', true],
+    ['**Status:** dropped — not worth it', true],
+    ['**Status:** built without a plan — a1b2c3d', true],
+    ['', true],
+    // The words of its text are no status.
+    ['## Decided\n\n**Status:** not planned', true],
+    ['```\n**Status:** not planned\n```', true],
+  ]) assert.deepEqual(designOf(design(status)), { name: 'Nursery characters', isPlanned, parts: null }, status);
+});
+
+test('designOf: of a roadmap the parts with no folder are left, and the next is the first whose needs have one', () => {
+  const partly = (...rows) => designOf(design('**Status:** partly planned — 1 of 3 parts', roadmap(...rows)));
+  const parts = (...rows) => partly(...rows).parts;
+  assert.deepEqual(parts(['1 dflow retired', '-', '`docs/dforge/work/a`'], ['8 The list and the CI', '5, 7', ''], ['9 The layout', '8', '-'], ['10 The desktop', '9', '']), { left: ['8 The list and the CI', '9 The layout', '10 The desktop'], all: 4, next: '8' });
+  for (const [next, ...rows] of [
+    ['C', ['A — the skills', 'B', ''], ['B the relay', 'C (landed; A shares it)', ''], ['C — Codex', '-', '']],
+    ['A1', ['A1 Bugs', 'R', ''], ['R Resume', '-', '`docs/dforge/work/r`']],
+    ['2', ['Part 2: the store', '-', '<its folder once it has one>']],
+    // No number of its own: by its place. Two that wait for each other: the first.
+    ['2', ['1 One', '-', 'x'], ['The import', '-', '']],
+    ['1', ['1 One', '2', ''], ['2 Two', '1', '']],
+    // Struck out it is not to be planned, and nothing waits for it.
+    ['3', ['~~2 Two~~', '-', ''], ['3 Three', '2', '']],
+  ]) assert.equal(parts(...rows)?.next, next, JSON.stringify(rows));
+  // Every part has its folder: only the line was not written anew. A table with no Folder says nothing of its parts.
+  assert.deepEqual([partly(['1 One', '-', 'x']).isPlanned, partly(['1 One', '-', 'x']).parts], [true, null]);
+  assert.deepEqual(designOf(design('**Status:** not planned', '| Part | Asks |\n|---|---|\n| 1 | 1 |')).parts, null);
+});
+
+test('designOf: no text freezes it', () => {
+  for (const [shape, text] of Object.entries({ ...HOSTILE, brackets: '('.repeat(MB), 'a word': 'a'.repeat(MB) })) {
+    const cell = text.replaceAll('\n', ' ');
+    quick(shape, () => designOf(`# ${cell}\n\n**Status:** not planned ${text}\n\n${text}\n\n## Roadmap\n\n${roadmap([cell, cell, ''], ['2', cell, ''])}\n`));
+  }
+  quick('many parts', () => designOf(design('**Status:** not planned', roadmap(...Array.from({ length: 20_000 }, (_, i) => [`${i + 1} x`, `${i}`, ''])))));
 });

@@ -2460,7 +2460,14 @@ export function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
   return { asked, branches }
 }
 export const KEPT_IMPORT = { [`dforge/${IMPORT}`]: { files: IMPORTS } }
-export const listRows = async (pane: any) => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => row !== '')
+const isRule = (row: string) => /^─+$/.test(row)
+export const listRows = async (pane: any) => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => row !== '' && !isRule(row))
+/** Each handoff on the page of their list: its name, and how old it is with what is said of it. */
+export const listedHandoffs = async (pane: any): Promise<string[]> => {
+  const blocks: string[][] = [[]]
+  for (const row of (await rowText(pane, 'plans')).map(one => one.trim())) isRule(row) ? blocks.push([]) : blocks.at(-1)!.push(row)
+  return blocks.filter(([head]) => head?.startsWith('📝 ')).map(rows => `${rows[0]!.slice('📝 '.length).trim()}: ${rows.at(-1)}`)
+}
 /** A session in the main checkout, on main, with these plans and branches; the pane read. */
 export async function defers($: any, on: any, files: Record<string, string>, branches: Record<string, KeptBranch> = {}, given: Given = {}) {
   const w = await runSession($, on, { tokens: 100_000, detect: MAIN_COPY, ...given, files })

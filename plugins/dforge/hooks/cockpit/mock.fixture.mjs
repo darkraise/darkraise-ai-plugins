@@ -5,8 +5,10 @@ import TODAY from './mockups.fixture.mjs';
 
 /** The cards that have moved, by their key; the header has too. */
 export const MOVED = new Set(['account', 'context', 'shells', 'agents', 'repo']);
+/** The states in which a list stands in Plans: it has moved there. */
+export const LISTS = new Set(['H2', 'H2b', 'H2c', 'M5', 'DF10', 'DF10b', 'DF11', 'DF11b', 'DF11c', 'X17', 'X17b']);
 
-const isMoved = one => one.kind === 'header' || (one.kind === 'card' && MOVED.has(one.key));
+const movedIn = state => one => one.kind === 'header' || (one.kind === 'card' && (MOVED.has(one.key) || (one.key === 'plans' && LISTS.has(state))));
 const isLike = one => other => other.kind === one.kind && other.key === one.key;
 
 /**
@@ -15,6 +17,7 @@ const isLike = one => other => other.kind === one.kind && other.key === one.key;
  * its own what runs, which Shells and Agents say now, what has moved.
  */
 export function mockOf(state, columns) {
+  const isMoved = movedIn(state);
   const moved = LAYOUT[state][columns].filter(isMoved);
   const today = TODAY[state]?.[columns];
   if (today === undefined || today.some(one => one.kind === 'waiting' || one.kind === 'watching')) return moved;

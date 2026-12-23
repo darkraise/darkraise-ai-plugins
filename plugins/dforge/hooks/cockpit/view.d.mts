@@ -1,4 +1,4 @@
-import type { CockpitAsk, CockpitNote, CockpitShells } from '../../types'
+import type { CockpitAsk, CockpitDesign, CockpitNote, CockpitShells } from '../../types'
 import type { Account } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { Item } from './deferred.mjs'
@@ -66,14 +66,18 @@ export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string 
 export function contextCard(input: { context: ContextReading | null; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number, ic?: IconsOfSet): Card
 export function shellsCard(input: CockpitShells & { kept: number; now: number; isCollapsed: boolean }, width: number, ic?: IconsOfSet): Card | null
 export function agentsCard(input: { totals: AgentTotals; now: number; kept?: number; isAlone?: boolean; isCollapsed?: boolean }, width: number, ic?: IconsOfSet): Card
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null; landing?: LandingView | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
+export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null; landing?: LandingView | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null; designs?: readonly CockpitDesign[] }, width: number): Card
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
-export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
+export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null; designs?: readonly CockpitDesign[]; notPlanned?: string | null }, width: number): Card
 export function handoffPages(n: number): number
-export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
+export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number, ic?: IconsOfSet): Card
+export const HANDOFFS_LIST: string
+export function escapeList(input: { collapsed: readonly string[]; isPicking: boolean; isDesigning: boolean; isHandoffs: boolean }): string | null
+export const DESIGNS_LIST: string
+export function designsCard(input: { designs: readonly CockpitDesign[]; page: number; now: number; said?: string | null }, width: number, ic?: IconsOfSet): Card
 /** What the main checkout's Plans shows under a worktree's folder (plan 2026-12-21-2012-worktrees, D3): its run, its session, none, or its report. */
 export type WorktreeView =
   | { kind: 'run'; record: RunRecord; id: string; now: number }
@@ -98,7 +102,7 @@ export type DeferredCount = { own?: number; items: number; plans: number }
 export type DeferredGroup = { piece: string; title: string; isKept: boolean; items: readonly Pick<Item, 'n' | 'what' | 'kind'>[] }
 export function deferredKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isOpen: boolean; isList: boolean; items: number }): boolean
 export function deferredPages(groups: readonly DeferredGroup[]): number
-export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number): Card
+export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number, ic?: IconsOfSet): Card
 /** An ignored entry of a worktree: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
 export type SeenEntry = { name: string; bytes: number | null; isOver: boolean }
 /** What a Remove reads in a worktree (D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */

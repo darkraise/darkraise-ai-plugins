@@ -1100,6 +1100,35 @@ export function asksWithoutPart(rows, askNumbers) {
   return askNumbers.filter(n => !taken.has(n) && !struck.has(n));
 }
 
+// A part's number or label, as its name begins: "8 The list", "A1 Bugs", "A — the cockpit", "Part 2: the store".
+const PART = /^(?:[Pp]art\s+)?([A-Za-z]{0,2}\d{1,3}[a-z]?|[A-Z])(?!\w|\.\d)/;
+
+/**
+ * What a design says of its planning (plan 2026-12-23-0010-cockpit-layout,
+ * D5): a plan is still to be made only where its `**Status:**` begins so. Of a
+ * roadmap the parts whose Folder is empty are left, and `next` is the first of
+ * them that needs none that is left, else the first. One with no number or
+ * label of its own goes by its place in the table.
+ */
+export function designOf(text) {
+  const rows = linesOf(text);
+  const name = rows.find(line => line.startsWith('# '))?.slice(2).trim() ?? '';
+  const isPlanned = !/^(?:not|partly) planned\b/i.test(field(topOf(rows), 'Status') ?? '');
+  const body = section(rows, 'Roadmap') ?? [];
+  const heads = cellsOf(body.find(isTableRow) ?? '').map(cell => plain(cell).toLowerCase());
+  const [part, folder, needs] = ['part', 'folder', 'depends on'].map(one => heads.indexOf(one));
+  if (part < 0 || folder < 0) return { name, isPlanned, parts: null };
+  const all = tablesIn(body)[0].map(({ cells }, index) => {
+    const label = plain(cells[part]);
+    const isLeft = isPlaceholder(plain(cells[folder])) && !(cells[part] ?? '').includes('~~');
+    return { label, id: PART.exec(label)?.[1] ?? String(index + 1), isLeft, needs: (cells[needs] ?? '').replace(/\([^()]*\)/g, ' ').split(/\W+/) };
+  });
+  const left = all.filter(one => one.isLeft);
+  const ids = new Set(left.map(one => one.id));
+  const next = left.find(one => !one.needs.some(id => id !== one.id && ids.has(id))) ?? left[0];
+  return { name, isPlanned: isPlanned || (all.length > 0 && left.length === 0), parts: left.length === 0 ? null : { left: left.map(one => one.label), all: all.length, next: next.id } };
+}
+
 // The commit a report was written for, on a line above its first section; null when none stands there. `at`: that line, else the first.
 function headOf(rows) {
   const top = topOf(rows);
