@@ -49,6 +49,10 @@ your rights and in your permission mode:
   are refused; in a run, a step of the plan's Approvals that you rejected, that is
   used up or that is typed otherwise. It knows a command by its text alone.
 
+A heavy check runs through `hooks/heavy.mjs`, a program that a session starts: it
+runs the one command it is given, and ends that with all it started when its time
+is over, when it is stopped, or when the shell it came from is gone.
+
 Every other rule, such as to delete or pay for nothing you did not approve, is
 words: under `bypassPermissions`, and in Codex with approvals off, nothing else
 stands behind it.
