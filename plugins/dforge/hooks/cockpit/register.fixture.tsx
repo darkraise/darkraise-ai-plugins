@@ -1769,6 +1769,8 @@ export const REFUSALS: [string, string, Given, (($: any, w: World) => unknown)?]
   ['a branch alone', 'it belongs to branch feat/other; this is feat/export-csv.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, 'feat/other', null) } }],
   ['a commit alone, with more than one worktree', 'the note does not say which worktree it belongs to.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT(null, null), '/repo/.git/worktrees/one/gitdir': 'D:/x/.git' } }],
   ['a branch that cannot be read', 'the branch of this checkout cannot be read.', { failVcs: true }],
+  // The engine names neither a branch nor a commit then.
+  ['a HEAD that another program holds', 'the branch of this checkout cannot be read.', { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('/repo', 'feat/export-csv') }, detect: detect({ branch: null, revision: null }) }],
 ]
 
 // What comes after the press: the row in the transcript says it, and the claim is of nobody.
