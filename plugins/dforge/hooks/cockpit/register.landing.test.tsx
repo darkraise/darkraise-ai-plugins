@@ -1296,6 +1296,10 @@ test('stop: in the main checkout it reaches the landing that another session car
   expect(told(w)).toEqual(NOT_LANDED('you stopped it'))
   expect(['theirs', 'dead', 'over'].map(piece => landingRecord(w, piece).landing.state)).toEqual(['landing', 'landing', 'landed'])
   expect(await answered($, 'stop')).toBe('No auto run here.')
+  // The plan kept to follow its run goes with it, and the answer says so.
+  setRuns(w, { '/repo': { ...RUN, state: 'finished', owner: 'other', then: SECOND } })
+  putLanding(w, { landing: { ...LANDING_VIEW, at } })
+  expect(await answered($, 'stop')).toBe(`The landing of "${CSV}" in another session is stopped: it takes no further step.${NO_LONGER}`)
 })
 
 /** The owner's stop in another session, as it stands in the plan's file. */
