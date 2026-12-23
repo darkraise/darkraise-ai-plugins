@@ -96,8 +96,8 @@ function approvalFrom({ at, n, text: whole }) {
 
 const LINE = /^ {0,2}(\d{1,6})\.\s+([^]*)$/;
 
-/** The numbered lines of a plan's `## Approvals`, `at` counted from 0. */
-export function approvalsOf(text) {
+/** The numbered lines of a plan's `## Approvals`, each with its words on all its rows, `at` counted from 0. */
+export function approvalLines(text) {
   const rows = linesOf(text);
   const start = headingAt(rows, 'Approvals');
   const found = [];
@@ -110,8 +110,11 @@ export function approvalsOf(text) {
     } else if (last !== null && /^\s+\S/.test(row)) last.parts.push(row.trim());
     else last = null;
   });
-  return found.map(({ parts, ...line }) => approvalFrom({ ...line, text: parts.join(' ') }));
+  return found.map(({ parts, ...line }) => ({ ...line, text: parts.join(' ') }));
 }
+
+/** What each of them approves or refuses. */
+export const approvalsOf = text => approvalLines(text).map(approvalFrom);
 
 const keyOf = one => JSON.stringify([one.command, one.tool, one.words]);
 // What counts of a line: the command or tool, how often, the limit and the answer (D7). Its number and other words do not.

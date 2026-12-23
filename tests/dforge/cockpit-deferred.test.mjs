@@ -952,6 +952,19 @@ test('check: one command approved on two lines is told: the second use would be 
   assert.match(verdictOf(withUse(record, 0), planText(`1. ${PURGE}\n3. ${PURGE}`), shell('npm run purge')).refuse, /is used up/, 'as it is counted');
 });
 
+test('check: two commands on one line of the Approvals are told as the plan is written: a run is held to the first alone (F3.85)', () => {
+  const told = (approvals, isOwnerHere = true) => said('plan', planOf({ approvals, top: '**Lands by:** merge\n' }), { isOwnerHere });
+  const WORDS = 'line 1 of the Approvals names more than one command, and a run is held to the first alone: give each a line of its own';
+  for (const between of [', ', ' and ', ', and ', ' then ', ', and then ', ' or ', ' & ', ' && ', '; ', ' + ', ',\n   ', '\n   and ']) assert.deepEqual(told(`1. \`rm -rf a\`${between}\`rm -rf b\`: the exports; at most 40 files — rejected`), [WORDS], between);
+  assert.deepEqual(told('1. the tool `mcp__pay__charge` and `mcp__pay__refund` with `invoice 7`: the card; at most 5 USD — approved'), [WORDS]);
+  const both = planText('1. `rm -rf a` and `rm -rf b`: the exports; at most 40 files — rejected');
+  assert.equal(verdictOf(answersTaken(null, both, FACTS), both, shell('rm -rf b')), null, 'no line speaks of the second');
+  // What stands behind a command, and the words of a tool, are none.
+  for (const line of ['`rm -rf a`: deletes `a`, `b` and `c`', '`rm -rf a`, twice: `a` and `b`', '`node pay.mjs` in `tools`: one picture', '`rm -rf a`, and nothing of `b`: the exports', 'the tool `mcp__pay__charge` with `invoice 7` and `5 USD`: the card']) assert.deepEqual(told(`1. ${line} — approved`), [], line);
+  // In a run nobody may write on these lines, so nobody is told to.
+  assert.deepEqual(told('1. `rm -rf a` and `rm -rf b`: the exports — approved', false), []);
+});
+
 // What falls off the owner's list goes without a sound: nothing names it once the branch has landed.
 test('check: deferred.md: a heading that is no item, a number given twice, a kind or an Affects line that is none (C3.50, A3.77)', () => {
   assert.equal(kindOf('docs/dforge/work/x/deferred.md'), 'deferred');
