@@ -1230,6 +1230,8 @@ test('check: an ask of a design that no part of its roadmap takes is told', () =
   assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n~~3. c~~ — dropped: not wanted\n4. d')), [], 'one that is struck out');
   assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n3. ~~c~~ dropped: not wanted\n4. d')), [], 'or behind its number');
   assert.deepEqual(told('design', design('One plan; no parts.')), []);
+  assert.deepEqual(told('design', design(table('<the asks it takes>'))), [], "a row of the template's that nobody has filled");
+  assert.match(told('design', design(table('1, 2, 4', '-')))[0], /ask 3 is in no part/, 'a part that takes none');
   assert.deepEqual(told('design', design('| Part | What |\n|---|---|\n| 1 | the reader |')), [], 'a table with no asks');
   assert.deepEqual(told('design', design(table('1')).replace('## Roadmap', '## Ways')), [], 'and one that is no roadmap');
 });
