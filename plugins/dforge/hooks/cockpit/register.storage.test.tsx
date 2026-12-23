@@ -139,6 +139,19 @@ test('Fetch remote: turned off in another session, a fetch that comes due here i
   expect(w.fetches.length).toBe(1)
 })
 
+test('settings: a file that is a link into the owner\'s dotfiles is read, changed and looked at where it leads', async ($, on) => {
+  const dotfile = `${HOME}/dotfiles/dforge.json`
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [dotfile]: '{"budget":35}' }, real: { [SETTINGS]: dotfile } })
+  const pane = await inSettings($)
+  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  expect(await budget()).toBe('35%')
+  await pressSlowly(pane, w, 'budget-lower')
+  expect([await budget(), keptIn(w, dotfile), SETTINGS in w.files, w.logs]).toEqual(['30%', { budget: 30 }, false, []])
+  put(w, dotfile, '{"budget":60}')
+  await w.clock.advance(1000)
+  expect(await budget()).toBe('60%')
+})
+
 test('settings: a clear empties what the mod holds, and with the pane closed the budget still holds at the next step', async ($, on) => {
   const w = world(on, { options: { openAtStart: 'never', budget: 35 } })
   let isEmptied = false

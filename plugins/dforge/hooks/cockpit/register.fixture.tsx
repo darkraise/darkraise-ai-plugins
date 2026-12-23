@@ -24,7 +24,7 @@ export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 export type World = {
   files: Record<string, File>
   dirs: Set<string>
-  /** Where a folder really is, as the disk spells it; one that is not here cannot be resolved. */
+  /** Where a link leads, to a folder or a file, as the disk spells it; a folder that is not here cannot be resolved. */
   real: Record<string, string>
   tokens?: number
   window: number
@@ -631,13 +631,14 @@ export function world(on: any, given: Given = {}): World {
   on('fs.stat', (_: unknown, e: any) => {
     const at = norm(e.path)
     const real = w.real[at]
-    if (e.resolve && real !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: real } }
-    const file = w.files[at]
+    const file = w.files[real ?? at]
+    if (e.resolve && real !== undefined) return { value: { kind: file === undefined ? 'dir' : 'file', size: 0, mtimeMs: 0, isLink: true, realPath: real } }
     // Where it really is is told of the cockpit's own folder alone, in the session's spelling: any other is where it is asked for.
     if (file === undefined && w.dirs.has(at) && !w.failStat.has(at)) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, version: 1, ...(e.resolve && at.includes('/.dforge') ? { realPath: `${/^[A-Za-z]:/.exec(w.sessionRoot)?.[0] ?? ''}${at}` } : {}) } }
     // Only a deny brings its words to the mod; these are the engine's.
     if (file === undefined || w.failStat.has(at)) return { deny: `${e.path} failed: ${file === undefined ? 'ENOENT' : 'EACCES'}` }
-    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
+    // A link's version is its own: it says nothing of a change in the file that it leads to.
+    return { value: { kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: real !== undefined, version: w.fileVersions[at] ?? 1, ...(e.resolve ? { realPath: at } : {}) } }
   })
   on('fs.list', (_: unknown, e: any) => {
     const dir = norm(e.path)
@@ -658,9 +659,10 @@ export function world(on: any, given: Given = {}): World {
     if (path.endsWith('/.claude-plugin/plugin.json') && w.manifest !== null) return { value: w.manifest }
     // Its own word: what the tests count as a reading is the project's.
     w.calls.push(path === SETTINGS ? 'settings read' : `read ${path}`)
-    if (!(path in w.files)) throw new Error('ENOENT')
+    const file = w.files[w.real[path] ?? path]
+    if (file === undefined) throw new Error('ENOENT')
     if (w.failRead.has(path)) throw new Error('EACCES')
-    const { text } = w.files[path]!
+    const { text } = file
     await w.holdRead?.(path)
     return { value: text }
   })
@@ -675,6 +677,7 @@ export function world(on: any, given: Given = {}): World {
     const at = norm(e.path)
     w.calls.push(`write ${at}`)
     if (w.failWrite === true || w.failWrite === at) return { deny: `${e.path} failed: EPERM` }
+    if (e.ifVersion !== undefined && w.real[at] !== undefined) return { deny: `${e.path} refused: a condition takes a file, not a link or a directory` }
     const isProjects = at.includes('/.dforge/')
     if (w.failProject === null) w.isProjectDown = false
     else if (isProjects && (w.isProjectDown || w.failProject(RUNS.test(at) ? runsFromFile(JSON.parse(e.text), '/repo') : {}))) {
