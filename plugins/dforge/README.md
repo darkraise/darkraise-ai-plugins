@@ -299,7 +299,8 @@ branch --list`, for the upstream while Repo is open, when the branch, a commit, 
 push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 `dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
---json` while plans have worktrees; and `git fetch` when you turn fetching on. The
+--json` while plans have worktrees, the latter also when a `Continue …` of yours
+names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
 only files it writes are small records: of who went on from a note or lands a plan,
 in `~/.darkraise/dforge/claims`, which go after thirty days, and of your answers of a
 plan and how its landing went, in `~/.darkraise/dforge/landings`. Codex loads the
@@ -336,6 +337,11 @@ sessions that press on one note the second is told who took it; pressing again
 takes it all the same. A prompt that does not go in after the clearing is put in
 your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
+
+A `Continue …` that you type or paste goes in whatever else is on. When an auto
+run of that plan is on in another session, or another session is at work in this
+checkout while a phase is marked as being built, a `dforge:` line says so, and the
+session asks you before it changes a file.
 
 ### Hand off
 

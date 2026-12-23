@@ -1,6 +1,10 @@
 // What a session and its owner are told (plan 2026-12-22-2351-runs-and-sessions, Phase 2): of who else is at work here, of a run's rules and its start, and of what runs on.
 import { expect, test } from 'claude-code/testing'
-import { D1, READS, READY, SETTLE, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, compacts, cutRun, cutTurn, edits, judges, mainStep, passes, put, record, runSession, says, started, turn, turnEnd } from './register.fixture'
+import type { World } from './register.fixture'
+import {
+  D1, HALF_BUILT, NOTE, NOTE_TEXT, PLAN_TEXT, READS, READY, RUN, SETTLE, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, compacts, cutRun, cutTurn, edits, judges, mainStep, passes, put,
+  record, runSession, runsFileOf, says, setRuns, started, turn, turnEnd,
+} from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
   const w = await started($, on)
@@ -70,4 +74,99 @@ test("worktrees: what a run's session wrote in a worktree inside the main checko
     w.status = { changes: [{ path: 'src/b.ts', state: 'modified' }, { path: '.claude/worktrees/export-csv/', state: 'untracked' }], unpublished: 0 }
   })
   expect(record(w).cutFiles).toEqual({ phase: 3, ours: ['src/b.ts'], unknown: ['.claude/worktrees/export-csv/'] })
+})
+
+// ---- Who else is at work here (D5) ----
+
+/** What the owner reads and what goes in beside their prompt. */
+const hears = async ($: any, w: World, text: string, kind = 'composer') => {
+  const before = w.logs.length
+  const context = await beside($, text, kind)
+  return [w.logs.slice(before), context]
+}
+const ASKS_FIRST = (who: string) => [[`${who}: this one asks you before it changes a file.`], [`dforge: ${who}. Say so and ask the owner before you change a file.`]]
+const NOTHING = [[], []]
+/** The run of the plan at D1 as another session keeps it. */
+const theirRun = (w: World, over: Record<string, unknown> = {}) => setRuns(w, { '/repo': { ...RUN, owner: 'other', sessions: [{ id: 'other' }], stampedAt: w.clock.now(), ...over } })
+const IS_ON = 'an auto run of this plan is on in another session'
+
+test('another session: its run of the plan that the owner goes on with is told, live, waiting for them or for its limit (B3.49)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const goesOn = `Continue from /repo/${NOTE}: phase 3, streaming writer.`
+  expect(await hears($, w, goesOn)).toEqual(NOTHING)
+  theirRun(w)
+  expect(await hears($, w, goesOn)).toEqual(ASKS_FIRST(IS_ON))
+  theirRun(w, { state: 'waiting' })
+  expect(await hears($, w, `Continue ${D1}`, 'bridge')).toEqual(ASKS_FIRST(IS_ON))
+  theirRun(w, { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: w.clock.now() + 3_600_000 })
+  expect(await hears($, w, `Build ${D1}`)).toEqual(ASKS_FIRST('an auto run of this plan waits for a usage limit in another session, and goes on by itself'))
+  // Nothing of it is a row of the transcript.
+  expect(w.said()).toEqual([])
+})
+
+test('another session: no word of a run that has stopped, or ended, or is of another plan, and none for any other prompt (B3.49)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
+  for (const over of [{ state: 'stopped', kind: 'user' }, { state: 'finished' }, { plan: 'docs/dforge/plans/2026-12-01-other.md' }]) {
+    theirRun(w, over)
+    expect([over, await hears($, w, `Continue ${D1}`)]).toEqual([over, NOTHING])
+  }
+  theirRun(w)
+  for (const text of ['how far is the export?', `Look at ${D1}`, 'go on']) expect([text, await hears($, w, text)]).toEqual([text, NOTHING])
+})
+
+const BUSY = { cwd: '/repo', sessionId: 'bbbb2222-0000', kind: 'interactive', status: 'busy' }
+const AT_WORK = 'session bbbb2222 works in this checkout, and phase 3 is marked as being built'
+test('another session: one that is busy here is named while a phase is marked as being built (B3.50, D3.37, A3.13)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, agentsList: [{ ...BUSY, sessionId: 'aaaa1111-0000', status: 'idle' }, BUSY] })
+  expect(await hears($, w, `Continue from /repo/${NOTE}: phase 3, streaming writer.`)).toEqual(ASKS_FIRST(AT_WORK))
+})
+test('another session: one that stands at a dialog in its hidden window holds the phase too (D3.37)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: [{ ...BUSY, status: 'waiting', waitingFor: 'permission prompt' }] })
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST(AT_WORK))
+})
+const NOT_HERE: [string, unknown[]][] = [
+  ['nobody', []],
+  ['this session alone', [{ ...BUSY, sessionId: 's1' }]],
+  ['an idle one', [{ ...BUSY, status: 'idle' }]],
+  ['one in another folder', [{ ...BUSY, cwd: '/other' }]],
+  ['one in a worktree of this checkout', [{ ...BUSY, cwd: WORKTREE }]],
+]
+for (const [who, agentsList] of NOT_HERE) {
+  test(`another session: ${who} is no reason to ask (B3.50)`, async ($, on) => {
+    const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList })
+    expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+  })
+}
+
+test('another session: with no phase marked, or the one that this session builds itself, nobody is asked for (B3.50)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT }, agentsList: [BUSY] })
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+  await edits($, w, D1, HALF_BUILT)
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+  expect(w.procs.filter(one => one.argv[0] === 'claude')).toEqual([])
+})
+
+test('another session: sessions that cannot be listed are said as well, and this one asks first (R15)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: 'no list' as any })
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST('phase 3 is marked as being built, and whether another session works here could not be seen'))
+})
+
+test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
+  theirRun(w)
+  w.failRead.add(runsFileOf())
+  const heard = hears($, w, `Continue ${D1}`)
+  await w.clock.advance(2000)
+  const [logs, context] = await heard
+  expect([[logs!.at(-1)], context]).toEqual(ASKS_FIRST('an auto run may be on here, for its record could not be read'))
+})
+
+test("another session: a run's own sessions hear of no other, inside a phase and from their owner too (R1)", async ($, on) => {
+  const w = await cutRun($, on, { agentsList: [BUSY] })
+  await cutTurn($, w, () => void put(w, D1, HALF_BUILT, w.clock.now() + 1))
+  expect([w.clears, record(w).state]).toEqual([2, 'running'])
+  expect(await hears($, w, `Continue ${D1}`)).toEqual([[], [WAITS_FOR_YOU]])
+  // As the cockpit sends it, in a run and at a press.
+  expect(await beside($, `Continue ${D1}`, 'plugin')).toEqual([])
+  expect([w.logs, w.said().filter(text => text.includes('another session')), w.procs.filter(one => one.argv[0] === 'claude')]).toEqual([[], [], []])
 })

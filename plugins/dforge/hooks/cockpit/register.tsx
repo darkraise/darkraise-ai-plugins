@@ -1351,6 +1351,32 @@ async function heardPrompt($: any, text: string): Promise<void> {
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
 
+/**
+ * Who else is on the piece of work that a prompt of the owner's starts here
+ * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
+ * session, or one in the middle of a turn in this checkout, at a dialog too,
+ * while a phase is marked that this session did not begin. Null for nobody, and
+ * where this session holds the run. What cannot be read is said as well.
+ */
+async function elseOn($: any, text: string): Promise<string | null> {
+  const at = await currentRoot($)
+  const piece = promptWork(text, at)
+  if (piece === null) return null
+  const run = await readRun($, at).catch(() => undefined)
+  if (run === undefined ? held?.root === at : isHeld(run, at)) return null
+  if (run === undefined) return 'an auto run may be on here, for its record could not be read'
+  if (run !== null && pieceOf(run.plan) === piece && isUnderWay(run)) {
+    return isLive(run) ? 'an auto run of this plan is on in another session' : 'an auto run of this plan waits for a usage limit in another session, and goes on by itself'
+  }
+  const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
+  const { plan, phase } = await handoffNow($)
+  if (n === undefined || (plan === planIn(piece) && phase?.n === n)) return null
+  const [list, own] = await Promise.all([agentsListed($, 0), $.session.id()])
+  if (list === null) return `phase ${n} is marked as being built, and whether another session works here could not be seen`
+  const other = sessionsIn(list, at).find(one => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId))
+  return other === undefined ? null : `session ${other.id} works in this checkout, and phase ${n} is marked as being built`
+}
+
 /** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10), a run's with the rules that bind it (plan 2026-12-22-2351-runs-and-sessions, D6). */
 async function compactedNow($: any): Promise<void> {
   const at = await currentRoot($)
@@ -7139,7 +7165,8 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     const beside: string[] = []
-    if (e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)) {
+    const isOwners = e.origin === undefined || OWNER_ORIGINS.includes(e.origin.kind)
+    if (isOwners) {
       dropModeWait($, 'you typed a prompt')
       if (writing !== null) {
         if (wish?.kind === 'handoff') wish = null
@@ -7158,6 +7185,12 @@ export const register: Register = on => {
       await setAway($, { askedAt: null, isTold: false }).catch(() => undefined)
       if (isTurnLive) hasOwnerQueued = true
       else forgetNotes()
+    }
+    // Asked ahead of heardPrompt, which takes a phase in hand for this session's own.
+    const other = isOwners ? await elseOn($, e.text).catch(() => null) : null
+    if (other !== null) {
+      say($, `${other}: this one asks you before it changes a file.`)
+      beside.push(`dforge: ${other}. Say so and ask the owner before you change a file.`)
     }
     await heardPrompt($, e.text).catch(() => undefined)
     await heardClose($, e.text).catch(() => undefined)
