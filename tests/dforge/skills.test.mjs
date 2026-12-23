@@ -273,7 +273,8 @@ test('a check passes by its own exit code, a commit holds its own files alone, a
 });
 
 test('asked what is left, a session looks where Git and a search from the root show nothing (C3.77)', () => {
-  assert.match(flatText('skills/using-dforge/SKILL.md'), /What is left is those, each plan there with no `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
+  // `done but for` too: its last part has landed, and nothing else tells of the ask that is open (C3.71).
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /What is left in a project: each `docs\/dforge\/work\/\*\/design\.md` whose `\*\*Status:\*\*` is not or partly planned or `done but for` an ask, each plan there with no `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
 });
 
 test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
@@ -1348,7 +1349,7 @@ test('D20, D21: the design file, and its statuses where both skills read them', 
 });
 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
-  assert.match(flatText('skills/using-dforge/SKILL.md'), /`docs\/dforge\/work\/\*\/design\.md`[^#]*not or partly planned/);
+  // Said once, in the contract that both skills read first.
   // Claude Code's search from the root of this repository found none of its designs: Git ignores them.
   // Told to search, real planners wrote "nothing left" over an open finding they had not looked for: the command stands there, and prints it.
   assert.match(contract(), /a search from the root skips what Git ignores: `grep -rnE '<them>' docs\/dforge\/work --include=\{design,verify,deferred\}\.md`/);
