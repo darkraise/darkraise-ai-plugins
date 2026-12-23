@@ -1034,15 +1034,15 @@ function gateRow(cells) {
 /**
  * The asks of a design that no part of its `## Roadmap` takes, by the column
  * Asks (plan 2026-12-22-2350-what-lands, D11); none without such a table, with
- * "all" in it, or for an ask that is struck out. Every number of a cell counts:
- * a roadmap says `9 (4)` and `20's button`.
+ * "all" or a hint that nobody has filled in it, or for an ask that is struck
+ * out. Every number of a cell counts: a roadmap says `9 (4)` and `20's button`.
  */
 export function asksWithoutPart(rows, askNumbers) {
   const body = section(rows, 'Roadmap') ?? [];
   const column = cellsOf(body.find(isTableRow) ?? '').findIndex(cell => /^ask(?:s|ed)?$/i.test(plain(cell)));
   if (column < 0) return [];
   const cells = tablesIn(body)[0].map(row => row.cells[column] ?? '');
-  if (cells.some(cell => /\b(?:all|every|rest)\b/i.test(cell))) return [];
+  if (cells.some(cell => /\b(?:all|every|rest)\b|^</i.test(cell))) return [];
   const taken = new Set(cells.flatMap(cell => [...numbersOf(cell), ...[...cell.matchAll(/(?<!\w)\d{1,6}/g)].map(match => Number(match[0]))]));
   const struck = new Set((section(rows, 'Asked') ?? []).filter(line => line.includes('~~')).map(line => Number(/^\W*(\d{1,6})\./.exec(line)?.[1])));
   return askNumbers.filter(n => !taken.has(n) && !struck.has(n));
