@@ -1245,6 +1245,24 @@ test('the list: an item is off it once an approved plan takes it, and on it agai
   assert.deepEqual(namesOf(groupsOf([], kept)), []);
 });
 
+test('the list: the items of a plan that is not finished are none of its branch, and their file is named from the main checkout (plan 2026-12-22-2352-removing-pressing-showing, D3a, C3.81)', () => {
+  const going = (top = ON('x')) => placed('x', { top, report: null, items: item(1, { kind: 'later' }) + item(2) });
+  const draft = going('');
+  draft.plan.approved = null;
+  const [there] = groupsOf([draft]);
+  assert.deepEqual(there.items.map(one => [one.n, one.kind]), [[1, 'later'], [2, 'approval']]);
+  const file = `${WORK}/x/deferred.md`;
+  const place = { branch: 'dforge/x', folder: null, found: [] };
+  for (const [groups, list] of [
+    [groupsOf([draft]), file],
+    [groupsOf([going()], [{ ...place, folder: '/repo' }]), file],
+    [groupsOf([going()], [{ ...place, folder: '/repo/.claude/worktrees/x', found: [going()] }]), `/repo/.claude/worktrees/x/${file}`],
+    [groupsOf([], [{ ...place, found: [going()] }]), `${file} on the branch dforge/x`],
+  ]) assert.deepEqual(groups.map(one => [one.list, one.isBuilt, one.isKept, one.branch, one.folder]), [[list, false, false, null, null]], list);
+  const groups = groupsOf([placed('a', { top: LANDED, items: item(1) }), going()], [place]);
+  assert.deepEqual(pickOne(groups, ['a 1'], 'x 1'), { picks: ['a 1', 'x 1'], hasLetGo: false }, 'planned with those that have landed');
+});
+
 test('the list: every number there is, for the check of a Takes line, whatever became of the item', () => {
   const plans = [placed('a', { items: item(1) + item(4, { state: 'State: dropped — no' }) }), placed('b')];
   assert.deepEqual([...itemNumbers(plans, parseItems(item(2)))], [['a', [1, 4]], ['deferred.md', [2]]]);

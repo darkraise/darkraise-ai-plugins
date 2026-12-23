@@ -1,5 +1,5 @@
 import type { CockpitAsk, CockpitNote, CockpitWaiting } from '../../types'
-import type { Account, RemoteClient } from './account.mjs'
+import type { Account } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { TrackMark } from './meter.mjs'
 import type { Item } from './deferred.mjs'
@@ -13,7 +13,6 @@ export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean;
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | number | null }
-export type Remote = { clients: readonly RemoteClient[]; setting: string | null }
 /** The session's tokens so far: `cached` is the part of `input` the prompt cache served. */
 export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
@@ -37,9 +36,10 @@ export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
 export function switcherText(place: { index: number; open: number; isNarrow?: boolean; isList?: boolean }): string
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
+export function builtCard(key: string, build: () => Card | null, width: number): Card | null
 export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
-  input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: Remote | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
+  input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: boolean | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
 ): Card
 export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'
@@ -66,9 +66,11 @@ export type WorktreeView =
   | { kind: 'run'; record: RunRecord; id: string; now: number }
   | { kind: 'session'; id: string }
   | { kind: 'none'; said?: string | null }
+  | { kind: 'unlisted' }
+  | { kind: 'starting' }
   | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
-/** Land it (D4), or a pull request open (D3); a refusal under it. */
-export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null }
+/** Land it (D4), or a pull request open (D3); a refusal under it. `isSending`: a press on it is at work. */
+export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null; isSending?: boolean }
 /** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D8-D12): under way, `asked` again how it ended, `moved` while its gates run again after the default branch was merged in; over; or its branch kept, `open` for a gate that is not passed, `left` by its own line. `isMendable`: a session can mend what kept it from landing, and the owner's press alone does not (plan 2026-12-22-2350-what-lands, D10). */
 export type LandingView =
   | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: LandsBy; into: string }
@@ -76,7 +78,7 @@ export type LandingView =
   | { state: 'not landed'; why: string; isMendable?: true }
   | { state: 'pull request' | 'left' }
 /** Another plan's landing (D11): `items`, how many of its own are deferred; a refusal of a press under it. */
-export type OtherLanding = { piece: string; title: string; landing: LandingView; items?: number; refusal?: string | null }
+export type OtherLanding = { piece: string; title: string; landing: LandingView; items?: number; refusal?: string | null; isSending?: boolean }
 /** The items deferred here, in how many plans, and `own` of them of the plan on show (D14). */
 export type DeferredCount = { own?: number; items: number; plans: number }
 /** The open items of one plan, `isKept` when its branch has not landed. */
@@ -84,8 +86,20 @@ export type DeferredGroup = { piece: string; title: string; isKept: boolean; ite
 export function deferredKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isOpen: boolean; isList: boolean; items: number }): boolean
 export function deferredPages(groups: readonly DeferredGroup[]): number
 export function deferredCard(input: { groups: readonly DeferredGroup[]; page: number; picks: readonly string[]; said?: string | null }, width: number): Card
-/** What a Remove reads in a worktree (D7). */
-export type Seen = { status: readonly { path: string; state: string }[]; ignored: readonly { name: string; bytes: number; isOver: boolean }[]; sessions: readonly string[]; branch: string; isUnseen?: boolean }
+/** An ignored entry of a worktree: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
+export type SeenEntry = { name: string; bytes: number | null; isOver: boolean }
+/** What a Remove reads in a worktree (D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
+export type Seen = {
+  status: readonly { path: string; state: string }[]
+  ignored: readonly SeenEntry[]
+  made?: readonly SeenEntry[]
+  more?: readonly { folder: string; count: number }[]
+  missing?: readonly string[]
+  sessions: readonly string[] | null
+  branch: string
+  stays?: string | null
+  isUnseen?: boolean
+}
 /** Where a landed worktree's removal stands (WT4-WT4i). */
 export type RemovalStep =
   | { kind: 'listed' }
@@ -94,9 +108,12 @@ export type RemovalStep =
   | { kind: 'seen'; seen: Seen; changed: string | null }
   | { kind: 'held'; session: string | null }
   | { kind: 'failed'; words: string }
-  | { kind: 'kept' }
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; step: RemovalStep }[] }, width: number): Card
+  | { kind: 'kept'; why: string }
+/** The left-over branches of dforge's, and which default branches git was asked of (WT4m). */
+export type Strays = { base: string; isHere: boolean; isFetched: boolean; branches: readonly { branch: string; hasWorktree: boolean }[] }
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[]; strays?: Strays | null }, width: number): Card
 export function sizeText(bytes: number): string
+export function staysWords(of: { base: string | null; hasRemote: boolean; isAsked: boolean }): string
 export function goesWith(seen: Seen, width: number): { rows: Run[][]; button: 'Remove' | 'Force remove' }
 export function changedSince(before: Seen, now: Seen): string | null
 export const RESUME_LINE: string

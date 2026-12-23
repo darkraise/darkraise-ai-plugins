@@ -130,6 +130,7 @@ export function isClosed(plan: Plan, report: Report | null): boolean
 export function isOver(plan: Plan, report: Report | null): boolean
 export function isToLand(plan: Plan): boolean
 export type Track = { upstream: string | null; ahead: number; behind: number; isGone: boolean }
+export function ownersLines(main: string, live: string): string[]
 export function landingState(main: Plan | null, live: Plan | null, report: Report | null, track: Track | null): 'land' | 'pull request' | null
 export type Removable = { piece: string; folder: string; branch: string }
 export function toRemove(worktrees: readonly { folder: string; branch: string | null }[], landed: Iterable<string>): Removable[]
@@ -149,6 +150,7 @@ export function notesIn(listings: readonly Listed[], plans: Readonly<Record<stri
 export function folderKey(path: string): string
 /** The path of `path` from the checkout at `root`; null outside it and in a worktree inside it. */
 export function insideOf(path: string, root: string): string | null
+export function withDrive(path: string, root: string): string
 export type Where = { folder: string | null; branch: string | null; isDetached: boolean; commit: string | null }
 export function whereOf(text: string | null | undefined): Where
 /** Where a note belongs: here, to another folder or branch, null being a detached head, or nobody can say. */

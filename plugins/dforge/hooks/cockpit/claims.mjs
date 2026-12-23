@@ -62,6 +62,23 @@ export const landingHereWords = claim => `session ${claim.session.slice(0, 8)} i
 export const mergeClaimWords = claim => `${holder(claim)}, since ${clock(claim.at)}. Press again to land all the same.`;
 /** The words a typed Close gets in its turn while another session lands (D6). */
 export const mergeTurnWords = claim => `dforge: ${holder(claim)} since ${clock(claim.at)}: land nothing now; say so and stop.`;
+/** What a closing session is told of the claim it takes over from one that never gave it back, null for one that cannot be read (plan 2026-12-22-2352-removing-pressing-showing, D5). */
+export const mergeTakenWords = (claim, now) =>
+  `dforge: ${claim === null ? 'a session was landing a plan in this checkout' : `session ${claim.session.slice(0, 8)} was landing a plan in this checkout at ${timeWords(claim.at, now)}`} and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.`;
+/** What it is told when another session took the claim that it holds: by the owner's second press there, or while this machine slept. */
+export const mergeLostWords = claim =>
+  `dforge: session ${claim.session.slice(0, 8)} took over the landing in this checkout at ${clock(claim.at)} and may be at work in it now: look at git status before your next step, undo nothing that is not yours, and say so to the owner.`;
+const MORE_LINES = 10;
+const LONGEST = 120;
+const quoted = more =>
+  `${more.slice(0, MORE_LINES).map(line => `"${line.length > LONGEST ? `${line.slice(0, LONGEST)}…` : line}"`).join(', ')}${more.length > MORE_LINES ? `, and ${more.length - MORE_LINES} more line${more.length === MORE_LINES + 1 ? '' : 's'}` : ''}`;
+/** Why a plan that a worktree built does not land: what the main checkout's copy says more (ownersLines), which would go unseen (plan 2026-12-22-2352-removing-pressing-showing, D6); null for nothing. */
+export const moreWords = more => (more.length === 0 ? null : `your copy of the plan in the main checkout says more: ${quoted(more)}`);
+/** The same to a press, which lands all the same once it comes again. */
+export const moreAgainWords = words => `${words}. Press again to land all the same.`;
+/** The same to a session whose Close was typed; `copy`: that copy's path. */
+export const moreTurnWords = (more, copy) =>
+  `dforge: the copy of this plan in the main checkout, ${copy}, says more than the one that lands: ${quoted(more)}. Once the branch is in, that copy goes: before your first step name these words to the owner and ask what becomes of them.`;
 /**
  * What a closing session is told once (phase 5's pr drive): it stands in the
  * main checkout, where its Close lands, whatever folder a cd of its own left

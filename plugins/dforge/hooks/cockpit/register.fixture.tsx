@@ -33,7 +33,10 @@ export type World = {
   env: Record<string, string>
   model: string | null
   settings: Record<string, unknown>
-  remoteControl?: string
+  remoteControl: string
+  /** The devices attached to the session; whether `$.config.list()` rejects. */
+  clients: { id: string; surface: string }[]
+  failConfig: boolean
   theme: string
   repo: unknown
   detect: unknown
@@ -55,7 +58,7 @@ export type World = {
   /** What claude agents --json lists; each claude --bg call and its answer; each EnterWorktree's path and its answer (plan 2026-12-21-2012-worktrees). */
   agentsList: unknown[]
   bgCalls: { argv: string[]; cwd: string; env: Record<string, string>; timeoutMs: number | undefined }[]
-  bgAnswer: { exitCode: number | null; stdout: string; stderr: string }
+  bgAnswer: { exitCode: number; stdout: string; stderr: string } | { deny: string }
   enters: string[]
   enterAnswer: unknown
   /** Each ExitWorktree and each /cd the mod ran, what ExitWorktree answers, and what /cd answers when it leaves the session where it is (null: it moves). Either that moves takes the session to /repo. */
@@ -66,6 +69,8 @@ export type World = {
   /** Every other process the mod ran, and what one answers: undefined leaves it to end at once with nothing; folders `fs.list` shows that hold no file. */
   procs: { argv: string[]; cwd: string; timeoutMs: number | undefined; env: Record<string, string> }[]
   onProc: ((argv: string[]) => unknown) | null
+  /** Hears each program as it starts, and holds its answer until what it gives has resolved. */
+  holdProc: ((argv: string[], init?: { timeoutMs?: number }) => Promise<void> | undefined) | null
   emptyDirs: Set<string>
   stored: Record<string, unknown>
   sessionId: string
@@ -95,7 +100,7 @@ export type World = {
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
-  clock: { advance: (ms: number) => Promise<void>; now: () => number }
+  clock: { advance: (ms: number) => Promise<void>; now: () => number; sleep: (ms: number) => Promise<void> }
   /** Until when the cockpit's poll of each second rests (`passes`). */
   restsUntil: number
   /** What the mod told the model: the text of each row it appended, oldest first. */
@@ -397,6 +402,8 @@ export function world(on: any, given: Given = {}): World {
     model: 'claude-opus-5-5[1m]',
     settings: { effortLevel: 'high' },
     remoteControl: 'true',
+    clients: [],
+    failConfig: false,
     theme: 'dark',
     repo: SESSION_REPO,
     detect: detect(),
@@ -418,6 +425,7 @@ export function world(on: any, given: Given = {}): World {
     cdRefusal: null,
     procs: [],
     onProc: null,
+    holdProc: null,
     emptyDirs: new Set(),
     untracked: null,
     holdRead: null,
@@ -592,8 +600,16 @@ export function world(on: any, given: Given = {}): World {
     if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage, stopReason: e.agentId === undefined ? w.stopReason : null }
   })
-  on('session.attach', (_: unknown, e: any) => ({ clientId: e.clientId }))
-  on('session.detach', (_: unknown, e: any) => ({ clientId: e.clientId }))
+  // The roster has changed when the engine tells of it.
+  on('session.attach', (_: unknown, e: any) => {
+    w.clients = [...w.clients, { id: e.clientId, surface: e.surface }]
+    return { clientId: e.clientId }
+  })
+  on('session.detach', (_: unknown, e: any) => {
+    w.clients = w.clients.filter(one => one.id !== e.clientId)
+    return { clientId: e.clientId }
+  })
+  on('session.surfaces', () => ({ value: [...new Set(['terminal', ...w.clients.map(one => one.surface)])] }))
   on('session.root', () => ({ value: w.sessionRoot }))
   on('session.id', () => ({ value: w.sessionId }))
   on('session.model', () => {
@@ -601,7 +617,7 @@ export function world(on: any, given: Given = {}): World {
     return { value: w.model }
   })
   on('settings.read', () => ({ value: w.settings }))
-  on('config.list', () => ({ value: w.remoteControl === undefined ? [] : [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
+  on('config.list', () => (w.failConfig ? { deny: 'no settings to be had' } : { value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
   on('session.usage', (_: unknown, e: any) => {
     w.calls.push(e?.breakdown ? 'usage breakdown' : 'usage')
     if (w.failUsage) throw new Error('no usage')
@@ -730,6 +746,10 @@ export function world(on: any, given: Given = {}): World {
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
+    const held = w.holdProc?.(e.argv, e.init)
+    return held === undefined ? ran(e) : held.then(() => ran(e))
+  })
+  const ran = (e: any) => {
     if (e.argv[0] === 'git' && e.argv[1] === 'fetch') {
       w.fetches.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
       if (w.onFetch !== null) return w.onFetch(e)
@@ -745,12 +765,12 @@ export function world(on: any, given: Given = {}): World {
     if (e.argv[0] === 'claude' && e.argv[1] === 'agents') return { value: { exitCode: 0, stdout: JSON.stringify(w.agentsList), stderr: '' } }
     if (e.argv[0] === 'claude' && e.argv[1] === '--bg') {
       w.bgCalls.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
-      return { value: w.bgAnswer }
+      return 'deny' in w.bgAnswer ? w.bgAnswer : { value: w.bgAnswer }
     }
     w.procs.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), timeoutMs: e.init?.timeoutMs, env: e.init?.env ?? {} })
     const given = w.onProc?.(e.argv)
     return { value: given ?? { exitCode: 0, stdout: '', stderr: '' } }
-  })
+  }
   on('tool.run', { tool: 'EnterWorktree' }, (_: unknown, e: any) => {
     w.enters.push(norm(e.path))
     return w.enterAnswer
@@ -1125,7 +1145,7 @@ export const BEHIND_MAIN = { detect: detect({ branch: 'main' }), status: CLEAN, 
 export const repoRows = async (pane: any) => (await rowText(pane, 'repo')).join('\n')
 /** The clock moved on until the cockpit has fetched `n` times. */
 export async function untilFetched(w: World, n: number) {
-  for (let i = 0; i < 60 && w.fetches.length < n; i += 1) await w.clock.advance(30_000)
+  for (let i = 0; i < 15 && w.fetches.length < n; i += 1) await passes(w, 2 * MINUTE)
   expect(w.fetches.length).toBe(n)
 }
 // Tests that let half an hour of ticks pass.
@@ -2122,24 +2142,30 @@ export const RM_BRANCH = `dforge/${RM_PIECE}`
 export const RM_ASIDE = `${RM_FOLDER}.dforge-check`
 export const LANDED = (text: string) => text.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678')
 export const PORCELAIN = (listed = true) => `worktree /repo\nHEAD a1\nbranch refs/heads/main\n\n${listed ? `worktree ${RM_FOLDER}\nHEAD b2\nbranch refs/heads/${RM_BRANCH}\n\n` : ''}`
-export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git' && ['worktree', 'branch'].includes(one.argv[1]!) && one.argv[2] !== 'list').map(one => one.argv.slice(1).join(' '))
-/** What git answers each command with, by its words after `git`; the rest end at once with nothing. */
-export function gitSays(w: World, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}) {
+/** A git call's words after `git` and the settings it is given (`-c …`). */
+export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ )+/, '')
+export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git').map(one => commandOf(one.argv)).filter(words => /^(?:worktree|branch) (?!list)/.test(words))
+/** What git says of a worktree whose changes are `w.status`: the paths whole, one entry ended by a NUL, as `status --porcelain -z --ignored=matching` prints them. */
+export const looseIn = (w: World, ...ignored: string[]) =>
+  [...(w.status as any).changes.map((one: any) => `${one.state === 'untracked' ? '??' : ' M'} ${one.path}`), ...ignored.map(name => `!! ${name}`)].map(line => `${line}\0`).join('')
+export type GitAnswers = Record<string, { exitCode: number | null; stdout?: string; stderr?: string; isStdoutTruncated?: boolean }>
+/** What git answers each command with, by the beginning of its words; else a worktree with its `node_modules`, a branch that main holds, and nothing for the rest. */
+export function gitSays(w: World, answers: GitAnswers = {}) {
   w.onProc = argv => {
-    const words = argv.slice(1).join(' ')
+    const words = commandOf(argv)
     if (argv[0] === 'claude' && argv[1] === 'stop') w.agentsList = []
     if (argv[0] !== 'git') return undefined
-    if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
-    // As git 2.56 answers: an untracked-files mode beside --ignored is refused.
-    if (words === 'status --porcelain --ignored=matching') return { exitCode: 0, stdout: '?? README.md\n!! node_modules/\n', stderr: '' }
-    if (words.startsWith('status --porcelain --ignored')) return { exitCode: 128, stdout: '', stderr: 'fatal: Unsupported combination of ignored and untracked-files arguments\n' }
     const found = Object.entries(answers).find(([start]) => words.startsWith(start))?.[1]
-    return found === undefined ? undefined : { stdout: '', stderr: '', ...found }
+    if (found !== undefined) return { stdout: '', stderr: '', ...found }
+    if (words === 'worktree list --porcelain') return { exitCode: 0, stdout: PORCELAIN(!w.emptyDirs.has(RM_FOLDER)), stderr: '' }
+    if (words.startsWith('status ')) return { exitCode: 0, stdout: looseIn(w, 'node_modules/'), stderr: '' }
+    if (words.startsWith('for-each-ref --contains=')) return { exitCode: 0, stdout: 'refs/heads/main\n', stderr: '' }
+    return undefined
   }
 }
 
 /** A landed plan whose worktree is still there; the session in the main checkout, its pane up. */
-export async function removable($: any, on: any, answers: Record<string, { exitCode: number | null; stdout?: string; stderr?: string }> = {}, os: Record<string, string> = { OS: 'Windows_NT' }) {
+export async function removable($: any, on: any, answers: GitAnswers = {}, os: Record<string, string> = { OS: 'Windows_NT' }) {
   const w = await runSession($, on, { files: { [D1]: LANDED(UNMARKED) }, env: { HOME, CLAUDE_CONFIG_DIR: '', ...os } })
   placedAt(w, '/repo')
   for (const dir of ['/repo/.claude', '/repo/.claude/worktrees', RM_FOLDER, `${RM_FOLDER}/node_modules`]) w.dirs.add(dir)
@@ -2151,7 +2177,7 @@ export async function removable($: any, on: any, answers: Record<string, { exitC
   await w.clock.advance(SETTLE)
   return { w, pane }
 }
-export const REMOVED = ['worktree move', 'worktree move', 'worktree remove', 'branch -d'].length
+export const REMOVED = ['worktree move', 'worktree move', 'worktree remove', 'branch -D'].length
 
 // ---- Plan 2026-12-22-0422-runs-to-the-end, phase 5: a finished plan waits to land (D5-D7, D10, D11, D15) ----
 
@@ -2324,8 +2350,8 @@ export const IMPORTS: Record<string, string> = {
 /** A plan that its worktree has built, its report and its item there; the main checkout's copy is from before. */
 export const THERE = (text: string) => WT_MAIN(text).replace('**Branch:** dforge/export-csv', `${FROM_MAIN('dforge/export-csv')}\n**Lands by:** merge`)
 export const IN_TREE = { [`${WORKTREE}/${D1}`]: THERE(BUILT(PLAN_TEXT)), [`${WORKTREE}/${REPORT}`]: GAP_REPORT, [`${WORKTREE}/${ITEM_FILE}`]: DEFERRED([1, 'the column order', 'not done']), [D1]: THERE(UNMARKED), [`${WORKTREE}/.git`]: 'gitdir: /repo/.git/worktrees/export-csv\n', '/repo/.git/worktrees/export-csv/commondir': '../..\n' }
-export type KeptBranch = { tip?: string; folder?: string; files?: Record<string, string> }
-/** What git says of the branches of dforge's that have not landed; `asked`: what it was asked. */
+export type KeptBranch = { tip?: string; folder?: string; files?: Record<string, string>; isFetched?: boolean }
+/** What git says of the branches of dforge's that the default branch here does not hold, `isFetched`: origin's as last fetched does; `asked`: what it was asked. */
 export function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
   const asked: string[] = []
   for (const branch of Object.keys(branches)) put(w, `/repo/.git/refs/heads/${branch}`, 'x\n')
@@ -2333,6 +2359,7 @@ export function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
   w.onProc = argv => {
     asked.push(argv.slice(1).join(' '))
     const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
+    if (argv[1] === 'for-each-ref' && argv[2]!.startsWith('--merged=')) return ok(Object.entries(branches).filter(([, one]) => one.isFetched).map(([branch]) => `${branch}\n`).join(''))
     if (argv[1] === 'for-each-ref') return ok(Object.entries(branches).map(([branch, { folder = '' }]) => `${branch}\t${tipOf(branch)}\t${folder}\n`).join(''))
     if (argv[1] === 'diff') return ok(Object.keys(Object.entries(branches).find(([branch]) => argv.some(one => one.endsWith(`/${branch}`)))?.[1].files ?? {}).map(path => `${path}\0`).join(''))
     if (argv[1] !== 'show') return undefined

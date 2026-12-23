@@ -632,6 +632,8 @@ export function notesIn(listings, plans) {
 const slashed = path => withoutSlashes(path.replace(/\\/g, '/'));
 /** One spelling for a folder: Windows spells it in more than one case. */
 export const folderKey = path => (/^(?:[A-Za-z]:|[\\/]{2})/.test(path) ? slashed(path).toLowerCase() : slashed(path));
+/** A path that somebody wrote, a drive as Git Bash has it, `/d/work`, read as one where the checkout's own path has a drive: elsewhere it is a folder (plan 2026-12-22-2352-removing-pressing-showing, D4a). */
+export const withDrive = (path, root) => (/^[A-Za-z]:/.test(root) ? path.replace(/^\/([A-Za-z])(?=\/)/, '$1:') : path);
 
 /**
  * The path of `path` from the checkout at `root`, '' for the root itself; null
@@ -712,7 +714,7 @@ export function whereOf(text) {
  * neither the note nor its plan says which of the worktrees it is.
  */
 export function noteStands({ where, plan, root, branch, worktrees }) {
-  const folder = where.folder ?? (plan?.branch == null ? (plan?.folder ?? null) : null);
+  const folder = where.folder === null ? (plan?.branch == null ? (plan?.folder ?? null) : null) : withDrive(where.folder, root);
   if (folder !== null && folderKey(folder) !== folderKey(root)) return { kind: 'folder', folder };
   if (branch === undefined) return folder === null && worktrees > 1 ? { kind: 'unknown' } : { kind: 'here' };
   const named = plan?.branch ?? where.branch;
@@ -757,7 +759,7 @@ export const hasForm = ({ text, isCode }) => PLAN_LINE.test(text) || BUILD_LINE.
 export function promptForm({ text, isCode }, root) {
   const found = PLAN_LINE.exec(text) ?? BUILD_LINE.exec(text);
   if (found === null) return isCode && COPIED.test(text) ? { kind: 'copy' } : null;
-  const given = found[1].replace(/\\/g, '/');
+  const given = withDrive(found[1].replace(/\\/g, '/'), root);
   const isInRoot = isAbsolute(given) && folderKey(given).startsWith(`${folderKey(root)}/`);
   const path = isInRoot ? given.slice(slashed(root).length + 1) : given;
   if (!/^docs\/dforge\/(?:work|plans)\/(?!\.+\/)[^/`]+\/(?:design|plan)\.md$/.test(path)) return null;
@@ -1248,6 +1250,39 @@ export function landingState(main, live, report, track) {
   if (report === null || 'error' in report) return null;
   const isPushed = Boolean(track?.upstream) && (track.isGone || track.ahead === 0);
   return live.worktree === null && isPushed ? 'pull request' : 'land';
+}
+
+// The head lines that dforge writes by itself, into one copy of a plan or both.
+const OWN_LINE = /^\*\*(?:Design|Panel|Approved|Closed|Landed|Branch|From|Worktree|Landing|Lands by|Pull request|Takes|Where|Run|Stacked on|Status|Plan)\b/i;
+// What a build puts another line in the place of: a hint of the template's, "None yet."
+const NO_WORDS = /^(?:<.*>|(?:- )?none\b.{0,10}|\S*)$/i;
+// The worktree's folder in a path into the plan's: its making writes each of them anew in its copy.
+const TREE = /[\\/]\.claude[\\/]worktrees[\\/][^\\/\s]+(?=[\\/]docs[\\/]dforge[\\/])/g;
+// A line without that, its tick and its spare spaces, and the words it is known by when it was changed: its label, else the first three.
+const plainLine = line => line.trim().replace(/^([-*]|\d+\.)\s+\[[ x]\]\s+/i, '$1 ').replace(TREE, '').replace(/\s+/g, ' ');
+const leadOf = line => /^.{1,40}?:(?= |$)/.exec(line)?.[0] ?? line.split(' ', 3).join(' ');
+// The asks of a head line stand each in a row of its own, as those of a list do.
+const splitAsks = line => (/^\*\*Asked\b/i.test(line) ? line.split(/\s+(?=\d{1,3}\. )/) : [line]);
+
+/**
+ * What the main checkout's copy of a plan says more than the live one that a
+ * worktree builds (plan 2026-12-22-2352-removing-pressing-showing, D6): the
+ * owner wrote it into the copy they had open. A line counts that the live plan
+ * has nowhere, however it is wrapped there, and no changed one in its place,
+ * for a build ticks, marks and rewords, but never an ask; of one that goes on
+ * where a live line ends, what is added. dforge's own head lines do not count.
+ */
+export function ownersLines(main, live) {
+  const [here, there] = [main, live].map(text => lines(text).flatMap(splitAsks).map(plainLine).filter(Boolean));
+  const asks = new Set([...lines(main).flatMap(line => splitAsks(line).slice(1)), ...(section(lines(main), 'Asked') ?? [])].map(plainLine));
+  const [all, base] = [there, here].map(rows => rows.join(' '));
+  const changed = new Set(there.filter(line => !base.includes(line)).map(leadOf));
+  return here.flatMap(line => {
+    if (all.includes(line) || OWN_LINE.test(line) || NO_WORDS.test(line)) return [];
+    const [from] = there.filter(one => one.includes(' ') && line.startsWith(one) && /^[^\p{L}\p{N}]/u.test(line.slice(one.length))).sort((a, b) => b.length - a.length);
+    if (from !== undefined) return [line.slice(from.length).trim()];
+    return changed.has(leadOf(line)) && !asks.has(line) ? [] : [line];
+  });
 }
 
 /**

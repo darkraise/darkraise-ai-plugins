@@ -35,7 +35,7 @@ import {
   whereOf,
   worktreeFolder,
 } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
   CARDS,
   DEFAULT_OPTIONS,
@@ -738,12 +738,12 @@ test('gitDirOf and fetchHeadPaths: every FETCH_HEAD of the repository, the main 
 test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () => {
   const at = (mtimeMs, size) => ({ mtimeMs, size });
   const T = 1_000_000_000;
-  const N = T + 200_000;
+  const N = T + 700_000;
   const done = (goodAt, failedAt, over = {}) => ({ goodAt, failedAt, busyAt: null, isRunning: false, ...over });
   assert.deepEqual(fetchFrom([null, null], null, null, N), done(null, null), 'never fetched');
   assert.deepEqual(fetchFrom([at(T, 90), at(T + 5000, 80)], null, null, N), done(T + 5000, null), 'the newest file with content');
   assert.deepEqual(fetchFrom([at(T, 90)], T + 9000, null, N), done(T + 9000, null), 'the kept time survives a file emptied since');
-  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null, N), done(T, T + 60_000), 'an empty file newer and over 60 s old: a failed fetch elsewhere');
+  assert.deepEqual(fetchFrom([at(T + 60_000, 0), at(T, 90)], null, null, N), done(T, T + 60_000), 'an empty file newer and over ten minutes old: a failed fetch elsewhere');
   assert.deepEqual(fetchFrom([at(T - 60_000, 0), at(T, 90)], null, null, N), done(T, null), 'an empty file older than the good one is no failure now');
   const own = { at: T + 61_000, words: 'terminal prompts disabled' };
   assert.deepEqual(fetchFrom([at(T + 60_000, 0)], T, { isRunning: false, failure: own }, N), done(T, T + 61_000, { own }), "this session's own failure, with git's words");
@@ -754,16 +754,16 @@ test('fetchFrom: the last good fetch, a failed one, and whose it was (D4)', () =
   assert.deepEqual(fetchFrom([at(T, 90)], null, { isRunning: false, failure: noStart }, N), done(T, T + 5000, { own: noStart }), 'a failure that left FETCH_HEAD alone');
 });
 
-test('fetchFrom: an empty FETCH_HEAD under 60 s old is a fetch still running, unless it is this session\'s own (F2, D1)', () => {
+test('fetchFrom: an empty FETCH_HEAD under ten minutes old, as long as the cockpit gives its own, is a fetch still running, unless it is this session\'s own (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', () => {
   const at = (mtimeMs, size) => ({ mtimeMs, size });
   const T = 1_000_000_000;
   const done = (goodAt, failedAt, busyAt, over = {}) => ({ goodAt, failedAt, busyAt, isRunning: false, ...over });
   const good = at(T, 90);
-  for (const age of [20_000, 59_000]) {
+  for (const age of [20_000, 61_000, 599_000]) {
     const empty = at(T + 100_000, 0);
     assert.deepEqual(fetchFrom([empty, good], null, null, T + 100_000 + age), done(T, null, T + 100_000), `${age / 1000} s old: no failure, busy`);
   }
-  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, null, T + 160_000), done(T, T + 100_000, null), '60 s old: a failure elsewhere');
+  assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, null, T + 700_000), done(T, T + 100_000, null), 'ten minutes old: a failure elsewhere');
   const own = { at: T + 100_500, words: 'terminal prompts disabled' };
   assert.deepEqual(fetchFrom([at(T + 100_000, 0), good], null, { isRunning: false, failure: own }, T + 101_000), done(T, T + 100_500, null, { own }), "this session's failure, its file 1 s old");
   assert.deepEqual(
@@ -775,7 +775,7 @@ test('fetchFrom: an empty FETCH_HEAD under 60 s old is a fetch still running, un
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownElse), done(T, T + 100_000, T + 300_000), 'a failure from elsewhere shown stays while a new attempt runs');
   const shownOwn = { ...shownElse, failedAt: own.at, own };
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 310_000, shownOwn), done(T, own.at, T + 300_000, { own }), 'its words too');
-  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 360_000, shownElse), done(T, T + 300_000, null), 'once 60 s old it is the newest failure');
+  assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], null, null, T + 900_000, shownElse), done(T, T + 300_000, null), 'once ten minutes old it is the newest failure');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), at(T + 305_000, 90)], null, null, T + 310_000, shownElse), done(T + 305_000, null, null), 'once filled it is a good fetch');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_000, null, T + 301_000, shownElse), done(T + 300_000, null, null), 'a kept time as new as the empty file: a good fetch with no refs, no failure and not busy');
   assert.deepEqual(fetchFrom([at(T + 300_000, 0), good], T + 300_500, null, T + 301_000), done(T + 300_500, null, null), 'a kept time newer than the empty file');
@@ -793,8 +793,9 @@ test("fetchWords: git's own words for a failed fetch, or why there are none (D5)
   assert.equal(fetchWords({ stderr: https, exitCode: 128 }, ASK), "could not read Username for 'https://git.example-company.com': terminal prompts disabled");
   const ssh = '\nssh: connect to host git.example-company.com port 22: Connection refused\r\nfatal: Could not read from remote repository.\n';
   assert.equal(fetchWords({ stderr: ssh, exitCode: 128 }, ASK), 'ssh: connect to host git.example-company.com port 22: Connection refused');
-  assert.equal(fetchWords({ rejectedAfterMs: 60_000 }, ASK), 'no answer in 60 s');
-  assert.equal(fetchWords({ rejectedAfterMs: 61_250 }, ASK), 'no answer in 60 s');
+  assert.equal(FETCH_TIMEOUT_MS, 600_000, 'the most that the host gives a program (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)');
+  assert.equal(fetchWords({ rejectedAfterMs: 600_000 }, ASK), 'no answer in 10 minutes', 'the limit that ran out');
+  assert.equal(fetchWords({ rejectedAfterMs: 601_250 }, ASK), 'no answer in 10 minutes');
   assert.equal(fetchWords({ rejectedAfterMs: 40 }, ASK), 'git could not start');
   assert.equal(fetchWords({ stderr: '  \n', exitCode: 1 }, ASK), 'git ended with code 1');
   assert.equal(fetchWords({ stderr: `error: cannot run ${ASK}\n`, exitCode: 128 }, ASK), 'git ended with code 128', 'only the askpass line');
@@ -977,6 +978,10 @@ test("noteStands: the folder, then the branch, the plan's before the note's, the
   const UNKNOWN = { kind: 'unknown' };
   assert.deepEqual(at('D:/work/shop · main · abc1234'), HERE);
   assert.deepEqual(at('d:\\Work\\Shop · main · abc1234', { worktrees: 4 }), HERE, 'one folder, two spellings');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { worktrees: 4 }), HERE, 'a drive as Git Bash writes it (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.17)');
+  assert.deepEqual(at('/d/work/other · main · abc1234'), { kind: 'folder', folder: 'd:/work/other' }, 'which any shell of Windows finds');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { root: '/srv/d/work/shop' }), { kind: 'folder', folder: '/d/work/shop' }, 'where no path has a drive it is a folder');
+  assert.deepEqual(at('/D/work/shop · main · abc1234', { root: '/d/work/shop' }), { kind: 'folder', folder: '/D/work/shop' });
   assert.deepEqual(at('D:/work/other · main · abc1234'), { kind: 'folder', folder: 'D:/work/other' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234'), { kind: 'branch', branch: 'dforge/x', now: 'main' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234', { branch: null }), { kind: 'branch', branch: 'dforge/x', now: null });
@@ -1035,7 +1040,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
   assert.deepEqual(form(`Plan ${design} part A1 with dforge:planning.`), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan ${design} with dforge:planning.`, false), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan d:\\Work\\shop\\${design.replace(/\//g, '\\')} with dforge:planning.`.replace('\\design.md', '/design.md')), { kind: 'plan', path: design });
-  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
+  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`, `Continue /d/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
   for (const text of [
     `Plan F2 and F3 of ${plan.replace('plan.md', 'verify.md')} with dforge:planning.`,
     `Plan ${design} part A1 with dforge:planning. Then push it.`,
@@ -1043,6 +1048,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
     `Please build ${plan}`,
     `Continue ${plan} and push it`,
     `Build D:/work/other/${plan}`,
+    `Build /c/work/shop/${plan}`,
     'Build docs/dforge/work/../../../x/plan.md',
     'Build docs/dforge/work/../plan.md',
     'Build docs/plans/x/plan.md',

@@ -651,7 +651,7 @@ test('runs: a record cut short: for three minutes nobody starts beside it, then 
   expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
   expect(await starts($, w)).toBe(`Auto run not started: ${ON_ELSEWHERE}`)
   expect([w.clears, w.logs.slice(1)]).toEqual([0, []])
-  await w.clock.advance(3 * MINUTE)
+  await passes(w, 3 * MINUTE)
   expect((await rowText(pane, 'plans')).join('\n')).toContain('stopped')
   expect([w.files[RUNS]!.text, asides(w)]).toEqual([ZEROS, []])
   await answered($, 'run')

@@ -4,8 +4,8 @@ import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
   D1, HALF_BUILT, HERE, HOME, MIDWAY, MINUTE, NOTE, NOTE_TEXT, NOW, OLD_RUN, ON, OTHER, PIECE_PLAN, PLAN_TEXT, REPORT_TEXT, ROW, SECOND, SETTLE, START_PROMPT, UNMARKED, VERIFIED, WORKTREE,
-  answered, asked, attended, bgCall, buttonsOf, builds, claims, fullAt, inWorktree, next, noteTurn, oldRunSession, paneOf, passes, picks, presses, prompts, put,
-  record, resumes, runSession, setRuns, settles, started, turn, WT_MAIN, wtRows,
+  answered, asked, attended, bgCall, buttonsOf, builds, cardText, claims, fullAt, inWorktree, next, noteTurn, oldRunSession, paneOf, passes, picks, presses, prompts, put,
+  record, resumes, runSession, setRuns, settles, started, turn, WT_MAIN,
 } from './register.fixture'
 
 const SINCE = 'auto run in Codex since 2026-12-15 11:58'
@@ -175,10 +175,12 @@ test('codex: Run in background is refused once in the main checkout, its button 
   await w.clock.advance(SETTLE)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect([w.logs, bgCall(w), (await wtRows(pane))[1], await buttonsOf(pane)]).toEqual([[`Background session not started: ${SAID()}`], [], '▲ no session builds it', ['Run in background']])
+  expect([w.logs, bgCall(w), await buttonsOf(pane)]).toEqual([[], [], ['Run in background']])
+  // Why stands beside the button, as for any start that failed.
+  expect(await cardText(pane, 'plans')).toContain(`▲ no session builds it × Background session not started: ${SAID()}`)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect([w.logs.length, bgCall(w).length]).toEqual([1, 1])
+  expect([w.logs.filter(line => line.includes('not started')), bgCall(w).length]).toEqual([[], 1])
   // By the command too, for a line of its own.
   there('auto run in Codex since 2026-12-15 13:20')
   expect(await answered($, `run ${D1}`)).toBe(NOT_STARTED('auto run in Codex since 2026-12-15 13:20'))
