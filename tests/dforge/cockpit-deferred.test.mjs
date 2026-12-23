@@ -257,7 +257,7 @@ test('a step is the same step in another spelling: spaces, quotes round a plain 
   const ask = command => verdictOf(kept, planText(lines), shell(command));
   for (const command of ['rm  -rf   data/exports/2024', 'rm -rf ./data/exports/2024', 'rm -rf data/exports/2024/', 'rm -rf "data/exports/2024"', "rm -rf './data/exports/2024/'", 'rm -fr data/exports/2024', 'rm -r -f data/exports/2024', 'rm -f -R data/exports/2024', 'rm --recursive --force ./data/exports/2024/']) {
     assert.match(ask(command)?.refuse ?? 'starts', /line 1 .*was rejected/, command);
-    assert.match(ask(`cd /repo && ${command} && ls`)?.refuse ?? 'starts', /line 1 .*is run alone, exactly as it stands/, command);
+    assert.match(ask(`cd /repo && ${command} && ls`)?.refuse ?? 'starts', /line 1 .*was rejected: `rm -rf data\/exports\/2024`\. A text that only names it/, command);
   }
   // Another path, a wider one, another command, and a text.
   for (const command of ['rm -rf data/exports/2025', 'rm -rf data/exports/2024b', 'rm -rf data/exports', 'rm -r data/exports/2024', 'rm --recursive data/exports/2024', 'rm -f data/exports/2024', 'rm --force data/exports/2024', 'rsync -a data/exports/2024/ old', 'echo "rm  -rf data/exports/2024"', 'npm run purged', 'npm run "purge it"']) assert.equal(ask(command), null, command);
@@ -269,6 +269,28 @@ test('a step is the same step in another spelling: spaces, quotes round a plain 
   // What a shell takes for something else is something else.
   for (const command of ['rm -rf e:/', 'rm -rf tmp/*', 'rm -rf "data/old  files"', 'rsync -a --delete out site', 'rsync -a --delete out/ site/']) assert.equal(ask(command), null, command);
   assert.match(sendWhy('cd /repo && git  "push" origin main') ?? 'starts', /no session of a run pushes/);
+});
+
+// Run alone, exactly as it stands, such a step is refused all the same.
+test('a call beside a line that is not approved hears so, and not how that line is run (F3.05)', () => {
+  const refusal = (text, call, kept = answersTaken(null, text, FACTS)) => verdictOf(kept, text, call)?.refuse ?? 'starts';
+  const text = planText();
+  assert.match(refusal(text, shell('cd x && git push --force')), /line 3 of the plan's Approvals was rejected: `git push --force`\. A text that only names it goes into a file/);
+  assert.match(refusal(text, shell('npm publish --tag next')), /line 6 of the plan's Approvals is not approved as it stands: `npm publish`\. A text that only names it goes into a file/);
+  // As the owner answered it, whatever a run has made of the line since.
+  const kept = answersTaken(null, text, FACTS);
+  assert.match(refusal(planText(LINES.replace('— rejected', '— approved')), shell('cd x && git push --force'), kept), /line 3 .* was rejected: /);
+  const altered = text.replace('the 40 files', 'the 90 files');
+  assert.notEqual(altered, text);
+  assert.match(refusal(altered, shell('cd x && rm -rf build/old'), kept), /line 1 .* is not approved as it stands: /);
+  assert.match(refusal(text, shell('cd x && bash drive.sh'), null), /line 5 .* is not approved as it stands: /, 'with no file of answers nothing is');
+  // A tool called with other words.
+  const charge = (invoice, answer, n = 1) => `${n}. the tool \`mcp__pay__charge\`${invoice === null ? '' : ` with \`invoice ${invoice}\``}: the card; at most 5 USD${answer}`;
+  const other = (...lines) => refusal(planText(lines.join('\n')), { tool: 'mcp__pay__charge', note: 'invoice 9' });
+  assert.match(other(charge(7, ' — rejected')), /line 1 of the plan's Approvals was rejected, and no other approves this call\. Do not run it in another way/);
+  assert.match(other(charge(7, '')), /line 1 of the plan's Approvals is not approved as it stands, and no other approves this call\. Do not run/);
+  assert.match(other(charge(null, ' — rejected')), /line 1 .* was rejected, and no other approves this call/, 'one with no words rejects the whole tool');
+  assert.match(other(charge(7, ' — rejected'), charge(8, ' — approved', 2)), /line 2 .* differs from this call: its input must hold `invoice 8`\./, 'the approved one says how it is called');
 });
 
 test('an approved tool is counted by the words its input holds', () => {

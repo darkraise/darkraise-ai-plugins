@@ -293,7 +293,7 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   const plain = command === null ? null : bare(command);
   const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => isHeld(input, word)));
   const its = lines.filter(isIt);
-  if (its.length === 0) return besideLine(lines, command, plain, tool);
+  if (its.length === 0) return besideLine(lines, line => notApproved(line, now, kept), { command, plain, tool });
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
   if (rejected !== undefined) return refused(rejected, 'was rejected.');
   const approved = its.flatMap(line => {
@@ -309,13 +309,21 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
 // Where a text goes that only names a command: in the shell it looks the same as one that runs it (plan 2026-12-22-2350-what-lands, D13).
 const TEXT_GOES = 'A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`.';
 
-// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
-function besideLine(lines, command, plain, tool) {
+// Why a line's step is refused run alone too, in the plan's words or by the answer on record; null for an approved one.
+function notApproved(line, now, kept) {
+  if ([line, ...kept.filter(one => keyOf(one) === keyOf(line))].some(one => one.answer === 'rejected')) return 'was rejected';
+  return line.answer === 'approved' && now.includes(line) && isAmong(line, kept) ? null : 'is not approved as it stands';
+}
+
+// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused. `whyNot`: how an approved line is run is said of no other.
+function besideLine(lines, whyNot, { command, plain, tool }) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, plain, line.command));
-  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. ${TEXT_GOES}`);
-  const named = lines.find(line => isTool(line, tool));
-  if (named === undefined) return null;
-  return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
+  if (held !== undefined) return refused(held, `${whyNot(held) ?? 'is run alone, exactly as it stands'}: \`${held.command}\`. ${TEXT_GOES}`);
+  const named = lines.filter(line => isTool(line, tool));
+  if (named.length === 0) return null;
+  const own = named.find(line => whyNot(line) === null);
+  if (own === undefined) return refused(named[0], `${whyNot(named[0])}, and no other approves this call.`);
+  return refused(own, own.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${own.words.map(word => `\`${word}\``).join(' and ')}.`);
 }
 
 const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
