@@ -1409,7 +1409,7 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
   const last = [...removalRows(removals, width, ic), ...(strays === null ? [] : strayRows(strays, width, ic))];
   if (last.length > 0) rows.push(rule('blue', width), ...last);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
-  const stale = [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }];
+  const stale = [run('stale', loud('yellow')), { ...look, text: SEPARATOR }, look];
   // The first alone where both do not leave the name its cells, as in Account.
   const isRoom = cellWidth(`▾ ${ic('repo')} `) + TITLE_LEAST + 1 + runsWidth(stale) <= width;
   return draw(!failed ? [look] : isRoom ? stale : stale.slice(0, 1), rows, repo.name);
