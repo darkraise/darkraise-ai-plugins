@@ -7,7 +7,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  TIP, CLEAN, WHERE, BG_PLACES, makesWorktree, askText, inWorktree, recordAt, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
+  HOME, TIP, CLEAN, WHERE, BG_PLACES, makesWorktree, askText, inWorktree, recordAt, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
   PANE, WIDTHS, merged, words, rowText, headline, label, place, expectCard, opened, start, DAY, passes, spawns, ends, background, leaves, moved, past,
   noted, CSV, mainStep, working, opens, DONE, shell, ownerTypes, READY, record, prompts, SETTLE, runSession, says, turn, builds, picks, started, answered,
   asked, CI, changed, named, RUN, paneOf, WORKTREE, stands, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, put, buttonsOf, sends, next, changes,
@@ -698,8 +698,10 @@ for (const [name, main, changes, why] of [
   ['is on another branch', { branch: 'fix/tax' }, [], 'the main checkout is on fix/tax, not main'],
   ['is free', {}, [], null],
 ] as [string, Record<string, unknown>, string[], string | null][]) {
-  test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'it is told as the run starts'} (A3.210)`, async ($, on) => {
+  test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'the question says so, and the transcript as the run starts'} (A3.210)`, async ($, on) => {
     const w = await standsThere($, on, main, changes)
+    const rows = (await askText(await asked($, w))).join(' ')
+    expect([rows.includes('[Start]'), rows.includes(why === null ? 'will not land by itself' : WONT(why))]).toEqual([true, why !== null])
     expect(await answered($, `run ${WORKTREE}/${D1}`)).toContain('Auto run starting')
     await w.clock.advance(2 * SETTLE)
     expect([record(w)?.state ?? recordAt(w, WORKTREE)?.state, WONT_START(w)]).toEqual(['running', [why]])
@@ -831,6 +833,18 @@ for (const [name, given, why] of [
   })
 }
 
+const LOCK = 'package-lock.json'
+for (const [name, wrote, view, notices] of [
+  ['is what the branch needs once a session of the run wrote it: nothing is sent', [LOCK], TO_MEND(`${LOCK} is not committed where it was built`), []],
+  ['is named, and holds nothing, while none did', [], LANDING_VIEW, [LIES(LOCK)]],
+] as [string, string[], object, string[]][]) {
+  test(`landing by itself: a file that the set-up of a new worktree left uncommitted ${name} (E3.105, D3.06)`, async ($, on: any) => {
+    on('vcs.status', { path: /./ }, (_: unknown, e: any) => (e.path.replace(/\\/g, '/').includes('/.claude/worktrees/') ? uncommitted(LOCK) : CLEAN))
+    const w = await reportsThere($, on, () => {}, { given: { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' } }, wrote })
+    expect([recordAt(w, WORKTREE).setUp, told(w), closes(w).length, w.logs.filter(one => one.includes('uncommitted'))]).toEqual([[LOCK], view, notices.length, notices])
+  })
+}
+
 /** A run that stopped in a process which is gone, its last session's files uncommitted, goes on here and reports; `left` is uncommitted then. */
 async function goesOnFromGone($: any, on: any, leftFiles: string[], left: string[], files: Record<string, string> = {}) {
   const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), ...files }, status: uncommitted('config/key.ts', ...leftFiles) })
@@ -950,6 +964,21 @@ for (const [name, given, want] of [
     expect([w.saidAtRequest.at(-1), prompts(w).length]).toEqual([w.said().length, given?.typed ? 0 : 1])
   })
 }
+
+test('close: a look that takes longer than five seconds is given up, and the session is told to look itself (E3.104, E3.156)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { status: CLEAN })
+  putLanding(w)
+  branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  w.hold = new Promise(() => undefined)
+  const step = mainStep($)
+  await w.clock.advance(5000)
+  await step
+  const said = w.said().filter(one => one.startsWith(closeWhereWords('/repo'))).map(one => one.replace(/`[^`]*\/skills\//g, '`…/'))
+  expect(said).toEqual([`${closeWhereWords('/repo')} ${RULES} The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, ${UP_FIRST.replace('main has commits that the branch lacks: ', '')}`])
+})
 
 test("close: after a run that kept its branch for another reason, a press still tells of the owner's file in it (B3.92, F3.56, D3.03)", async ($, on) => {
   const w = await endsRun($, on, { report: GAP_REPORT, status: uncommitted('config/key.ts'), refs: { files: ['src/a.ts', 'config/key.ts'] }, act: w => (w.status = CLEAN) })

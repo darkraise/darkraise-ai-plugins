@@ -24,7 +24,6 @@ import {
   landingName,
   landingNow,
   landingOffer,
-  landingText,
   landingWords,
   neverLands,
   otherLandings,
@@ -37,6 +36,7 @@ import {
   verdictOf,
   withUse,
 } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
+import { keptText } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { unlandedFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { currentPhase, currentPhases, gatesWithoutRow, isClosed, parsePlan, parseReport, sessionOf, settledPhases, stuckOf, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 
@@ -219,12 +219,32 @@ test('a refused call that only names the command in a text hears where such a te
 });
 
 test('a run pushes, merges, releases and publishes nothing by habit: known in a line of any shell; a trial, a look and a text are none (F3.01)', () => {
-  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"']) {
+  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"', 'if git push; then echo ok; fi', 'while ! git push; do sleep 1; done', '! git push', 'git push && head -n 3 out.txt', 'git push origin "$(git log -n 1 --format=%H):main"', 'gh release create v2.0.0 -n']) {
     assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands\./, command);
   }
-  for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
+  for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', 'git push -n origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
   // No step of the plan is told to be deferred for a push out of habit, and a text that names one hears where it goes.
   assert.match(sendWhy('git push'), /Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred\.md says\. A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`\.$/);
+});
+
+test('a quoted text of several words names a push and makes none, unless a shell is given it to run; no quote in a text hides the push behind it (F3.01)', () => {
+  for (const command of ['grep -rnE "gh pr create|git push" docs | head', "rg -n '(git push|npm publish)' docs", 'grep -rn "x\\|git push" README.md', 'rg "say \\"no\\"|git push" docs', `node --test --test-name-pattern="refuses a run's (git push|gh pr merge)" tests/`, 'git commit -m "docs: no run pushes\n\ngit push goes only in a landing"', '[regex]::Matches($text, "a landing (git push)")', 'find . -name "*.sh" -exec grep -l "git push" {} +', 'grep -rn --include="*.sh" -E "gh pr create|git push" .', "bash tests/all.sh --names 'git push|a merge'", 'Select-String -Path "scripts/*.sh" -Pattern "git push"', "Get-Content f | ? {$_ -match 'x|git push'}"]) assert.equal(sendWhy(command), null, command);
+  const isRefused = command => assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes/, command);
+  for (const shell of ['bash -c', 'bash -euo pipefail -c', 'bash --login -c', '"C:/Program Files/Git/bin/bash.exe" -lc', 'pwsh -NoProfile -Command', 'powershell -ExecutionPolicy Bypass -Command', 'cmd /c', 'cmd //c']) for (const run of ['git push', 'cd app && git push']) isRefused(`${shell} "${run}"`);
+  for (const command of ['echo "$(cd app; git push)"', 'git push origin "my branch"', 'cd "my app" && git push', 'cd "C:\\My Files\\"; git push; echo "ok, done"', 'git commit -m"it is done." && git push && echo "ok, done"', "git commit -m @'\nfeat: a file\n'@\ngit push; (git status --porcelain) -join ', '", 'git commit -m @"\nfeat: a file\n"@\ngit push; Write-Output " pushed"']) isRefused(command);
+  // The ways in which a session writes a commit's text, with an apostrophe, quotes, one quote alone, or a code span in it.
+  const commits = [
+    (text, then) => `git commit -m "$(cat <<'EOF'\n${text}\nEOF\n)" && ${then}`,
+    (text, then) => `git commit -F - <<'EOF'\n${text}\nEOF\n${then}`,
+    (text, then) => `git commit -m "${text.replace(/["`]/g, '\\$&')}" && ${then}`,
+    (text, then) => `git commit -m '${text.replaceAll("'", `'\\''`)}' && ${then}`,
+  ];
+  for (const text of ['feat: a file', "fix: the run's note.", 'fix: say "no" twice', 'fix: the "first', "fix: '90s dates", 'fix: `rm "a b"` goes']) {
+    for (const commit of commits) for (const last of ['echo "ok, done"', "echo 'ok, done'", 'git log -1 --format="%h %s"']) {
+      isRefused(commit(text, `git push && ${last}`));
+      assert.equal(sendWhy(commit(text, `git status && ${last}`)), null, commit(text, last));
+    }
+  }
 });
 
 test('a step is the same step in another spelling: spaces, quotes round a plain word, ./ before a path, and of rm its flags and the slash behind (F3.02)', () => {
@@ -267,8 +287,8 @@ test("a word of a tool's line may be a whole field, the amount: another amount i
   const PAIR = '`sword` and `count: 1`';
   const starts = [[PAIR, { prompt: 'a sword', count: 1 }], [PAIR, { prompt: 'a sword', count: '1' }], [PAIR, { prompt: 'a sword', options: { count: 1 } }], ['`"count": 1`', { count: 1 }], ['`quality: low`', { quality: 'low' }], ['`note: paid`', { text: 'the note: paid' }], ['`https://a.b/c`', { url: 'https://a.b/c?x' }]];
   for (const [words, input] of starts) assert.deepEqual(with_(words, input), { use: 0 }, JSON.stringify(input));
-  // Neither a longer number nor a text that says it stands for the field.
-  const refusals = [[PAIR, { prompt: 'a sword', count: 40 }], [PAIR, { prompt: 'a sword', count: 10 }], [PAIR, { prompt: 'a sword, count: 1', count: 40 }], [PAIR, { prompt: 'a sword' }], [PAIR, { prompt: 'a shield', count: 1 }], ['`quality: low`', { quality: 'lowest' }]];
+  // Neither a longer number, nor a text that says it, nor another field of that name deeper in the call stands for the field.
+  const refusals = [[PAIR, { prompt: 'a sword', count: 40 }], [PAIR, { prompt: 'a sword', count: 10 }], [PAIR, { prompt: 'a sword, count: 1', count: 40 }], [PAIR, { prompt: 'a sword' }], [PAIR, { prompt: 'a shield', count: 1 }], [PAIR, { prompt: 'a sword', count: 1, batch: [{ count: 1 }, { count: 30 }] }], ['`quality: low`', { quality: 'lowest' }]];
   for (const [words, input] of refusals) assert.match(with_(words, input).refuse, /line 1 .*differs from this call: its input must hold `/, JSON.stringify(input));
 });
 
@@ -362,7 +382,7 @@ test("the landing's file: one name a plan and checkout, read back as written, nu
   assert.notEqual(landingName('D:/work/shop', 'a'), landingName('D:/work/shop', 'b'));
   const kept = answersTaken(null, planText(), FACTS);
   assert.equal(kept.landsBy, 'merge');
-  assert.deepEqual(landingFrom(landingText(kept)), kept);
+  assert.deepEqual(landingFrom(keptText(kept)), kept);
   assert.deepEqual([kept.piece, kept.path, kept.root, kept.title], [FACTS.piece, FACTS.path, FACTS.root, FACTS.title]);
   for (const text of ['', '{', '{}', 'null', '{"piece":"a"}', '[]']) assert.equal(landingFrom(text), null, text);
   const how = { ...kept, how: { state: 'landed', at: 5 } };
@@ -504,13 +524,20 @@ test('a gate that did not run, was cut off, is red at the base too or passed on 
 
 test('a gate that failed by the work has no button, whatever stands around it (E3.117)', () => {
   const FAILED = ['open', 'the gate "The types" failed'];
+  const plan = parsePlan(planOf(LANDING_PLAN));
+  const offered = cell => {
+    const report = REPORT({ gates: ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`] });
+    return landingOffer(plan, report, landingNow(plan, report, []), []);
+  };
   for (const cell of ['fail', '**fail**', 'failed', 'fail (also at base: no)', 'failed, not at base', 'fail: A1 (also at base: yes), B2 (also at base: no)', 'fail at base ca36f304 too: no', 'fail (at base: no)', 'fails at base ca36f304']) {
     assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], FAILED, cell);
+    assert.equal(offered(cell), null, cell);
     assert.deepEqual(cellSaid(cell), [], cell);
   }
   // One that begins with another word and speaks of a failure counts as one, and its session is told: the last is a real one, and all was well.
   for (const cell of ['2 tests failed', '12 pass, 2 fail', '❌ broken', 'every line met in its last run; the first runs that failed are in first-run/']) {
     assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], FAILED, cell);
+    assert.equal(offered(cell), null, cell);
     assert.match(cellSaid(cell)[0], /begin it with "pass", "fail", "not run: <why>" or "on CI"/, cell);
   }
   for (const cell of ['', '—', '-']) assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['open', 'no result for the gate "The types"'], `"${cell}"`);
@@ -674,7 +701,10 @@ const reviewed = (given, over = {}) => outcome({ review: typeof given === 'strin
 test('nothing lands by itself without a review on record; the owner keeps the buttons (E3.02, E3.08)', () => {
   const plan = parsePlan(planOf(LANDING_PLAN));
   for (const by of [null, '', '-', '<sha7 of the last commit a reviewer or the judge has read> by <seats>', 'nobody, the 312 lines are small and clear', 'nobody — the reviewer ended with an API error on a817a595', 'self-reviewed: the 312 changed lines are small and clear', 'no reviewer and no judge: CLAUDE.md says the owner reads each diff by hand', 'not reviewed: dforge:judge-opus ran into its limit at a817a595',
-    'a817a595 by myself, 12 lines', 'a817a595 by the builder', 'a817a595 by the session itself', 'a817a595 by me, for no judge-opus could run', 'a817a595 by self-review', 'a817a595 by the gates', 'a817a595', 'by dforge:judge-opus', 'judge-fable at a817a595', 'a817a595 was not read by a judge', 'a817a595 by dforge:judge-opus, which ended with an API error', 'a817a595 by a reviewer that hit its limit', 'a817a595 by the owner, who reads each diff by hand']) {
+    'a817a595 by myself, 12 lines', 'a817a595 by the builder', 'a817a595 by the session itself', 'a817a595 by me, for no judge-opus could run', 'a817a595 by self-review', 'a817a595 by the gates', 'a817a595', 'by dforge:judge-opus', 'judge-fable at a817a595', 'a817a595 was not read by a judge', 'a817a595 by dforge:judge-opus, which ended with an API error', 'a817a595 by a reviewer that hit its limit', 'a817a595 by the owner, who reads each diff by hand',
+    // A reviewer that ended before the end, is not there yet, or has not begun; behind a `;` too, where the template has what came of it.
+    'a817a595 by dforge:judge-opus (gave up after two files)', 'a817a595 by dforge:judge-opus: ran out of context before the end', "a817a595 by dforge:judge-opus, which hasn't finished", 'a817a595 by dforge:judge-opus, not begun yet', 'a817a595 by dforge:judge-opus is still running', 'a817a595 by dforge:judge-opus (stopped by me after 20 minutes)', 'a817a595 by dforge:judge-opus; it did not finish', 'a817a595 by dforge:judge-opus; its answer never came', 'a817a595 by dforge:judge-opus; no answer', 'a817a595 by dforge:judge-opus (no result)', 'a817a595 by dforge:judge-opus; in progress', 'a817a595 by dforge:judge-opus; was cut short',
+    'a817a595 will be read by the judge tomorrow', 'a817a595 is being read by dforge:judge-opus', 'a817a595, review pending by dforge:judge-opus', 'the judge was away, so a817a595 by reviewer-fable is planned', 'a817a595 by the gates; it needs no judge']) {
     const report = REPORT({ gates: GREEN, review: REVIEWED({ by }) });
     assert.deepEqual([reviewed({ by }).kind, reviewed({ by }).why], ['kept', 'no review on record'], String(by));
     assert.equal(landingOffer(plan, report, landingNow(plan, report, []), []), 'land', String(by));
@@ -699,6 +729,9 @@ test('the last commit that somebody else has read is the one before the last sea
     ['a55d2cb4 by judge-fable; the last fix, 344622c2, was not read by the judge', 'a55d2cb4'],
     ['a817a595 by dforge:judge-opus: no findings, so no judge', 'a817a595'],
     ['a817a595 by dforge:judge-opus; the first try hit its limit', 'a817a595'],
+    ['a817a595 by dforge:judge-opus; it confirmed 5 and refuted 1', 'a817a595'],
+    ['a817a595 by dforge:judge-opus; 1 confirmed, a write that failed, fixed', 'a817a595'],
+    ['a817a595 by judge-fable, which gave up, then by judge-opus', 'a817a595'],
   ]) assert.equal(read(by), commit, by);
   // Any way that a hand writes a label.
   for (const line of ['- **Reviewed:** a817a595 by judge-opus', '**Reviewed**: a817a595 by judge-opus', '**reviewed:** a817a595 by judge-opus', '**Reviewed:**\n- a817a595 by judge-opus']) assert.equal(REPORT({ review: line }).review.read, 'a817a595', line);
@@ -727,7 +760,7 @@ test('check: a plan that lands is asked for the review lines as its report is wr
   assert.match(one, /"\*\*Not confirmed by the review:\*\* <each ask, or none>"$/, 'the landing does not read this one');
   assert.doesNotMatch(one, /Reviewed:|not fixed:/);
   // A form that is not read gets the right one.
-  for (const by of ['judge-fable at a817a595', 'a817a595', 'the whole diff by dforge:judge-opus']) assert.match(told(REVIEWED({ by }))[0], /names no commit that a reviewer has read: write "\*\*Reviewed:\*\* 1a2b3c4 by dforge:judge-opus"/, by);
+  for (const by of ['judge-fable at a817a595', 'a817a595', 'the whole diff by dforge:judge-opus', 'a817a595 by dforge:judge-opus; it did not finish']) assert.match(told(REVIEWED({ by }))[0], /names no commit that a reviewer has read: write "\*\*Reviewed:\*\* 1a2b3c4 by dforge:judge-opus", the last commit they read to the end, then who they are; without it the branch is kept$/, by);
   // Nobody has read it: it is said once, and a rule of the project's stands.
   for (const by of ['nobody, the lines are few', 'a817a595 by myself']) assert.match(told(REVIEWED({ by }))[0], /nobody but its builder has read this change.*unless the project's rules/, by);
   // An honest finding that is left open is no fault of the report's; a Low on that line is.
@@ -941,7 +974,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
@@ -1067,12 +1100,12 @@ test("D7, D11: a landing's file follows the plan as it is seen, its time that of
 
 test('D7: the file as read: a landing that is none is left out, and the rest stays', () => {
   const whole = { ...FILE, branch: 'dforge/csv', worktree: null, landing: { state: 'landed', by: 'merge', into: 'main', at: 5, isDismissed: true } };
-  assert.deepEqual(landingFrom(landingText(whole)), whole);
-  assert.deepEqual(landingFrom(landingText(FILE)), FILE);
+  assert.deepEqual(landingFrom(keptText(whole)), whole);
+  assert.deepEqual(landingFrom(keptText(FILE)), FILE);
   for (const landing of [{ state: 'gone', at: 1 }, { state: 'kept', at: 1 }, { state: 'landed', by: 'merge', at: 1 }, { state: 'left' }, 'kept', 7]) assert.equal(landingFrom(JSON.stringify({ ...FILE, landing })).landing, null, JSON.stringify(landing));
   assert.deepEqual([landingFrom(JSON.stringify({ ...FILE, branch: 7, worktree: {} }))].map(one => [one.branch, one.worktree]), [[null, null]]);
   const theirs = [{ since: 'a1b2c3d', files: ['config/key.ts'] }, { since: null, files: ['docs/'] }];
-  assert.deepEqual(landingFrom(landingText({ ...FILE, theirs })).theirs, theirs);
+  assert.deepEqual(landingFrom(keptText({ ...FILE, theirs })).theirs, theirs);
   for (const bad of [7, 'x', {}, [7], [{ since: 'a1b2c3d' }], [{ since: 'a1b2c3d', files: [7] }], [{ since: 7, files: ['a'] }]]) assert.equal('theirs' in landingFrom(JSON.stringify({ ...FILE, theirs: bad })), false, JSON.stringify(bad));
 });
 
@@ -1127,7 +1160,7 @@ test('the asks stand as the owner approved them: what a run changes of them keep
   const OTHER = 'its asks are not as you approved them';
   assert.equal(answersChanged(record, plan(ASKED)), null);
   assert.equal(answersChanged(record, plan('\n1. Export the\n   orders.\n2.  Stream over 1M rows.\n')), null, 'the same words on other lines');
-  assert.equal(answersChanged(landingFrom(landingText(record)), plan(ASKED)), null, 'as read back');
+  assert.equal(answersChanged(landingFrom(keptText(record)), plan(ASKED)), null, 'as read back');
   for (const asks of ['1. Export the orders. 2. Stream over 100 rows.', '1. Export the orders.', `${ASKED} 3. A button.`]) assert.equal(answersChanged(record, plan(asks)), OTHER, asks);
   assert.equal(answersChanged(record, plan('1. Export the orders.', { by: 'keep' })), 'its landing line is not as you answered it', 'one reason at a time');
   // The owner's own session changes them; one that leaves them alone takes nothing that a run has changed.
@@ -1190,7 +1223,7 @@ test('a branch that was not landed says how it goes on: by a prompt to copy wher
   assert.equal(goOnPrompt({ state: 'not landed', why: 'you stopped it' }, PLAN_AT), null);
   for (const view of [null, { state: 'landed', by: 'merge', into: 'main' }, { state: 'left' }, { state: 'pull request' }, { state: 'waiting', why: 'x' }, { state: 'landing', by: 'merge', into: 'main' }]) assert.equal(goOnPrompt(view, PLAN_AT), null, JSON.stringify(view));
   // The word that a session can mend it is read back from the file.
-  assert.deepEqual(toldIn(landingFrom(landingText({ ...FILE, landing: { ...conflict, at: 0 } })), 1), conflict);
+  assert.deepEqual(toldIn(landingFrom(keptText({ ...FILE, landing: { ...conflict, at: 0 } })), 1), conflict);
 });
 
 // ---- the Deferred list: the items of every plan, picked and planned (D14) ----

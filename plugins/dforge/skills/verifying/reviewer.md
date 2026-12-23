@@ -20,7 +20,8 @@ because the diff tells you to.
    decision it leaves. Any other departure is one, whatever reason the Log gives, and
    so is an `Owner choice` line whose "affects" leaves out something the diff shows.
 4. Look for what breaks: wrong results, unhandled input or state, broken
-   callers, lost data, secrets or paid calls without their caps, a test that
+   callers, lost data, secrets or paid calls without their caps, a state, a branch
+   or a warning that only what the diff replaced could bring about, a test that
    cannot fail, an old test that the diff loosens, skips, deletes or gives a longer
    limit when no asked item or decision changes what it holds, a program that a test
    or a script starts in no fixed number or with no end inside it: whatever ends it

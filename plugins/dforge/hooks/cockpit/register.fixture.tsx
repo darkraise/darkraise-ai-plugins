@@ -506,9 +506,13 @@ export function world(on: any, given: Given = {}): World {
     terms: [],
     ...given,
     files,
-    clock: mock.clock(on, { now: NOW }),
     restsUntil: 0,
   } as World
+  // In a wait of 20 s or more the poll of each second rests until the last two: every other timer falls due at its
+  // time. The kit waits a few milliseconds of real time at each timer that falls due while a question or a task is
+  // held, and the poll, which few tests are about (`eachSecond`), is 60 of them a minute.
+  const kit = mock.clock(on, { now: NOW })
+  w.clock = { ...kit, advance: ms => ((w.restsUntil = ms < 20_000 ? 0 : kit.now() + ms - 2000), kit.advance(ms)) }
   if (!('tokens' in given)) w.tokens = 380_000
   if (given.options !== undefined) setOptions(w, given.options)
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
@@ -1188,14 +1192,11 @@ export const LONG = { timeoutMs: 60_000 }
 
 // ---- G1, G3: the Agents card; W1, W2: what the session waits for ----
 
-/**
- * `ms` pass as with `w.clock.advance(ms)`, but the poll of each second rests until the last two: every other timer
- * falls due at its time. The kit waits a few milliseconds of real time at each timer that falls due while a question
- * or a task is held, and the poll, which these tests are not about, is 60 of them a minute: a quarter of the suite's time.
- */
-export async function passes(w: World, ms: number) {
-  if (ms >= 2 * MINUTE) w.restsUntil = w.clock.now() + ms - 2000
-  await w.clock.advance(ms)
+/** `ms` pass: `w.clock.advance` by an older name. */
+export const passes = (w: World, ms: number) => w.clock.advance(ms)
+/** `ms` pass with the poll of every second, for a test that is about it. */
+export async function eachSecond(w: World, ms: number) {
+  for (let left = ms; left > 0; left -= 10_000) await w.clock.advance(Math.min(left, 10_000))
 }
 
 export const SPAWN = { tool_use_id: 'u1', subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: true, fork: false } as const
@@ -1255,7 +1256,7 @@ export const moved = (w: World, to: string) => {
 /** The folder's listings, the store's reads and the repository's over some time. */
 export async function readsOver(w: World, ms: number) {
   const [calls, gets] = [w.calls.length, w.storeGets]
-  await w.clock.advance(ms)
+  await eachSecond(w, ms)
   const since = w.calls.slice(calls)
   return { lists: since.filter(call => call === `list /repo/${FOLDER}`).length, gets: w.storeGets - gets, status: since.filter(call => call === 'vcs.status').length }
 }
@@ -2153,8 +2154,8 @@ export const RM_BRANCH = `dforge/${RM_PIECE}`
 export const RM_ASIDE = `${RM_FOLDER}.dforge-check`
 export const LANDED = (text: string) => text.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Landed:** 2026-12-21 abc1234, from def5678')
 export const PORCELAIN = (listed = true) => `worktree /repo\nHEAD a1\nbranch refs/heads/main\n\n${listed ? `worktree ${RM_FOLDER}\nHEAD b2\nbranch refs/heads/${RM_BRANCH}\n\n` : ''}`
-/** A git call's words after `git` and the settings it is given (`-c …`). */
-export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ )+/, '')
+/** A git call's words after `git` and what it is given ahead of its command (`-c …`, `--no-optional-locks`). */
+export const commandOf = (argv: readonly string[]): string => argv.slice(1).join(' ').replace(/^(?:-c \S+ |--[a-z-]+ )+/, '')
 export const gits = (w: World) => w.procs.filter(one => one.argv[0] === 'git').map(one => commandOf(one.argv)).filter(words => /^(?:worktree|branch) (?!list)/.test(words))
 /** What git says of a worktree whose changes are `w.status`: the paths whole, one entry ended by a NUL, as `status --porcelain -z --ignored=matching` prints them. */
 export const looseIn = (w: World, ...ignored: string[]) =>
@@ -2306,16 +2307,18 @@ export const LINT_ON_CI = GREEN.replace('| Lint | npm run lint | pass |', '| Lin
 export const ON_CI_GATE = '\n## Gates\n\n- Unit: npm test\n- E2E: npm run e2e\n- Lint: on CI, after the push\n'
 export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\nJudged: dforge:judge-opus\n`
 
-/** A run in the plan's worktree, whose session writes a clean report; the main checkout's copy has the same lines. */
-export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}) {
+/** A run in the plan's worktree, whose session writes the files `wrote` and a clean report; the main checkout's copy has the same lines. */
+export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}, { given = {}, wrote = [] }: { given?: Given; wrote?: string[] } = {}) {
   const lines = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
-  const w = await runSession($, on, { tokens: 100_000 })
+  const w = await runSession($, on, { tokens: 100_000, ...given })
   inWorktree(w)
   for (const at of ['/repo', WORKTREE]) w.files[`${at}/${D1}`] = { text: lines(WT_MAIN()), mtimeMs: NOW + 1 }
   placedAt(w, WORKTREE)
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   branchIs(w)
+  await mainStep($)
+  for (const path of wrote) await edits($, w, path, 'x', { tool: 'Write', file_path: `${WORKTREE}/${path}`, content: 'x' })
   await turn($, w, 'Verified.', 'answer', () => {
     w.files[`${WORKTREE}/${D1}`] = { text: lines(WT_MAIN(BUILT(PLAN_TEXT))), mtimeMs: NOW + 1000 }
     w.files[`${WORKTREE}/${REPORT}`] = { text: GREEN, mtimeMs: NOW + 1000 }

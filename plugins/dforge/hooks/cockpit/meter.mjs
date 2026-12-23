@@ -15,13 +15,6 @@ export function bar(share, width) {
   return '▰'.repeat(on) + '▱'.repeat(width - on);
 }
 
-/** The usage ramp: green, yellow, orange, then red. */
-export function rampColor(percent) {
-  if (percent >= 90) return 'error';
-  if (percent >= 75) return '#ff8700';
-  return percent >= 50 ? 'warning' : 'success';
-}
-
 /** Milliseconds → "3h40m", "2d4h", "12m"; nothing under a minute, so a caller says "now" or "<1m" itself. */
 export function duration(ms) {
   if (!(ms >= 60_000)) return '';
@@ -37,18 +30,6 @@ export function limitLabel(kind) {
   if (kind === 'five_hour') return '5h';
   if (kind === 'seven_day') return '7d';
   return kind.replace(/_limit$/, '').replace(/_/g, ' ');
-}
-
-const SPARKS = '▁▂▃▄▅▆▇█';
-
-/** Readings → "▁▃▅█" scaled between their least and most; flat readings sit mid-height. */
-export function sparkline(values) {
-  if (values.length === 0) return '';
-  const low = Math.min(...values);
-  const span = Math.max(...values) - low;
-  return values
-    .map(value => SPARKS[span === 0 ? 3 : Math.round(((value - low) / span) * (SPARKS.length - 1))])
-    .join('');
 }
 
 /**
@@ -69,15 +50,6 @@ export function track(share, width, marks) {
     else runs.push({ ...cell });
     return runs;
   }, []);
-}
-
-/** A track's parts as runs: the fill in `color`, the empty part dim, each mark bold in its own color. */
-export function trackRuns(parts, color, markColors) {
-  return parts.map(part => {
-    if (part.kind === 'fill') return { text: part.text, color };
-    if (part.kind === 'empty') return { text: part.text, dim: true };
-    return { text: part.text, color: markColors[part.mark] ?? color, bold: true };
-  });
 }
 
 /**
@@ -186,16 +158,4 @@ export function runsCut(runs, width) {
   }
   if (width > 0) out.push({ text: '…', dim: true });
   return out;
-}
-
-/** Whether a release (`2.1.295`) is at least `least`, compared part by part; an unreadable one is not. */
-export function isAtLeast(base, least) {
-  const parts = text => text.split('-')[0].split('.').map(Number);
-  if (base === undefined || !/^\d+\.\d+\.\d+/.test(base)) return false;
-  const have = parts(base);
-  const want = parts(least);
-  for (let i = 0; i < want.length; i++) {
-    if ((have[i] ?? 0) !== want[i]) return (have[i] ?? 0) > want[i];
-  }
-  return true;
 }

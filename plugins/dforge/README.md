@@ -133,7 +133,8 @@ nothing: its untracked and changed files; dforge's own files there that the main
 checkout lacks or has in an older form; its ignored entries with their size, and
 last those that a build makes again (`node_modules`, `dist` and the like); its
 background sessions; and its branch. Of each sort twenty are named at most: where
-Git ignores more, the rarest kinds are, and the others are counted by folder.
+Git ignores more, up to ten `.env` files, then the rarest kinds, the others counted
+by folder.
 When Git does not answer, or a session you have open stands in the folder, the
 card says that in place of a list. The keys stand on `Keep it` then, which takes the
 press back. The second press, `Remove`, or `Force remove` when untracked or changed
@@ -220,8 +221,8 @@ turn. A small program, `hooks/heavy.mjs`, holds it back until no earlier heavy c
 is left, in any session, project or profile, of Claude Code or of Codex, and then runs
 it in the shell it was typed in, with its own output and exit code. No session asks
 another for quiet, and the wait is in the background. After 15 minutes a command runs
-beside the other and says so; a check that fails then is run once more. After 45
-minutes of its own it is ended, with all it started. The turns are small files in
+beside the other and says so; a check that fails then is run once more, alone. After
+45 minutes of its own it is ended, with all it started. The turns are small files in
 `~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
 Node 18 or newer: without it a gate runs as it is.
 
@@ -354,6 +355,7 @@ push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees, the latter also when a `Continue …` of yours
+goes on from a handoff that another session took, or
 names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
 only files it writes are [its own](#what-it-keeps-and-where). Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
@@ -433,9 +435,9 @@ your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
-run of that plan is on in another session, or another session is at work in this
-checkout while a phase is marked as being built, a `dforge:` line says so, and the
-session asks you before it changes a file.
+run of that plan is on in another session, or the session that took this handoff
+is at work in this checkout, or any other one while a phase is marked as being
+built, a `dforge:` line says so, and the session asks you before it changes a file.
 
 ### Hand off
 
@@ -739,12 +741,14 @@ the session asks you about before it lands anything. A plan with no landing line
 its branch.
 
 You can end a landing while it goes on: with `/dforge:cockpit stop`, also from another
-session in the main checkout, with Escape, a no at its permission prompt, `/clear`, or
-a prompt of your own. Nothing is sent after that, and a merge or a push that its turn
-still tries is refused; the branch is kept, and the buttons wait for you. A landing
-that stands at a permission prompt says so in the card, and after a minute in a
-notification. A plan kept to follow the run starts when the landing has ended; when you
-ended it, `/dforge:cockpit run <plan>` starts that plan.
+session in the main checkout, with Escape, a no at its permission prompt or `/clear`.
+Nothing is sent after that, and a merge or a push that its turn still tries is refused;
+the branch is kept, and the buttons wait for you. A prompt of your own ends a landing
+that still waits. Typed while its turn runs it only keeps the cockpit from sending more:
+that turn may still merge or push, so stop it or press Escape first. A landing that
+stands at a permission prompt says so in the card, and after a minute in a notification.
+A plan kept to follow the run starts when the landing has ended; when you ended it,
+`/dforge:cockpit run <plan>` starts that plan.
 
 ### Auto run in Codex
 

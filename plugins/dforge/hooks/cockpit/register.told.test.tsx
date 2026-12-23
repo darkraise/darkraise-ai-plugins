@@ -1,8 +1,9 @@
 // What a session and its owner are told (plan 2026-12-22-2351-runs-and-sessions, Phase 2): of who else is at work here, of a run's rules and its start, and of what runs on.
 import { expect, test } from 'claude-code/testing'
+import { claimName, claimText } from './claims.mjs'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
   stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes,
 } from './register.fixture'
@@ -32,6 +33,27 @@ test("compaction: a run's session hears again its rules, the approvals left, who
   await answered($, 'stop')
   await compacts($, 'auto')
   expect(w.said().at(-1)).toBe(read)
+})
+
+test('compaction: one that the owner asks for while the run waits for them leaves it waiting, and does not say that nobody is there (B3.46, B3.74)', async ($, on) => {
+  const w = await started($, on)
+  await ownerWrites($, 'how far are you?')
+  await turn($, w, 'Phase 1 is half done. The auto run waits until you write "go on".')
+  // The host says busy while it compacts, and no turn begins.
+  await says($, w, 'busy')
+  await compacts($)
+  await says($, w, 'idle')
+  expect(w.said().at(-1)!.split('\n')[1]).toMatch(new RegExp(`^This is an auto run of ${D1}\\. No session of a run pushes`))
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, record(w).waitingFor, w.notices]).toEqual(['waiting', 'you', []])
+  // With the turn of their word it is on again.
+  await ownerWrites($)
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(0)
+  expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
 
 const WAITS_FOR_YOU = 'dforge: the owner writes during the auto run: answer them. If your turn ends with the answer, say in it that the auto run waits until they write "go on".'
@@ -176,6 +198,23 @@ test('another session: a handoff that its owner goes on with by its line is clai
   expect([w.clears, w.logs.filter(line => line.startsWith('not resumed'))]).toEqual([1, []])
 })
 
+const TOOK = 'session bbbb2222 took this handoff'
+for (const [what, agentsList, said] of [
+  ['and is at work here, before it has marked a phase, is told of', [BUSY], ASKS_FIRST(`${TOOK} and works in this checkout`)],
+  ['and is idle by now is no reason to ask', [{ ...BUSY, status: 'idle' }], NOTHING],
+  ['and was closed is none, though another one is at work here', [{ ...BUSY, sessionId: 'cccc3333-0000' }], NOTHING],
+  ['with a list that cannot be read is said as well', 'no list', ASKS_FIRST(`${TOOK}, and whether another session works here could not be seen`)],
+] as [string, any, unknown[]][])
+  test(`another session: one that took the handoff ${what} (A3.13)`, async ($, on) => {
+    const claim = { text: claimText(BUSY.sessionId, NOW), mtimeMs: NOW }
+    const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`]: claim }, agentsList })
+    expect(await hears($, w, ROW)).toEqual(said)
+    // Whoever has it now, a press elsewhere is told of this session.
+    await w.clock.advance(0)
+    expect(claims(w)).toEqual(['s1'])
+    expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+  })
+
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
   theirRun(w)
@@ -223,7 +262,7 @@ async function serves($: any, w: World, answer: string, isStart = true): Promise
 test('Stays: a server named at the end of an ordinary turn is watched, not waited for: no wake-up, and Merge goes (G3.71)', LONG, async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { ttl: '1h' })
   expect(await serves($, w, 'The page is up at http://localhost:5173.\n\nStays: b1 — the dev server')).toBe(undefined)
-  expect([await waitText(pane), w.logs]).toEqual([[], []])
+  expect([await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim(), w.logs]).toEqual([[], '◦ watching: Start the dev server', []])
   await passes(w, 4 * 60 * MINUTE)
   expect([wakeUps(w), w.killed]).toEqual([[], []])
   await pressKey(pane, w, 'land-merge')
@@ -364,7 +403,7 @@ async function wakesTo($: any, on: any, given: object, { open = 'never', start =
   setOptions(w, { openAtStart: open as any })
   act(w)
   await sessionStart($, start)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   return w.logs
 }
 

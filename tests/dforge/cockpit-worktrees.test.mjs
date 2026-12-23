@@ -92,6 +92,18 @@ test("ownersLines: what the owner wrote into the main checkout's copy of a plan 
   assert.deepEqual(ownersLines(added(main, '- [ ] Write the reader', '- [ ] Write the reader, and keep the old one'), main), [', and keep the old one']);
 });
 
+test("ownersLines: an entry that the owner writes into the Log on a day of the build is theirs, in whatever form the build writes its own: an entry is added, and stands in no other line's place (D6, A3.48)", () => {
+  const main = withLines(PLAN);
+  for (const form of ['- 2026-12-21 · ', '- 2026-12-21 · phase 3 · ', '- 2026-12-21 phase 3: ', '- 2026-12-21: ', '* 2026-12-21 ']) {
+    const built = `${main}${form}streams, not one string\n${form}the header is written once\n`;
+    assert.deepEqual(ownersLines(main, built), [], form);
+    assert.deepEqual(ownersLines(`${main}${form}do not land before Friday\n`, built), [`${form}do not land before Friday`]);
+  }
+  // So one that reads otherwise in the live plan is named too, whoever changed it: of 1,483 entries in the histories of 14 real plans one was.
+  const [entry] = /^- 2026-12-11 .*$/m.exec(main);
+  assert.deepEqual(ownersLines(main, main.replace(entry, entry.replace('keeps', 'still keeps'))), [entry]);
+});
+
 test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line and in a list; one that a session added or struck out in the live plan is not (A3.48)', () => {
   const head = '# Export\n\n**Asked:** 1. Export the orders. 2. Keep the order of the columns. 3. Files of over 1M rows.\n**Approved:** 2026-12-10\n\n## Phases\n\n### Phase 1: All\n';
   assert.deepEqual(ownersLines(head.replace('over 1M', 'over 5M'), head), ['3. Files of over 5M rows.']);
@@ -187,6 +199,12 @@ test('a Close is told the rules it lands by and what the cockpit sees of its bra
     `${RULES} The cockpit sees what the owner may not know: its report does not cover the branch's last commit; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
   );
   assert.match(said({ hasMoved: true }), /main has commits that the branch lacks: first bring the branch up to date as §2 of `D:\/p\/skills\/verifying\/landing\.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why\.$/);
+  // With no look in time the session is told to look, and what to do as if the cockpit had seen it; a request that is merged has nothing to look for.
+  assert.equal(
+    said({ isLate: true, branch: null, into: null }),
+    `${RULES} The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, first bring the branch up to date as §2 of \`D:/p/skills/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`,
+  );
+  assert.equal(said({ landing: 'pr-merged', isLate: true }), said({ landing: 'pr-merged' }));
   assert.match(said({ landing: 'pr-merged' }), /Write its Landed line only when, after the pull, `git merge-base --is-ancestor dforge\/csv main` or `gh pr view dforge\/csv` says that it is merged; else write nothing and say so\.$/);
   // With a branch that the plan names no more, the request alone says it.
   assert.match(said({ landing: 'pr-merged', branch: null }), /only when, after the pull, `gh pr view` says that it is merged;/);
@@ -292,10 +310,10 @@ test('ignoredIn: what a build makes again stands by itself, everything else is n
   assert.deepEqual(ignoredIn(['data/.cache/', 'dist', 'packages/a/build/']), { made: [], named: ['dist', 'data/.cache/', 'packages/a/build/'], more: [] });
 });
 
-test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
+test('ignoredIn: twenty names, `.env` and then the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
   const objects = Array.from({ length: 2000 }, (_, i) => `src/${i % 40}/f${String(i).padStart(4, '0')}.o`);
   const built = ignoredIn([...objects, 'tests/a.o', 'a.o', 'packages/api/v1/.env', 'zz/secrets.json', 'local.db']);
-  assert.deepEqual(built, { made: [], named: ['local.db', 'zz/secrets.json', 'packages/api/v1/.env', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
+  assert.deepEqual(built, { made: [], named: ['packages/api/v1/.env', 'local.db', 'zz/secrets.json', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
   // A workspace of thirty packages: what each install and build made does not stand before the one file nobody can bring back.
   const packages = Array.from({ length: 30 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
   const wide = ignoredIn(packages.flatMap(one => [`${one}/dist/`, `${one}/node_modules/`]).concat('packages/p07/.env', 'apps/web/node_modules/'));
@@ -306,6 +324,34 @@ test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no roo
   // Twenty-three kinds of one file each: twenty have a name. Those at the top stand in no folder.
   const kinds = ignoredIn(Array.from({ length: 23 }, (_, i) => `f.${String(i).padStart(2, '0')}`));
   assert.deepEqual([kinds.named.length, kinds.more], [20, [{ folder: '', count: 3 }]]);
+});
+
+test('ignoredIn: a `.env` has a name however many others are as rare and stand higher, and what an install wrote with no ending is one kind (F3.59)', () => {
+  const endings = Array.from({ length: 25 }, (_, i) => `f.${String(i).padStart(2, '0')}`);
+  assert.deepEqual(ignoredIn([...endings, 'packages/api/svc/.env']), { made: [], named: ['packages/api/svc/.env', ...endings.slice(0, 19)], more: [{ folder: '', count: 6 }] });
+  // What husky's install writes, fifteen of its seventeen files with no ending, in a workspace with a web app.
+  const hooks = ['applypatch-msg', 'commit-msg', 'h', 'post-applypatch', 'post-checkout', 'post-commit', 'post-merge', 'post-rewrite', 'pre-applypatch', 'pre-auto-gc', 'pre-commit', 'pre-merge-commit', 'pre-push', 'pre-rebase', 'prepare-commit-msg'];
+  const husky = ['.gitignore', 'husky.sh', ...hooks].map(one => `.husky/_/${one}`);
+  const web = ['.env', '.eslintcache', 'apps/api/data/local.db', 'apps/api/node_modules/', 'apps/web/.env', 'apps/web/.next/', 'apps/web/next-env.d.ts', 'apps/web/node_modules/', 'node_modules/', 'test-results/', 'tsconfig.tsbuildinfo'];
+  assert.deepEqual(ignoredIn([...husky, ...web]), {
+    made: ['node_modules/'],
+    named: ['.env', 'apps/web/.env', '.eslintcache', 'test-results/', 'tsconfig.tsbuildinfo', '.husky/_/.gitignore', '.husky/_/husky.sh', 'apps/web/.next/', 'apps/web/next-env.d.ts', 'apps/api/data/local.db', 'apps/api/node_modules/', 'apps/web/node_modules/', '.husky/_/applypatch-msg', '.husky/_/commit-msg', '.husky/_/h'],
+    more: [{ folder: '.husky/', count: 12 }],
+  });
+  // Each name of the sort is a kind of its own: the `.env` of twelve packages do not lose their room to as many `.env.local`.
+  const packages = Array.from({ length: 12 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
+  const all = ignoredIn(packages.flatMap(one => [`${one}/.env`, `${one}/.env.local`]).concat('local.db'));
+  const both = packages.slice(0, 5).flatMap(one => [`${one}/.env`, `${one}/.env.local`]);
+  assert.deepEqual(all.named, [...both, 'local.db', ...packages.slice(5).map(one => `${one}/.env`), 'packages/p05/.env.local', 'packages/p06/.env.local']);
+  assert.deepEqual(all.more, [{ folder: 'packages/', count: 5 }]);
+});
+
+test('ignoredIn: ten places at most go to `.env…` ahead of all, so that what there is only one of has a name beside them (F3.59)', () => {
+  for (const count of [10, 20, 60]) {
+    const envs = Array.from({ length: count }, (_, i) => `packages/p${String(i).padStart(2, '0')}`).flatMap(one => [`${one}/.env`, `${one}/.env.local`]);
+    const { named } = ignoredIn([...envs, 'Dữ liệu/', 'local.db']);
+    assert.deepEqual([named.slice(0, 10), named.slice(10, 12)], [envs.slice(0, 10), ['Dữ liệu/', 'local.db']], `${count}`);
+  }
 });
 
 test("Remove's two questions, put to a real git: every name as it is, and no untracked file goes unasked, whatever the owner's setting (A2, A3.15, F3.58)", () => {
@@ -328,8 +374,13 @@ test("Remove's two questions, put to a real git: every name as it is, and no unt
     const folder = path.join(main, '.claude/worktrees/p1');
     assert.equal(git(main, 'worktree', 'add', '-q', folder, '-b', 'dforge/p1').status, 0);
     for (const name of ['Dữ liệu/a.txt', 'dist/a.js', '.env', 'packages/api/.env', 'with space.db', 'ghi chú.txt']) put(folder, name);
+    // A file touched and unchanged: a plain `git status` writes the index anew for it, with a lock that a git of the owner's would meet.
+    const index = path.join(main, '.git/worktrees/p1/index');
+    fs.utimesSync(path.join(folder, '.gitignore'), 1, 1);
+    const before = fs.readFileSync(index);
     const asked = git(folder, ...LOOSE_FILES);
     assert.equal(asked.status, 0, asked.stderr);
+    assert.deepEqual(fs.readFileSync(index), before, 'the look leaves the index as it was (A3.211)');
     const { status, ignored } = statusFrom(asked.stdout);
     assert.deepEqual(status, [{ path: 'ghi chú.txt', state: 'untracked' }]);
     assert.deepEqual([...ignored].sort(), ['.env', 'Dữ liệu/', 'dist/', 'packages/api/.env', 'with space.db'].sort());
