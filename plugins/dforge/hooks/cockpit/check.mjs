@@ -30,6 +30,9 @@ const withForm = words => {
 const FIELDS = ['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Branch', 'From', 'Worktree', 'Lands by', 'Takes'];
 const LABEL = new RegExp(`^(?:#+\\s|[-*_]|\\s)*(${FIELDS.join('|')})\\**_*\\s?:`, 'i');
 
+// Asked may hold in brackets what its owner changed, which the reader takes on purpose.
+const isNoted = line => /^\*\*Asked \([^)*]{1,200}\):\*\*/.test(line);
+
 // The fields above the first section (`top`) whose label is not in its one right form, read or not; `fields`: those read there.
 function labelProblems(top, fields) {
   // The first line of each label in any form, in one pass: a label has its colon, a line without one is none.
@@ -41,7 +44,7 @@ function labelProblems(top, fields) {
   return FIELDS.flatMap(name => {
     const read = fields.get(name)?.at;
     const at = read ?? labelled.get(name.toLowerCase()) ?? -1;
-    if (at < 0 || top[at].startsWith(`**${name}:**`)) return [];
+    if (at < 0 || top[at].startsWith(`**${name}:**`) || (name === 'Asked' && isNoted(top[at]))) return [];
     return [{ at, words: `${read === undefined ? 'a label that is not read' : 'a label in another form'}: write "**${name}:**" at the start of the line` }];
   });
 }
