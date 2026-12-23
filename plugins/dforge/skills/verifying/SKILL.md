@@ -61,17 +61,17 @@ Write the report next to the plan as `verify.md` (`<plan>.verify.md` in
 run it and your last message open with its table `## Choices made for the owner`.
 Every asked item gets exactly one row:
 
-- **Done and checked:** the evidence (test, command and result, screenshot); a file
-  that the item is about has been opened.
-- **Not verified:** why not, and what the owner should try.
+- **Done and checked:** the evidence (test, command and result, screenshot), not a clean
+  review; a file that the item is about has been opened.
+- **Not verified:** why not, and what the owner can try.
 - **Gap:** what the item asks and the result lacks, and what closing it takes.
 
 After an auto run every row that is not "done and checked" names its item, and the
 message lists the items: [deferred.md](../handoff/deferred.md), "At Verify".
 
 Hold every row against the item's words, not the plan's phases. Then tell the
-owner: the outcome first, the rows that are not "done and checked", the
-demo list, the gates and the findings. While such a row stands the work is not done:
+owner: the outcome first, the rows that are not "done and checked",
+demo list, gates and findings. While such a row stands the work is not done:
 ask about each in the message, above `## Next`.
 
 End the report and the message with `## Next`: a numbered list, not bullets, of at
@@ -91,7 +91,7 @@ this work started from, their `.gitignore` as
 [work-folder.md](../using-dforge/work-folder.md) says, and stop what you left running
 in the background, but what the message names: `Stays: <its id> — <why>`. A clean
 report, every asked row done and checked, no gate failed or still `on CI`, closes the
-plan by itself, or once its branch has landed. When the plan was built on a `dforge/…`
+plan by itself, or once its branch has landed. For a plan built on a `dforge/…`
 branch, ask in the message's text, above `## Next`, how its branch lands: a merge, a
 pull request or leaving it; never in a dialog, which takes the message's place, and
 with the one of `**Lands by:**` recommended. An auto run asks nothing and lands

@@ -104,6 +104,21 @@ test('the Windows jobs follow the scope', () => {
   assert.match(job('windows-dagents'), /needs\.scope\.outputs\.scope == 'full'/);
 });
 
+test('what comes from outside turns no job red at the first failure: a package source is a warning, and Claude Code is installed in three tries', () => {
+  const updates = yml.match(/^.*apt-get update.*$/gm).filter(line => !/^\s*#/.test(line));
+  assert.ok(updates.length > 0);
+  for (const line of updates) assert.match(line, /^ *timeout \d+s sudo apt-get update \|\| echo "::warning::apt-get update reported a failing package source"$/);
+  const installs = yml.match(/^ *for attempt in 1 2 3; do\n.* npm install .*@anthropic-ai\/claude-code@.* && break\n *\[ "\$attempt" -lt 3 \] \|\| exit 1\n *done$/gm) ?? [];
+  assert.equal(installs.length, yml.match(/npm install [^\n]*claude-code/g).length, 'each install of Claude Code is tried three times');
+});
+
+test('each job that installs Claude Code takes one version, the oldest that the README of dforge names for the cockpit', () => {
+  const oldest = /Claude Code (\d+\.\d+\.\d+) or newer/.exec(readFileSync(new URL('../plugins/dforge/README.md', import.meta.url), 'utf8'))?.[1];
+  const installed = [...yml.matchAll(/ npm install [^\n]*@anthropic-ai\/claude-code(?:@(\S+))?/g)].map(match => match[1]);
+  assert.ok(oldest && installed.length > 0);
+  assert.deepEqual([...new Set(installed)], [oldest]);
+});
+
 // The slice's suites call neither jq nor rg, and a push must not hang on Chocolatey.
 test('the Windows slice installs no shell tool', () => {
   const steps = job('windows').split(/\n {6}- /).slice(1).filter(step => /choco/i.test(step));
