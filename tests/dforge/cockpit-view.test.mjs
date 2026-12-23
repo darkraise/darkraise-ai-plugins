@@ -431,8 +431,8 @@ test("D1E: a fetch failed here with git's words, elsewhere without; git cannot r
     cards: [
       repo(width, onMain(BEHIND_2, own(4 * MINUTE, "could not read Username for 'https://git.example-company.com': terminal prompts disabled"))),
       repo(width, onMain(BEHIND_2, own(4 * MINUTE, 'ssh: connect to host git.example-company.com port 22: Connection refused'))),
-      repo(width, onMain(BEHIND_2, own(MINUTE, 'no answer in 60 s'))),
-      repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { failedAt: NOW - 4 * MINUTE }))),
+      repo(width, onMain(BEHIND_2, own(MINUTE, 'no answer in 10 minutes'))),
+      repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { failedAt: NOW - 12 * MINUTE }))),
       repo(width, onMain(null, fetched(NOW - 180 * MINUTE))),
     ],
   }));

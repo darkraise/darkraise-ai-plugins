@@ -76,7 +76,7 @@ for (const surface of SURFACES) {
 
   test(`D1E on ${surface}: a fetch that failed in another session or a terminal; git cannot run`, async ($, on) => {
     const w = world(on, { detect: detect({ branch: 'main' }), status: CLEAN, git: 'origin/main\tbehind 2\n', fetchedAt: null })
-    w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 4 * 60_000 }
+    w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 12 * 60_000 }
     await start($, surface)
     await expectState($, surface, 'D1E', cards => [cards[3]])
     w.git = null
@@ -151,7 +151,7 @@ test('Fetch remote: turned on it fetches at once, never asking a password, then 
   await w.clock.advance(0)
   expect(w.fetches.length).toBe(1)
   const [one] = w.fetches
-  expect([one!.argv, one!.cwd, one!.timeoutMs]).toEqual([['git', 'fetch', '--quiet'], '/repo', 60_000])
+  expect([one!.argv, one!.cwd, one!.timeoutMs]).toEqual([['git', 'fetch', '--quiet'], '/repo', 10 * MINUTE])
   expect(one!.env).toMatchObject({ GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'force' })
   expect(one!.env.GIT_ASKPASS).toBe(one!.env.SSH_ASKPASS)
   expect(norm(one!.env.GIT_ASKPASS!) in w.files).toBe(false)
@@ -250,7 +250,7 @@ test("Fetch remote: this session's fetch of a remote with no refs ends well, and
   expect(await repoRows(pane)).not.toContain('×')
 })
 
-test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or 60 s old (F2, D1)', HALF_HOUR, async ($, on) => {
+test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or ten minutes old, the longest a fetch of the cockpit runs (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
   const pane = await inSettings($)
   emptied(w)
@@ -264,7 +264,7 @@ test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it
   await w.clock.advance(1000)
   emptied(w)
   await pane.press({ key: 'option-fetch' })
-  await w.clock.advance(50_000)
+  await w.clock.advance(10 * MINUTE - 10_000)
   expect(w.fetches.length).toBe(1)
   await w.clock.advance(15_000)
   expect(w.fetches.length).toBe(2)
@@ -272,16 +272,16 @@ test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it
 
 test('Repo: a failure from elsewhere on the card stays while a new attempt elsewhere empties the file again (F2, D1)', async ($, on) => {
   const w = world(on, BEHIND_MAIN)
-  emptied(w, NOW - 4 * MINUTE)
+  emptied(w, NOW - 14 * MINUTE)
   const pane = await opened($)
-  expect(await repoRows(pane)).toContain('× last fetch failed 4m ago\n  in another session or a terminal')
+  expect(await repoRows(pane)).toContain('× last fetch failed 14m ago\n  in another session or a terminal')
   emptied(w)
-  for (const wait of [5000, 20_000, 30_000]) {
+  for (const [wait, age] of [[5000, 14], [50_000, 14], [8 * MINUTE, 22], [MINUTE, 23]] as const) {
     await w.clock.advance(wait)
-    expect(await repoRows(pane)).toContain('× last fetch failed 4m ago\n  in another session or a terminal')
+    expect(await repoRows(pane)).toContain(`× last fetch failed ${age}m ago\n  in another session or a terminal`)
   }
   await w.clock.advance(10_000)
-  expect(await repoRows(pane)).toContain('× last fetch failed 1m ago\n  in another session or a terminal')
+  expect(await repoRows(pane)).toContain('× last fetch failed 10m ago\n  in another session or a terminal')
 })
 
 test("Repo: a good fetch of one repository counts in no other; nothing is kept under the other's folder (F2, D2)", HALF_HOUR, async ($, on) => {
@@ -353,7 +353,7 @@ test("Repo: another session's good fetch of a remote with no refs, kept after th
 })
 
 for (const surface of SURFACES) {
-  test(`D1E on ${surface}: this session's fetch failed over HTTPS, over ssh, and with no answer in 60 s`, HALF_HOUR, async ($, on) => {
+  test(`D1E on ${surface}: this session's fetch failed over HTTPS, then over ssh`, HALF_HOUR, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
     setOptions(w, { fetch: true })
     w.onFetch = fetchFailsWith(w, HTTPS)
@@ -364,11 +364,16 @@ for (const surface of SURFACES) {
     await untilFetched(w, 2)
     await w.clock.advance(4 * 60_000)
     await expectState($, surface, 'D1E', cards => [cards[1]])
+  })
+
+  test(`D1E on ${surface}: this session's fetch had no answer in the ten minutes it is given (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)`, HALF_HOUR, async ($, on) => {
+    const w = world(on, BEHIND_MAIN)
+    setOptions(w, { fetch: true })
     let fail = (_: unknown) => {}
     w.onFetch = () => new Promise((_, reject) => (fail = reject))
-    await untilFetched(w, 3)
-    await w.clock.advance(60_000)
-    fail(new Error('Command timed out after 60000 ms'))
+    await start($, surface)
+    await w.clock.advance(10 * MINUTE)
+    fail(new Error('Command timed out after 600000 ms'))
     await w.clock.advance(60_000)
     await expectState($, surface, 'D1E', cards => [cards[2]])
   })
@@ -386,13 +391,13 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'D1H', cards => [cards[1]])
   })
 
-  test(`D1I on ${surface}: a fetch still running elsewhere keeps the card; at 4 minutes it is a failure from elsewhere`, async ($, on) => {
+  test(`D1I on ${surface}: a fetch still running elsewhere keeps the card; at 12 minutes it is a failure from elsewhere`, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
     await start($, surface)
     emptied(w)
     await w.clock.advance(20_000)
     await expectState($, surface, 'D1I', cards => [cards[0]])
-    await w.clock.advance(4 * MINUTE - 20_000)
+    await w.clock.advance(12 * MINUTE - 20_000)
     await expectState($, surface, 'D1E', cards => [cards[3]])
   })
 
