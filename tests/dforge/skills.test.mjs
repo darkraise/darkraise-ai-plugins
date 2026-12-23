@@ -305,10 +305,12 @@ test('a heavy gate waits its turn: the plan marks it, Verify sends there, and co
   assert.deepEqual(lines.map(([, shell, , behind]) => [shell, behind]), [['bash', '> <file> 2>&1'], ['PowerShell', '*> <file>']]);
   for (const [, , rel] of lines) assert.equal(path.join(PLUGIN, 'skills/using-dforge', rel), path.join(PLUGIN, 'hooks/heavy.mjs'));
   // Sessions of three projects asked each other for quiet windows for a week, each answer a whole context written anew.
-  assert.match(part, /Ask no session for quiet/);
+  assert.match(part, /ask no session for quiet/);
+  // Told after the lines, a real session put `timeout 45m` before them: that counts the wait too, and on Windows leaves the command alive.
+  assert.match(part.split(' - bash:')[0], /put no `timeout` around it/);
   // Told of the wait in other words than the program's own, a session takes it for a hang and starts another.
   const program = read('hooks/heavy.mjs');
-  for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['After 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['45 minutes of its own (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
+  for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['may wait 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['the command has 45 minutes (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
     assert.ok(part.includes(told), told);
     assert.ok(program.includes(said), said);
   }
