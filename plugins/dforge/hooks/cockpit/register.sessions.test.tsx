@@ -1108,24 +1108,24 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
 test('the time to a limit\'s reset is drawn again each minute in the row', async ($, on) => {
   const w = await withRun($, on, { state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })
   const pane = await paneOf($)
-  expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h10m')
+  expect(await rowText(pane, 'plans')).toContain('   5-hour limit reached, resets in 2h10m')
   await w.clock.advance(60_000)
-  expect(await rowText(pane, 'plans')).toContain('  5-hour limit reached, resets in 2h9m')
+  expect(await rowText(pane, 'plans')).toContain('   5-hour limit reached, resets in 2h9m')
 })
 
 test('work: the Plans card reads a plan from its own folder, with its note and its report', async ($, on) => {
   const w = world(on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [`${WORK}/${PIECE}/design.md`]: OTHER('A design is no plan'), [`${WORK}/2026-12-16-0900-idea/design.md`]: OTHER('Nor here') } })
   const pane = await opened($)
-  expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Studio roadmap', PIECE])
-  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['', '2 of 4 phases · approved 2026-12-17'])
+  expect((await rowText(pane, 'plans'))[0]).toBe('Studio roadmap')
+  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['', '2 of 4'])
   expect((await rowText(pane, 'plans')).join('\n')).toContain('write the streaming writer test')
   put(w, PIECE_PLAN, STUDIO(BUILT(PLAN_TEXT)), NOW + 1)
   put(w, PIECE_REPORT, REPORT_TEXT, NOW + 1)
   await w.clock.advance(1000)
-  expect(await headline(pane, 'plans')).toBe('4 of 6 checked')
+  expect(await headline(pane, 'plans')).toBe('4 of 6 asks')
   put(w, PIECE_REPORT, FINISHED_REPORT, NOW + 2)
   await w.clock.advance(1000)
-  expect(await rowText(pane, 'plans')).toEqual(['No plan.'])
+  expect(await rowText(pane, 'plans')).toEqual(['Say what you want to build.'])
 })
 
 test('work: a plan of the older layout and one in a folder of its own stand side by side', async ($, on) => {
@@ -1133,7 +1133,7 @@ test('work: a plan of the older layout and one in a folder of its own stand side
   const pane = await opened($)
   expect([await place(pane), (await rowText(pane, 'plans'))[0]]).toEqual(['1 of 2', 'Studio roadmap'])
   await pane.press({ key: 'plan-next' })
-  expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Export orders to CSV', D1])
+  expect((await rowText(pane, 'plans'))[0]).toBe('Export orders to CSV')
   await pane.press({ key: 'plan-next' })
   expect(pickedOf(w)).toEqual({ '/repo': PIECE_PLAN })
   // The folder of the older layout may go: the other one is read on.
@@ -1149,10 +1149,10 @@ test('work: a folder that can no longer be read keeps its plan, stale, and is tr
   for (const folder of [`/repo/${WORK}/${PIECE}`, `/repo/${WORK}`]) {
     w.failList.add(folder)
     await w.clock.advance(1000)
-    expect([await headline(pane, 'plans'), (await rowText(pane, 'plans'))[2]]).toEqual(['stale · could not read', 'Studio roadmap'])
+    expect([await headline(pane, 'plans'), (await rowText(pane, 'plans'))[0]]).toEqual(['stale', 'Studio roadmap'])
     w.failList.clear()
     await w.clock.advance(1000)
-    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    expect(await headline(pane, 'plans')).toBe('2 of 4')
   }
 })
 
@@ -1568,14 +1568,14 @@ test('resume: clears and sends from the pane: the note on show, with its whole n
   const LONG_STEP = 'Phase 3: write the streaming writer test, then the writer, and drive the download button at both widths'
   const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT.replace('Phase 3: write the streaming writer test', LONG_STEP) } })
   const rows = await rowText(pane, 'plans')
-  const at = rows.findIndex(row => row.startsWith('❯ '))
-  expect(rows.slice(at, at + 3).map(row => row.slice(2)).join(' ')).toBe(LONG_STEP)
+  const at = rows.findIndex(row => row.startsWith('Phase 3: '))
+  expect(rows.slice(at, at + 2).join(' ')).toBe(LONG_STEP)
   expect((await pane.find({ key: 'resume' })).props.hotkey).toBe('e')
   // A press that does nothing says why, and draws the note again (UX-5).
   w.draft = 'and then'
   put(w, NOTE, NOTE_TEXT)
   await pane.press({ key: 'resume' })
-  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the streaming writer test')]).toEqual([0, ['not resumed: the input holds text you have not sent.'], true])
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('Phase 3: write the streaming writer test')]).toEqual([0, ['not resumed: the input holds text you have not sent.'], true])
   w.draft = ''
   await pane.press({ key: 'resume' })
   await w.clock.advance(SETTLE)
@@ -1586,7 +1586,7 @@ test('resume: a note written anew since it was drawn is not sent, and is drawn a
   const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
   put(w, NOTE, NOTE_TEXT.replace('streaming writer', 'other'))
   await pane.press({ key: 'resume' })
-  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('❯ Phase 3: write the other test')]).toEqual([0, ['not resumed: the note has changed: look again.'], true])
+  expect([w.clears, w.logs, (await rowText(pane, 'plans')).includes('Phase 3: write the other test')]).toEqual([0, ['not resumed: the note has changed: look again.'], true])
 })
 
 test('resume: the list: a new conversation with two notes shows both with a button each; the arrow shows the first plan, Handoffs the list again', async ($, on) => {
@@ -1601,6 +1601,34 @@ test('resume: the list: a new conversation with two notes shows both with a butt
   await pane.press({ key: `resume-${PIECE_NOTE}` })
   await w.clock.advance(SETTLE)
   expect(prompts(w)).toEqual([`Continue from /repo/${PIECE_NOTE}: Phase 2: draw it.`])
+})
+
+test('RM-4: the ring stands on the first button of the list that Handoffs opened', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * HOUR } } })
+  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'settings-back' })
+  await pane.press({ key: 'plan-next' })
+  await pane.press({ key: 'handoffs' })
+  expect((await rowText(pane, 'plans'))[0]).toBe('2 handoffs here')
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
+  if (rings().length === 0) return
+  expect(rings()).toEqual(['settings-back', 'pane-settings', `resume-${NOTE}`])
+})
+
+test('RM-19: the note that a conversation went on from is in use there, by a press or by its line, until it is written anew', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const seen = async () => [(await rowText(pane, 'plans')).some(row => row.endsWith('in use here')), await hasKey(pane, 'resume')]
+  expect(await seen()).toEqual([false, true])
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, await seen()]).toEqual([1, [true, false]])
+  put(w, NOTE, NOTE_TEXT, NOW + 5)
+  await w.clock.advance(1000)
+  expect(await seen()).toEqual([false, true])
+  await $.prompt.submit({ text: ROW, origin: { kind: 'composer' } } as any)
+  await w.clock.advance(1000)
+  expect(await seen()).toEqual([true, false])
 })
 
 test('resume: the list: not by itself after a turn, with a run on record or one note; alone with no open plan; five to a page', async ($, on) => {
@@ -1675,11 +1703,11 @@ test('resume: after a finish: Plans shows the next step with its Resume, the ope
   const { w, pane } = await panedWith($, on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: REPORT_TEXT, [DESIGN]: '# A list\n' } })
   const tail = async () => {
     const rows = (await rowText(pane, 'plans')).map(row => row.trim())
-    const at = rows.indexOf('→ next step')
-    return at < 0 ? null : rows.slice(at + 1)
+    const at = rows.findIndex(row => row.startsWith('📝 next step'))
+    return at < 0 ? null : rows.slice(at + 1, rows.findIndex((row, i) => i > at && row.startsWith('──')))
   }
   await turn($, w, VERIFIED(PLAN_NEXT, ' Shall I land it?'))
-  expect([(await tail())!.slice(0, -1).join(' ').replace('❯ ', '').replace(/([-/]) /g, '$1'), (await tail())!.at(-1), await hasKey(pane, 'resume')]).toEqual([PLAN_NEXT, '▲ A question above is still open.', true])
+  expect([(await tail())!.slice(0, -1).join(' ').replace(/([-/]) /g, '$1'), (await tail())!.at(-1), await hasKey(pane, 'resume')]).toEqual([PLAN_NEXT, '▲ A question above is still open.', true])
   await turn($, w, VERIFIED(`Close ${D1}: accepted.`))
   expect([(await tail())!.join(' ').includes('Close'), await hasKey(pane, 'resume')]).toEqual([true, false])
   await turn($, w, VERIFIED(PLAN_NEXT))

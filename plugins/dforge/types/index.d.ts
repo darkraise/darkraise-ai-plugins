@@ -269,6 +269,8 @@ export type CockpitHandoff = {
   phase?: { n: number; from: number | null }
   /** With no phase of that plan in hand since one ended here: the context at that end. What is read from there on is the next phase's (D1). */
   idle?: number
+  /** The handoff note this conversation went on from, as it stood then. */
+  took?: { path: string; mtimeMs: number }
   /** This conversation runs Verify of that plan: it has read dforge:verifying. */
   verify?: true
 }
@@ -459,6 +461,10 @@ export type CockpitShownRun = {
   isTurnRunning: boolean
   /** When it tries again after an API error; null when no retry waits. Kept in memory alone. */
   retryAt: number | null
+  /** What holds its next step back, and when it goes on all the same. */
+  waits: { what: string; by: number } | null
+  /** The title of the plan kept to follow a stopped run. */
+  then: string | null
 }
 
 /** What an unanswered question hangs on, kept with the transcript. */
@@ -598,6 +604,10 @@ declare module 'claude-code' {
       away: CockpitAway
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
+      /** A start that waits for `mode` to end. */
+      starts: { plan: string; mode: string } | null
+      /** The other session that works on the phase marked in the plan on show, by its short id. */
+      worker: { plan: string; id: string } | null
       aside: Record<string, CockpitRun>
       known: Shaped<CockpitKnown | null>
       carried: Shaped<CockpitCarried | null>

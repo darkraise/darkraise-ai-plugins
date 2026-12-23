@@ -1257,8 +1257,8 @@ export async function expectState($: any, surface: Surface, key: string, pick: (
   }
 }
 
-// The states of C1–C11 were drawn before the auto run: no one is at the prompt here, so Plans offers none.
-export const start = async ($: any, surface: Surface, isInteractive = false) => sessionStart($, { ...START, surface, isInteractive })
+// The pictures are of a session with somebody at its prompt.
+export const start = async ($: any, surface: Surface, isInteractive = true) => sessionStart($, { ...START, surface, isInteractive })
 /** The session's first prompt starts on a plan: it is the one the session is on (plan 2026-12-20-2304-handoff-in-time, D2). */
 export const onPlan = ($: any, path = D1) => $.prompt.submit({ text: `Continue ${path} (dforge:using-dforge)`, origin: { kind: 'composer' } } as any)
 
@@ -2383,7 +2383,7 @@ export async function landsHere($: any, on: any, files: Record<string, string>, 
   return { w, pane }
 }
 
-export const KEPT_ROW = `▪ ${CSV} · branch kept: ask 2 is not done`
+export const KEPT_ROW = `🔔 ${CSV} · branch kept: ask 2 is not done`
 export const hasKeptRow = async (pane: any) => (await cardText(pane, 'plans')).includes(KEPT_ROW)
 
 // ---- Its owner's answers, and the steps they approved (D5-D7) ----

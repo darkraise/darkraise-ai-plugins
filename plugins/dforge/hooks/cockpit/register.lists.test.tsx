@@ -96,7 +96,7 @@ test('designs: Show turns the card into their list, five a page; the ring goes t
   const more = Object.fromEntries(['a', 'b', 'c', 'd'].map((name, i) => [at(`2026-12-1${i}-0900-${name}`), design(`Idea ${name}`, 'not planned')]))
   const { w, pane } = await defers($, on, { ...DESIGNS, ...more, [D1]: PLAN_TEXT })
   const missing = lost(w, pane)
-  await pressKey(pane, w, 'show-designs')
+  await pressKey(pane, w, 'deferred-designs')
   expect([await headline(pane, 'plans'), await place(pane), (await buttonsOf(pane)).slice(-2)]).toEqual(['6 to plan', '1 plan', ['Close list', 'More']])
   // A press refused in the list says so there.
   w.draft = 'half a thought'
@@ -106,11 +106,11 @@ test('designs: Show turns the card into their list, five a page; the ring goes t
   expect([await headline(pane, 'plans'), await buttonsOf(pane), (await cardText(pane, 'plans')).includes('×')]).toEqual(['6 of 6 to plan', ['Plan', 'Close list', 'More'], false])
   await pressKey(pane, w, 'deferred-close-designs')
   expect((await plans(pane))[0]).toBe('Export orders to CSV')
-  await pressKey(pane, w, 'show-designs')
+  await pressKey(pane, w, 'deferred-designs')
   expect(await headline(pane, 'plans')).toBe('6 to plan')
   await pressKey(pane, w, 'plan-next')
   expect((await plans(pane))[0]).toBe('Export orders to CSV')
-  expect([rings(w).slice(-3), missing]).toEqual([[`plan-${(await designPaths(w))[0]}`, 'show-designs', `plan-${(await designPaths(w))[0]}`], []])
+  expect([rings(w).slice(-3), missing]).toEqual([[`plan-${(await designPaths(w))[0]}`, 'deferred-designs', `plan-${(await designPaths(w))[0]}`], []])
 })
 const designPaths = async (w: World): Promise<string[]> => (w.snapshot?.designs ?? []).map((one: any) => one.path)
 

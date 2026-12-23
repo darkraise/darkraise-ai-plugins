@@ -8,7 +8,7 @@ import {
   SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES,
   diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told,
   LANDING_VIEW, endsRun, lands, putLanded, set_stepNo, SECOND, CSV, GREEN, MERGE_CLAIM, OWN_CLOSE, NOT_LANDED, TO_MEND, MERGED_SAID, claimOf, claimsIt, closes,
-  shell, branchIs, edits, uncommitted, pressKey,
+  shell, branchIs, edits, uncommitted, pressKey, cardText,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -393,6 +393,11 @@ test('loaded anew: between two turns, with a gate still running: the run waits f
   await passes(w, 10 * MINUTE)
   await loadsAnew($, w)
   expect(w.line).toBe(`dforge auto run waits for 1 shell · goes on by ${clockOf(w, by)} at the latest`)
+  // Plans says it too, not that the run works (X1).
+  await answered($, '')
+  const pane = await paneOf($)
+  await passes(w, 1000)
+  expect(await cardText(pane, 'plans')).toContain(`auto run 1 of 3 waits for 1 shell, goes on by ${clockOf(w, by)} at the latest`)
   await passes(w, 38 * MINUTE)
   expect([record(w).state, w.prompts.length, w.notices]).toEqual(['running', 1, []])
   // The gate never ends: its session is asked at the time that it would have been.
