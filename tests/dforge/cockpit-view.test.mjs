@@ -676,6 +676,13 @@ test('G3: every agent finished, open and folded', () => {
   });
 });
 
+test('the Agents card: an agent of dforge\'s own goes by its bare name, as in M8, one that runs without a description too', () => {
+  const card = agents(counted([['dforge:judge-opus', 2], ['Explore', 1]], [['', 'dforge:judge-fable', 3]]), 56);
+  assert.match(rowTexts(card)[0], /^● judge-fable /);
+  assert.match(rowTexts(card).at(-1), /■ judge-opus 2/);
+  assert.doesNotMatch(rowTexts(card).join('\n'), /dforge:/);
+});
+
 test('the Agents card: a description left out, a name with control characters, one call, and what no agent used', () => {
   const evil = '\u001b[2J\u202E';
   let count = addAgent(NO_AGENTS, { id: 'a', type: `Expl${evil}ore`, description: ` ${evil}`, startedAt: NOW - 59_000 });

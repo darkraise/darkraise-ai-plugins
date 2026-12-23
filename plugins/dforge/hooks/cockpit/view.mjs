@@ -457,10 +457,12 @@ export function shellsCard({ running, watching, kept, now, isCollapsed }, width,
  */
 export function agentsCard({ totals, now, kept = 0, isAlone = false, isCollapsed = false }, width, ic = iconsOf()) {
   const { count, types } = totals;
-  const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(one.type), since: one.startedAt })).sort((a, b) => a.since - b.since);
+  // The judges are dforge's own: the name alone says it, seven cells shorter.
+  const kindOf = one => one.type.replace(/^dforge:/, '');
+  const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(kindOf(one)), since: one.startedAt })).sort((a, b) => a.since - b.since);
   const rows = [...namedRows('agents', running, now, width), ...moreRows(running)];
   if (isAlone && kept > 0) rows.push(warmRow(kept, width, ic));
-  const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(one.type), KIND), count: one.count, hue: HUES[index] }));
+  const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(kindOf(one)), KIND), count: one.count, hue: HUES[index] }));
   const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
   if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
   const cells = stackedRuns(kinds.map(one => one.count), width);
