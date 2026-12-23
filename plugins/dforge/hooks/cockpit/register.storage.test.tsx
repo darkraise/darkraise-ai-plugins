@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN, CLOSED, eachSecond, OLD_STORE,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -18,6 +18,7 @@ const asides = (w: World) => Object.entries(w.files).filter(([path]) => path.inc
 const leaves = (w: World, options: Record<string, unknown>) => put(w, SETTINGS, JSON.stringify(options))
 const ZEROS = '\0'.repeat(64)
 const UNREAD = `${SETTINGS} cannot be read. Until it can be, or you change a setting, the defaults hold.`
+const storeUnread = (where = OLD_STORE) => `${where} cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.`
 const notChanged = (why: string) => `nothing was changed: ${SETTINGS} could not be written (${why}). Ask again.`
 /** Past every wait of a reading, a writing over and a disk that refuses. */
 const PATIENCE = 12_000
@@ -1012,14 +1013,40 @@ test('taking over: none after a Reset, and nothing is said', async ($, on) => {
   expect(w.stored.givenAt).toEqual(expect.any(Number))
 })
 
-test('taking over: a store that cannot be read is asked again at the next start', async ($, on) => {
+test('taking over: a store that cannot be read is told of once, by its file, and asked again at the next start (A3)', async ($, on) => {
   const w = world(on)
   w.isStoreBroken = true
+  // Nobody would read the line of a session that nobody sees: it is left to the next one.
+  await startsAs($, w, 'p0', { budget: 35 }, { ...START, surface: null, isInteractive: false })
+  expect(w.logs).toEqual([])
   await startsAs($, w, 'p1', { budget: 35 })
-  expect([SETTINGS in w.files, w.isPaneUp, w.logs]).toEqual([false, true, []])
-  w.isStoreBroken = false
+  expect([SETTINGS in w.files, w.isPaneUp, w.logs]).toEqual([false, true, [storeUnread()]])
   await startsAs($, w, 'p1b', { budget: 35 })
-  expect(optionsSet(w)).toEqual({ budget: 35 })
+  w.isStoreBroken = false
+  await startsAs($, w, 'p1c', { budget: 35 })
+  expect([optionsSet(w), w.logs]).toEqual([{ budget: 35 }, [storeUnread()]])
+})
+
+for (const [whose, configDir, folder] of [
+  ['of a profile', 'C:\\Users\\dev\\.claude-work\\', 'C:/Users/dev/.claude-work'],
+  ['of the home folder', '', `${HOME}/.claude`],
+] as const) {
+  test(`taking over: a store that the host refuses without its file's name is told of by the folder ${whose} (A3)`, async ($, on) => {
+    const w = world(on, { env: { HOME, CLAUDE_CONFIG_DIR: configDir }, isStoreBroken: true, storeSays: 'not now' })
+    // Git does not say whose checkout this is, so only what goes over to the settings asks the store.
+    w.failStat.add('/repo/.git')
+    w.failVcs = true
+    await sessionStart($, START)
+    expect(w.logs).toEqual([storeUnread(`dforge's file in ${folder}/plugins/store/`)])
+  })
+}
+
+test('taking over: a store that cannot be read is told of too where the look for the picks alone meets it (A3)', async ($, on) => {
+  const w = world(on, { isStoreBroken: true })
+  // Nothing is added to settings that cannot be read, nor is a store asked for runs beside a record that may be one's at work.
+  for (const path of [SETTINGS, RUNS]) put(w, path, ZEROS)
+  await startsSlowly($, w)
+  expect(w.logs).toContain(storeUnread())
 })
 
 test('taking over: nothing goes into a settings file that cannot be read; the next start gives', async ($, on) => {
@@ -1203,6 +1230,20 @@ test('taking over: a wait that an older session carries on by itself, and a run 
   expect([w.clears, inFile(w), inStore(w)]).toEqual([1, [[D1, 'running']], []])
 })
 
+test('taking over: a store that breaks while a start is under way beside an older session\'s run holds nothing back, and is told of in the conversation that the run begins in (A3)', async ($, on) => {
+  const w = await runSession($, on, { files: OTHERS, status: CLEAN })
+  // The press finds nothing on. Then an older session starts its run, and the start's first look is the one that meets the zeros.
+  await answered($, `run ${D1}`)
+  w.onMode = () => {
+    w.stored.runs = { '/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
+    w.isStoreBroken = true
+  }
+  let beforeClear: string[] = []
+  w.onClear = async () => void (beforeClear = [...w.logs])
+  await w.clock.advance(SETTLE)
+  expect([w.clears, inFile(w), beforeClear, w.logs]).toEqual([1, [[D1, 'running']], [], [storeUnread()]])
+})
+
 test('taking over: a second profile\'s runs go beside those of the file, each once: of another plan set aside, of the same plan the later one, and the other is named (R2)', async ($, on) => {
   const w = world(on, { files: { ...TWO_PLANS, [PIECE_PLAN]: { text: PIECE_TEXT, mtimeMs: NOW - 99_000 } }, status: CLEAN })
   const at = NOW - 2 * DAY
@@ -1290,24 +1331,24 @@ async function ticks(w: World): Promise<boolean> {
 }
 
 for (const openAtStart of ['always', 'with-plan']) {
-  test(`start: with a store that answers no call the pane opens (${openAtStart}), shows its plan and goes on, and nothing is said (G3.35)`, async ($, on) => {
+  test(`start: with a store that answers no call the pane opens (${openAtStart}), shows its plan and goes on, and one line names the store (G3.35)`, async ($, on) => {
     const w = world(on, { options: { openAtStart } })
     w.isStoreBroken = true
     await startsSlowly($, w)
-    expect([w.isPaneUp, w.logs]).toEqual([true, []])
+    expect([w.isPaneUp, w.logs]).toEqual([true, [storeUnread()]])
     const pane = await paneOf($)
     await w.clock.advance(1000)
     expect(await shownTitle(pane)).toBe('Export orders to CSV')
-    expect([await ticks(w), w.logs]).toEqual([true, []])
+    expect([await ticks(w), w.logs]).toEqual([true, [storeUnread()]])
   })
 }
 
-test('start: a store and a settings file of zeros at once: the pane opens and goes on, and one line is said', async ($, on) => {
+test('start: a store and a settings file of zeros at once: the pane opens and goes on, and one line is said of each', async ($, on) => {
   const w = world(on)
   put(w, SETTINGS, ZEROS)
   w.isStoreBroken = true
   await startsSlowly($, w)
-  expect([w.isPaneUp, await ticks(w), w.logs]).toEqual([true, true, [UNREAD]])
+  expect([w.isPaneUp, await ticks(w), w.logs.sort()]).toEqual([true, true, [storeUnread(), UNREAD].sort()])
   await mainStep($)
   expect(w.said()).toEqual([])
 })
@@ -1319,7 +1360,7 @@ test('start: all that the cockpit keeps is zeros, the store too: the pane opens,
   await startsSlowly($, w)
   expect([w.isPaneUp, await ticks(w), await shownTitle(await paneOf($))]).toEqual([true, true, 'Export orders to CSV'])
   await w.clock.advance(MINUTE)
-  expect(w.logs.map(one => one.split(' cannot be read')[0]).sort()).toEqual([COCKPIT, RUNS, SETTINGS].sort())
+  expect(w.logs.map(one => one.split(' cannot be read')[0]).sort()).toEqual([COCKPIT, OLD_STORE, RUNS, SETTINGS].sort())
   await starts($, w)
   await w.clock.advance(5000)
   expect([inFile(w), w.prompts.length, asides(w)]).toEqual([[[D1, 'running']], 1, [[`${RUNS}.broken-<then>-s1`, ZEROS]]])
