@@ -1230,7 +1230,7 @@ export const fetchesNoRefs = (w: World) => () => {
 /** Fetch remote turned off or on from the cards, as the owner does it. */
 export async function toggleFetch(pane: any) {
   await pane.press({ key: 'pane-settings' })
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await pane.press({ key: 'settings-back' })
 }
 
@@ -1291,11 +1291,11 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 
 // ---- T1, T3, T4: the settings view against the mockups ----
 
-/** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
-export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
-  const mock = mockOf(key, columns).find((one: any) => one.kind === kind)
+/** The rows of a page of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. `asOf` changes the picture's rows. */
+export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings', asOf = (rows: any[][]) => rows) {
+  const mock = mockOf(key, columns).find((one: any) => one.kind === 'page')
   const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
-  const want = mock.rows.map((row: any[]) =>
+  const want = asOf(mock.rows).map((row: any[]) =>
     words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
   )
   const got = (await itemRowsOf(pane, kind === 'settings' ? 'settings-row-' : 'run-row-')).map(words)
@@ -1334,6 +1334,27 @@ export async function inSettings($: any, surface: Surface = 'terminal', columns 
   await pane.press({ key: 'pane-settings' })
   return pane
 }
+
+/** `work` on the page Automatic, from the settings and back to them. */
+export async function inAutomatic<T>(pane: any, work: () => Promise<T>): Promise<T> {
+  await pane.press({ key: 'settings-automatic' })
+  const done = await work()
+  await pane.press({ key: 'settings-back' })
+  return done
+}
+/** The switch of a fetch as the page Automatic draws it, from the settings. */
+export const fetchSwitch = (pane: any): Promise<string> => inAutomatic(pane, async () => (await pane.find({ key: 'option-fetch' })).text.trim())
+
+const pageText = async (pane: any) => (await itemRowsOf(pane, 'settings-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : one.button)).join('').trim())
+/** The title of the settings, or of the page behind them that stands. */
+export const pageTitle = async (pane: any) => (await pageText(pane))[0]?.replace(/ *Back$/, '')
+/** The budget as the settings draw it, and what stands under it. */
+export async function budgetRows(pane: any) {
+  const rows = await pageText(pane)
+  const at = rows.findIndex(row => row.includes('lower'))
+  return [/\d+%/.exec(rows[at] ?? '')?.[0], rows.slice(at + 1, rows.findIndex(row => row.startsWith('Open at start'))).join(' ')]
+}
+export const budgetOf = async (pane: any) => (await budgetRows(pane))[0]
 
 // ---- UX-10: the budget reaches the model ----
 
@@ -1640,7 +1661,7 @@ export const owners = (...paths: string[]) => `These files have uncommitted chan
 
 export const DEAD = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, planned: 3, cap: 6, sessions: [{ id: 'gone' }], phasesDone: 0, head: 'aaa', ownerFiles: ['src/a.ts'], retries: 0, nudged: false }
 export const itsWork = "The last session of this run ended early. Commits after aaa and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand."
-export const askText = async (pane: any) => (await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join('').trimEnd())
+export const askText = async (pane: any) => (await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join('').trimEnd().replace(/^ +\[/, '['))
 export const named = async (pane: any) => {
   const rows = await askText(pane)
   return rows.slice(rows.findIndex(one => one.startsWith('▲ The last')) + 1).filter(one => one.startsWith('  ')).map(one => one.trim())

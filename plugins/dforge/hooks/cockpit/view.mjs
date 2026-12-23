@@ -16,7 +16,7 @@ export const COLORS = { account: 'gray', context: 'cyan', shells: 'yellow', agen
 // The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
 const OLD_ICONS = { plans: '◆' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
-export const NARROW = 48;
+const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
 const BRANCH_HEAD = 50;
 /** Where the counting of a folder's files ends. */
@@ -70,7 +70,7 @@ export function shortPath(path, width) {
   return from < 0 ? endOf(path, width) : `…/${folders.slice(from).join('/')}`;
 }
 
-// A path as Plans and the question of a run still cut it: its last part alone.
+// A path as Plans still cuts it: its last part alone.
 function lastOfPath(path, width) {
   if (cellWidth(path) <= width) return path;
   const kept = `…/${path.split('/').pop()}`;
@@ -1495,7 +1495,7 @@ const isWhose = ask => ask.unlisted !== null && ask.unlisted.length > 0;
 // A file as the question names it: its path cut from the front, a big folder with how many files it holds.
 function unlistedRow(path, count, width) {
   const of = count === undefined ? '' : ` (${count} files${count >= FOLDER_COUNTED ? ' or more' : ''})`;
-  return [run(`  ${lastOfPath(String(withoutControls(path)), width - 2 - cellWidth(of))}${of}`)];
+  return [run(`  ${shortPath(String(withoutControls(path)), width - 2 - cellWidth(of))}${of}`)];
 }
 
 /** The button the question opens on: never one that starts something, but for the stopped session's own Go on (UX-1, UX-5). */
@@ -1512,15 +1512,16 @@ const WAITING_MODES = ['default', 'acceptEdits'];
  * stopped run, how it goes on and the choices so far, or, when its session left
  * no list of them, whose the uncommitted files are. `ask` is CockpitAsk.
  */
-export function askRows(ask, width) {
+export function askRows(ask, width, ic = iconsOf()) {
   const rows = [[], [run(ask.title, { bold: true })]];
   if (ask.left !== null) rows.push([run(ask.left, tone('blue'))]);
   const where = [];
-  if (ask.branch !== null) where.push([run('▸ ', tone('green')), run(cutText(withoutControls(ask.branch), width - 2), tone('cyan'))]);
-  else if (ask.revision !== null) where.push([dim('◇ detached '), run(`@${ask.revision.slice(0, 7)}`, tone('cyan'))]);
+  const lead = run(`${ic('branch')} `, tone('green'));
+  if (ask.branch !== null) where.push([lead, run(endOf(String(withoutControls(ask.branch)), width - runsWidth([lead])), tone('cyan'))]);
+  else if (ask.revision !== null) where.push([lead, dim('detached '), run(`@${ask.revision.slice(0, 7)}`, tone('cyan'))]);
   if (ask.changes !== null) where.push([ask.changes === 0 ? run('✓ no changes', tone('green')) : run(`● ${counted(ask.changes, 'uncommitted change')}`, tone('yellow'))]);
   if (where.length > 0) rows.push(...wrapParts(where, width));
-  if (ask.mode !== null) rows.push([run('◇ ', tone('magenta')), run(`${ask.mode} mode`)]);
+  if (ask.mode !== null) rows.push([dim(`${ask.mode} mode`)]);
   rows.push([]);
   const add = (text, look) => rows.push(...wrap(text, width).map(one => [run(one, look)]));
   const done = () => rows.map(row => runsCut(row.map(clean), width));
@@ -1547,7 +1548,7 @@ export function askRows(ask, width) {
   if (warnings.length > 0) rows.push([]);
   for (const one of warnings) add(`▲ ${one}`, tone('yellow'));
   const buttons = isFirst ? ['Start'] : isWhose(ask) ? ["The run's work", 'Mine'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session'];
-  rows.push([], ...buttonRows([...buttons, 'Cancel'], width));
+  rows.push([], ...buttonRows([...buttons, 'Cancel'], width).map(row => spread([], row, width)));
   // A press that started nothing says why, until the next press (D4).
   if (ask.notStarted) add(`Not started: ${ask.notStarted}`, tone('yellow'));
   return done();

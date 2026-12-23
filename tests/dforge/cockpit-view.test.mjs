@@ -18,7 +18,8 @@ import TODAY from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
-import { effectiveBudget } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { RADIOS, automaticRows, iconsRows, resetRows, settingsRows } from '../../plugins/dforge/hooks/cockpit/pages.mjs';
+import { SWITCHES, effectiveBudget, optionsFrom } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
   agentsCard,
@@ -141,7 +142,7 @@ test('the keys of the dock: s and r on the cards, [ and ] where the arrows stand
   const pressed = (view, count, isList = false) => ['s', 'r', '[', ']', 'b'].map(key => headKey({ key, view, count, isList }));
   for (const [count, isList] of [[2, false], [1, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', '◂', '▸', null]);
   for (const [count, isList] of [[1, false], [0, false], [0, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', null, null, null]);
-  for (const view of ['settings', 'reset', 'run']) assert.deepEqual(pressed(view, 2), [null, null, null, null, 'Back'], view);
+  for (const view of ['settings', 'reset', 'icons', 'automatic', 'run']) assert.deepEqual(pressed(view, 2), [null, null, null, null, 'Back'], view);
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -178,7 +179,7 @@ function merged(pairs) {
 }
 const isPlain = run => run.text === `[ ${run.button} ]`;
 // An item of the Deferred list, Copied and the buttons of the header have words of their own: they count.
-const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : isPlain(run) ? run : { button: run.button, runs: [[run.text, classOf(run)]] })));
+const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : isPlain(run) ? run : { button: run.button, runs: (run.parts ?? [run]).map(one => [one.text, classOf(one)]) })));
 
 function assertCard(card, mock, label) {
   assert.equal(card.key, mock.key, `${label}: key`);
@@ -953,6 +954,7 @@ for (const [key, ask] of [
   ['R2f', GO_ON],
   ['R2g', { ...GO_ON, kind: 'cap', sessions: 6 }],
   ['R2h', { ...ASK, notStarted: 'the conversation could not be cleared.' }],
+  ['R2j', { ...GO_ON, choices: [], changes: 3, unlisted: ['src/export.ts', 'src/export.test.ts', 'src/notes.ts'] }],
 ]) {
   test(`${key}: the auto run's question`, () => {
     for (const outer of [56, 40]) {
@@ -961,6 +963,83 @@ for (const [key, ask] of [
     }
   });
 }
+
+test('R2: the question with the other two sets of icons', () => {
+  for (const set of ['nerd', 'plain']) for (const outer of [56, 40]) assert.deepEqual(askRows(ASK, outer, iconsOf(set)).map(drawn), mockOf(`R2 ${set}`, outer)[0].rows.slice(1).map(merged), `${set}@${outer}`);
+});
+
+// ---- The settings and the pages behind them (plan 2026-12-23-0010-cockpit-layout, D17, D18) ----
+
+const [WINDOW, ALL] = [1_000_000, optionsFrom({ fetch: true })];
+const settingsAt = (stored, over = {}) => (room, ic) => settingsRows({ options: optionsFrom(stored), figures: { window: WINDOW, compact: 65 }, wired: SWITCHES, radios: RADIOS, hasHome: true, ...over }, room, ic);
+const automaticAt = (options, over = {}) => room => automaticRows({ options, figures: { window: WINDOW, compact: null }, wired: SWITCHES, acted: {}, now: local(15, 0), paused: null, ...over }, room);
+const acted = {
+  handOff: local(11, 20), keepWarm: local(14, 5), away: local(23, 10) - 86_400_000, carryOn: local(9, 0), defer: local(12, 41), holdShell: local(14, 31),
+  checkPlan: local(10, 2), judgeReads: local(10, 15),
+};
+const AT_35 = { budget: 35 };
+const PAGES = {
+  T1: settingsAt({}),
+  T3: settingsAt({ budget: 20, hidden: ['repo'] }, { figures: { window: WINDOW, compact: null } }),
+  T4: resetRows,
+  T5: settingsAt({ budget: 90 }, { figures: { window: WINDOW, compact: 80 }, hasHome: false }),
+  S1: automaticAt(optionsFrom(AT_35), { acted }),
+  S1b: automaticAt({ ...ALL, ...AT_35, keepWarm: false, defer: false, land: false }, { paused: 'folded' }),
+  S1c: automaticAt(optionsFrom(AT_35), { figures: null }),
+  S1d: automaticAt(optionsFrom(AT_35), { figures: { window: WINDOW, compact: 40 } }),
+  D1F: automaticAt({ ...ALL, ...AT_35 }),
+  D1F2: automaticAt({ ...ALL, ...AT_35 }, { paused: 'hidden' }),
+  S2: room => iconsRows({ picked: 'picture' }, room),
+  F2: (room, ic) => settingsAt({})({ ...room, isWhole: true }, ic),
+};
+const inSet = { nerd: { T1: settingsAt({ icons: 'nerd' }), S1: PAGES.S1, S2: room => iconsRows({ picked: 'nerd' }, room) }, plain: { T1: settingsAt({ icons: 'plain' }), S1: PAGES.S1, S2: room => iconsRows({ picked: 'plain' }, room) } };
+
+for (const key of Object.keys(PAGES)) {
+  test(`${key}: a page of the settings, as drawn`, () => {
+    for (const outer of [...(key === 'F2' ? [80] : []), 56, 40]) assert.deepEqual(PAGES[key]({ width: outer }).map(drawn), mockOf(key, outer)[0].rows.map(merged), `${key}@${outer}`);
+    for (const set of ['nerd', 'plain']) {
+      const page = inSet[set][key];
+      if (page) for (const outer of [56, 40]) assert.deepEqual(page({ width: outer }, iconsOf(set)).map(drawn), mockOf(`${key} ${set}`, outer)[0].rows.map(merged), `${key} ${set}@${outer}`);
+    }
+  });
+}
+
+test('every row of the settings and of the pages behind them holds its words whole, at every width from 36 to 100 (RM-1)', () => {
+  const pages = [...Object.entries(PAGES), ...Object.entries(inSet).flatMap(([set, of]) => Object.entries(of).map(([key, page]) => [`${key} ${set}`, room => page(room, iconsOf(set))]))];
+  const wordsOf = rows => new Set(rows.slice(1).map(text).join(' ').split(/\s+/));
+  const signs = new Set(Object.values(ICONS).flatMap(signsOf => signsOf.slice(0, 3)));
+  for (const [key, page] of pages) {
+    // A row in the narrow form shows no signs beside the name of their set.
+    const all = [...wordsOf(page({ width: 100 }))].filter(word => !signs.has(word));
+    for (let width = 36; width <= 100; width += 1) {
+      const rows = page({ width });
+      for (const row of rows) assert.ok(cellWidth(text(row)) <= width && !text(row).includes('…'), `${key}@${width}: ${text(row)}`);
+      // The whole view has the host's key before the button of the title.
+      const titled = page({ width, isWhole: true })[0];
+      assert.ok(cellWidth(text(titled)) <= width - 3 && !text(titled).includes('…'), `${key}@${width}, whole: ${text(titled)}`);
+      const here = wordsOf(rows);
+      assert.deepEqual(all.filter(word => !here.has(word)), [], `${key}@${width}`);
+    }
+  }
+});
+
+test('before the first reply the settings make no figure of the window or its compaction, and the page Automatic counts in percent (RM-27)', () => {
+  const rows = settingsAt({}, { figures: null })({ width: 56 }).map(text);
+  assert.deepEqual(rows.filter(row => /\dk|1M|compaction/.test(row)), []);
+  assert.equal(rows.length, settingsAt({})({ width: 56 }).length - 1);
+  // Past 85% there is no second line, whoever compacts.
+  const lines = automaticAt(optionsFrom({ budget: 85 }), { figures: null })({ width: 56 }).map(text).slice(3, 8).map(row => row.trim().replace(/\s{2,}/g, ' '));
+  assert.deepEqual([lines[0], ...lines.slice(3)], ['✓ Hand off at 85% on', '✓ Hand off inside a phase on', 'not here: the context is all but full by then']);
+});
+
+test('a switch that nothing asks yet is drawn without one, as always on, and no time stands where none is kept', () => {
+  const rows = automaticAt({ ...optionsFrom({}), keepWarm: false }, { wired: ['fetch'], acted: null })({ width: 56 });
+  assert.deepEqual(rows.slice(1).flat().filter(one => one.button).map(one => one.name), ['option-fetch']);
+  assert.equal(rows.map(text).filter(row => /last:/.test(row)).length, 0);
+  assert.match(rows.map(text).find(row => row.includes('Keep the cache warm')), /^✓ Keep the cache warm +always$/);
+  const count = wired => settingsAt({ keepWarm: false }, { wired })({ width: 56 }).map(text).find(row => row.startsWith('Automatic'));
+  assert.deepEqual([count(['fetch']), count(SWITCHES)].map(row => /\d+ of \d+ on/.exec(row)[0]), ['9 of 10 on', '8 of 10 on']);
+});
 
 test('the question opens on Cancel, on Go on here, or on Back when it is refused', () => {
   assert.equal(askFocus(ASK), 'Cancel');
@@ -987,13 +1066,13 @@ const asked = (ask, width) => askRows(ask, width).map(row => row.map(one => one.
 
 test('U1: a session that left no list: the question names the files and whose they can be', () => {
   assert.deepEqual(asked(U1, 56), [
-    '', 'Export', '▸ feat/export  ● 3 uncommitted changes', '◇ auto mode', '',
+    '', 'Export', '🌿 feat/export  ● 3 uncommitted changes', 'auto mode', '',
     '▲ The last session ended without saying which of these', 'files are its work:', '  src/export.ts', '  src/export.test.ts', '  src/notes.ts',
     "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.',
-    'This conversation is cleared first; /resume brings it', 'back.', '', "[ The run's work ]  [ Mine ]  [ Cancel ]",
+    'This conversation is cleared first; /resume brings it', 'back.', '', `${' '.repeat(16)}[ The run's work ]  [ Mine ]  [ Cancel ]`,
   ]);
   const narrow = asked(U1, 40);
-  assert.equal(narrow.at(-1), "[ The run's work ]  [ Mine ]  [ Cancel ]");
+  assert.equal(narrow.at(-1).trim(), "[ The run's work ]  [ Mine ]  [ Cancel ]");
   for (const row of narrow) assert.ok(cellWidth(row) <= 40, row);
   assert.equal(askFocus({ ...U1, ways: { here: true, fresh: true } }), 'Cancel');
 });
@@ -1005,7 +1084,7 @@ test('U1: up to twelve files, then how many more; a big folder with its number; 
   assert.deepEqual(rows.slice(rows.indexOf('  src/f11.ts'), rows.indexOf('  src/f11.ts') + 2), ['  src/f11.ts', '  +2 more, see git status']);
   assert.ok(asked({ ...U1, unlisted: ['web/'], folders: { 'web/': 312 } }, 56).includes('  web/ (312 files)'));
   assert.ok(asked({ ...U1, unlisted: ['web/'], folders: { 'web/': 1000 } }, 56).includes('  web/ (1000 files or more)'));
-  assert.ok(asked({ ...U1, unlisted: [`${'deep/'.repeat(12)}name.ts`] }, 40).includes('  …/name.ts'));
+  assert.ok(asked({ ...U1, unlisted: [`${'deep/'.repeat(12)}name.ts`] }, 40).includes(`  …/${'deep/'.repeat(5)}name.ts`));
 });
 
 test('U1: nothing to ask about, or a mode that cannot build, keeps the question as it is', () => {
@@ -1025,8 +1104,8 @@ test('U3: a run that waits to try again: yellow, with why and Stop beside it', (
 test('the question leaves out what the checkout or the host does not say', () => {
   const rows = over => askRows({ ...ASK, ...over }, 56).map(row => row.map(one => one.text).join(''));
   assert.deepEqual(rows({ branch: null, revision: null, changes: null, mode: null, left: null }).slice(0, 4), ['', 'Export orders to CSV', '', 'It builds phase by phase, hands off to fresh sessions,']);
-  assert.ok(rows({ branch: null }).includes('◇ detached @a1b2c3d  ● 4 uncommitted changes'));
-  assert.ok(rows({ changes: 1 }).includes('▸ feat/export-csv  ● 1 uncommitted change'));
+  assert.ok(rows({ branch: null }).includes('🌿 detached @a1b2c3d  ● 4 uncommitted changes'));
+  assert.ok(rows({ changes: 1 }).includes('🌿 feat/export-csv  ● 1 uncommitted change'));
   assert.ok(rows({ mode: 'acceptEdits' }).some(row => row.startsWith('▲ In this mode it waits for you')));
 });
 

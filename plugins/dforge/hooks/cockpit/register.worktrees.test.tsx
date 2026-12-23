@@ -58,11 +58,12 @@ test('U1: at 56 and at 40 columns, and Cancel or Escape changes nothing', async 
     const rows = await askText(pane)
     expect(rows.slice(5)).toEqual(
       columns === 56
-        ? ['◇ auto mode', '', '▲ The last session ended without saying which of these', 'files are its work:', '  src/half.ts', '  src/notes.ts', "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.', 'This conversation is cleared first; /resume brings it', 'back.', '', "[The run's work]  [Mine]  [Cancel]"]
+        ? ['auto mode', '', '▲ The last session ended without saying which of these', 'files are its work:', '  src/half.ts', '  src/notes.ts', "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.', 'This conversation is cleared first; /resume brings it', 'back.', '', "[The run's work]  [Mine]  [Cancel]"]
         : expect.any(Array),
     )
     expect(rows.at(-1)).toBe("[The run's work]  [Mine]  [Cancel]")
-    for (const row of rows) expect(row.length <= columns).toBe(true)
+    // The title's row has the frame of `[Back]` here, which the pane does not draw; R2 of the pictures holds its width.
+    for (const row of rows.slice(1)) expect(row.length <= columns).toBe(true)
     await pane.press({ key: 'run-cancel' })
     await pane.unmount()
   }

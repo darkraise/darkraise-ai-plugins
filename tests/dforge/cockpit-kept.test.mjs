@@ -8,7 +8,7 @@ import {
   runsFile, runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit,
 } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { STALE_MS, advance, asideKey, asideRuns, runFrom, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
-import { OPTION_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { OLDER_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 test('parseKept: an object, and null for whatever a cut or another program can leave', () => {
   assert.deepEqual(parseKept('{"budget":35}'), { budget: 35 });
@@ -332,8 +332,10 @@ test('withOlderCockpit: a file that has it all is as it was, to the letter, so t
 
 // ---- The options that a profile's old store gives to the settings file (D12) ----
 
-test('OPTION_KEYS: every option that is checked, and no other', () => {
-  assert.deepEqual([...OPTION_KEYS].sort(), Object.keys(optionsFrom({})).sort());
+test('OLDER_KEYS: the six that an old store may hold; what came with the settings file is asked for nowhere else', () => {
+  assert.deepEqual([...OLDER_KEYS].sort(), ['budget', 'collapsed', 'fetch', 'hidden', 'limits', 'openAtStart']);
+  assert.deepEqual(OLDER_KEYS.filter(key => !Object.hasOwn(optionsFrom({}), key)), []);
+  assert.deepEqual(givenOptions({ icons: 'nerd', handOff: false }), {});
 });
 
 test('givenOptions: what the owner set there, a default too; no value that fails its check', () => {

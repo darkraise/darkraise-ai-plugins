@@ -328,14 +328,24 @@ branch or in a worktree the card says where, or that the worktree is gone, and n
 of its phases: they show in the cockpit of the checkout that has that branch. It
 starts nothing on such a plan, nor a second build beside one in this checkout. A
 switch of branch shows within seconds; a closed plan you open again by hand, after
-the next turn or at Refresh. A card's title folds it; `s` opens the settings and `b` leaves them, `r` reads again. The
-settings choose the cards shown, the usage limits, fetching the remote, the
-handoff budget and when the pane opens at start (Always, With a plan, Never),
-and show the work folder, which is fixed. Fetch remote, off by default, runs
+the next turn or at Refresh. A card's title folds it; `s` opens the settings, `b` or
+Escape goes back one step, `r` reads again.
+
+The settings choose the cards shown, the usage limits, the handoff budget and when
+the pane opens at start (Always, With a plan, Never); Reset options asks first, puts
+all of them back and says so. Two pages stand behind them. Icons picks the signs of
+the cards: picture icons, which every terminal draws, those of a Nerd Font, for a
+terminal that has one, or plain shapes. Automatic lists what dforge does without a
+press of yours, group by group, with when it does it. A row that says `always` has no
+switch: under Safety because it guards your work or tells you something, elsewhere
+because its switch is not built yet. The one switch today is Fetch from the remote,
+off by default: it runs
 `git fetch --quiet` of the branch's remote at once and then whenever the last
 fetch is 15 minutes old, while Repo is shown and unfolded and no turn and no
 auto run is live; it never asks a password, is cut off after ten minutes, and a
-failure shows on Repo with git's own words. Plans left in `docs/plans`, dforge 6.0's
+failure shows on Repo with git's own words.
+
+Plans left in `docs/plans`, dforge 6.0's
 default, are counted but not shown: `git mv` them to `docs/dforge/plans`.
 
 The handoff budget is the share of the context window past which a session

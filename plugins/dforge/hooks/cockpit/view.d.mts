@@ -11,9 +11,10 @@ import type { Run as RunRecord } from './run.mjs'
  * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
  * `kind` says what they are, for a surface that draws it otherwise than as this text (plan 2026-12-23-0010-cockpit-layout, Interfaces):
  * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run; each part of a `stack`, with
- * its share; the `gap` between a row's two ends; a `rule` across the card.
+ * its share; the `gap` between a row's two ends; a `rule` across the card. A button of a page goes by its `name`, not by its label, and one of
+ * several looks has them in `parts`, `text` being all of it.
  */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack' | 'rule'; share?: number; mark?: number }
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; name?: string; parts?: Run[]; kind?: 'gap' | 'bar' | 'stack' | 'rule'; share?: number; mark?: number }
 /** `titleColor` is the card's colour, or '' for a title that is drawn in the ink (Account's email). */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
@@ -41,7 +42,6 @@ export function barRuns(share: number, color: string, width: number, mark?: numb
 export function spread(left: readonly Run[], right: readonly Run[], width: number): Run[]
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
-export const NARROW: number
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED: number
 export function wrap(text: string, width: number): string[]
@@ -70,7 +70,7 @@ export function plansCard(input: { plan: Plan | null; path: string; note: Handof
 export function runButtons(run: AutoRun): string[]
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
-export function askRows(ask: CockpitAsk, width: number): Run[][]
+export function askRows(ask: CockpitAsk, width: number, ic?: IconsOfSet): Run[][]
 export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
 export function handoffPages(n: number): number
 export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
