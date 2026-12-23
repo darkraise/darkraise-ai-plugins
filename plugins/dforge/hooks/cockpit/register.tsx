@@ -3521,10 +3521,14 @@ async function followAgain($: any, tries = 3): Promise<void> {
   const [known, id] = [await read($, knownAtom), await $.session.id()]
   const isKnown = known?.owner === id
   const at = isKnown ? known!.root : await currentRoot($)
+  // The turn found at work stays the run's while its record is looked for: nothing in it is the owner's word. Said ahead of
+  // the look, which may last into another turn, and never taken back: a landing marks its own turn meanwhile.
+  if (isKnown && known!.isRunsTurn && tries === 3 && held === null && (await $.session.info().catch(() => ({ state: undefined }))).state?.status !== 'idle') {
+    isRunsTurn = true
+    hasOwnerTyped = known!.hasOwnerTyped
+  }
   const run = await readRun($, at).catch(() => undefined)
   if (run === undefined && tries > 1) {
-    // The turn in hand stays the run's meanwhile: nothing in it is the owner's word. By the next look it may be another turn.
-    if (isKnown && tries === 3) isRunsTurn = known!.isRunsTurn
     return void $.clock.after(MINUTE_MS, () => void followAgain($, tries - 1).catch(() => undefined))
   }
   if (!run || run.owner !== id || held !== null) return
@@ -8286,7 +8290,7 @@ export const register: Register = on => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (e.agentId === undefined && next.origin?.plugin === 'engine' && isRunsTurn && !hasOwnerTyped) {
       if (landingTurn() !== null) return { deny: NOT_ASKED_LANDING }
-      if (isRunOn) return { deny: NOT_ASKED }
+      if (isRunOn || held === null) return { deny: NOT_ASKED }
     }
     const isMain = isTerminal && e.agentId === undefined && next.origin?.plugin === 'engine'
     if (isMain) {
