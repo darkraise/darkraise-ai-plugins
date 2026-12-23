@@ -283,6 +283,15 @@ test('lines: past the second one a build stops inside its phase, Verify has word
   assert.match(at({ others: ['CSV export'] }), /If you are building or verifying "CSV export": stop inside the phase now.* If not, finish the step in hand/);
 });
 
+test('D19: with no offer to a session on no plan it hears nothing at either line, and only what is meant for the plans beside it', () => {
+  for (const words of [budgetWords, secondWords]) {
+    const at = over => words(told({ isOffered: false, ...over }));
+    assert.equal(at(), null, words.name);
+    assert.match(at({ others: ['CSV export'] }), /"CSV export".*run dforge:handoff and stop\. If not, go on, and say nothing of a handoff\.$/, words.name);
+    assert.equal(at({ plan: 'CSV export' }), words(told({ plan: 'CSV export' })), words.name);
+  }
+});
+
 test('phase end: told when the largest phase of this plan would not fit under the budget any more, with both numbers', () => {
   assert.equal(isNextTooBig({ tokens: 60_000, largest: 20_000, line: 70_000 }), true);
   assert.equal(isNextTooBig({ tokens: 60_000, largest: 5_000, line: 70_000 }), false);

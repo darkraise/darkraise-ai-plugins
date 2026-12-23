@@ -41,9 +41,9 @@ export function largestPhase(stored: unknown, plan: string): number
 export function sizesWords(stored: unknown, window: number | null | undefined): string | null
 
 /** `plan`: the title of the one the session is on; `others`: those in flight here when it is on none. `isAttended`: someone is at the prompt. */
-export type Told = { tokens: number; line: number; plan: string | null; isVerify?: boolean; others?: readonly string[]; isTerminal: boolean; isAttended: boolean }
-export function budgetWords(told: Told): string
-export function secondWords(told: Told): string
+export type Told = { tokens: number; line: number; plan: string | null; isVerify?: boolean; others?: readonly string[]; isTerminal: boolean; isAttended: boolean; isOffered?: boolean }
+export function budgetWords(told: Told): string | null
+export function secondWords(told: Told): string | null
 type Size = { tokens: number; largest: number; line: number }
 export function isNextTooBig(size: Size): boolean
 export function phaseEndWords(size: Size): string

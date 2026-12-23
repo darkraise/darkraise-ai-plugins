@@ -55,6 +55,12 @@ export function cockpitFrom({ picked, sizes, fetchedAt }) {
   };
 }
 
+/** When each thing that dforge does by itself last came in the project (plan 2026-12-23-0010-cockpit-layout, D20): by the project's file, or by what this session saw, whichever is later. */
+export function actedFrom({ acted }, seen = {}) {
+  const kept = Object.entries(isRecord(acted) ? acted : {}).filter(([, ms]) => Number.isFinite(ms));
+  return { ...seen, ...Object.fromEntries(kept.map(([key, ms]) => [key, Math.max(ms, seen[key] ?? 0)])) };
+}
+
 /** `sizes`, and ahead of them those of `older` that they lack; of a phase that both have the larger one, for a phase only grows. */
 function withSizes(sizes, older) {
   const byPlan = new Map(sizes.map(one => [one.plan, one.phases]));

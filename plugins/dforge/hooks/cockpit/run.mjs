@@ -232,24 +232,25 @@ const HOPELESS = {
   model_not_found: 'its model was not found: /model',
 };
 /** Why API errors stopped a run, by its `why`. A request the API refuses may be the turn's own: it gets the four waits, and no hour. */
-const API_STOPS = { ...HOPELESS, invalid_request: 'the API refuses its request as invalid', outage: 'only API errors for nearly seven hours' };
+const API_STOPS = { ...HOPELESS, invalid_request: 'the API refuses its request as invalid', outage: 'only API errors for nearly seven hours', alone: 'an API error, and carrying on by itself is off in Settings' };
 
 // A turn that failed on the API: tried again, or the stop that says why it is not.
-function failed(run, failure) {
+function failed(run, failure, carriesOn) {
   if (Object.hasOwn(HOPELESS, failure ?? '')) return { act: 'stop', kind: 'error', why: failure };
   const isRefused = failure === 'invalid_request';
+  if (!carriesOn) return { act: 'stop', kind: 'error', why: isRefused ? failure : 'alone' };
   const wait = RETRY_WAITS[run.retries] ?? (!isRefused && run.retries < RETRY_WAITS.length + HOURLY_TRIES ? HOUR_MS : undefined);
   return wait === undefined ? { act: 'stop', kind: 'error', why: isRefused ? failure : 'outage' } : { act: 'retry', wait };
 }
 
 // A full limit stops the run; it waits for a reset ahead of the plan's own windows, one not taken up already (D7).
-function limitStop(run, { kind, resetsAt }) {
-  const isWaited = WAITED.includes(kind) && typeof resetsAt === 'number' && !(resetsAt <= (run.takenUp ?? -Infinity));
+function limitStop(run, { kind, resetsAt }, carriesOn) {
+  const isWaited = carriesOn && WAITED.includes(kind) && typeof resetsAt === 'number' && !(resetsAt <= (run.takenUp ?? -Infinity));
   return { act: 'stop', kind: 'limit', limit: kind, resetsAt, ...(isWaited ? { auto: true } : {}) };
 }
 
 // A full context: once since the last hand-off a fresh session goes on by itself, twice it is the owner's (D8).
-const contextStop = run => (run.renewed === true ? { act: 'stop', kind: 'context' } : { act: 'stop', kind: 'context', auto: true });
+const contextStop = (run, carriesOn) => (run.renewed === true || !carriesOn ? { act: 'stop', kind: 'context' } : { act: 'stop', kind: 'context', auto: true });
 
 // A hand-off that moved something: how far the run went (D5). Nothing new is a stop of its own.
 function onward(run, seen) {
@@ -312,9 +313,12 @@ export const isInside = (run, seen) => seen.isCut === true && (seen.isBuilt ? se
 
 /**
  * What follows a main turn that ended, the session idle (D4): the first rule
- * that fits. `seen` is the turn's ending and what stands beside the plan.
+ * that fits. `seen` is the turn's ending and what stands beside the plan;
+ * its `carriesOn`, whether the owner lets a run go on by itself after a limit,
+ * an error or a full context (plan 2026-12-23-0010-cockpit-layout, D19).
  */
 export function decide(run, seen) {
+  const { carriesOn = true } = seen;
   if (seen.hasReport) return { act: 'finish' };
   // The owner closed its plan while the turn ran (plan 2026-12-20-1946-cockpit-bugs, D4).
   if (seen.isClosed) return { act: 'over' };
@@ -323,10 +327,10 @@ export function decide(run, seen) {
   // A step stopped by a full window, or a request refused at 95 % of it (D8, F5).
   const isFull = seen.stopReason === CONTEXT_EXCEEDED || (seen.reason !== 'answer' && seen.failure === 'invalid_request' && seen.isContextFull);
   if (seen.reason !== 'answer') {
-    if (seen.limit !== null) return limitStop(run, seen.limit);
+    if (seen.limit !== null) return limitStop(run, seen.limit, carriesOn);
     if (seen.isMoved) return MOVED;
-    if (isFull) return contextStop(run);
-    return failed(run, seen.failure);
+    if (isFull) return contextStop(run, carriesOn);
+    return failed(run, seen.failure, carriesOn);
   }
   const { stop, isHanded } = endOf(seen.answer);
   // Phases are left and none can be built (plan 2026-12-22-0422-runs-to-the-end, D2): the next session would find nothing to do.
@@ -347,7 +351,7 @@ export function decide(run, seen) {
     // Ahead of its note, which would have to name the wrong branch.
     return (step.act === 'relay' ? strayed(run, seen) : null) ?? withNote(run, seen, step);
   }
-  if (isFull) return contextStop(run);
+  if (isFull) return contextStop(run, carriesOn);
   if (seen.isOwnerTurn) return { act: 'wait' };
   return run.nudged ? { act: 'stop', kind: 'lines' } : { act: 'nudge' };
 }
@@ -503,11 +507,24 @@ export function isCleanStop({ note, head, building, leftFiles, ownerFiles }) {
  * 2026-12-19-1336-parallel-bg-sessions): a session that reads no skill file, in a background session under
  * bypassPermissions, has them still.
  */
+const DEFERS = "What only the owner can settle is deferred, as dforge:handoff's deferred.md says.";
+/** The same with deferring turned off in the settings (plan 2026-12-23-0010-cockpit-layout, D19). */
+const STOPS_THERE =
+  'The owner turned deferring off, whatever a file of a skill says of it: no step becomes an item. At the first one that only they can settle commit what is built, write the handoff note and end with `Auto run stopped: <what the owner has to do or settle>`.';
 export const RUN_RULES =
-  'No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan\'s "Lands by" line says. What only the owner can settle is deferred, as dforge:handoff\'s deferred.md says. Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.';
+  `No session of a run pushes, releases or merges into another branch: after the report the cockpit lands the branch as the plan's "Lands by" line says. ${DEFERS} ` +
+  'Verify is dforge:verifying, and ends with its report written in the tables of its report-template.md: the cockpit reads them, and lands nothing by a report of another form. A red gate is never made green by asking less of it: no test is loosened, skipped or given a longer limit. One that is wrong is changed with a line in the plan\'s Log that says why.';
 
 // With where the files are that they name: an update leaves the older versions beside this one, and a session that looked for a name on the disk took theirs.
-const rulesFrom = skills => (skills === null ? RUN_RULES : `${RUN_RULES} The skills' files are in \`${skills}\`: read no other version's.`);
+function rulesFrom(skills, defers) {
+  const rules = defers ? RUN_RULES : RUN_RULES.replace(DEFERS, STOPS_THERE);
+  return skills === null ? rules : `${rules} The skills' files are in \`${skills}\`: read no other version's.`;
+}
+
+/** What a run's session hears once the owner has turned deferring off or on since its prompt. */
+export const deferWords = defers => `dforge: ${defers ? `the owner turned deferring on again. ${DEFERS}` : STOPS_THERE}`;
+/** What goes behind a refusal that speaks of deferring, while that is off. */
+export const NOT_DEFERRED = 'Deferring is turned off: where this says to defer, end the run there with `Auto run stopped: <what the owner has to do or settle>`.';
 
 // A command as Markdown shows it whole: one with backticks of its own in two.
 const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
@@ -515,14 +532,15 @@ const codeOf = text => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``
 const ON_ITS_LINES = "Write nothing on the lines of the Approvals: the cockpit counts their uses, and what you found or did goes in the plan's Log.";
 
 // The approved steps a session may still take (plan 2026-12-22-0422-runs-to-the-end, D7), none cut: a part of a command is another command.
-function approvedRow(approvals) {
-  if (approvals.length === 0) return "No approved step is left in the plan's Approvals: every destructive or paid step is deferred, and one that is used up is never repeated. " + ON_ITS_LINES;
+function approvedRow(approvals, defers) {
+  const owners = defers ? 'is deferred' : "is the owner's";
+  if (approvals.length === 0) return `No approved step is left in the plan's Approvals: every destructive or paid step ${owners}, and one that is used up is never repeated. ${ON_ITS_LINES}`;
   const lines = approvals.map(({ n, command, tool, words, times, left }) => {
     const what = command !== null ? codeOf(command) : `the tool ${codeOf(tool)}${words.length === 0 ? '' : ` with ${words.map(codeOf).join(' and ')}`}`;
     const more = left !== null && left < times ? ' more' : '';
     return `line ${n}, ${what}, ${left === null ? 'as often as needed' : left === 1 ? `once${more}` : `${left}${more} times`}`;
   });
-  return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step is deferred, and one that is used up is never repeated. ${ON_ITS_LINES}`;
+  return `Approved in the plan's Approvals and not used up: ${withoutControls(lines.join('; '))}. Run each alone and exactly as it stands there. Every other destructive or paid step ${owners}, and one that is used up is never repeated. ${ON_ITS_LINES}`;
 }
 
 // What a plan with no branch hears of the one it is to get (work-folder.md, "Start a build").
@@ -540,11 +558,11 @@ const setUpLine = files =>
   `Uncommitted as the run began in this new worktree: ${filesText(files)}. What its set-up wrote (an install, a generator) is the build's: a phase may change it, and commits it then. Any other is the owner's: list it in the plan's Log and leave it alone.`;
 
 // What holds for the whole of a run's session: the approved steps left, where they are known, and whose files are whose.
-function heldRows(run, approvals) {
+function heldRows(run, approvals, defers) {
   const atStart = new Set(run.setUp);
   const [setUp, theirs] = [run.ownerFiles.filter(path => atStart.has(path)), run.ownerFiles.filter(path => !atStart.has(path))];
   return [
-    ...(approvals === null ? [] : [approvedRow(approvals)]),
+    ...(approvals === null ? [] : [approvedRow(approvals, defers)]),
     ...(setUp.length === 0 ? [] : [setUpLine(setUp)]),
     ...(theirs.length === 0 ? [] : [ownersLine(theirs, run.leftFiles)]),
   ];
@@ -555,10 +573,10 @@ function heldRows(run, approvals) {
  * (plan 2026-12-22-2351-runs-and-sessions, D6): what held for all of it stood in
  * its first prompt alone. `isAlone`: its owner has not written into its turn.
  */
-export function rulesAgain(run, { approvals = null, skills = null, isAlone = true } = {}) {
+export function rulesAgain(run, { approvals = null, skills = null, isAlone = true, defers = true } = {}) {
   return [
-    `This is an auto run of ${run.plan}${isAlone ? ', and nobody is at the prompt: ask nothing' : ''}. ${rulesFrom(skills)}`,
-    ...heldRows(run, approvals),
+    `This is an auto run of ${run.plan}${isAlone ? ', and nobody is at the prompt: ask nothing' : ''}. ${rulesFrom(skills, defers)}`,
+    ...heldRows(run, approvals, defers),
     "Your last message ends with the note's `Continue from …` line after dforge:handoff, or with `Auto run stopped: <reason>`; the one that follows Verify's report needs neither.",
   ].join('\n');
 }
@@ -569,15 +587,16 @@ export function rulesAgain(run, { approvals = null, skills = null, isAlone = tru
  * `approvals`: the approved lines not used up, null where they are not known.
  * `branch`: the one that a plan with no branch is to get, `built` the default
  * branch when phases of it stand there already, and the commit before them.
- * `skills`: the folder of this version's skills.
+ * `skills`: the folder of this version's skills. `defers`: false where the
+ * owner turned deferring off.
  */
-export function freshPrompt(run, note, isClean = false, approvals = null, branch = null, built = null, skills = null) {
+export function freshPrompt(run, note, isClean = false, approvals = null, branch = null, built = null, skills = null, defers = true) {
   const rows = [
-    `${note === null ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").` : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`} ${rulesFrom(skills)}`,
+    `${note === null ? `Build ${run.plan} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run").` : `Continue from ${note} as an auto run (dforge:handoff, "Resume" and "In an auto run").`} ${rulesFrom(skills, defers)}`,
   ];
   if (branch !== null) rows.push(withoutControls(built === null ? makeBranch(branch) : takeAlong(branch, built)));
   if (run.state === 'stopped' && run.why === 'away') rows.push(lookFirst(run.stray));
-  rows.push(...heldRows(run, approvals));
+  rows.push(...heldRows(run, approvals, defers));
   if (run.cutFiles !== undefined) rows.push(...cutRows(run));
   // Taken back from aside, its own commits end where it was set aside (D2).
   const { back } = run;

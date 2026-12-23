@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, olderUnreadWords, parseKept,
+  actedFrom, asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, olderUnreadWords, parseKept,
   runsFile, runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit,
 } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { STALE_MS, advance, asideKey, asideRuns, runFrom, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -279,6 +279,11 @@ test('cockpitFrom: each value checked, and nothing for a file that holds somethi
   assert.deepEqual(cockpitFrom({}), none);
   assert.deepEqual(cockpitFrom({ picked: ['a.md'], sizes: { 'a.md': 1 }, fetchedAt: '2026-12-22' }), none);
   assert.deepEqual(cockpitFrom({ picked: { main: 7, other: 'b.md' }, sizes: [7, sized('a.md', 5)] }), { ...none, picked: { other: 'b.md' }, sizes: [sized('a.md', 5)] });
+});
+
+test('actedFrom: the later time of the file and of this session, and nothing of what is no time (D20)', () => {
+  assert.deepEqual(actedFrom({ acted: { away: 5, land: 9, defer: '7', fetch: null, waits: NaN } }, { land: 12, away: 3, noPush: 1 }), { away: 5, land: 12, noPush: 1 });
+  for (const acted of [undefined, null, 7, [1], 'x']) assert.deepEqual(actedFrom({ acted }), {}, String(acted));
 });
 
 const HERE = { main: 'D:/Work/Shop', at: 'D:/Work/Shop', name: 'main' };

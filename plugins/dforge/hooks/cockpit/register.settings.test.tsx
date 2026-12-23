@@ -1,8 +1,13 @@
 // The settings and the pages behind them (plan 2026-12-23-0010-cockpit-layout, D17, D18).
 import { expect, test } from 'claude-code/testing'
+import { MECHANISMS, SWITCHES } from './settings.mjs'
+import type { Given, World } from './register.fixture'
 import {
   setOptions, optionsSet, world, START, TURN, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, rowText, headline, label, opened, start, toggleFetch,
-  expectSettings, inSettings, inAutomatic, fetchSwitch, pageTitle, budgetRows, budgetOf, always, asks,
+  expectSettings, inSettings, inAutomatic, fetchSwitch, pageTitle, budgetRows, budgetOf, always, asks, D1, DONE, DUE, ITEMS, UNMARKED, ITEM_FILE, LONG, MINUTE,
+  NOW, awayWords, answered, attended, buildsPhase, closedSession, closes, cockpitOf, crossesAgainTo, edits, endsRun, endsWith, fullAt, handButtons,
+  handRow, judges, keptIn, mainStep, noted, onPiece, opens, passes, prompts, put, record, remindOwn, remindPlain, says, set_stepNo, shell, started, stepNo,
+  stopInside, told, tooBig, turn, waitsFor, wakeUps, wakeWords, working,
 } from './register.fixture'
 
 // ---- The pages against the pictures ----
@@ -51,11 +56,6 @@ for (const surface of SURFACES) {
   })
 }
 
-/** A picture of the page Automatic as it is until each switch acts: the others have none and are always on, and no time is kept (phase 7b takes this out). */
-const unwired = (rows: any[][]) =>
-  rows
-    .filter(row => !/^ +last: /.test(row[0]?.[0] ?? ''))
-    .map(row => (row[0]?.runs && !row[0].button.startsWith('Fetch') ? [...row[0].runs, row[1], ['always', 'green']] : row))
 const AT_35 = { budget: 35 }
 
 for (const surface of SURFACES) {
@@ -77,7 +77,7 @@ for (const surface of SURFACES) {
     await start($, surface)
     for (const columns of WIDTHS) {
       const pane = await $.ui.mount({ ...PANE(columns), surface })
-      const page = async (key: string) => inAutomatic(pane, () => expectSettings(pane, surface, key, columns, 'settings', unwired))
+      const page = async (key: string) => inAutomatic(pane, () => expectSettings(pane, surface, key, columns))
       if (columns === WIDTHS[0]) await toggleFetch(pane)
       await pane.press({ key: 'pane-settings' })
       await page('D1F')
@@ -103,7 +103,7 @@ for (const surface of SURFACES) {
       await pane.press({ key: 'pane-settings' })
       // What the host says of the window is not this session's yet: 970k of 1M here, and a compaction at 40% of it after the reply (RM-27).
       if (columns === WIDTHS[0]) expect(await budgetRows(pane)).toEqual(['35%', ''])
-      await inAutomatic(pane, () => expectSettings(pane, surface, 'S1c', columns, 'settings', unwired))
+      await inAutomatic(pane, () => expectSettings(pane, surface, 'S1c', columns))
       await pane.press({ key: 'settings-back' })
       await pane.unmount()
     }
@@ -112,7 +112,7 @@ for (const surface of SURFACES) {
     const pane = await $.ui.mount({ ...PANE(), surface })
     await pane.press({ key: 'pane-settings' })
     expect(await budgetRows(pane)).toEqual(['35%', '350k of 1M, compaction at 40%'])
-    await inAutomatic(pane, () => expectSettings(pane, surface, 'S1d', WIDTHS[0]!, 'settings', unwired))
+    await inAutomatic(pane, () => expectSettings(pane, surface, 'S1d', WIDTHS[0]!))
   })
 
   test(`S2 on ${surface}: a set of icons is picked, stored, and drawn at once, in the cards too`, async ($, on) => {
@@ -280,4 +280,225 @@ test('settings hold after a reload: a new session reads them back', async ($, on
   expect(await fetchSwitch(again)).toBe('✓ Fetch from the remote')
   await again.press({ key: 'settings-back' })
   expect(await headline(again, 'context')).toBe('380k of 450k')
+})
+
+// ---- What each switch does, and when each thing last came (D19, D20) ----
+
+/** Switches as another session of the owner's leaves them in the settings file, a moment later. */
+async function turns(w: World, switches: Record<string, boolean>) {
+  await w.clock.advance(1000)
+  setOptions(w, switches)
+}
+/** What the project's file has a time of. */
+const acts = (w: World): Record<string, number> => keptIn(w, cockpitOf()).acted ?? {}
+const has = async (w: World, ...keys: string[]) => {
+  await w.clock.advance(1000)
+  return keys.map(key => key in acts(w))
+}
+const OFF_NOTE = "dforge: the owner turned the handoff at the budget off: hand off for the size of the context only when the cockpit tells you to, and not where the plan's Sessions line breaks. After the last phase, or when the work stops, hand off as before."
+
+test('handOff: off, a session on a plan hears once that the budget is off, and nothing at its line nor at the end of a phase; on again, both', async ($, on) => {
+  const w = await onPiece($, on, { options: { budget: 35, handOff: false } })
+  expect((await buildsPhase($, w, 3, 40_000, 60_000)).context).toEqual([])
+  w.tokens = 71_000
+  for (let n = 0; n < 2; n += 1) await mainStep($)
+  expect([w.said(), await has(w, 'handOff')]).toEqual([[OFF_NOTE], [false]])
+  await turns(w, { handOff: true })
+  await crossesAgainTo($, w, 71_000)
+  expect([w.said().slice(1), await has(w, 'handOff')]).toEqual([[noted(35, '70k'), remindOwn('71k', '70k')], [true]])
+  await crossesAgainTo($, w, 40_000)
+  expect((await buildsPhase($, w, 4, 40_000, 60_000)).context).toEqual([tooBig('60k', '20k', '70k')])
+})
+
+test('handOffInside: off, a session far past the line hears the words of the line alone; on, it stops inside the phase', async ($, on) => {
+  const w = await onPiece($, on, { options: { budget: 35, handOffInside: false } })
+  await buildsPhase($, w, 3, 40_000, 41_000)
+  await crossesAgainTo($, w, 91_000)
+  await mainStep($)
+  expect([w.said(), await has(w, 'handOff', 'handOffInside')]).toEqual([[noted(35, '70k'), remindOwn('91k', '70k')], [true, false]])
+  await turns(w, { handOffInside: true })
+  await mainStep($)
+  expect([w.said().slice(2), await has(w, 'handOffInside')]).toEqual([[stopInside('91k', '70k')], [true]])
+})
+
+test('offerHandoff: off, a session on no plan hears nothing past the budget and Context has no words and no button, while its figure still warns; on, all three', async ($, on) => {
+  const { w, pane } = await attended($, on, { plan: null, files: { [D1]: UNMARKED }, options: { offerHandoff: false } })
+  const seen = async () => {
+    await mainStep($)
+    await w.clock.advance(1000)
+    return [w.said(), [...(await handRow(pane)), ...(await handButtons(pane))], await has(w, 'offerHandoff')]
+  }
+  expect(await seen()).toEqual([[], [], [false]])
+  expect((await pane.find({ key: 'context' })).text).toContain('560k of 500k')
+  await turns(w, { offerHandoff: true })
+  // The button stands for the words where there is one.
+  expect(await seen()).toEqual([[remindPlain('560k', '500k', DUE)], ['Hand off'], [true]])
+})
+
+for (const isOn of [true, false]) {
+  test(`keepWarm, turned ${isOn ? 'on' : 'off'} in the file by another session while nothing is shown here: ${isOn ? 'one wake-up' : 'none'}`, LONG, async ($, on) => {
+    const w = await waitsFor($, on, { options: { keepWarm: !isOn } })
+    await turns(w, { keepWarm: isOn })
+    await passes(w, 6 * MINUTE)
+    expect([wakeUps(w), await has(w, 'keepWarm')]).toEqual([isOn ? [wakeWords(5, '1 shell')] : [], [isOn]])
+  })
+
+  test(`away ${isOn ? 'on' : 'off'}: a question in the chat ${isOn ? 'is handed off before the cache expires' : 'stands until the owner answers'}`, LONG, async ($, on) => {
+    const w = await working($, on, { options: { away: isOn } })
+    await endsWith($, 'Comma or semicolon?')
+    await passes(w, 6 * MINUTE)
+    expect([wakeUps(w), await has(w, 'away')]).toEqual([isOn ? [awayWords(5)] : [], [isOn]])
+  })
+
+  test(`away ${isOn ? 'on' : 'off'}: a question in a dialog ${isOn ? 'is closed before the cache expires' : 'stays open'}`, async ($, on) => {
+    const w = await working($, on, { options: { away: isOn } })
+    const call = await opens($, w)
+    await passes(w, 3 * MINUTE)
+    expect([call.result, await has(w, 'away')]).toEqual([isOn ? { deny: awayWords(2, true) } : undefined, [isOn]])
+  })
+
+  test(`holdShell ${isOn ? 'on' : 'off'}: a long shell of the main agent ${isOn ? 'is held to two minutes' : 'goes as asked'}; that of a judge is held either way`, async ($, on) => {
+    const w = await closedSession($, on, { shellAnswer: DONE, mode: 'default', options: { holdShell: isOn } })
+    await shell($)
+    expect([w.ran.map(one => one.timeout), await has(w, 'holdShell')]).toEqual([[isOn ? 120_000 : 600_000], [isOn]])
+    await judges($, w)
+    expect((await shell($, { agentId: 'j' })).deny).toBeDefined()
+    expect(await has(w, 'judgeReads')).toEqual([true])
+  })
+
+  test(`carryOn ${isOn ? 'on' : 'off'}: at a limit a run ${isOn ? 'waits for the reset and goes on' : 'stops, is told, and waits for Go on'}`, async ($, on) => {
+    const w = await started($, on, { options: { carryOn: isOn } })
+    fullAt(w, 'five_hour', 2 * MINUTE)
+    await turn($, w, '', 'error')
+    expect([record(w).state, record(w).kind, record(w).auto, w.notices.length]).toEqual(['stopped', 'limit', isOn ? true : undefined, isOn ? 0 : 1])
+    await passes(w, 4 * MINUTE)
+    expect([record(w).state, w.clears, await has(w, 'carryOn')]).toEqual([isOn ? 'running' : 'stopped', isOn ? 2 : 1, [isOn]])
+  })
+
+  test(`carryOn ${isOn ? 'on' : 'off'}: after an error of the API a run ${isOn ? 'tries again' : 'stops'}`, async ($, on) => {
+    const w = await started($, on, { options: { carryOn: isOn } })
+    await turn($, w, '', 'error')
+    await passes(w, 2 * MINUTE)
+    expect([record(w).state, record(w).why, w.prompts.length, await has(w, 'carryOn')]).toEqual(isOn ? ['running', undefined, 2, [true]] : ['stopped', 'alone', 1, [false]])
+  })
+
+  test(`land ${isOn ? 'on' : 'off'}: after a clean report the branch ${isOn ? 'lands' : 'is kept, and the start says so before'}`, async ($, on) => {
+    const w = await endsRun($, on, { options: { land: isOn } })
+    const said = w.terms.some(one => one.startsWith(`this run lands nothing by itself as things stand: ${LAND_OFF}.`))
+    expect([closes(w).length, told(w).why, said, await has(w, 'land')]).toEqual(isOn ? [1, undefined, false, [true]] : [0, LAND_OFF, true, [false]])
+  })
+}
+const LAND_OFF = 'landing is turned off in Settings'
+
+test('carryOn: turned off while a run waits for its limit, it is told as a stop, and so is the reset that it does not go on at', async ($, on) => {
+  const w = await started($, on)
+  fullAt(w, 'five_hour', 3 * MINUTE)
+  await turn($, w, '', 'error')
+  expect([record(w).auto, w.notices]).toEqual([true, []])
+  await turns(w, { carryOn: false })
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, record(w).kind, record(w).auto, w.clears]).toEqual(['stopped', 'limit', undefined, 1])
+  expect(w.notices).toEqual(['dforge auto run stopped: 5-hour limit reached, resets in 2m · go on with /dforge:cockpit run', 'The 5-hour limit has reset: go on with /dforge:cockpit run'])
+})
+
+test('carryOn: turned off in the minute before an error is tried again, nothing is', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, '', 'error')
+  expect(record(w).state).toBe('running')
+  await turns(w, { carryOn: false })
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, record(w).why, w.prompts.length]).toEqual(['stopped', 'alone', 1])
+})
+
+test('land: turned off while the run was on, its branch stays where it is, and turning it on again lands nothing', async ($, on) => {
+  const w = await endsRun($, on, { act: one => setOptions(one, { land: false }) })
+  expect([closes(w), told(w).why]).toEqual([[], LAND_OFF])
+  await turns(w, { land: true })
+  await passes(w, 2 * MINUTE)
+  expect(closes(w)).toEqual([])
+})
+
+const NO_ITEM = 'The owner turned deferring off, whatever a file of a skill says of it: no step becomes an item.'
+test('defer: off, the prompts of a run and the refusals in it say to stop there; turned on or off meanwhile its session hears it once at its next step', async ($, on) => {
+  const w = await started($, on, { options: { defer: false } })
+  expect([prompts(w)[0]!.includes(NO_ITEM), prompts(w)[0]!.includes('deferred.md')]).toEqual([true, false])
+  await says($, w, 'busy')
+  await mainStep($)
+  const refused = async () => (await $.tool.call({ tool: 'AskUserQuestion', tool_use_id: `q${set_stepNo(stepNo + 1)}`, questions: [{ question: 'Comma?', header: 'Delimiter', multiSelect: false, options: [] }] } as any)) as any
+  expect((await refused()).deny).toContain('Deferring is turned off: where this says to defer, end the run there with')
+  expect(w.said()).toEqual([])
+  await turns(w, { defer: true })
+  for (let n = 0; n < 2; n += 1) await mainStep($)
+  expect(w.said()).toEqual([expect.stringMatching(/^dforge: the owner turned deferring on again\. What only the owner can settle is deferred/)])
+  expect((await refused()).deny).not.toContain('Deferring is turned off')
+  await edits($, w, ITEM_FILE, ITEMS)
+  await turns(w, { defer: false })
+  await mainStep($)
+  expect(w.said().slice(1)).toEqual([expect.stringMatching(/^dforge: The owner turned deferring off/)])
+  expect(await has(w, 'defer', 'noQuestions', 'waits')).toEqual([true, true, true])
+})
+
+test('the page Automatic: each switch is pressed off and on again, and none of the rows under Safety has one', async ($, on) => {
+  const w = world(on)
+  const pane = await inSettings($)
+  await inAutomatic(pane, async () => {
+    for (const key of SWITCHES) {
+      const was = key !== 'fetch'
+      const set: unknown[] = []
+      for (let n = 0; n < 2; n += 1) {
+        await pane.press({ key: `option-${key}` })
+        set.push(optionsSet(w)[key])
+      }
+      expect({ key, set }).toEqual({ key, set: [!was, was] })
+    }
+    const safety = MECHANISMS.filter((one: any) => one.isAlways).flatMap((one: any) => one.rows)
+    expect(safety.length).toBe(10)
+    for (const { key } of safety) expect({ key, found: await pane.find({ key: `option-${key}` }) }).toEqual({ key, found: undefined })
+  })
+})
+
+const at = (hour: number, minute: number, day = 15) => new Date(2026, 11, day, hour, minute).getTime()
+const LAST = {
+  handOff: at(11, 20), keepWarm: at(14, 5), away: at(23, 10, 14), carryOn: at(9, 0), defer: at(12, 41), holdShell: at(14, 31),
+  checkPlan: at(10, 2), judgeReads: at(10, 15),
+}
+for (const surface of SURFACES) {
+  test(`S1 on ${surface}: the times that stand in the project's file, whichever session left them`, async ($, on) => {
+    const w = world(on, { options: AT_35 })
+    put(w, cockpitOf(), JSON.stringify({ acted: { ...LAST, land: 'soon' } }))
+    await start($, surface)
+    for (const columns of WIDTHS) {
+      const pane = await $.ui.mount({ ...PANE(columns), surface })
+      await pane.press({ key: 'pane-settings' })
+      await inAutomatic(pane, () => expectSettings(pane, surface, 'S1', columns))
+      await pane.press({ key: 'settings-back' })
+      await pane.unmount()
+    }
+  })
+}
+
+test('last: a thing that comes again within a minute is written once, one after it again, and the page that stands follows', async ($, on) => {
+  const w = world(on, { shellAnswer: DONE })
+  const pane = await inSettings($)
+  const [writes, lastOf] = [() => w.calls.filter(one => one === `write ${cockpitOf()}`).length, async () => (await rowText(pane, 'settings')).filter(row => /last: today/.test(row)).length]
+  await inAutomatic(pane, async () => {
+    const [before, rows] = [writes(), await lastOf()]
+    for (let n = 0; n < 3; n += 1) await shell($)
+    await w.clock.advance(1000)
+    const first = acts(w).holdShell!
+    expect([writes() - before, await lastOf() - rows, first >= NOW]).toEqual([1, 1, true])
+    await w.clock.advance(MINUTE)
+    await shell($)
+    await w.clock.advance(1000)
+    expect([writes() - before, acts(w).holdShell! - first >= MINUTE]).toEqual([2, true])
+  })
+})
+
+test('last: in a project without docs/dforge/ no file is made for it, and the page has this session\'s own', async ($, on) => {
+  const w = world(on, { files: {}, shellAnswer: DONE })
+  const pane = await inSettings($)
+  await shell($)
+  await w.clock.advance(1000)
+  await inAutomatic(pane, async () => expect((await rowText(pane, 'settings')).filter(row => /last: today/.test(row)).length).toBe(1))
+  expect(w.files[cockpitOf()]).toBe(undefined)
 })
