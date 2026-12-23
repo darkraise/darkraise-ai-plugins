@@ -6247,8 +6247,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
   const at = isHeldMeant ? held!.root : here
   // The landing is the run's last step, and a pick its first: the same word ends them, whatever the record says.
-  const ended = [await stopLanding($, only), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
-  const andRun = (said: string): string => (ended === '' ? said : `${ended} ${said}`)
+  const over = [await stopLanding($, only), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
+  const andRun = (said: string): string => (over === '' ? said : `${over} ${said}`)
   wish = null
   // A start that waits for the mode is stopped as well; a Dismiss is of the record alone.
   const hadWait = only !== 'dismiss' && modeWait !== null
@@ -6293,7 +6293,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   // The stamp of a session under another profile may have gone over it in the same moment (plan 2026-12-22-2340-where-data-lives, D7b).
   const kept = hasStopped && older === null ? await readRun($, at).catch(() => null) : null
   if (isLive(kept) && kept.owner === run?.owner) run = await changeRun($, at, change, BUSY_WAITS, true)
-  if (!hasRun) return ended || 'No auto run here.'
+  if (!hasRun) return over || 'No auto run here.'
   if (notDone !== null) {
     await showRunRow($)
     return andRun(hadWait ? 'Auto run stopped.' : notDone)
@@ -6303,7 +6303,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   if (run === null) {
     if (held === null || held.root === at) letGo($)
     await showRunRow($)
-    return ended || `Auto run dismissed.${dropped}`
+    if (over === '') return `Auto run dismissed.${dropped}`
+    return over.includes(dropped) ? over : `${over}${dropped}`
   }
   // Stopped by you, the row says how it goes on (D1).
   if (hasStopped && run.kind === 'owner') await appendStop($, stopRow(run, await $.clock.now(), at)!)
