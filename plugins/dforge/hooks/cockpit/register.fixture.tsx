@@ -2296,16 +2296,18 @@ export const LINT_ON_CI = GREEN.replace('| Lint | npm run lint | pass |', '| Lin
 export const ON_CI_GATE = '\n## Gates\n\n- Unit: npm test\n- E2E: npm run e2e\n- Lint: on CI, after the push\n'
 export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\nJudged: dforge:judge-opus\n`
 
-/** A run in the plan's worktree, whose session writes a clean report; the main checkout's copy has the same lines. */
-export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}) {
+/** A run in the plan's worktree, whose session writes the files `wrote` and a clean report; the main checkout's copy has the same lines. */
+export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}, { given = {}, wrote = [] }: { given?: Given; wrote?: string[] } = {}) {
   const lines = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
-  const w = await runSession($, on, { tokens: 100_000 })
+  const w = await runSession($, on, { tokens: 100_000, ...given })
   inWorktree(w)
   for (const at of ['/repo', WORKTREE]) w.files[`${at}/${D1}`] = { text: lines(WT_MAIN()), mtimeMs: NOW + 1 }
   placedAt(w, WORKTREE)
   await picks($, w, 'Auto run')
   await turn($, w, 'The cockpit starts it.')
   branchIs(w)
+  await mainStep($)
+  for (const path of wrote) await edits($, w, path, 'x', { tool: 'Write', file_path: `${WORKTREE}/${path}`, content: 'x' })
   await turn($, w, 'Verified.', 'answer', () => {
     w.files[`${WORKTREE}/${D1}`] = { text: lines(WT_MAIN(BUILT(PLAN_TEXT))), mtimeMs: NOW + 1000 }
     w.files[`${WORKTREE}/${REPORT}`] = { text: GREEN, mtimeMs: NOW + 1000 }

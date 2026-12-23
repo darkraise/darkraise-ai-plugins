@@ -8,7 +8,7 @@ import {
   SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES,
   diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told,
   LANDING_VIEW, endsRun, lands, putLanded, set_stepNo, SECOND, CSV, GREEN, MERGE_CLAIM, OWN_CLOSE, NOT_LANDED, TO_MEND, MERGED_SAID, claimOf, claimsIt, closes,
-  shell, branchIs, edits, uncommitted,
+  shell, branchIs, edits, uncommitted, pressKey,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -488,6 +488,76 @@ test("loaded anew: what the owner stopped lands nothing in the turn that still r
   await says($, w, 'idle')
   await w.clock.advance(MINUTE)
   expect([told(w), claimOf(w), prompts(w).length]).toEqual([NOT_LANDED('you stopped it'), null, 2])
+})
+
+test('loaded anew: in the conversation that was cleared for the landing, before its turn begins, it goes on (B3.118)', async ($, on: any) => {
+  // The clear for it takes its time, as in a real session.
+  let clock: World['clock'] | null = null
+  on('command.run', { command: 'clear' }, async (_: unknown, e: any, next: any) => {
+    await clock?.sleep(20)
+    return next(e)
+  })
+  const w = await endsRun($, on, { act: w => Object.assign(w, { tokens: 900_000 }) && (clock = w.clock) })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, closes(w).length]).toEqual([2, 1])
+  await loadsAnew($, w)
+  await inTurn($, w)
+  putLanded(w)
+  await turnEnd($, { ...TURN, answer: 'Merged.\n\nLanded: def5678' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), w.notices.at(-1), prompts(w).length]).toEqual([{ state: 'landed', by: 'merge', into: 'main' }, null, MERGED_SAID, 2])
+})
+
+for (const [name, act] of [
+  ['their next press', async ($: any, w: World) => {
+    await answered($, '')
+    const pane = await paneOf($)
+    await w.clock.advance(SETTLE)
+    await pressKey(pane, w, 'land-merge')
+    await w.clock.advance(SETTLE)
+    expect(closes(w).length).toBe(2)
+  }],
+  ['a conversation that they left, and came back to', async ($: any, w: World) => {
+    const left = w.sessionId
+    await $.command.run({ command: 'clear' })
+    w.sessionId = left
+  }],
+] as [string, ($: any, w: World) => Promise<void>][])
+  test(`loaded anew: the owner's stop of a landing holds no longer than to ${name}: no merge of theirs is refused for it (B3.118, F3.70)`, async ($, on) => {
+    const w = await inLanding($, on, { shellAnswer: DONE })
+    const merges = async () => (await shell($, { command: 'git merge --ff-only dforge/x', timeout: undefined })).deny
+    await answered($, 'stop')
+    await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+    await says($, w, 'idle')
+    await w.clock.advance(MINUTE)
+    await act($, w)
+    await inTurn($, w)
+    expect(await merges()).toBeUndefined()
+    await loadsAnew($, w)
+    expect(await merges()).toBeUndefined()
+  })
+
+test('stop: one that comes while the host still takes the landing down for a new load: no Close goes in after it, and the conversation is not cleared (B3.118, F3.70)', async ($, on) => {
+  let act: (() => Promise<unknown>) | null = null
+  on('state.set', { plugin: 'dforge', key: 'carried' }, async (_: unknown, e: any, next: any) => {
+    const now = JSON.stringify(e).includes('"isSent":true') ? act : null
+    if (now !== null) act = null
+    await now?.()
+    return next(e)
+  })
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+  branchIs(w)
+  act = () => answered($, 'stop')
+  await turn($, w, 'Verified.', 'answer', () => {
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, GREEN, NOW + 1000)
+    w.tokens = 900_000
+  })
+  const { clears } = w
+  await w.clock.advance(SETTLE)
+  await w.clock.advance(SETTLE)
+  expect([act, told(w), closes(w), w.clears - clears]).toEqual([null, NOT_LANDED('you stopped it'), [], 0])
 })
 
 test('loaded anew: at a permission prompt of the landing its owner is told after a minute, and it goes on from there (B3.118, E3.153)', async ($, on) => {
