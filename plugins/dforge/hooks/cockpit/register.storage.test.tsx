@@ -518,6 +518,8 @@ test('project: zeros in place of the file: told once, no size and no fetch goes 
   expect([w.files[COCKPIT]!.text, w.logs]).toEqual([ZEROS, [UNREAD_PROJECT]])
   const pane = await paneOf($)
   await pressSlowly(pane, w, 'plan-next')
+  // The press has answered; the file is tried a few times more before it is written anew.
+  await w.clock.advance(5000)
   expect([await shownTitle(pane), pickedOf(w)]).toEqual(['Other plan', { '/repo': SECOND }])
   expect(asides(w)).toEqual([[`${COCKPIT}.broken-<then>-s1`, ZEROS]])
   expect(w.logs.length).toBe(2)
@@ -530,6 +532,8 @@ test('project: a file that goes bad while the session is open leaves what it kne
   put(w, COCKPIT, '{"picked":')
   await w.clock.advance(5000)
   await pressSlowly(pane, w, 'plan-next')
+  // The press has answered; the file is tried a few times more before it is written anew.
+  await w.clock.advance(5000)
   expect([pickedOf(w), sizesOf(w)]).toEqual([{ '/repo': SECOND }, [{ plan: D1, phases: { 1: { tokens: 50_000, done: true } } }]])
 })
 

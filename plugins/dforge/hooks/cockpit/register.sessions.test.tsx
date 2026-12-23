@@ -20,7 +20,7 @@ import {
   heldTurn, heldRunTurn, wokenTurn, STOPPED_LINE, listOf, reports, agentLeaves, edits, BUILDING, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, crossesAgainTo,
   buildsPhase, tooBig, compacts, clearedTo, uncommitted, NAMES_FILE, commits, HAND_SAID, TALK, TALK_NOTE, PRESS, attended, handRow, handButtons, presses,
   notes, noteTurn, LACKS, WHERE_LINE, without, asks, told, lands, set_stepNo, setOptions, optionsSet, setRuns, pickedOf, setSizes, cachedBy, buttonsOf, NO_STEP,
-  listedHandoffs,
+  listedHandoffs, pressKey, pickItem, MAIN_COPY, ROADMAP,
 } from './register.fixture'
 
 
@@ -2748,6 +2748,28 @@ test('lines: no second one where auto-compaction comes first, with the pane clos
   expect(w.said().at(-1)).toBe(remindOwn('191k', '70k'))
 })
 
+test("lines: a slow reading at a turn's end does not take the next turn's compaction point back", async ($, on) => {
+  const w = await onPiece($, on)
+  setOptions(w, { budget: 35 })
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  await mainStep($)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  let release = () => undefined as void
+  w.holdUsage = new Promise<void>(done => (release = done))
+  w.tokens = 45_000
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  w.holdUsage = null
+  w.compactAt = 88_000
+  await mainStep($)
+  release()
+  await w.clock.advance(1000)
+  w.tokens = 95_000
+  await mainStep($)
+  // Past the second line too, but auto-compaction comes before that.
+  expect(w.said().at(-1)).toBe(remindOwn('95k', '70k'))
+})
+
 test('lines: Verify is told its own words', async ($, on) => {
   const w = await onPiece($, on, { files: { [PIECE_PLAN]: BUILT(PIECE_TEXT) } })
   setOptions(w, { budget: 35 })
@@ -2922,6 +2944,46 @@ test('hand off: a session that has handed off by itself has nothing to do in Con
   expect(await handRow(await paneOf($))).toEqual(['▲ hand off after phase 3'])
 })
 
+/** A turn that no owner asked for: the news of a task. */
+async function newsTurn($: any, w: World, answer: string) {
+  await says($, w, 'busy')
+  await $.prompt.submit({ text: 'an agent ended', origin: { kind: 'task-notification' } } as any)
+  await turn($, w, answer)
+}
+for (const [what, act, isDue, given] of [
+  ['works on', ($, w) => newsTurn($, w, 'Went on: phase 4 is built too.'), true, {}],
+  ['ends with the prompt again', ($, w) => newsTurn($, w, READY), false, {}],
+  ['is sent to plan an item under 75% of its budget', async ($, w, pane) => {
+    await pressKey(pane, w, 'deferred')
+    await pickItem(pane, w, PIECE, 1)
+    await pressKey(pane, w, 'deferred-plan')
+    expect([w.clears, prompts(w).length]).toEqual([0, 1])
+    w.tokens = 560_000
+    await turn($, w, 'The plan for the item is written.')
+  }, true, { tokens: 300_000, detect: MAIN_COPY, files: { [D1]: PLAN_TEXT, ...ROADMAP } }],
+] as [string, ($: any, w: World, pane: any) => Promise<unknown>, boolean, Given][]) {
+  test(`hand off: a session that has handed off and then ${what}, with no word of its owner's, is ${isDue ? 'due again' : 'due nothing'}`, async ($, on) => {
+    const { w, pane } = await attended($, on, { status: uncommitted(), ...given })
+    await noteTurn($, w)
+    expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
+    await act($, w, pane)
+    await w.clock.advance(5000)
+    expect([(await handRow(pane))[0]?.startsWith('▲ hand off') ?? false, await handButtons(pane)]).toEqual([isDue, isDue ? ['Hand off'] : []])
+  })
+}
+
+test('hand off: the wake-up that keeps the cache beside an agent brings nothing back once the session has handed off', async ($, on) => {
+  const { w, pane } = await attended($, on, { status: uncommitted(), ttl: '1h', life: 15 })
+  await spawns($, w, 'a', 'Map the code')
+  const agent = { id: 'a', type: 'subagent', status: 'running', description: 'Map the code' }
+  await noteTurn($, w, { act: () => $.classic.Stop({ stop_hook_active: false, background_tasks: [agent] } as any) })
+  await w.clock.advance(6 * MINUTE)
+  expect(wakeUps(w).length).toBe(1)
+  await turn($, w, 'The agent still runs.')
+  await w.clock.advance(5000)
+  expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
+})
+
 test('hand off: under the budget by the command alone, with no button', async ($, on) => {
   const { w, pane } = await attended($, on, { tokens: 100_000 })
   expect([await handRow(pane), await handButtons(pane)]).toEqual([[], []])
@@ -3025,7 +3087,9 @@ for (const [name, why, run] of [
     await says($, w, 'idle')
     await w.clock.advance(SETTLE)
   }],
-  ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks })],
+  ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks.replace('x/handoff.md', NOTE) })],
+  ['a turn that named the note and then failed', 'the turn failed.', ($: any, w: World) => noteTurn($, w, { reason: 'error' })],
+  ['a turn that named the note and was then interrupted', 'the turn was interrupted.', ($: any, w: World) => noteTurn($, w, { reason: 'aborted' })],
   ['no note', 'no note was written.', ($: any, w: World) => turn($, w, 'There is nothing to hand off.')],
   ['Git that cannot be read', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.status = { unknown: 'later' }) })],
   ['a HEAD that another program holds', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.detect = detect({ branch: null, revision: null })) })],
@@ -3035,7 +3099,7 @@ for (const [name, why, run] of [
     await presses($, w)
     await run($, w)
     await w.clock.advance(10_000)
-    expect([w.clears, w.logs, prompts(w).length, await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['Hand off']])
+    expect([w.clears, w.logs, prompts(w).length, await handRow(pane), await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['▲ hand off after phase 3'], ['Hand off']])
     // Nothing of that press is left: the next one goes through.
     Object.assign(w, { status: CLEAN, detect: detect() })
     expect(await presses($, w)).toBe(HAND_SAID)

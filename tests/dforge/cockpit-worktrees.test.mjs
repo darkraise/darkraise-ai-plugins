@@ -409,10 +409,10 @@ test('sizeText', () => {
 
 const SEEN = {
   status: [
-    { path: 'notes.txt', state: 'untracked' },
-    { path: 'tmp/run.log', state: 'untracked' },
-    { path: 'a.txt', state: 'untracked' },
-    { path: 'b.txt', state: 'untracked' },
+    { path: 'notes.txt', state: 'untracked', bytes: 2048 },
+    { path: 'tmp/run.log', state: 'untracked', bytes: 14 * 1024 },
+    { path: 'a.txt', state: 'untracked', bytes: 120 },
+    { path: 'b.txt', state: 'untracked', bytes: 0 },
   ],
   ignored: [{ name: '.env', bytes: 1024, isOver: false }, { name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }],
   made: [{ name: 'dist/', bytes: 15 * 1024 ** 2, isOver: false }, { name: 'node_modules/', bytes: 330 * 1024 ** 2, isOver: true }],
@@ -429,8 +429,8 @@ test('goesWith: what goes with a worktree, and which button removes it', () => {
   assert.equal(much.button, 'Force remove');
   assert.deepEqual(text(much.rows), [
     '  Goes with it:',
-    '  ? 4 untracked: notes.txt, tmp/run.log, a.txt,',
-    '    b.txt',
+    '  ? 4 untracked: notes.txt 2 KB, tmp/run.log 14 KB,',
+    '    a.txt 120 B, b.txt 0 B',
     '  ◌ ignored: .env 1 KB, artifacts/ 1.2 GB',
     '  ◌ a build makes again: dist/, node_modules/, over',
     '    345 MB',
@@ -446,10 +446,10 @@ test('goesWith: what goes with a worktree, and which button removes it', () => {
 });
 
 test('goesWith: untracked and changed files are named, twenty each, ahead of anything ignored; what is only counted says where (F3.59, R2, R4)', () => {
-  const files = (state, n) => Array.from({ length: n }, (_, i) => ({ path: `${state[0]}${String(i).padStart(2, '0')}`, state }));
+  const files = (state, n) => Array.from({ length: n }, (_, i) => ({ path: `${state[0]}${String(i).padStart(2, '0')}`, state, ...(state === 'untracked' && i < 20 ? { bytes: i } : {}) }));
   const { rows } = goesWith({ ...SEEN, status: [...files('untracked', 23), ...files('changed', 20)], more: [{ folder: 'src/', count: 1985 }, { folder: 'lib/', count: 12 }, { folder: '', count: 1 }], sessions: [] }, 400);
   assert.deepEqual(text(rows).slice(1, 4), [
-    `  ? 23 untracked: ${files('untracked', 20).map(one => one.path).join(', ')}, and 3 more`,
+    `  ? 23 untracked: ${files('untracked', 20).map((one, i) => `${one.path} ${i} B`).join(', ')}, and 3 more`,
     `  ● 20 changed: ${files('changed', 20).map(one => one.path).join(', ')}`,
     '  ◌ ignored: .env 1 KB, artifacts/ 1.2 GB, and 1,985 more in src/, 12 in lib/, 1 at the top',
   ]);
@@ -472,11 +472,11 @@ test("goesWith: the plan's files that the main checkout lacks, sessions that cou
   const stays = staysWords({ base: 'main', hasRemote: true, isAsked: true });
   assert.deepEqual(text(goesWith({ ...seen, stays }, 120).rows), [
     '  Goes with it: nothing but the folder.',
-    '  ▲ its branch stays: not in main here nor in origin/main as last fetched (a squash reads so too)',
+    '▲ Its branch stays: its commits are not in main or origin/main: not merged, or squashed into one new commit',
   ]);
   const kept = goesWith({ ...SEEN, stays }, 120);
-  assert.deepEqual([text(kept.rows).at(-1), kept.button], [`  ▲ its branch stays: ${stays}`, 'Force remove'], 'a branch that stays asks for no force: the untracked files do');
-  assert.equal(staysWords({ base: 'main', hasRemote: false, isAsked: true }), 'not in main (a squash reads so too)');
+  assert.deepEqual([text(kept.rows).at(-1), kept.button], [`▲ Its branch stays: ${stays}`, 'Force remove'], 'a branch that stays asks for no force: the untracked files do');
+  assert.equal(staysWords({ base: 'main', hasRemote: false, isAsked: true }), 'its commits are not in main: not merged, or squashed into one new commit');
   assert.equal(staysWords({ base: 'trunk', hasRemote: true, isAsked: false }), 'whether trunk has its commits could not be asked');
   assert.equal(staysWords({ base: null, hasRemote: true, isAsked: false }), 'the default branch is not known here');
 });
@@ -491,8 +491,10 @@ test('changedSince: nothing, a file that came, and other changes', () => {
   assert.equal(changedSince(SEEN, { ...SEEN, sessions: ['5f3a9c1e', '1a2b3c4d'] }), '1 more session, 1a2b3c4d.');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: SEEN.ignored.slice(1) }), 'the list is not the same.');
   // What the owner read is what goes: every row of the list counts.
-  for (const other of [{ made: SEEN.made.slice(1) }, { made: SEEN.made.map(one => ({ ...one, bytes: 1 })) }, { more: [{ folder: 'src/', count: 1 }] }, { missing: ['verify.md'] }, { sessions: null }, { stays: 'not in main (a squash reads so too)' }]) assert.equal(changedSince(SEEN, { ...SEEN, ...other }), 'the list is not the same.', JSON.stringify(other));
+  for (const other of [{ made: SEEN.made.slice(1) }, { made: SEEN.made.map(one => ({ ...one, bytes: 1 })) }, { more: [{ folder: 'src/', count: 1 }] }, { missing: ['verify.md'] }, { sessions: null }, { stays: 'the default branch is not known here' }]) assert.equal(changedSince(SEEN, { ...SEEN, ...other }), 'the list is not the same.', JSON.stringify(other));
   assert.equal(changedSince({ ...SEEN, sessions: null }, SEEN), '1 more session, 5f3a9c1e.');
+  // The session that the press stops may write in one until then.
+  assert.equal(changedSince(SEEN, { ...SEEN, status: SEEN.status.map(one => ({ ...one, bytes: 1 })) }), null, 'an untracked file that grows');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: [{ ...SEEN.ignored[0], bytes: 2 * 1024 ** 3 }, ...SEEN.ignored.slice(1)] }), 'the list is not the same.');
 });
 

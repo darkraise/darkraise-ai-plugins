@@ -482,7 +482,8 @@ export type CockpitSeenEntry = { name: string; bytes: number | null; isOver: boo
 
 /** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
 export type CockpitSeen = {
-  status: { path: string; state: string }[]
+  /** What git calls changed or untracked; of the untracked ones that are named, the size as of an ignored entry. */
+  status: { path: string; state: string; bytes?: number | null; isOver?: boolean }[]
   ignored: CockpitSeenEntry[]
   /** The folders at its top that an install or a build makes again. */
   made: CockpitSeenEntry[]
