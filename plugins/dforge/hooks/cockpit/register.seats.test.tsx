@@ -463,6 +463,36 @@ test('line: the line under the input stands where no row of the cockpit says the
   expect(seen).toEqual({ card: undefined, folded: R3, unfolded: undefined, 'no frame, narrow': R3, 'no frame, low': R3, framed: undefined, closed: R3, pane: undefined, 'no Plans': R3 })
 })
 
+test('line: beside a card without its frame it is the reason of a run that another session has, as the frame would hold it (D14, A5)', async ($, on) => {
+  const w = await sits($, on, { columns: 44 })
+  setRuns(w, { '/repo': { ...RUN, owner: 's9', state: 'stopped', kind: 'session', reason: 'Sign in to the test account, then Go on' } })
+  await eachSecond(w, READ_AGAIN)
+  const seen: unknown[] = []
+  for (const over of [{ columns: 44 }, { columns: 80 }, { props: { maxRows: 2 } }]) {
+    await drawn(w, over)
+    seen.push(w.line)
+  }
+  const reason = 'dforge Sign in to the test account, then Go on'
+  expect(seen).toEqual([reason, undefined, reason])
+})
+
+test('line: beside a card without its frame a landing has one too, at work and once it did not land (D14)', async ($, on) => {
+  const w = await sits($, on, { columns: 44, given: { files: { [D1]: LANDS('merge'), [REPORT]: GREEN }, detect: detect({ mainRoot: '/repo' }) } })
+  for (const [landing, said] of [[LANDING_VIEW, 'merge into main'], [NOT_LANDED('a conflict in src/read.ts'), 'a conflict in src/read.ts']] as const) {
+    putLanding(w, { landing: { ...landing, at: w.clock.now() } })
+    await eachSecond(w, READ_AGAIN)
+    await drawn(w)
+    expect(w.line).toBe(`dforge ${said}`)
+  }
+})
+
+test('line: what is only to be picked up, a note or a deferred item, has no line beside a card without its frame (D14)', async ($, on) => {
+  const w = await sits($, on, { columns: 44, given: { files: { ...MIDWAY, ...DEFERS } } })
+  await eachSecond(w, READ_AGAIN)
+  await drawn(w)
+  expect([await seatOf(w), w.line]).toEqual(['card', undefined])
+})
+
 test('read: closed or folded by the host\'s own sign the cockpit reads as little as ever, and all of it once it stands again (D15)', async ($, on) => {
   const w = await sits($, on)
   const reads = async () => {
