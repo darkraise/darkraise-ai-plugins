@@ -4,7 +4,7 @@
 import { isClosed, linesOf, numbersOf, pieceName, placeOf } from './model.mjs';
 
 /** The kinds of an item. */
-export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done'];
+export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later'];
 /** The list the owner kept by hand before plans had one each: a piece of its own by this name. */
 export const OLD_LIST = 'docs/dforge/deferred.md';
 const OLD_PIECE = 'deferred.md';
