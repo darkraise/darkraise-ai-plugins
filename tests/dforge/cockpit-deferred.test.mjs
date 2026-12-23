@@ -561,6 +561,18 @@ test('an open item that an ask or a phase waits for keeps the branch, whatever i
   assert.equal(outcome({ ...check, items: item(2, { kind: 'approval', state: 'State: dropped — no' }) + item(2, { kind: 'your check' }) }).kind, 'land', 'but not one that is dropped');
 });
 
+// The form that driven sessions wrote most, seven of 22: the skill had asked for `nothing` where no later phase waits.
+test('an Affects line that says "nothing later" and names an ask holds that ask (D3.21, C3.43)', () => {
+  const affects = said => parseItems(item(1, { affects: said }))[0].affects;
+  for (const said of ['nothing later; asked 2', 'nothing; asked 2 is met in part (`exports.md` is written)', 'no later phase; asked 2', 'none of the phases, asked 2']) {
+    assert.deepEqual(affects(said), { phases: [], asks: [2] }, said);
+    assert.deepEqual(builtSo('### Phase 1: a (done)\n', item(1, { affects: said })), ['kept', 'item 1 is open'], said);
+  }
+  for (const said of ['nothing', 'Nothing: every asked item is done', 'none', 'no later phase', 'nothing; phases 3 and 4 were built without it']) assert.deepEqual(affects(said), { phases: [], asks: [] }, said);
+  assert.deepEqual(affects('asked 2, no later phase'), { phases: [], asks: [2] });
+  assert.equal(affects('the export of big files'), null);
+});
+
 test("what a run calls the owner's own check lands only on a judge's word (E3.48)", () => {
   const check = { rows: [DONE, '| 2 | b | not verified | no phone here; item 1 |'] };
   const why = 'no judge has confirmed item 1 as your check';
