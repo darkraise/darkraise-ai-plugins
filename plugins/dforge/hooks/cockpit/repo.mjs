@@ -134,23 +134,25 @@ const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
 /**
  * The ignored entries as a Remove lists them (D1): `made`, what an install or a
  * build makes again; the `named` of the others, all of them while they are
- * twenty at most, else each `.env…` and then the rarest kinds first, so that
- * neither stands behind 2,000 object files; and how many are left, by the first
- * folder they stand in, '' for the top.
+ * twenty at most, else up to ten `.env…` and then the rarest kinds first, so
+ * that neither stands behind 2,000 object files; and how many are left, by the
+ * first folder they stand in, '' for the top.
  */
 export function ignoredIn(names) {
   const made = names.filter(one => MADE.test(one)).sort();
   const others = names.filter(one => !MADE.test(one)).map(name => ({ name, depth: name.slice(0, -1).split('/').length })).sort(byPlace);
   if (others.length <= NAMED) return { made, named: others.map(one => one.name), more: [] };
+  // Ten of the twenty at most go to these ahead of all: what there is only one of keeps its room.
+  const named = others.filter(one => kindOf(one.name).startsWith(BY_HAND)).slice(0, NAMED / 2).map(one => one.name);
   const kinds = new Map();
   for (const one of others) {
+    if (named.includes(one.name)) continue;
     const kind = kindOf(one.name);
     if (!kinds.has(kind)) kinds.set(kind, []);
     kinds.get(kind).push(one);
   }
-  const named = [];
   const left = new Map();
-  for (const [, kind] of [...kinds].sort(([a, x], [b, y]) => b.startsWith(BY_HAND) - a.startsWith(BY_HAND) || x.length - y.length || byPlace(x[0], y[0]))) {
+  for (const kind of [...kinds.values()].sort((a, b) => a.length - b.length || byPlace(a[0], b[0]))) {
     const room = NAMED - named.length;
     const shown = kind.length <= room ? kind.length : Math.min(room, OF_MANY);
     kind.forEach(({ name }, at) => {
