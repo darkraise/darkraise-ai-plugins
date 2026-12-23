@@ -53,8 +53,9 @@ your rights and in your permission mode:
   text alone.
 
 A heavy check runs through `hooks/heavy.mjs`, a program that a session starts: it
-runs the one command it is given, and ends that with all it started when its time
-is over, when it is stopped, or when the shell it came from is gone.
+runs the one command it is given, and ends that with what it started when its time
+is over, when it is stopped, or when the shell it came from is gone. A program whose
+own parent has ended by then goes on.
 
 Every other rule, such as to delete or pay for nothing you did not approve, is
 words: under `bypassPermissions`, and in Codex with approvals off, nothing else

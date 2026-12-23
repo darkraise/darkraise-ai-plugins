@@ -22,7 +22,7 @@ design systems.
 
 | Plugin | What it does | Claude Code | Codex |
 | --- | --- | :---: | :---: |
-| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by a panel and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills and agents, no scripts, plus a cockpit pane on Claude Code that can run a plan from session to session on its own. | ✓ | ✓ (no cockpit) |
+| [dforge](plugins/dforge/README.md) | Plan, mock up, build and verify: a short plan reviewed by one reviewer and a judge, UI mockups approved before the build, the build under a short set of rules, handed off between fresh sessions, and a verification that gives every asked item a checked row or an honest gap. Skills, agents and a few scripts, plus a cockpit on Claude Code that can run a plan from session to session on its own. | ✓ | ✓ (no cockpit) |
 | [dagents](plugins/dagents/README.md) | The subagent-driven dforge 4.x workflow, continued: each scored task runs on an implementer agent on a model ladder with a judge review (inline execution on request), and external Antigravity and Codex executors, with the same cockpit on Claude Code. | ✓ | ✓ (no cockpit) |
 | [darkraise-ui](plugins/darkraise-ui/README.md) | Teaches agents to write idiomatic darkraise-ui code. | ✓ | ✓ |
 | [darkraise-win32ui](plugins/darkraise-win32ui/README.md) | Teaches agents to write idiomatic Darkraise.Win32UI code. | ✓ | ✓ |
@@ -102,8 +102,8 @@ flowchart LR
 1. **Plan.** `dforge:planning` reads the code and writes one short plan: the
    asks, numbered; design decisions with a recommendation each; the questions
    for you, asked once; phases with the short check that ends each; the
-   sessions the phases group into; acceptance per ask. Lens reviewers and one
-   judge review it before you approve it once.
+   sessions the phases group into; acceptance per ask. One reviewer and one
+   judge read it before you approve it once.
 2. **UI mockup.** With a user interface, `dforge:ui` mocks up each screen in each
    state that matters, approved with the plan.
 3. **Build.** The session builds phase by phase under the rules in
