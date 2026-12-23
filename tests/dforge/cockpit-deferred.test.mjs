@@ -857,6 +857,39 @@ test("D7: nothing lands by itself once an answer differs from the owner's: the l
   assert.equal(answersChanged(null, plan()), 'your answer on how it lands is not kept here');
 });
 
+test('the asks stand as the owner approved them: what a run changes of them keeps the branch, what their own session changes is taken (C3.59, D3.14)', () => {
+  const plan = (asks, { title = 'Export CSV', by = 'merge' } = {}) => `# ${title}\n\n**Asked:** ${asks}\n**Approved:** 2026-12-22\n**Lands by:** ${by}\n\n## Phases\n\n### Phase 1: a (done)\n`;
+  const ASKED = '1. Export the orders. 2. Stream over 1M rows.';
+  const record = answersTaken(null, plan(ASKED), FACTS);
+  const OTHER = 'its asks are not as you approved them';
+  assert.equal(answersChanged(record, plan(ASKED)), null);
+  assert.equal(answersChanged(record, plan('\n1. Export the\n   orders.\n2.  Stream over 1M rows.\n')), null, 'the same words on other lines');
+  assert.equal(answersChanged(landingFrom(landingText(record)), plan(ASKED)), null, 'as read back');
+  for (const asks of ['1. Export the orders. 2. Stream over 100 rows.', '1. Export the orders.', `${ASKED} 3. A button.`]) assert.equal(answersChanged(record, plan(asks)), OTHER, asks);
+  assert.equal(answersChanged(record, plan('1. Export the orders.', { by: 'keep' })), 'its landing line is not as you answered it', 'one reason at a time');
+  // The owner's own session changes them; one that leaves them alone takes nothing that a run has changed.
+  const wider = plan(`${ASKED} 3. A button.`);
+  assert.equal(answersChanged(answersTaken(record, wider, FACTS, plan(ASKED)), wider), null);
+  const altered = plan('1. Export the orders.');
+  const later = plan('1. Export the orders.', { title: 'The export' });
+  assert.equal(answersChanged(answersTaken(record, later, FACTS, altered), later), OTHER);
+  assert.equal(answersChanged(answersTaken(record, altered, FACTS), altered), OTHER, 'with no text from before nothing is known to be theirs');
+  // Under a heading of their own too, whatever stands in the plan below.
+  const headed = asks => `# T\n\n**Approved:** 2026-12-22\n**Lands by:** merge\n\n## Asked\n\n${asks}\n\n## Design decisions\n\n- D1: x\n`;
+  const own = answersTaken(null, headed('1. a\n2. b'), FACTS);
+  assert.deepEqual([answersChanged(own, headed('1. a\n2. b').replace('D1: x', 'D1: y')), answersChanged(own, headed('1. a'))], [null, OTHER]);
+});
+
+test('a file from before the asks were kept is not held against the plan, and takes them at the next write in the owner\'s session (C3.59)', () => {
+  const plan = (asks, top = '') => `# T\n\n**Asked:** ${asks}\n**Approved:** 2026-12-22\n**Lands by:** merge\n${top}\n## Phases\n\n### Phase 1: a (done)\n`;
+  const { asks: _, ...older } = answersTaken(null, plan('1. a 2. b'), FACTS);
+  assert.equal(answersChanged(older, plan('1. a')), null);
+  assert.deepEqual(answersTaken(older, plan('1. a'), FACTS), older, 'with no text from before nothing is taken');
+  const now = answersTaken(older, plan('1. a 2. b', '**Panel:** x\n'), FACTS, plan('1. a 2. b'));
+  assert.deepEqual([now.asks, answersChanged(now, plan('1. a'))], ['1. a 2. b', 'its asks are not as you approved them']);
+  assert.equal(answersChanged(landingFrom(JSON.stringify({ ...older, asks: 7 })), plan('1. a')), null, 'what is no text is none');
+});
+
 test('D8: a landing whose session has not stamped it for ten minutes did not end; one that is over needs no stamp', () => {
   const under = { ...FILE, landing: { state: 'landing', by: 'merge', into: 'main', at: 0 } };
   const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };

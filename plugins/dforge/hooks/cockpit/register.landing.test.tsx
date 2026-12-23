@@ -360,6 +360,7 @@ for (const [name, by, report, sent, after, extra] of [
 for (const [name, given, why] of [
   ['the landing line was changed in the run', { act: (w: World) => put(w, D1, LANDS('pull request'), NOW + 1001) }, 'its landing line is not as you answered it'],
   ['an answer was changed in the run', { act: (w: World) => put(w, D1, ASKED_FOR(LANDS('merge'), '## Approvals\n\n1. `npm run purge`: the cache; at most 1 GB — approved\n'), NOW + 1001) }, 'line 1 of its Approvals is not as you answered it'],
+  ['an ask was made smaller in the run', { act: (w: World) => put(w, D1, LANDS('merge').replace('Keep the column order of the table', 'Keep the columns'), NOW + 1001) }, 'its asks are not as you approved them'],
   ['the report names no commit', { report: FINISHED_REPORT }, 'its report names no commit'],
   ['the report has words in its place', { report: HEADED(FINISHED_REPORT, 'see the last commit of the branch') }, 'its report names no commit'],
   ['code was committed after the report', { refs: { tip: 'cccc0000', changed: [`${FOLDER}/x.md`, 'src/export.ts'] } }, "its report does not cover the branch's last commit"],
