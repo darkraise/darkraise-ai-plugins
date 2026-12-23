@@ -1416,6 +1416,11 @@ test('worktrees: each ignored entry stands in the list by its whole path, as the
   ignores(w, '.env', 'Dữ liệu/', 'dist/', 'my notes.db', 'node_modules/', 'packages/api/.env')
   await pressKey(pane, w, LOOK)
   expect(await goes(pane)).toBe(`Goes with it: ◌ ignored: .env 90 B, Dữ liệu/ 3 KB, my notes.db 2 KB, packages/api/.env 40 B ◌ a build makes again: dist/, node_modules/, 3 KB ▸ its branch ${RM_BRANCH}`)
+  // What cannot be looked at is said to be unknown, never nothing.
+  w.failStat.add(`${RM_FOLDER}/.env`)
+  w.failList.add(`${RM_FOLDER}/Dữ liệu`)
+  await pressKey(pane, w, 'remove')
+  expect(await goes(pane)).toContain('ignored: .env size not read, Dữ liệu/ size not read, my notes.db 2 KB')
   await pressKey(pane, w, 'remove')
   expect(gits(w).at(-1)).toBe(`branch -D ${RM_BRANCH}`)
 })

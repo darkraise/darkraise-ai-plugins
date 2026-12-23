@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, LAND, BUILT_IN,
 } from './register.fixture'
 
 
@@ -143,6 +143,23 @@ test("landing: a plan's file that a program holds at the first look at it is rea
   w.failRead.clear()
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('▲ Import · not landed: a conflict in src/read.ts')
+})
+
+test("landing: the row of another plan, built in a worktree, names what the owner wrote into its copy here, once (plan 2026-12-22-2352-removing-pressing-showing, D6)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const text = WT_MAIN().replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
+  put(w, `${WORKTREE}/${D1}`, text, NOW + 20)
+  put(w, `/repo/${D1}`, text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000)
+  putLanding(w, { branch: 'dforge/export-csv', worktree: BUILT_IN, landing: { state: 'not landed', why: 'a conflict in src/read.ts', at: w.clock.now() } })
+  put(w, SECOND, OTHER('Other plan').replace(' (done)', ''), NOW + 5)
+  setPicked(w, { '/repo': SECOND })
+  await w.clock.advance(2 * READ_AGAIN)
+  expect((await rowText(pane, 'plans'))[0]!.trimEnd()).toBe('Other plan')
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: your copy of the plan in the main checkout says more: "7. Leave out the test orders.". Press again to land all the same.')
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([LAND('merge')])
 })
 
 test("landing: a worktree's kept plan says why in the main checkout, from its live report (D10)", async ($, on) => {

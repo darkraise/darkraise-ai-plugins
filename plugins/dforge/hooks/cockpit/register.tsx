@@ -5982,9 +5982,6 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
   const changed = one.shown === null ? null : changedSince(one.shown, now)
   if (one.shown === null || changed !== null) return void (await step({ kind: 'seen', seen: now, changed }, now))
   const command = (force: boolean): string => `git worktree remove ${force ? '--force ' : ''}.claude/worktrees/${piece}`
-  // Only on Windows does the trial move below meet whoever stands there and is not listed.
-  const unlisted = { kind: 'failed' as const, words: `who stands in it could not be listed. Retry, or by hand: ${command(isForce)}` }
-  if (now.sessions === null && now.isUnseen) return void (await step(unlisted))
   await step({ kind: 'removing' })
   const profile = await profileOf($)
   const env = profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }
@@ -5992,7 +5989,8 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
   for (const id of stopped) await $.process.run(['claude', 'stop', id], { timeoutMs: STOP_MS, ...env }).catch(() => undefined)
   agentsSeen = null
   const who = await whoStands($, folder)
-  if (who === null && now.isUnseen) return void (await step(unlisted))
+  // Only on Windows does the trial move below meet whoever stands there and is not listed.
+  if (who === null && now.isUnseen) return void (await step({ kind: 'failed', words: `who stands in it could not be listed. Retry, or by hand: ${command(isForce)}` }))
   const session = who === null ? null : (who.open ?? who.background[0] ?? null)
   if (session !== null) return void (await step({ kind: 'held', session }))
   const main = mainOfTree(folder)
