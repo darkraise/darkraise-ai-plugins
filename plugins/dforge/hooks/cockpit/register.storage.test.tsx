@@ -152,6 +152,18 @@ test('settings: a file that is a link into the owner\'s dotfiles is read, change
   expect(await budget()).toBe('60%')
 })
 
+// Where such a drive leads is a network location, and the engine touches none.
+test('settings: with the home folder on a network drive the file is taken where the owner names it, not where the drive leads', async ($, on) => {
+  on('fs.stat', { path: /settings\.json$/ }, async (_: unknown, e: any, next: any) => {
+    const { value } = await next(e)
+    return { value: e.resolve ? { ...value, realPath: `//server/homes${SETTINGS}` } : value }
+  })
+  const w = world(on, { options: { budget: 35 } })
+  const pane = await inSettings($)
+  await pressSlowly(pane, w, 'budget-lower')
+  expect([(await pane.find({ key: 'budget-value' }))?.text.trim(), optionsSet(w), w.logs]).toEqual(['30%', { budget: 30 }, []])
+})
+
 test('settings: a clear empties what the mod holds, and with the pane closed the budget still holds at the next step', async ($, on) => {
   const w = world(on, { options: { openAtStart: 'never', budget: 35 } })
   let isEmptied = false
