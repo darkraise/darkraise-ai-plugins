@@ -4561,7 +4561,7 @@ async function sayStart($: any, at: string, path: string, plan: Plan): Promise<v
   if (held?.root !== at || held.plan !== path) return
   // The first prompt of a session: no request of its own has named the model yet.
   await readEngine($).catch(() => undefined)
-  const [approvals, against, engine, figures] = await Promise.all([approvedAt($, at, path).then(found => found ?? [], () => null), landsNot($, at, path, plan), read($, engineAtom), $.session.usage().catch(() => null)])
+  const [approvals, against, engine, figures] = await Promise.all([approvedAt($, at, path).catch(() => null), landsNot($, at, path, plan), read($, engineAtom), $.session.usage().catch(() => null)])
   const week = limitsFrom(figures).find(one => one.kind === 'seven_day')?.percent ?? null
   say($, startWords({ approvals, landsBy: plan.landsBy, against, model: engine?.model ?? null, effort: engine?.effort ?? null, week }))
 }
@@ -5249,10 +5249,10 @@ async function hearAnswers($: any, at: string, path: string, was: string | null 
   if (lost !== null) say($, lost)
 }
 
-/** The approved steps of a run's plan that are not used up, for its next session's first prompt (D7); null for a plan with none to approve. */
-async function approvedAt($: any, at: string, path: string): Promise<ReturnType<typeof approvalsLeft> | null> {
+/** The approved steps of a run's plan that are not used up, for its next session's first prompt (D7); none for a plan that names none, whose sessions hear that too (B3.99). */
+async function approvedAt($: any, at: string, path: string): Promise<ReturnType<typeof approvalsLeft>> {
   const text = await $.fs.read(`${at}/${path}`)
-  if (approvalsOf(text).length === 0) return null
+  if (approvalsOf(text).length === 0) return []
   return approvalsLeft(await readLanding($, await answersFile($, at, path)), text)
 }
 
