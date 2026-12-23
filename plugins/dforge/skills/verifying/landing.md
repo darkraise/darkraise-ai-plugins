@@ -93,6 +93,8 @@ Say in a line or two what was done. The message then ends with one of these, alo
 and nothing after it:
 
 - `Landed: <commit>`, on the default branch, once the plan has its `**Landed:**` line
-- `Pull request: <link>`, once the plan has that line
+- `Pull request: <link>`, once the plan has that line; above it say that its checks
+  run now, and that `/steward`, typed by the owner in a session on its branch,
+  watches them
 - `Brought up to date: <commit>`
 - `Not landed: <why>`: a few words that name the file or the gate, the branch kept

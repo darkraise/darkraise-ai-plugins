@@ -1754,6 +1754,8 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   // The worktree goes on the owner's Remove; a branch in the main checkout by git's own refusing delete.
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);
   assert.match(landing, /never `-D`/);
+  // The run left the gates on CI to this push, and nobody else would read what they say (E3.138).
+  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed by the owner in a session on its branch, watches them/);
 });
 
 test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {

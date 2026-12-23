@@ -32,7 +32,8 @@ export function landingNow(plan: Plan, report: Report | null, items: readonly It
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
 export function toldIn(record: Landing | null | undefined, now: number): LandingView | null
 export function stamped<T extends Landing>(record: T, view: LandingView, now: number): T
-export function landingWords(title: string, view: LandingView): string
+export function goOnPrompt(view: LandingView | null, path: string): string | null
+export function landingWords(title: string, view: LandingView, path: string): string
 /** `what`: the commit, the link, or why it did not land. */
 export function endOfLanding(answer: string | null | undefined): { said: 'landed' | 'pull request' | 'moved' | 'not landed'; what: string } | null
 export function withLanding<T extends Landing>(record: T, view: LandingView | null, now: number): T

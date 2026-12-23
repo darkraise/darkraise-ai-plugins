@@ -386,7 +386,9 @@ export type CockpitRemoval = {
 /** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
 export type CockpitLandingView =
   | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: 'merge' | 'pull request' | 'keep'; into: string }
-  | { state: 'waiting' | 'not landed' | 'kept' | 'open'; why: string }
+  | { state: 'waiting' | 'kept' | 'open'; why: string }
+  /** `isMendable`: a session can mend what kept it from landing (plan 2026-12-22-2350-what-lands, D10). */
+  | { state: 'not landed'; why: string; isMendable?: true }
   | { state: 'pull request' | 'left' }
 
 /** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */

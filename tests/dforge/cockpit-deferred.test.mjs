@@ -13,6 +13,7 @@ import {
   approvalsOf,
   coversTip,
   endOfLanding,
+  goOnPrompt,
   isSpent,
   landingFrom,
   landingName,
@@ -1037,11 +1038,27 @@ test('D8: a landing whose session has not stamped it for ten minutes did not end
   assert.deepEqual(seenNow(under, landingPlan(), reportFor(), [], 1000).landing, under.landing);
 });
 
-test('D8, D12: what the owner hears of a landing that ended', () => {
-  assert.equal(landingWords('Export CSV', { state: 'landed', by: 'merge', into: 'main' }), '"Export CSV" is merged into main.');
-  assert.equal(landingWords('Export CSV', { state: 'pull request' }), '"Export CSV": its pull request is open. Press "It is merged" in the cockpit once it is.');
-  assert.equal(landingWords('Export CSV', { state: 'not landed', why: 'main has a conflict in a.ts' }), '"Export CSV" is not landed: main has a conflict in a.ts. Its branch is kept.');
-  assert.equal(landingWords('Export CSV', { state: 'open', why: 'the gate "Lint" failed' }), '"Export CSV" is not landed: the gate "Lint" failed. Its branch is kept.');
+const PLAN_AT = 'docs/dforge/work/2026-12-22-0930-csv/plan.md';
+const heard = (view, path = PLAN_AT) => landingWords('Export CSV', view, path);
+
+test('D8, D12: what the owner hears of a landing that ended: a merge is here alone, a pull request has checks to watch (E3.171, E3.138, E3.139)', () => {
+  assert.equal(heard({ state: 'landed', by: 'merge', into: 'main' }), '"Export CSV" is merged into main on this machine; nothing is pushed.');
+  assert.equal(heard({ state: 'landed', by: 'pull request', into: 'main' }), '"Export CSV": its pull request is merged into main.', 'another session has pulled it');
+  assert.equal(heard({ state: 'pull request' }), '"Export CSV": its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.');
+});
+
+test('a branch that was not landed says how it goes on: by a prompt to copy where a session can mend it, else by the press (E3.165, E3.200)', () => {
+  const PROMPT = why => `Continue ${PLAN_AT}: ${why}`;
+  const PRESS = 'To land it press Merge or Pull request in the cockpit.';
+  const conflict = { state: 'not landed', why: 'main has a conflict in a.ts', isMendable: true };
+  assert.equal(heard(conflict), `"Export CSV" is not landed: main has a conflict in a.ts. Its branch is kept. To go on, say: ${PROMPT('main has a conflict in a.ts')}`);
+  for (const state of ['kept', 'open']) assert.equal(goOnPrompt({ state, why: 'the gate "Lint" failed' }, PLAN_AT), PROMPT('the gate "Lint" failed'), state);
+  assert.equal(heard({ state: 'not landed', why: 'the main checkout is on fix/tax, not main' }), `"Export CSV" is not landed: the main checkout is on fix/tax, not main. Its branch is kept. ${PRESS}`);
+  // What says "you" is no prompt: the session would take it for itself.
+  assert.equal(goOnPrompt({ state: 'not landed', why: 'you stopped it' }, PLAN_AT), null);
+  for (const view of [null, { state: 'landed', by: 'merge', into: 'main' }, { state: 'left' }, { state: 'pull request' }, { state: 'waiting', why: 'x' }, { state: 'landing', by: 'merge', into: 'main' }]) assert.equal(goOnPrompt(view, PLAN_AT), null, JSON.stringify(view));
+  // The word that a session can mend it is read back from the file.
+  assert.deepEqual(toldIn(landingFrom(landingText({ ...FILE, landing: { ...conflict, at: 0 } })), 1), conflict);
 });
 
 // ---- the Deferred list: the items of every plan, picked and planned (D14) ----

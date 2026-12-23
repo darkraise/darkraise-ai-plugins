@@ -69,10 +69,11 @@ export type WorktreeView =
   | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
 /** Land it (D4), or a pull request open (D3); a refusal under it. */
 export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null }
-/** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D8-D12): under way, `asked` again how it ended, `moved` while its gates run again after the default branch was merged in; over; or its branch kept, `open` for a gate that is not passed, `left` by its own line. */
+/** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D8-D12): under way, `asked` again how it ended, `moved` while its gates run again after the default branch was merged in; over; or its branch kept, `open` for a gate that is not passed, `left` by its own line. `isMendable`: a session can mend what kept it from landing, and the owner's press alone does not (plan 2026-12-22-2350-what-lands, D10). */
 export type LandingView =
   | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: LandsBy; into: string }
-  | { state: 'waiting' | 'not landed' | 'kept' | 'open'; why: string }
+  | { state: 'waiting' | 'kept' | 'open'; why: string }
+  | { state: 'not landed'; why: string; isMendable?: true }
   | { state: 'pull request' | 'left' }
 /** Another plan's landing (D11): `items`, how many of its own are deferred; a refusal of a press under it. */
 export type OtherLanding = { piece: string; title: string; landing: LandingView; items?: number; refusal?: string | null }
