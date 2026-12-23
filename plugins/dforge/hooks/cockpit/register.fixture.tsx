@@ -43,6 +43,8 @@ export type World = {
   untracked: string[] | null
   /** Holds the answer of a file's read, as it was when asked for. */
   holdRead: ((path: string) => Promise<void> | undefined) | null
+  /** Holds what a folder holds, as `holdRead` a file's text. */
+  holdList: ((path: string) => Promise<void> | undefined) | null
   storeGets: number
   failVcs: boolean
   /** What `git branch --list` prints for the branch; null: git fails (part D1, D2). */
@@ -431,6 +433,7 @@ export function world(on: any, given: Given = {}): World {
     emptyDirs: new Set(),
     untracked: null,
     holdRead: null,
+    holdList: null,
     storeGets: 0,
     stored: {},
     sessionId: 's1',
@@ -687,7 +690,8 @@ export function world(on: any, given: Given = {}): World {
       names.set(name, rest.includes('/') ? { name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false } : { name, kind: 'file', size: file.text.length, mtimeMs: file.mtimeMs, isLink: false })
     }
     for (const empty of w.emptyDirs) if (empty.startsWith(`${dir}/`) && !empty.slice(dir.length + 1).includes('/')) names.set(empty.slice(dir.length + 1), { name: empty.slice(dir.length + 1), kind: 'dir', size: 0, mtimeMs: 0, isLink: false })
-    return { value: [...names.values()] }
+    const answer = { value: [...names.values()] }
+    return w.holdList?.(dir)?.then(() => answer) ?? answer
   })
   on('fs.read', async (_: unknown, e: any) => {
     const path = norm(e.path)
