@@ -1809,3 +1809,18 @@ test('the README and the command tell of the Deferred list and of the landing af
   assert.match(readme, /A run never pushes, merges or releases, and in Codex nothing lands its branch afterwards either/);
   assert.match(read('commands/cockpit.md'), /description: .*list what runs left to you/);
 });
+
+test('the README says where the cockpit keeps what it keeps, by the names the code has, and what of it may go (plan 2026-12-22-2340-where-data-lives)', async () => {
+  const { SETTINGS_FILE, cockpitFile, copyFile, runsFile } = await import('../../plugins/dforge/hooks/cockpit/kept.mjs');
+  const { CLAIMS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/claims.mjs');
+  const { LANDINGS_FOLDER } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const readme = flatText('README.md');
+  const part = readme.split('### What it keeps, and where')[1].split('### Resume')[0];
+  const runs = runsFile('', '<checkout>').slice(1);
+  for (const name of [`~/${SETTINGS_FILE}`, `~/${LANDINGS_FOLDER}`, `~/${CLAIMS_FOLDER}`, runs, cockpitFile('').slice(1)]) assert.ok(part.includes(`| \`${name}\` |`), name);
+  assert.ok(part.includes(`\`${copyFile(runs).split('/').at(-1)}\``));
+  assert.match(part, /You can delete `\.dforge\/` while no run is on, stopped or set aside there/);
+  // What stood here cost the owner the runs that had stopped.
+  assert.doesNotMatch(readme, /`\.dforge\/` folder is left alone and ignored; delete it when you like|plugin's own storage/);
+  assert.match(readme.split('### Auto run in Codex')[1], /does not start beside one of Claude Code in the same checkout/);
+});

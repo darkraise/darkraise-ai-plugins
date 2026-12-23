@@ -220,8 +220,10 @@ the session hand off when you leave a question open, and it holds a shell in the
 foreground to two minutes. It also keeps [a judge](#while-a-judge-reads) within bounds
 and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
-settings. By default it opens at every session start; below 144 columns it
-waits until the terminal is wide enough or you open it.
+settings, which are [one file](#what-it-keeps-and-where) for all your sessions.
+By default it opens at every session start, also when you closed it the last
+time; `Never` in the settings keeps it closed. Below 144 columns it waits until
+the terminal is wide enough or you open it, and a line at the start says so.
 
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
 in `docs/dforge/plans`, and draws five cards in this order:
@@ -300,10 +302,47 @@ push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 `dforge/` branch may have changed, with `git diff --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees; and `git fetch` when you turn fetching on. The
-only files it writes are small records: of who went on from a note or lands a plan,
-in `~/.darkraise/dforge/claims`, which go after thirty days, and of your answers of a
-plan and how its landing went, in `~/.darkraise/dforge/landings`. Codex loads the
+only files it writes are [its own](#what-it-keeps-and-where). Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
+
+### What it keeps, and where
+
+| File | What stands in it |
+|---|---|
+| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too, and Reset empties it. |
+| `~/.darkraise/dforge/landings` | One file a plan: how its branch lands, the [steps you approved](#what-a-run-leaves-to-you) with how often each was used, and how the landing went. |
+| `~/.darkraise/dforge/claims` | Who went on from a note, for thirty days, and who lands a plan at the moment. |
+| `.dforge/runs/<checkout>.json` | The [auto run](#auto-run) of one checkout and the runs set aside there. `<checkout>.last.json` beside it is the same as of its last change. |
+| `.dforge/cockpit.json` | The plan you picked in each checkout, how much context each built phase took, by which the next plan is sized, and when the remote was last fetched. |
+
+`.dforge/` stands in the project's main checkout. It is made where the project has
+a `docs/dforge/`, or once a run starts, and a `.gitignore` in it hides it from Git.
+Every worktree of the project, every Claude profile and Codex look there, so none
+of them starts a run beside one that is on. `<checkout>` is `main`, or a worktree's
+folder name with eight digits made of its place under the main checkout. A project
+that you move keeps its records, but for a worktree that stands outside it and has
+another path then. The worktrees of a bare repository have theirs in the bare
+folder. Where `.dforge/` is a link nothing is written there, and no run starts.
+
+You can delete `.dforge/` while no run is on, stopped or set aside there; `git
+clean -fdx` does it too. A run that is on writes its record anew and says so. A
+stopped one is lost with its list of the files that are yours, and so are the
+picks, the sizes and the fetch time. `Remove` takes a worktree's own records along;
+those of one that you removed by hand stay, and nothing reads them.
+
+A file that a power cut left cut short is not taken for an empty one. A `dforge:`
+line names it. Meanwhile the settings are as the session knew them, at its start
+the defaults; a run shows as its `.last.json` has it, for three minutes as on in
+another session, then as stopped, to go on with; and each approved step counts as
+used. Your next press that changes such a file writes it anew, and what stood in it
+stays beside it as `<file>.broken-<when>-<session>`, which you can delete.
+
+Up to dforge 6.16 each Claude profile kept its settings, runs, picks and sizes in a
+store of its own; they go over by themselves, the settings at the profile's next
+start. A session that you opened before the update still keeps its runs in that
+store, and sees none of the newer sessions': end such sessions once the update is
+in. Until then a newer one shows their run, starts none beside it, and reaches it
+with a Stop alone.
 
 ### Resume
 
@@ -497,9 +536,9 @@ second in a row stops. At every stop the row under the stop says how to go
 on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
-does not. When the cockpit cannot take the run's next step, because its storage
-stays locked or nothing has moved for some minutes, it stops the run and tells
-you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
+does not. When the cockpit cannot take the run's next step, because the disk
+refuses its record or nothing has moved for some minutes, it stops the run and tells
+you; a start, a Stop or a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
 (Dismiss) forgets it, once a last turn that still runs in another session has
 ended. Folding the card keeps the three keys. A session that ends
@@ -507,16 +546,17 @@ its turn on a command still running in the background is waited for, 20 minutes
 at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app has none, and Codex has [its own](#auto-run-in-codex). One run at a time in a checkout: plans in two
-worktrees can each have one.
+the desktop app has none, and Codex has [its own](#auto-run-in-codex). One run at a time in a checkout, whichever
+profile started it: plans in two worktrees can each have one.
 
 The cockpit does only this for a run: it sends back a build question it cannot
 carry out, asks its own question about an old run in the checkout, clears the
 conversation, submits one fixed prompt a session, counts the steps you approved and
 refuses one past its count, sends the prompt that lands the branch, writes its
 `dforge:` lines into the transcript, and keeps a small record of the run, and of
-each run set aside, in the plugin's own storage. It writes no project file, and
-never changes your permission mode or answers a prompt for you.
+each run set aside, in the project's [`.dforge/`](#what-it-keeps-and-where). It
+writes no other file of the project, and never changes your permission mode or
+answers a prompt for you.
 
 ### What a run leaves to you
 
@@ -534,7 +574,10 @@ one runs once unless its line says how often: the cockpit counts the use before 
 command starts and refuses it past its count. A step without a line, a rejected one
 and one that differs from its line do not run: they are deferred. Your answers count
 as they stood when a session of your own wrote them; a run that changes one approves
-nothing.
+nothing. Where the file with the counts was cut off, or is not there though the build
+has begun, as after the checkout was renamed, nobody knows which steps have run: each
+counts as used then, and a `dforge:` line says so. A higher count on its line, from
+`once` to `twice`, allows a step again.
 
 The Plans card counts what is deferred here, `▪ 3 deferred items in 2 plans  [
 Deferred ]`. The button, `f` or `/dforge:cockpit deferred` opens the list in the
@@ -606,6 +649,13 @@ line holds a plan: a session that held it before stops at its next turn end, so
 end that session first. A session that never got the start line is never sent
 on.
 
+A run in Codex does not start beside one of Claude Code in the same checkout, also
+one that waits out a usage limit there: the answer names that run's plan, since when
+it is on, and `/dforge:cockpit stop`, which ends it. The cockpit in turn refuses
+`Auto run`, `Go on`, `Resume` and `Run in background` on a plan whose `**Run:**` line
+says that it is on in Codex, once: nobody can tell from the line whether that session
+still lives, so the next press goes.
+
 A run never pushes, merges or releases, and in Codex nothing lands its branch
 afterwards either: that is yours. What only you can settle it leaves in the plan's
 [`deferred.md`](#what-a-run-leaves-to-you), but nothing counts an approved step's
@@ -636,8 +686,9 @@ machinery around the build. Removed: every script (`task-brief`, `task-close`,
 the rest), the SDD ledger, per-task reviews, scored tasks and depth routing,
 auto runs, the cockpit pane and its notifications, the darkmem sync, roadmaps,
 registers, feature workspaces and worktree management, settings, `doctor`,
-`migrate`, the Codex and Antigravity session tooling, and 21 skills. A 5.x
-`.dforge/` folder is left alone and ignored; delete it when you like. Old plans
+`migrate`, the Codex and Antigravity session tooling, and 21 skills. What 5.x left in
+`.dforge/` is ignored; delete it when you like, but leave dforge 6's own files
+there, [`runs/`, `cockpit.json` and `.gitignore`](#what-it-keeps-and-where). Old plans
 still read as plans: give their asks and acceptance to `dforge:verifying`.
 dforge 6.1 adds a new [cockpit](#cockpit), and a later release an
 [auto run](#auto-run) that relays between sessions, with none of 5.x's
