@@ -176,13 +176,13 @@ test('D16: the worktree\'s own cockpit shows the plan, its phases and its run; c
   stands(w, WORKTREE)
   await sessionStart($, START)
   const pane = await paneOf($)
-  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('2 of 4')
   expect((await itemRowsOf(pane, 'plans-row-')).flat()).toContainEqual({ button: 'Auto run', runs: null })
   losesWorktree(w)
   stands(w, '/repo')
   w.files[`/repo/${D1}`] = { text: CLOSED(IN_WORKTREE(PLAN_TEXT), '2026-12-14 — given up'), mtimeMs: NOW + 99 }
   await w.clock.advance(1000)
-  expect(await rowText(pane, 'plans')).toEqual(['No plan.'])
+  expect(await rowText(pane, 'plans')).toEqual(['Say what you want to build.'])
 })
 
 test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-off, and the model is not reminded of it', async ($, on) => {
@@ -453,7 +453,7 @@ test('D16: a checkout the engine cannot describe is no lost worktree', async ($,
   stands(w, WORKTREE)
   w.failVcs = true
   await sessionStart($, START)
-  expect(await headline(await paneOf($), 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect(await headline(await paneOf($), 'plans')).toBe('2 of 4')
 })
 
 for (const surface of SURFACES) {
@@ -463,7 +463,7 @@ for (const surface of SURFACES) {
     await start($, surface)
     const mount = () => $.ui.mount({ ...PANE(), surface })
     let pane = await mount()
-    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    expect(await headline(pane, 'plans')).toBe('2 of 4')
     w.detect = detect({ branch: 'main' })
     await w.clock.advance(1000)
     expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
@@ -476,7 +476,7 @@ for (const surface of SURFACES) {
     expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
     w.detect = detect({ branch: 'feat/gamed-studio' })
     await w.clock.advance(1000)
-    expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    expect(await headline(pane, 'plans')).toBe('2 of 4')
     w.detect = detect({ branch: 'main' })
     linked(w, `/repo/.claude/worktrees/${PIECE}`)
     put(w, PIECE_PLAN, STUDIO(ON(`dforge/${PIECE}\n**Worktree:** .claude/worktrees/${PIECE}`, PLAN_TEXT)), NOW + 1)
@@ -489,7 +489,7 @@ for (const surface of SURFACES) {
 for (const [where, given] of [['outside Git', { detect: null }], ['a read that fails', { failVcs: true }]] as [string, Given][]) {
   test(`D12: where the engine names no branch the folder alone counts: ${where}`, async ($, on) => {
     world(on, { files: { [PIECE_PLAN]: STUDIO(ON('feat/other', PLAN_TEXT)) }, ...given })
-    expect(await headline(await opened($), 'plans')).toBe('2 of 4 phases · approved 2026-12-17')
+    expect(await headline(await opened($), 'plans')).toBe('2 of 4')
   })
 }
 

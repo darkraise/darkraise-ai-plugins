@@ -3,12 +3,16 @@
 import LAYOUT from './layout.fixture.mjs';
 import TODAY from './mockups.fixture.mjs';
 
-/** The cards that have moved, by their key; the header has too. */
-export const MOVED = new Set(['account', 'context', 'shells', 'agents', 'repo']);
-/** The states in which a list stands in Plans: it has moved there. */
-export const LISTS = new Set(['H2', 'H2b', 'H2c', 'M5', 'DF10', 'DF10b', 'DF11', 'DF11b', 'DF11c', 'X17', 'X17b']);
+/** The cards that have moved, by their key; the header has too. Plans moves by its states: those below are drawn as today. */
+export const MOVED = new Set(['account', 'context', 'shells', 'agents', 'plans', 'repo']);
+/** By what moves them: a landing of the plan's own, a plan built elsewhere. */
+export const PLANS_AS_TODAY = {
+  landing: ['M4', 'M4w', 'X14', 'X15', 'C4b', 'WT2', 'WT2e', 'DF2', 'DF2b', 'DF2c', 'DF3', 'DF3b', 'DF3c', 'DF4', 'DF5', 'DF5b', 'DF6', 'DF6b', 'DF6c', 'DF6d', 'DF6e', 'DF7'],
+  elsewhere: ['P3', 'P3b', 'U1', 'U2', 'WT1', 'WT1b', 'WT1c', 'WT1d', 'WT1e', 'WT1f', 'WT1g', 'WT1h', 'WT1i', 'WT2b', 'WT2c', 'WT2d', 'WT2f'],
+};
 
-const movedIn = state => one => one.kind === 'header' || (one.kind === 'card' && (MOVED.has(one.key) || (one.key === 'plans' && LISTS.has(state))));
+const asToday = new Set(Object.values(PLANS_AS_TODAY).flat());
+const isMovedIn = state => one => one.kind === 'header' || (one.kind === 'card' && MOVED.has(one.key) && !(one.key === 'plans' && asToday.has(state)));
 const isLike = one => other => other.kind === one.kind && other.key === one.key;
 
 /**
@@ -17,7 +21,7 @@ const isLike = one => other => other.kind === one.kind && other.key === one.key;
  * its own what runs, which Shells and Agents say now, what has moved.
  */
 export function mockOf(state, columns) {
-  const isMoved = movedIn(state);
+  const isMoved = isMovedIn(state);
   const moved = LAYOUT[state][columns].filter(isMoved);
   const today = TODAY[state]?.[columns];
   if (today === undefined || today.some(one => one.kind === 'waiting' || one.kind === 'watching')) return moved;

@@ -30,7 +30,9 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OPEN_AT_START, 
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
+import { statusOf } from './status.mjs'
+import type { StatusFacts } from './status.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -137,7 +139,10 @@ const awayAtom = atom({ plugin: 'dforge', key: 'away' } as const, { hasSkill: fa
 // What the auto run's question is about.
 const askAtom = atom({ plugin: 'dforge', key: 'ask' } as const, null as CockpitAsk | null, { shape: 'ask-4' })
 // The repository's auto run, for Plans: this session's or another's.
-const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null, { shape: 'run-2' })
+const runAtom = atom({ plugin: 'dforge', key: 'run' } as const, null as CockpitShownRun | null, { shape: 'run-3' })
+// A start that waits for a mode to end, and the session that works on the phase marked in this checkout: both for how the plan stands (plan 2026-12-23-0010-cockpit-layout, D3).
+const startsAtom = atom({ plugin: 'dforge', key: 'starts' } as const, null as { plan: string; mode: string } | null)
+const workerAtom = atom({ plugin: 'dforge', key: 'worker' } as const, null as { plan: string; id: string } | null)
 // The next step the last answer ended with, for Plans (plan 2026-12-20-1505-resume-button, D9).
 const nextAtom = atom({ plugin: 'dforge', key: 'next' } as const, null as CockpitNext | null)
 // Whether the list of handoffs stands in Plans by the owner's word; null: they have not said (D8).
@@ -1204,7 +1209,7 @@ const PLAN_PATH = /^docs\/dforge\/(?:work\/[\w.-]+\/plan|plans\/(?:[\w.-]+\/)?[\
 /** The kept state as read back: the transcript file can be edited, so each field is checked. */
 function handoffFrom(value: unknown): CockpitHandoff {
   const kept = (value ?? {}) as Partial<CockpitHandoff>
-  const { noted, plan, piece, idle } = kept
+  const { noted, plan, piece, idle, took } = kept
   const { n, from } = kept.phase ?? {}
   const hasPlan = typeof plan === 'string' && PLAN_PATH.test(plan)
   const isPhase = hasPlan && Number.isInteger(n) && (from === null || (typeof from === 'number' && Number.isFinite(from) && from >= 0))
@@ -1217,6 +1222,7 @@ function handoffFrom(value: unknown): CockpitHandoff {
     ...(isPhase ? { phase: { n: n!, from: from! } } : {}),
     ...(hasPlan && !isPhase && typeof idle === 'number' && Number.isFinite(idle) && idle >= 0 ? { idle } : {}),
     ...(hasPlan && kept.verify === true ? { verify: true } : {}),
+    ...(typeof took?.path === 'string' && typeof took.mtimeMs === 'number' ? { took: { path: took.path, mtimeMs: took.mtimeMs } } : {}),
   }
 }
 
@@ -1443,8 +1449,22 @@ async function marked($: any, at: string, piece: string, begun: number | null, e
 /** Whether a prompt that names a piece of work only plans there, and goes on with no plan. */
 const isPlanning = (text: string): boolean => /^`?Plan /.test(text)
 
+/** Whether a prompt goes on from a handoff note: the line that a Resume sends, or the owner types. */
+const isGoingOn = (text: string): boolean => /^`?Continue from /.test(text)
+
+/** The note that this conversation goes on from, as it stands: its Resume would only begin again (RM-19). */
+async function keepNote($: any, text: string): Promise<void> {
+  const at = await currentRoot($)
+  const piece = isGoingOn(text) ? promptWork(text, at) : null
+  if (piece === null) return
+  const path = placeOf(planIn(piece)).note
+  const { mtimeMs } = await $.fs.stat(`${at}/${path}`)
+  await setHandoff($, kept => ({ ...kept, took: { path, mtimeMs } }))
+}
+
 /** A prompt that starts on a piece of work says which plan the session is on, until it marks a phase itself (D2); the phase in hand there is taken up with it. */
 async function heardPrompt($: any, text: string): Promise<void> {
+  await keepNote($, text).catch(() => undefined)
   if ((await handoffNow($)).plan !== undefined) return
   const at = await currentRoot($)
   const piece = promptWork(text, at)
@@ -1454,6 +1474,9 @@ async function heardPrompt($: any, text: string): Promise<void> {
   const n = buildingPhases(phases).at(-1)
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
+
+/** Whether a session of `claude agents` is in the middle of a turn, at a dialog too, and is none of this process. */
+const isInTurn = (one: { sessionId: string; status: string }, own: string): boolean => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
 
 /** By these words elseOn names the session that the handoff belongs to. */
 const TOOK = 'took this handoff'
@@ -1488,8 +1511,7 @@ async function elseOn($: any, text: string): Promise<string | null> {
   const [list, own] = await Promise.all([within($, agentsListed($, 0), HOOK_LIST_MS), $.session.id()])
   const mark = `phase ${n} is marked as being built`
   if (list === null) return `${taker === null ? mark : `session ${taker.slice(0, 8)} ${TOOK}`}, and whether another session works here could not be seen`
-  const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
-  const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
+  const other = sessionsIn(list, at).find(one => isInTurn(one, own) && (taker === null || one.sessionId === taker))
   if (other === undefined) return null
   return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} ${TOOK} and works in this checkout`
 }
@@ -2351,6 +2373,7 @@ async function tick($: any): Promise<void> {
     await readPlans($)
   }
   await readWorktree($).catch(() => undefined)
+  await readWorker($).catch(() => undefined)
   await readLandings($, isIdle ? IDLE_REPO_MS : REPO_MS).catch(() => undefined)
   await readDeferred($, isIdle ? IDLE_REPO_MS : REPO_MS).catch(() => undefined)
   await showHand($).catch(() => undefined)
@@ -2646,13 +2669,14 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   Retry: { key: 'remove-retry' },
   OK: { key: 'remove-ok' },
   Deferred: { key: 'deferred', hotkey: 'f' },
+  // The row of what is deferred: the same button by another word, for a card has one of the two.
+  Show: { key: 'deferred', hotkey: 'f' },
   Pick: { key: 'pick' },
   'Plan them': { key: 'deferred-plan' },
   'Close list': { key: 'deferred-close', hotkey: 'f' },
   Plan: { key: 'plan' },
-  Show: { key: 'show' },
 }
-const DEFERRED_BUTTONS = ['Deferred', 'Pick', 'Plan them', 'Close list']
+const DEFERRED_BUTTONS = ['Deferred', 'Show', 'Pick', 'Plan them', 'Close list']
 
 const HANDOFF_BUTTONS = ['Resume', 'Handoffs', 'More']
 
@@ -3531,10 +3555,15 @@ async function drawRunRow($: any, { run, asides }: { run: CockpitRun | null; asi
   const isOurs = isHeld(run, at)
   // A start or a Go on names this session before it holds the run.
   const isElsewhere = isLive(run) && !isOurs && run.owner !== (await $.session.id())
-  const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive, retryAt: isOurs && isLive(run) ? retryAt : null }
+  const drawn = await read($, runAtom)
+  // The plan kept to follow a stopped run, by its title: read once, for this is drawn each second.
+  const kept = run?.state === 'stopped' ? run.then : undefined
+  const then = kept === undefined ? null : drawn?.run.then === kept && drawn.then !== null ? drawn.then : await thenTitle($, at, kept)
+  const isOn = isOurs && isLive(run)
+  const value = run === null ? null : { run, isElsewhere, isHere: isOurs, isTurnRunning: isOurs && isTurnLive, retryAt: isOn ? retryAt : null, waits: isOn ? heldBy(await $.clock.now()) : null, then }
   if (no < rowsDrawn) return
   rowsDrawn = no
-  if (!same(await read($, runAtom), value)) await update($, runAtom, now => (no === rowsDrawn ? value : now))
+  if (!same(drawn, value)) await update($, runAtom, now => (no === rowsDrawn ? value : now))
   if (!same(await read($, asideAtom), asides)) await update($, asideAtom, () => asides)
 }
 
@@ -3560,6 +3589,57 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
   if (shown.plan === null || shown.error !== null || shown.plan.closed !== null || buildingPhases(shown.plan.phases).length === 0) return false
   const hasRun = shownRun !== null && shownRun.run.plan === shown.path && shownRun.run.state !== 'finished'
   return !hasRun && startedAt !== undefined && shown.mtimeMs < startedAt
+}
+
+/** What of the cockpit's state says how the plan on show stands. */
+type PlanSeen = { shown: CockpitShown; shownRun: CockpitShownRun | null; asides: Record<string, CockpitRun>; startedAt: number | undefined; now: number; worktree: CockpitWorktree | null; sending: string | null; starts: { plan: string; mode: string } | null; worker: { plan: string; id: string } | null }
+
+/** The facts of the plan on show, for statusOf, Plans and the card above the input alike: put together here alone, so that no two of them say different things of it (plan 2026-12-23-0010-cockpit-layout, D3). */
+function planFacts({ shown, shownRun, asides, startedAt, now, worktree, sending, starts, worker }: PlanSeen): StatusFacts {
+  const { path } = shown
+  const run = autoRunOf(shownRun, shown, asides)
+  const isOwnRun = shownRun !== null && shownRun.run.plan === path
+  const own = worktree?.path === path ? worktree : null
+  const isLeft = isLeftHalf(shownRun, shown, startedAt)
+  return {
+    plan: shown.error === null ? shown.plan : null,
+    path,
+    note: shown.note,
+    error: shown.error,
+    last: shown.plan,
+    report: shown.report,
+    run,
+    choices: shown.choices,
+    now,
+    isLeft,
+    stands: shown.stands,
+    worktree: worktreeShown(own?.view ?? null, now),
+    land: own?.land ? { ...own.land, isSending: sending === pieceName(path) } : null,
+    landing: own?.landing ?? null,
+    // After a reload no start waits, whatever the state still says.
+    startsAfter: modeWait !== null && starts?.plan === path ? starts.mode : null,
+    waits: isOwnRun ? shownRun.waits : null,
+    then: isOwnRun ? shownRun.then : null,
+    worker: isLeft && worker?.plan === path ? worker.id : null,
+  }
+}
+
+/** The same, read now: for a key, and for whatever draws outside the pane; null with no plan on show. */
+async function factsNow($: any): Promise<StatusFacts | null> {
+  const [snapshot, shownRun, asides, context, now, worktree, pressed, starts, worker] = await Promise.all([read($, snapshotAtom), read($, runAtom), read($, asideAtom), read($, contextAtom), read($, minuteAtom), read($, worktreeAtom), read($, sendingAtom), read($, startsAtom), read($, workerAtom)])
+  return snapshot?.shown ? planFacts({ shown: snapshot.shown, shownRun, asides, startedAt: context?.startedAt, now, worktree, sending: pressing.has('send') ? pressed : null, starts, worker }) : null
+}
+
+/** Which other session works in this checkout while a phase of the plan on show is marked from before this one: nothing was left half built then (RM-12). The list of sessions is a process, asked for in that case alone. */
+async function readWorker($: any): Promise<void> {
+  const [snapshot, shownRun, context, { hidden }] = await Promise.all([read($, snapshotAtom), read($, runAtom), read($, contextAtom), read($, optionsAtom)])
+  const shown = snapshot?.shown ?? null
+  const isAsked = shown !== null && shown.stands === 'here' && !hidden.includes('plans') && isLeftHalf(shownRun, shown, context?.startedAt)
+  const list = isAsked ? await agentsListed($, LIST_MS) : null
+  const own = await $.session.id()
+  const other = list === null ? undefined : sessionsIn(list, await currentRoot($)).find(one => isInTurn(one, own))
+  const value = other === undefined ? null : { plan: shown!.path, id: other.id }
+  if (!same(await read($, workerAtom), value)) await update($, workerAtom, () => value)
 }
 
 /** A stop, told: a native notification where a channel sends one, and its row in the transcript, which says how to go on (D1); a stop the cockpit carries on by itself is nobody's news, but for a limit's wait, whose row says when (D6, D7). */
@@ -4991,15 +5071,23 @@ async function waitForMode($: any, due: StartWish, mode: string): Promise<void> 
   const plan = await planNow($, await currentRoot($), due.plan)
   modeWait?.look.cancel()
   modeWait = { due, title: plan === null ? due.plan : titleOf(plan.plan.title), look: $.clock.every(MODE_MS, () => void modeChanged($).catch(() => undefined)) }
-  $.ui.status(`auto run starts once ${MODE_NAMES[mode] ?? `${mode} mode`} is off · type to cancel`)
+  await tellMode($, due.plan, mode)
   say($, `the auto run of "${modeWait.title}" starts once ${MODE_NAMES[mode] ?? `${mode} mode`} is off; a prompt you type cancels it.`)
+}
+
+/** What the start waits for, in the line under the prompt and in Plans. */
+async function tellMode($: any, plan: string, mode: string): Promise<void> {
+  const name = MODE_NAMES[mode] ?? `${mode} mode`
+  $.ui.status(`auto run starts once ${name} is off · type to cancel`)
+  const value = { plan, mode: name }
+  if (!same(await read($, startsAtom), value)) await update($, startsAtom, () => value)
 }
 
 /** The mode changed, or the look came round: a mode that allows a run lets the waiting pick go. */
 async function modeChanged($: any): Promise<void> {
   if (modeWait === null) return
   const mode = await permissionMode($)
-  if (modeRefusal(mode) !== null) return void $.ui.status(`auto run starts once ${MODE_NAMES[mode!] ?? `${mode} mode`} is off · type to cancel`)
+  if (modeRefusal(mode) !== null) return tellMode($, modeWait.due.plan, mode!)
   const { due } = modeWait
   endModeWait($)
   wish = due
@@ -5013,6 +5101,7 @@ function endModeWait($: any): void {
   modeWait = null
   $.ui.status(undefined)
   later($, async () => {
+    await update($, startsAtom, now => (modeWait === null ? null : now))
     const run = held === null ? null : await readRun($, held.root)
     if (run !== null && held !== null && isHeld(run, held.root)) await showRun($, run)
   })
@@ -6873,7 +6962,7 @@ async function askDeferred($: any): Promise<string> {
 const NOT_ALONE = 'Items of a kept branch are planned by themselves.'
 /** A press on a button of the list, or on the one that opens it. */
 async function pressDeferred($: any, label: string, at?: string): Promise<void> {
-  if (label === 'Deferred' || label === 'Close list') return turnDeferred($)
+  if (label === 'Deferred' || label === 'Show' || label === 'Close list') return turnDeferred($)
   const groups = await read($, deferredAtom)
   if (label === 'More') return void (await update($, pickingAtom, now => (now === null ? null : { ...now, page: (now.page + 1) % deferredPages(groups), said: null })))
   if (label === 'Pick') {
@@ -7551,12 +7640,10 @@ async function pressRun($: any, label: string): Promise<void> {
  * when it is no key of the run's now.
  */
 async function hiddenButton($: any, hotkey: string): Promise<string | undefined> {
-  const [view, options, snapshot, shownRun, asides] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, snapshotAtom), read($, runAtom), read($, asideAtom)])
-  if (view !== 'cards' || options.hidden.includes('plans') || !snapshot?.shown) return undefined
-  if (snapshot.shown.stands !== 'here') return hotkey === 'a' ? 'Auto run' : undefined
-  if (!options.collapsed.includes('plans')) return undefined
-  const run = autoRunOf(shownRun, snapshot.shown, asides)
-  return run === null ? undefined : runButtons(run).find(one => BUTTONS[one]!.hotkey === hotkey)
+  const [view, options, facts] = await Promise.all([read($, viewAtom), read($, optionsAtom), factsNow($)])
+  if (view !== 'cards' || options.hidden.includes('plans') || facts === null) return undefined
+  if (facts.stands !== 'here') return hotkey === 'a' ? 'Auto run' : undefined
+  return options.collapsed.includes('plans') ? statusOf(facts).buttons.find(one => BUTTONS[one]!.hotkey === hotkey) : undefined
 }
 
 // The auto run's question (R2): the view's rows under the heading.
@@ -7740,7 +7827,7 @@ async function claimOf($: any, path: string): Promise<{ file: string; own: strin
 /** A handoff that its owner goes on with by its line is claimed as by a press, whoever had it: a Resume pressed in another session is told (plan 2026-12-22-2351-runs-and-sessions, D5). Whether the one that had it is still at work here, elseOn says first. */
 async function claimTyped($: any, text: string): Promise<void> {
   const at = await currentRoot($)
-  const piece = /^`?Continue from /.test(text) ? promptWork(text, at) : null
+  const piece = isGoingOn(text) ? promptWork(text, at) : null
   if (piece === null) return
   const { file, own } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
   await $.fs.write(file, own)
@@ -7999,9 +8086,9 @@ async function leaveList($: any): Promise<string | null> {
  * drawn, by the name of its button, '' for the one on show (UX-1).
  */
 type Shelf = { isList: boolean; usedPlan: string | null; noteEnd: NoteEnd; others: number; next: NextStep | null; resumes: Map<string, Resumed> }
-type ShelfSeen = { snapshot: CockpitSnapshot | null; shownRun: CockpitShownRun | null; step: CockpitNext | null; list: boolean | null; isNew: boolean; canResume: boolean }
+type ShelfSeen = { snapshot: CockpitSnapshot | null; shownRun: CockpitShownRun | null; step: CockpitNext | null; list: boolean | null; isNew: boolean; canResume: boolean; took: CockpitHandoff['took']; worker: { plan: string; id: string } | null }
 
-function shelfOf({ snapshot, shownRun, step, list, isNew, canResume }: ShelfSeen): Shelf {
+function shelfOf({ snapshot, shownRun, step, list, isNew, canResume, took, worker }: ShelfSeen): Shelf {
   const notes = snapshot?.notes ?? []
   const shown = snapshot?.shown ?? null
   const run = shownRun?.run ?? null
@@ -8023,7 +8110,9 @@ function shelfOf({ snapshot, shownRun, step, list, isNew, canResume }: ShelfSeen
   const own = notes.find(one => one.path === path && !shown!.isNoteStale && one.step === shown!.note?.step)
   let noteEnd: NoteEnd = null
   if (shown !== null && shown.path === usedPlan) noteEnd = 'used'
-  else if (canResume && own !== undefined) {
+  else if (own !== undefined && own.path === took?.path && own.mtimeMs === took.mtimeMs) noteEnd = 'here'
+  // Beside a session at work on the marked phase nobody goes on from its note (RM-12).
+  else if (canResume && own !== undefined && worker?.plan !== shown?.path) {
     noteEnd = sent === null ? 'main' : { at: own.path }
     resumes.set(sent === null ? '' : own.path, resumedNote(root, own))
   }
@@ -8032,8 +8121,8 @@ function shelfOf({ snapshot, shownRun, step, list, isNew, canResume }: ShelfSeen
 
 /** The shelf as the pane would draw it now, for a key. */
 async function shelfNow($: any): Promise<Shelf> {
-  const [snapshot, shownRun, step, list, spent, picked] = await Promise.all([read($, snapshotAtom), read($, runAtom), read($, nextAtom), read($, listAtom), read($, tokensAtom), read($, planAtom)])
-  return shelfOf({ snapshot, shownRun, step, list, isNew: isNewChat(spent, picked), canResume: isTerminal })
+  const [snapshot, shownRun, step, list, spent, picked, handoff, worker] = await Promise.all([read($, snapshotAtom), read($, runAtom), read($, nextAtom), read($, listAtom), read($, tokensAtom), read($, planAtom), read($, handoffAtom), read($, workerAtom)])
+  return shelfOf({ snapshot, shownRun, step, list, isNew: isNewChat(spent, picked), canResume: isTerminal, took: handoff.took, worker })
 }
 
 /** A conversation with no turn yet, in which no plan was picked (D8): its counts are kept with it. */
@@ -8848,7 +8937,7 @@ export const register: Register = on => {
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed, starts, worker, handoff] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8883,6 +8972,9 @@ export const register: Register = on => {
       read($, pickingAtom),
       read($, designingAtom),
       read($, sendingAtom),
+      read($, startsAtom),
+      read($, workerAtom),
+      read($, handoffAtom),
     ])
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme) }
     const { Box, Button, Text } = table
@@ -8894,7 +8986,7 @@ export const register: Register = on => {
     const effective = effectiveBudget(options.budget, compactPct(context))
 
     const canResume = isTerminal && e.surface === 'terminal'
-    const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume })
+    const shelf = shelfOf({ snapshot, shownRun, step, list: listOpen, isNew: isNewChat(spent, picked), canResume, took: handoff.took, worker })
     const { noteEnd, others, next } = shelf
     const designs = snapshot?.designs ?? []
     const areDesignsShown = areDesignsOpen(designing, snapshot)
@@ -8934,23 +9026,10 @@ export const register: Register = on => {
               ? noPlansCard({ oldPlans: snapshot.oldPlans, others, next, landings: landed, deferred, designs, notPlanned: designing.said }, width)
               : plansCard(
                 {
-                  plan: shown.error === null ? shown.plan : null,
-                  path: shown.path,
-                  note: shown.note,
-                  error: shown.error,
-                  last: shown.plan,
+                  ...planFacts({ shown, shownRun, asides, startedAt: context?.startedAt, now: minute, worktree, sending, starts, worker }),
                   isNoteStale: shown.isNoteStale,
-                  report: shown.report,
                   reportPath: shown.reportPath,
-                  run: autoRunOf(shownRun, shown, asides),
-                  choices: shown.choices,
-                  now: minute,
                   isCollapsed: isFolded('plans'),
-                  isLeft: isLeftHalf(shownRun, shown, context?.startedAt),
-                  stands: shown.stands,
-                  worktree: worktree?.path === shown.path ? worktreeShown(worktree.view, minute) : null,
-                  land: worktree?.path === shown.path && worktree.land ? { ...worktree.land, isSending: sending === pieceName(shown.path) } : null,
-                  landing: worktree?.path === shown.path ? (worktree.landing ?? null) : null,
                   landings: landed,
                   deferred,
                   designs,

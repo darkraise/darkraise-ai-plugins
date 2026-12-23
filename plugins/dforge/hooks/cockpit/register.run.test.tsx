@@ -18,7 +18,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, optionsSet, NO_STEP, NEXT_START,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, optionsSet, NO_STEP, NEXT_START, cardText,
 } from './register.fixture'
 
 
@@ -573,8 +573,18 @@ test('start question: plan mode: the pick waits, and starts once the mode is off
   await turn($, w, 'The cockpit starts it once plan mode is off.')
   await w.clock.advance(60_000)
   expect([w.clears, w.line]).toEqual([0, 'dforge auto run starts once plan mode is off · type to cancel'])
+  // Plans says the same, with a Stop (X3).
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  const says = async () => (await rowText(pane, 'plans')).slice(1, 3).map(row => row.trim())
+  expect([await says(), await buttonsOf(pane)]).toEqual([['⏳ starts once plan mode is off', 'type to cancel'], ['Stop']])
+  w.mode = 'dontAsk'
+  await w.clock.advance(5000 + SETTLE)
+  expect(await says()).toEqual(['⏳ starts once dontAsk mode is off', 'type to cancel'])
   w.mode = 'auto'
   await w.clock.advance(5000 + SETTLE)
+  expect((await says())[0]).toBe('🚀 auto run 1 of 3')
   expect([w.clears, record(w)?.plan, record(w)?.state, w.line, w.toasts]).toEqual([1, D1, 'running', 'dforge auto run · session 1 of 3', []])
 })
 
@@ -1013,21 +1023,21 @@ test('run: U2 and U3 count down to the next try, until a prompt the owner types 
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
   const row = async () => {
     const rows = (await itemRowsOf(pane, 'plans-row-')).map(one => one.map(cell => (Array.isArray(cell) ? cell[0] : `[${cell.button}]`)).join(''))
-    const at = rows.findIndex(one => one.includes('auto run ·'))
+    const at = rows.findIndex(one => one.includes('auto run '))
     return [rows[at]!.replace(/ +\[/, ' ['), rows[at + 1]]
   }
-  expect(await row()).toEqual(['▲ auto run · session 1 of 3 [Stop]', '  API error, tries again in 15m'])
+  expect(await row()).toEqual(['🚀 auto run 1 of 3 [Stop]', '   API error, tries again in 15m'])
   await w.clock.advance(5 * 60_000)
-  expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
+  expect([(await row())[1], w.line]).toEqual(['   API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
   await w.clock.advance(9 * 60_000)
   await eachSecond(w, 30_000)
-  expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
+  expect([(await row())[1], w.line]).toEqual(['   API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
   const before = w.prompts.length
   await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)
   await says($, w, 'busy')
   await mainStep($)
   await w.clock.advance(SETTLE)
-  expect([(await row())[0], w.line]).toEqual(['● auto run · session 1 of 3 [Stop]', 'dforge auto run · session 1 of 3'])
+  expect([(await row())[0], w.line]).toEqual(['🚀 auto run 1 of 3 [Stop]', 'dforge auto run · session 1 of 3'])
   // Past the time the retry would have come.
   await w.clock.advance(2 * 60_000)
   expect(w.prompts.length).toBe(before)
@@ -1038,7 +1048,9 @@ test('run: whatever state it is in, that stands once in the pane, in Plans, and 
   const w = await started($, on)
   await answered($, '')
   const pane = await paneOf($)
-  const said = (text: string) => text.match(/\bauto run\b/gi)?.length ?? 0
+  // By the words of its state.
+  const WORDS: Record<string, RegExp> = { running: /\bauto run\b/gi, waiting: /\bwaits for you\b/gi, stopped: /\bstopped\b/gi }
+  const said = (text: string) => text.match(WORDS[record(w).state]!)?.length ?? 0
   const everywhere = async () => {
     await w.clock.advance(1000)
     const plans = [await headline(pane, 'plans'), ...(await rowText(pane, 'plans'))].join('\n')
@@ -1215,12 +1227,12 @@ test('limit: a wait unstamped for 3 minutes reads as a plain stop in another ses
   const w = await withRun($, on, wait)
   const pane = await paneOf($)
   await passes(w, 1000)
-  const runRows = async () => (await rowText(pane, 'plans')).filter(row => row.includes('auto run') || row.startsWith('  ')).map(row => row.trimEnd()).filter(Boolean)
-  expect(await runRows()).toEqual(['■ auto run stopped', '  5-hour limit reached, resets in 2h0m'])
+  const runRows = async () => (await rowText(pane, 'plans')).slice(1, 3).map(row => row.trimEnd())
+  expect(await runRows()).toEqual(['🔔 stopped, needs you', '   5-hour limit reached, resets in 2h0m'])
   // Stamped again by its session: the wait it is.
   setRuns(w, { '/repo': { ...RUN, ...wait, stampedAt: w.clock.now() } })
   await passes(w, 1000)
-  expect(await runRows()).toEqual(['▲ auto run waits for the 5-hour limit', '  goes on by itself in 2h0m'])
+  expect(await runRows()).toEqual(['⏳ waits for the 5-hour limit', '   goes on by itself in 2h0m'])
 })
 
 test('context: once: a step stopped by a full window goes on in a fresh session with no row or notice; twice in a row stops (D8)', async ($, on) => {
@@ -2006,7 +2018,7 @@ test('R3c: with Plans collapsed the headline carries the run', async ($, on) => 
   pane = await paneOf($)
   setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner' } })
   await w.clock.advance(1000)
-  expect(await headline(pane, 'plans')).toBe('■ auto run stopped')
+  expect(await headline(pane, 'plans')).toBe('⏳ stopped by you')
 })
 
 test("R5c: Stop holds at once and says the turn goes on; Go on takes it back with no question; the turn's end drops the words", async ($, on) => {
@@ -2027,8 +2039,8 @@ test("R5c: Stop holds at once and says the turn goes on; Go on takes it back wit
   await turnEnd($, { ...TURN, answer: 'Done.' })
   await w.clock.advance(1000)
   const rows = await rowText(pane, 'plans')
-  expect(rows).toContain('■ auto run stopped by you · 1 choice')
-  expect(rows).not.toContain('  this session still finishes its turn')
+  expect(rows.map(row => row.trim())).toContain('⏳ stopped by you')
+  expect(rows.some(row => row.includes('still finishes its turn'))).toBe(false)
 })
 
 test('R2e: the question, Go on with the stopped session still open', async ($, on) => {
@@ -2234,6 +2246,12 @@ test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop d
   await settles($, w, 'The cockpit settles the old run first.')
   await settles($, w, 'Auto run stopped: phase 3 needs a key.')
   expect([record(w)?.state, record(w)?.then, w.line, w.logs.at(-1)]).toEqual(['stopped', D1, `dforge auto run stopped: phase 3 needs a key. · then "${CSV}" · go on with /dforge:cockpit run`, `the auto run stopped; "${CSV}" follows it once it goes on and finishes: Go on keeps it.`])
+  await answered($, '')
+  const plans = await paneOf($)
+  await w.clock.advance(1000)
+  await plans.press({ key: 'plan-next' })
+  expect(await cardText(plans, 'plans')).toContain(`then: ${CSV}`)
+  await plans.unmount()
   const pane = await asked($, w)
   await pane.press({ key: 'run-here' })
   await w.clock.advance(SETTLE)
@@ -2381,7 +2399,7 @@ test('old run: aside in Plans: its row says so with Dismiss, which forgets it; i
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(1000)
-  expect([(await rowText(pane, 'plans')).some(row => row.startsWith('■ run set aside')), await buttonsOf(pane)]).toEqual([true, ['Dismiss']])
+  expect([(await rowText(pane, 'plans')).some(row => row.startsWith('⏳ run set aside')), await buttonsOf(pane)]).toEqual([true, ['Dismiss']])
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(1000)
   expect([runsOf(w), w.logs.at(-1), await buttonsOf(pane)]).toEqual([{}, `the auto run of ${SECOND} set aside was dismissed.`, ['Auto run']])

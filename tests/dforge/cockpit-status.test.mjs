@@ -235,6 +235,9 @@ test('a landing in each of its states, with and without items that only the owne
     assert.equal(withItems.icon, withItems.card === 'Deferred' ? 'ok' : alone.icon);
   }
   assert.equal(statusWith({ landing: { state: 'landing', by: 'pull request', into: 'main' } }).why, 'pull request to main');
+  // With no link of a request in the plan's line the branch alone is pushed.
+  const isUnopened = true;
+  for (const over of [{ landing: { state: 'pull request', isUnopened } }, { land: { kind: 'pull request', isUnopened } }]) assert.deepEqual(wordsOf(statusWith(over)), ['branch pushed', 'open its pull request']);
 });
 
 test('the line that goes on with a branch kept names the plan where it is built', () => {

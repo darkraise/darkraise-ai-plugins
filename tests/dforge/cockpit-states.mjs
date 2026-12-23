@@ -192,6 +192,7 @@ export const PLANS = {
   H1: onShow(D1, { ...OFFER, note: NOTE_3, noteEnd: 'main' }),
   H1b: onShow(D1, { ...OFFER, note: NOTE_3, noteEnd: 'main' }),
   H1c: onShow(D1, OFFER),
+  H1d: onShow(D1, { ...OFFER, note: NOTE_3, noteEnd: 'here' }),
   H3: onShow(D3a, { report: FAILED_GATE, reportPath: VERIFY_PATH }),
   R1: onShow(D1, { ...RESUME, ...OFFER }),
   R1b: onShow(D1u, OFFER),
