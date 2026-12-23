@@ -13,6 +13,9 @@ export const KINDS: readonly ItemKind[]
 export const OLD_LIST: string
 export function itemsPath(planPath: string): string
 export function parseItems(text: string): Item[]
+/** `at` is counted from 0. */
+export function readItems(text: string): { at: number; item: Item }[]
+export function isItemHead(line: string): boolean
 export function takesOf(value: string | null): { takes: Take[]; unread: string[] }
 export function takerOf(piece: string, plan: Plan, report: Report | null): Taker
 export function itemStates<T extends Source>(sources: readonly T[], takers: readonly Taker[]): (Omit<T, 'items'> & { items: (Item & { state: ItemState })[] })[]

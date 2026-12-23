@@ -1433,7 +1433,7 @@ async function heardNote<T extends object>($: any, named: unknown, isShell: bool
 /** What the model was last told of each file that the cockpit does not read whole, by its path (plan 2026-12-20-1946-cockpit-bugs, D3). */
 const toldProblems = new Map<string, string[]>()
 
-/** What to tell of a file just written: each line of a plan, a design or a report that is not read, with its right form; null when there is nothing new to say. */
+/** What to tell of a file just written: each line of a plan, a design, a report or a deferred.md that is not read, with its right form; null when there is nothing new to say. */
 async function problemsAt($: any, file: string): Promise<string | null> {
   const whole = slash(file)
   const path = /^(?:.*\/)?(docs\/dforge\/.+)$/.exec(whole)?.[1]
@@ -1444,7 +1444,8 @@ async function problemsAt($: any, file: string): Promise<string | null> {
   // The items a Takes line may name; none is said to be missing when they cannot be read (plan 2026-12-22-0422-runs-to-the-end, D15).
   const known = kind === 'plan' && parsePlan(text).takes !== null ? await readItems($, true).then(({ plans, old }) => itemNumbers(plans, old)).catch(() => null) : null
   // What only the owner answers is told while they are here, and in no run (D15).
-  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, isOwnerHere: isInteractive && !(await isRuns($)) })
+  const items = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/deferred.md`).then(parseItems).catch(() => []) : null
+  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere: isInteractive && !(await isRuns($)) })
   const words = problems.map(one => one.words)
   const told = toldProblems.get(whole) ?? []
   toldProblems.set(whole, words)
