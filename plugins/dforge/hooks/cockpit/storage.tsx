@@ -6,8 +6,9 @@ import { SETTINGS_FILE, STATE_FOLDER, asideWords, brokenName, keptText, parseKep
 import { folderKey } from './model.mjs'
 
 export type Values = Record<string, unknown>
-/** A file as it stands. `version`: what a change goes in by, 0 where nothing is, null where the disk names none. */
-export type Kept = { version: number | null } & ({ is: 'there' | 'none'; value: Values } | { is: 'unreadable'; value: null })
+/** A file as it stands. `version`: what a change goes in by, 0 where nothing is, null where the disk names none; `writtenAt`: when it was last written, null where it does not say. */
+export type Kept = Stat & ({ is: 'there' | 'none'; value: Values } | { is: 'unreadable'; value: null })
+type Stat = { version: number | null; writtenAt: number | null }
 /** Why something is not kept or not known, in words for the owner. */
 export class Refused extends Error {}
 
@@ -34,13 +35,18 @@ export async function settingsPath($: any): Promise<string | null> {
 /** Why the disk refused a call, as the engine ends its words: `… failed: ENOENT`; null for words of another kind. */
 export const errnoOf = (error: unknown): string | null => / failed: (E[A-Z0-9]+)$/.exec(String((error as { message?: unknown } | null)?.message))?.[1] ?? null
 
+async function statOf($: any, path: string): Promise<Stat> {
+  try {
+    const { version, mtimeMs } = await $.fs.stat(path)
+    return { version: version ?? null, writtenAt: mtimeMs ?? null }
+  } catch (error) {
+    return { version: errnoOf(error) === 'ENOENT' ? 0 : null, writtenAt: null }
+  }
+}
+
 /** Where a file stands, without its text: 0 for none, null when the disk does not say. */
 export async function versionOf($: any, path: string): Promise<number | null> {
-  try {
-    return (await $.fs.stat(path)).version ?? null
-  } catch (error) {
-    return errnoOf(error) === 'ENOENT' ? 0 : null
-  }
+  return (await statOf($, path)).version
 }
 
 /** Each file as this process last found or left it. */
@@ -58,12 +64,12 @@ function remember(path: string, kept: Kept): Kept {
 async function lookAt($: any, path: string): Promise<Kept> {
   const last = found.get(path)
   const kept = await (async (): Promise<Kept> => {
-    const version = await versionOf($, path)
-    if (version === 0) return { is: 'none', value: {}, version }
+    const stat = await statOf($, path)
+    if (stat.version === 0) return { is: 'none', value: {}, ...stat }
     const text: string | null = await $.fs.read(path).catch(() => null)
-    if (text === null) return { is: 'unreadable', value: null, version: null }
+    if (text === null) return { is: 'unreadable', value: null, ...stat, version: null }
     const value = parseKept(text)
-    return value === null ? { is: 'unreadable', value, version } : { is: 'there', value, version }
+    return value === null ? { is: 'unreadable', value, ...stat } : { is: 'there', value, ...stat }
   })()
   // One that a write from here overtook tells of the past.
   return found.get(path) === last ? remember(path, kept) : kept
@@ -94,14 +100,14 @@ export const lastKept = (path: string): Values | null => stood.get(path) ?? null
 const ready = new Set<string>()
 
 /**
- * Makes the folder of a project's data ready for a write of the file at `path`:
- * no link stands on the way to it (D7a), for a repository can ship one, and Git
- * sees nothing of what is in it (D2). Looked at anew once that file has gone, as
- * `git clean -fdx` takes the whole folder.
+ * Makes the folder of a project's data ready for a write: no link stands on the
+ * way to it (D7a), for a repository can ship one, and Git sees nothing of what
+ * is in it (D2). Made ready anew once it was taken away, as `git clean -fdx`
+ * takes the whole folder.
  */
-export async function readyState($: any, main: string, path: string): Promise<void> {
-  if (ready.has(main) && found.get(path)?.is !== 'none') return
+export async function readyState($: any, main: string): Promise<void> {
   const state = `${main}/${STATE_FOLDER}`
+  if (ready.has(main) && (await $.fs.exists(`${state}/.gitignore`).catch(() => false))) return
   for (const folder of [state, `${state}/runs`]) {
     const real = await $.fs.stat(folder, { resolve: true }).then(
       (one: any) => one.realPath,
@@ -122,11 +128,17 @@ const refusal = (error: unknown): string => errnoOf(error) ?? 'the disk refused'
 async function writeAt($: any, path: string, value: Values, version: number): Promise<Written> {
   try {
     const { isSet, version: now } = await $.fs.write(path, keptText(value), { ifVersion: version })
-    if (isSet) remember(path, { is: 'there', value, version: now })
+    if (isSet) remember(path, { is: 'there', value, version: now, writtenAt: await $.clock.now() })
     return { isSet }
   } catch (error) {
     return { isSet: false, refused: refusal(error), isCut: (await versionOf($, path)) !== version }
   }
+}
+
+/** Puts `value` into a file whatever stands there, or, with version 0, only where nothing does; whether the disk took it. */
+export async function putKept($: any, path: string, value: Values, version?: number): Promise<boolean> {
+  const at = version ?? (await versionOf($, path))
+  return at !== null && (await writeAt($, path, value, at)).isSet
 }
 
 /** Writes over a file that cannot be read, once it has stood at `version` for half a second more: a copy of it stays beside, and the owner is told where. */

@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, removable, REMOVED, told, lands, set_builtNo,
-  setRuns, linked, pickedOf,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
 } from './register.fixture'
 
 
@@ -356,18 +356,18 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   expect([w.clears, runsOf(w)]).toEqual([0, {}])
 })
 
-test('background: Where and run <plan> — two sessions in two checkouts write their run records in turn, and both stand (D7)', async ($, on) => {
+test('background: Where and run <plan> — two sessions in two checkouts write their run records at the same moment, and both stand (D7)', async ($, on) => {
   const other = '/repo/.claude/worktrees/2026-12-19-1400-other'
   const theirs = { ...RUN, plan: `${WORK}/2026-12-19-1400-other/plan.md`, owner: 'other', sessions: [{ id: 'other' }] }
   const w = await runSession($, on)
+  w.dirs.add(other)
   setRuns(w, { [other]: theirs })
-  // The other session writes its record between this one's read and its write: this write is lost, read again and made.
+  // The other session writes its record between this one's reading and its write: each checkout has a file of its own.
   let isWritten = false
-  w.failProject = (value: any, isRead: boolean) => {
-    if (!isRead && !isWritten && value?.['/repo'] !== undefined) {
+  w.failProject = runs => {
+    if (!isWritten && runs['/repo'] !== undefined) {
       isWritten = true
       setRuns(w, { ...runsOf(w), [other]: { ...theirs, phasesDone: 3 } })
-      w.versions.runs = (w.versions.runs ?? 0) + 1
     }
     return false
   }
@@ -594,6 +594,8 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
   expect([w.toasts, w.clears, recordAt(w, tree)?.plan]).toEqual([[], 1, second])
 })
 
+// What an older dforge keeps in its profile's store stands under the checkout's path as each session of it spelled that.
+
 test('one checkout, two spellings: a live run kept under the other blocks a start, and is stopped and dismissed under its own key', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
   w.stored.runs = { 'd:/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
@@ -601,7 +603,7 @@ test('one checkout, two spellings: a live run kept under the other blocks a star
   await w.clock.advance(SETTLE)
   expect(w.logs).toEqual(['Auto run not started: A run is on in another session.'])
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
-  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
+  expect(Object.entries(w.stored.runs as Record<string, any>).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
   // Its session says nothing more: three minutes on, it is dead.
   await w.clock.advance(4 * MINUTE)
   expect(await answered($, 'stop')).toBe('Auto run dismissed.')
@@ -613,7 +615,8 @@ test('one checkout, two spellings: of two records the live one is shown, else th
   const mine = { ...OLD_RUN, plan: D1, stampedAt: NOW - 120_000 }
   w.stored.runs = { 'D:/repo': mine, 'd:/repo': { ...LIVE_THERE, stampedAt: NOW - 60_000 } }
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
-  expect([runsOf(w)['d:/repo'].state, runsOf(w)['D:/repo']]).toEqual(['stopped', mine])
+  const stored = w.stored.runs as Record<string, any>
+  expect([stored['d:/repo'].state, stored['D:/repo']]).toEqual(['stopped', mine])
   // Its session says nothing more: three minutes on, it is dead.
   await w.clock.advance(4 * MINUTE)
   expect(await answered($, 'stop')).toBe('Auto run dismissed.')
@@ -622,21 +625,23 @@ test('one checkout, two spellings: of two records the live one is shown, else th
   expect(w.stored.runs).toEqual({})
 })
 
-test('one checkout, two spellings: a run set aside and taken back keeps the key it has', async ($, on) => {
+test('one checkout, two spellings: a run kept under the other is set aside, into the project\'s file, and taken back', async ($, on) => {
   const w = await oldRunSession($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
+  setRuns(w, {})
   w.stored.runs = { 'd:/repo': OLD_RUN }
   w.cockpitSays = 'Set it aside'
   await picks($, w, 'Auto run')
   await settles($, w, 'The cockpit settles the old run first.')
-  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state]).sort()).toEqual([['d:/repo', D1, 'running'], [`d:/repo#aside:${SECOND}`, SECOND, 'stopped']].sort())
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state]).sort()).toEqual([['/repo', D1, 'running'], [`/repo#aside:${SECOND}`, SECOND, 'stopped']].sort())
+  expect(w.stored.runs).toEqual({})
   put(w, REPORT, REPORT_TEXT)
   await settles($, w, 'Verified.')
   await picks($, w, 'Auto run', {}, 'Build', `How should ${SECOND} be built?`)
   await settles($, w, 'The cockpit starts it.')
-  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state])).toEqual([['d:/repo', SECOND, 'running']])
+  expect(Object.entries(runsOf(w)).map(([at, one]) => [at, one.plan, one.state])).toEqual([['/repo', SECOND, 'running']])
 })
 
-test('one checkout, two spellings: a run set aside under the other is dismissed in Plans, and goes when its plan is closed', async ($, on) => {
+test('one checkout, two spellings: a run set aside under the other is dismissed in Plans, and goes when its plan is closed, once a day has passed over it', async ($, on) => {
   const w = world(on, { files: { [D1]: PLAN_TEXT }, sessionRoot: 'D:/repo', detect: SPELLED })
   const key = `d:/repo#aside:${D1}`
   w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
@@ -647,7 +652,12 @@ test('one checkout, two spellings: a run set aside under the other is dismissed 
   w.stored.runs = { [key]: { ...OLD_RUN, plan: D1 } }
   put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done'))
   await w.clock.advance(2000)
-  expect(w.stored.runs).toEqual({})
+  // Its session may only be asleep: by itself the cockpit takes nothing from it before.
+  expect(Object.keys(w.stored.runs as object)).toEqual([key])
+  w.stored.runs = { [key]: { ...OLD_RUN, plan: D1, stampedAt: NOW - DAY } }
+  put(w, D1, CLOSED(PLAN_TEXT, '2026-12-15 — done and landed'))
+  await w.clock.advance(2000)
+  expect([w.stored.runs, runsOf(w), w.logs.at(-1)]).toEqual([{}, {}, `the auto run of "${CSV}" is over: its plan is closed.`])
 })
 
 test('one checkout, two spellings: the chosen plan is one for both, and the root is where the folder really is', async ($, on) => {
@@ -664,14 +674,14 @@ test('one checkout, two spellings: the chosen plan is one for both, and the root
 
 test('one checkout, two spellings: a session that moves to the other one has not left its run', async ($, on) => {
   const w = await started($, on, { sessionRoot: 'D:/repo', detect: SPELLED })
-  expect(Object.keys(runsOf(w))).toEqual(['D:/repo'])
+  expect(Object.keys(runsOf(w))).toEqual(['/repo'])
   w.sessionRoot = 'd:/repo'
   await turn($, w, READY, 'answer', () => {
     builds(w)
     w.detect = SPELLED
     put(w, NOTE, wholeNote(w, D1, 'D:/repo'), NOW + 30 * DAY)
   })
-  expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['D:/repo', 'running', 'n2']]])
+  expect([w.clears, Object.entries(runsOf(w)).map(([at, one]) => [at, one.state, one.owner])]).toEqual([2, [['/repo', 'running', 'n2']]])
 })
 
 test('background: the words are given: a Where asked as the line under the planning skill says passes the first time', async ($, on) => {
@@ -762,7 +772,7 @@ test('worktrees: a New worktree pick in Where asked alone, as planning §5 asks 
 })
 
 test('worktrees: the main checkout shows the run a background session builds, its session with no run, none, and its report (WT1-WT1e, WT2b)', async ($, on) => {
-  const w = await runSession($, on)
+  const w = await runSession($, on, { detect: MAIN_COPY })
   inWorktree(w)
   w.agentsList = [BG_SESSION]
   setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000' } })
@@ -892,6 +902,10 @@ for (const [name, words, act] of [
   ['off the default branch', 'the main checkout is on feat/export-csv, not main.', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo' }))],
   ['tracked changes', 'the main checkout has 4 uncommitted changes: modified-0, modified-1, added-0, and 1 more.', (w: World) => void (w.status = status({ modified: 2, added: 1, deleted: 1, untracked: 3 }, 0))],
   ['a build in hand', 'the main checkout has a build in hand: "Other plan".', (w: World) => void (w.files[`/repo/${SECOND}`] = { text: BUILT_OTHER, mtimeMs: NOW + 5 })],
+  ['an auto run there, of a session of an older dforge (plan 2026-12-22-2340-where-data-lives, D12)', 'the main checkout has a build in hand: "Other plan".', (w: World) => {
+    w.files[`/repo/${SECOND}`] = { text: OTHER('Other plan'), mtimeMs: NOW + 5 }
+    w.stored.runs = { '/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
+  }],
 ] as [string, string, (w: World) => void][]) {
   test(`worktrees: Close's refusals in the main checkout refuse Merge before anything moves: ${name} (WT2d)`, async ($, on) => {
     const { w, pane } = await landing($, on, WORKTREE, { tokens: 400_000 })
@@ -1094,6 +1108,23 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
   expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
   expect(gits(w).length).toBe(REMOVED)
+})
+
+test('worktrees: what the cockpit kept of a removed one goes with it, its auto runs with their copy and its pick, and all else stays (A3.86)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'branch -d': { exitCode: 1, stderr: 'error: the branch is not fully merged' } })
+  linked(w, RM_FOLDER)
+  w.detect = detect({ mainRoot: '/repo' })
+  setRuns(w, { '/repo': OLD_RUN, [RM_FOLDER]: { ...RUN, state: 'finished' } })
+  put(w, runsFileOf(RM_FOLDER).replace(/json$/, 'last.json'), '{}')
+  setPicked(w, { '/repo': SECOND, [RM_FOLDER]: D1 })
+  setSizes(w, { '/repo': [{ plan: D1, phases: { 1: { tokens: 90_000, done: true } } }] })
+  const others = w.files[runsFileOf()]!.text
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  expect(recordAt(w, RM_FOLDER).state).toBe('finished')
+  await pressKey(pane, w, 'remove')
+  expect([gits(w).length, w.files[runsFileOf()]!.text, pickedOf(w)]).toEqual([REMOVED, others, { '/repo': SECOND }])
+  expect(sizesOf(w)[0].plan).toBe(D1)
+  expect(Object.keys(w.files).filter(path => path.startsWith('/repo/.dforge/runs/'))).toEqual([runsFileOf()])
 })
 
 test('worktrees: after claude stop the hold check waits for the stopped session to let go of the folder, ten seconds at most (phase 5, bg drive)', async ($, on) => {

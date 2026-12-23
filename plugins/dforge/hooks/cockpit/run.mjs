@@ -979,45 +979,27 @@ export function withThen(run, plan) {
 /** The plan that starts now that this run finished; null for none. */
 export const dueThen = run => (run.state === 'finished' ? (run.then ?? null) : null);
 
-// A run set aside lives in the same `runs` value, under its root and plan (D2).
+// A run set aside lives in the same map of runs, under its root and plan (D2).
 const ASIDE = '#aside:';
 export const asideKey = (root, plan) => `${root}${ASIDE}${plan}`;
 
-/** The records of `runs` by root, the ones set aside left out: what every reader of runs goes by. */
-export const ownRecords = runs => Object.fromEntries(Object.entries(runs).filter(([key]) => !key.includes(ASIDE)));
-
-// The keys whose root is this checkout's in another spelling: `D:/Repo` and `d:/repo` are one (plan 2026-12-20-1505-resume-button, D11).
-const spellings = (keys, root) => keys.filter(key => folderKey(key) === folderKey(root));
 const stampOf = record => (Number.isFinite(record?.stampedAt) ? record.stampedAt : -Infinity);
 
-/** What a map by checkout holds for `root`, in whatever spelling it was kept; its own first. */
-export const keptAt = (map, root) => map[Object.hasOwn(map, root) ? root : spellings(Object.keys(map), root)[0]];
+/** What a map by checkout holds for `root`, in whatever spelling it was kept, for `D:/Repo` and `d:/repo` are one (plan 2026-12-20-1505-resume-button, D11); its own first. */
+export const keptAt = (map, root) => map[Object.hasOwn(map, root) ? root : Object.keys(map).find(key => folderKey(key) === folderKey(root))];
 
-/** The map with `value` for `root`: in every spelling it holds, so that each session reads the same, else in this one. */
-export function withKept(map, root, value) {
-  const keys = spellings(Object.keys(map), root);
-  return { ...map, ...Object.fromEntries((keys.length === 0 ? [root] : keys).map(key => [key, value])) };
-}
-
-/**
- * The key the checkout's run is kept under: a record keeps the one it has, so
- * that a session of dforge 6.11 sees it too, and `root` where there is none.
- * Of two records the live one counts, else the latest; the other stays, and
- * counts once the first is gone.
- */
-export function runKey(runs, root, now) {
-  const isLive = key => ['running', 'waiting'].includes(runFrom(runs[key], now)?.state);
-  const keys = spellings(Object.keys(ownRecords(runs)), root).filter(key => runFrom(runs[key], now) !== null);
-  return keys.sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || stampOf(runs[b]) - stampOf(runs[a]) || Number(b === root) - Number(a === root))[0] ?? root;
-}
+/** Every record kept for the checkout at `root`, in whatever spelling: its key, and whether it is one set aside. */
+export const recordsAt = (runs, root) =>
+  Object.entries(runs).flatMap(([key, record]) => {
+    const at = key.indexOf(ASIDE);
+    return folderKey(at < 0 ? key : key.slice(0, at)) === folderKey(root) ? [{ key, isAside: at >= 0, record }] : [];
+  });
 
 // Each run set aside in a checkout: its key, its plan and its record, the latest last.
 function asidesAt(runs, root) {
-  return Object.entries(runs)
-    .flatMap(([key, record]) => {
-      const at = key.indexOf(ASIDE);
-      return at >= 0 && folderKey(key.slice(0, at)) === folderKey(root) ? [{ key, plan: key.slice(at + ASIDE.length), record }] : [];
-    })
+  return recordsAt(runs, root)
+    .filter(one => one.isAside)
+    .map(({ key, record }) => ({ key, plan: key.slice(key.indexOf(ASIDE) + ASIDE.length), record }))
     .sort((a, b) => stampOf(a.record) - stampOf(b.record));
 }
 
@@ -1027,7 +1009,7 @@ export const asideKeyIn = (runs, root, plan) => asidesAt(runs, root).filter(one 
 /** The runs set aside in a checkout, by plan. */
 export const asideRuns = (runs, root) => Object.fromEntries(asidesAt(runs, root).map(({ plan, record }) => [plan, record]));
 
-/** The run kept under `root`, the key as runKey gives it, set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
+/** The run kept under `root` set aside whole, its `then` dropped, and `next` in its place; `head`, the commit it is set aside at, when known. */
 export function setAside(runs, root, next, head = null) {
   // A wait set aside is not taken up (D7): it is a plain stop.
   const { then, auto, waitsIn, ...old } = runs[root];

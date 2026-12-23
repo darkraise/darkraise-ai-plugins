@@ -70,12 +70,17 @@ export const mergeTurnWords = claim => `dforge: ${holder(claim)} since ${clock(c
 export const closeWhereWords = mainRoot => `dforge: this session stands in the main checkout, ${mainRoot}, where this Close lands the plan. A cd of your shell into the worktree moved no session: take Close's steps from here.`;
 const AGAIN = 'Press again to take it all the same.';
 
+/** When something was, for the owner: the time, and the day when that was another one. */
+export function timeWords(at, now) {
+  const when = new Date(at);
+  const isToday = new Date(now).toDateString() === when.toDateString();
+  return `${clock(at)}${isToday ? '' : ` on ${when.toLocaleDateString('en-US', DAY)}`}`;
+}
+
 /** Why a note that another session took is not gone on from; `claim` null for one that cannot be read. */
 export function claimWords(claim, now) {
   if (claim === null) return `another session is taking this note now. ${AGAIN}`;
-  const when = new Date(claim.at);
-  const day = new Date(now).toDateString() === when.toDateString() ? '' : ` on ${when.toLocaleDateString('en-US', DAY)}`;
-  return `session ${claim.session.slice(0, 4)}… took this note at ${two(when.getHours())}:${two(when.getMinutes())}${day}. ${AGAIN}`;
+  return `session ${claim.session.slice(0, 4)}… took this note at ${timeWords(claim.at, now)}. ${AGAIN}`;
 }
 
 /** Of the files in the claims' folder the names of those to delete: old claims of notes, and no other file. */
