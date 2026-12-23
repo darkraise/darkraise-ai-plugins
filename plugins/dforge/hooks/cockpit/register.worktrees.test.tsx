@@ -16,7 +16,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, handRow, handButtons,
 } from './register.fixture'
 
 
@@ -194,7 +194,7 @@ test('D16: a plan built elsewhere draws no run of this checkout, is due no hand-
   const pane = await paneOf($)
   expect((await itemRowsOf(pane, 'plans-row-')).flat().filter(one => !Array.isArray(one))).toEqual([])
   expect((await rowText(pane, 'plans')).some(row => row.includes('auto run'))).toBe(false)
-  expect((await rowText(pane, 'context'))[0]).toBe('▲ handoff due')
+  expect(await handRow(pane)).toEqual(['▲ handoff due'])
   await mainStep($)
   expect(w.said()).toEqual([remindPlain('560k', '500k')])
   stands(w, WORKTREE)
@@ -499,7 +499,7 @@ test('D12: a plan copied here from another branch gets no run, no due line and n
   const pane = await opened($)
   const why = 'Built on feat/gamed-studio: start it there.'
   // Its note has a Resume, which says where the work is (plan 2026-12-20-1505-resume-button, D3).
-  expect([await buttonsOf(pane), (await rowText(pane, 'context'))[0]!.trimEnd()]).toEqual([['Resume'], '▲ handoff due'])
+  expect([await buttonsOf(pane), await handRow(pane), await handButtons(pane)]).toEqual([['Resume'], [], ['Hand off']])
   expect(await answered($, 'run')).toBe(why)
   for (const label of ['Auto run', 'New session']) {
     expect(isSentBack(await picks($, w, label, {}, 'Build', `How should ${PIECE_PLAN} be built?`), `No session can build it here: ${why}`)).toBe(true)

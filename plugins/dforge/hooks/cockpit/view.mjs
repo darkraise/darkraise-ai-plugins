@@ -13,8 +13,8 @@ import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, 
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
-// The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout); Context's fills as the context does.
-const OLD_ICONS = { context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
+// The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
+const OLD_ICONS = { agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
@@ -167,7 +167,7 @@ export function builtCard(key, build, width, ic = iconsOf()) {
     return build();
   } catch (error) {
     const why = wrapWhole(String(error?.message ?? error), width).slice(0, BROKEN_ROWS);
-    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], OLD_ICONS[key]?.[0] ?? ic(key));
+    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], OLD_ICONS[key] ?? ic(key));
   }
 }
 
@@ -213,10 +213,11 @@ export function heatOf(share) {
 
 const percentOf = share => Math.round(share * 100);
 
-// A bar's cells: the filled ones in its colour, the rest dim. Its first run says what it shows, for a surface that draws a bar as something else (plan 2026-12-23-0010-cockpit-layout, Interfaces).
-function barRuns(share, color, width) {
-  const cells = width > 0 ? track(share, width, []) : [];
-  return cells.map(({ text, kind }, index) => run(text, { ...(kind === 'fill' ? tone(color) : { dim: true }), kind: 'bar', ...(index === 0 ? { share } : {}) }));
+// A bar's cells: the filled ones in its colour, the rest dim, `┃` at `mark`. Its first run says what it shows, for a surface that draws a bar as something else (plan 2026-12-23-0010-cockpit-layout, Interfaces).
+function barRuns(share, color, width, mark = null) {
+  const cells = width > 0 ? track(share, width, mark === null ? [] : [{ at: mark, glyph: '┃', name: 'yellow' }]) : [];
+  const lookOf = cell => (cell.kind === 'fill' ? tone(color) : cell.kind === 'mark' ? loud(cell.mark) : { dim: true });
+  return cells.map((cell, index) => run(cell.text, { ...lookOf(cell), kind: 'bar', ...(index === 0 ? { share, ...(mark === null ? {} : { mark }) } : {}) }));
 }
 
 // The cells of a bar's label, and of its figure: `▲ 100%` with a blank before it.
@@ -229,40 +230,27 @@ export function meterRow(label, share, color, width, isWarning = false) {
   return [run(label.padEnd(labelled), loud('gray')), ...barRuns(share, color, width - labelled - FIGURE), run(`${isWarning ? '▲ ' : ''}${percentOf(share)}%`.padStart(FIGURE), loud(color))];
 }
 
-/**
- * The cockpit's one progress bar: a label (none when empty), a ▰▱ track with
- * its marks, the percent. On `heat` the whole filled part takes heatOf's colour
- * for the share of `full`, where the bar ends, with ▲ before the percent from
- * 90%; on `flow` each filled cell takes the colour of its place, blue to green
- * in nine steps. A pane too narrow for a track keeps the label and the percent.
- */
-function oldMeterRow(label, share, ramp, width, marks = [], full = 1) {
-  const labelWidth = label === '' ? 0 : Math.max(4, cellWidth(label) + 1);
-  const room = width - labelWidth - 6;
-  const heat = ramp === 'heat' ? heatOf(share / full) : null;
-  const colorAt = at => heat ?? `flow-${Math.round(at * STEPS)}`;
-  const percent = `${Math.round(share * 100)}%`;
-  const figure = heat !== 'red' ? percent : percent.length < 4 ? `▲ ${percent}` : `▲${percent}`;
+// Plans' bar until it moves to the new layout: the count, a ▰▱ track whose cells take the colour of their place, blue to green in nine steps, the percent.
+function progressRow(done, total, width) {
+  const label = `${done}/${total}`;
+  const labelled = Math.max(LABELLED, cellWidth(label) + 1);
+  const room = width - labelled - 6;
+  const share = done / total;
+  const colorAt = at => `flow-${Math.round(at * STEPS)}`;
   const cells = [];
   const add = (text, look) => {
     const last = cells[cells.length - 1];
-    if (last && last.color === look.color && last.dim === look.dim && last.bold === look.bold) last.text += text;
+    if (last && last.color === look.color && last.dim === look.dim) last.text += text;
     else cells.push(run(text, look));
   };
   let at = 0;
-  for (const part of room > 0 ? track(share, room, marks) : []) {
+  for (const part of room > 0 ? track(share, room, []) : []) {
     for (const cell of part.text) {
-      if (part.kind === 'fill') add(cell, tone(colorAt((at + 0.5) / room)));
-      else if (part.kind === 'empty') add(cell, { dim: true });
-      else add(cell, loud(part.mark));
+      add(cell, part.kind === 'fill' ? tone(colorAt((at + 0.5) / room)) : { dim: true });
       at += 1;
     }
   }
-  return [
-    ...(label === '' ? [] : [run(label.padEnd(labelWidth), loud('gray'))]),
-    ...cells,
-    run(figure.padStart(6), loud(colorAt(share))),
-  ];
+  return [run(label.padEnd(labelled), loud('gray')), ...cells, run(`${percentOf(share)}%`.padStart(6), loud(colorAt(share)))];
 }
 
 // Buttons two spaces apart, as many on a row as fit.
@@ -343,24 +331,6 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
 
 // ---- Context ----
 
-/**
- * The context bar over the whole window, warning as it nears the handoff
- * budget: ┃ at the budget, ◆ at the auto-compaction point when that is on, in
- * the next cell when they share one.
- */
-function contextMeter({ tokens, window, compactAt }, effective, width) {
-  const line = effective / 100;
-  // meterRow's track: the width less its percent.
-  const cells = width - 6;
-  const marks = [{ at: line, glyph: '┃', name: 'yellow' }];
-  if (typeof compactAt === 'number' && compactAt < window) {
-    const at = compactAt / window;
-    const isShared = at > line && Math.floor(at * cells) === Math.floor(line * cells);
-    marks.unshift({ at: isShared ? Math.min(1, (Math.floor(line * cells) + 1.5) / cells) : at, glyph: '◆', name: 'red' });
-  }
-  return oldMeterRow('', tokens / window, 'heat', width, marks, line);
-}
-
 // A hundred million and more without its decimal.
 const tokenCount = n => (n < 1000 ? String(n) : n >= 99_950_000 ? `${Math.round(n / 1_000_000)}M` : kTokens(n));
 
@@ -372,14 +342,17 @@ export function tokenParts(tokens) {
   return [...parts, [run('↑ ', tone('magenta')), run(`${tokenCount(tokens.output)} out`)]];
 }
 
+// On no plan there is nothing to name but that.
+const NO_PLAN_DUE = 'handoff due';
+
 /**
- * What the first row of Context says past the budget (plan
+ * What Context says under its bar past the budget (plan
  * 2026-12-20-2304-handoff-in-time, D6): of the plan the session is on, `plan`
  * null for none. `isFar`: past the second line, where a build stops inside its
  * phase; `isVerifying`: the session is in Verify, not before it.
  */
 export function dueWords({ plan, isFar = false, isVerifying = false }) {
-  if (plan === null) return 'handoff due';
+  if (plan === null) return NO_PLAN_DUE;
   const current = currentPhase(plan.phases);
   if (current === 'built') return isVerifying ? 'hand off after this step' : 'hand off before Verify';
   // Each phase is handed off at its end, a group `in parallel` too (D8).
@@ -407,57 +380,59 @@ function listRows(text, width) {
   return rows.filter(row => row !== '');
 }
 
-// What the session has to do, with Hand off at the end of its first row; in a narrow pane on the next.
-function handRows({ words = null, isWriting = false, lacks = null, hasButton }, width) {
-  const isWide = width >= NARROW - 4;
-  const press = button('Hand off');
-  const room = hasButton && isWide ? cellWidth(press.text) + 1 : 0;
-  const look = isWriting ? {} : loud('yellow');
-  const texts = listRows(isWriting ? 'the session writes its note' : lacks === null ? words : `the note lacks: ${lacks}`, width - 2 - room);
-  const rows = texts.map((text, index) => [index > 0 ? run('  ') : isWriting ? run('◷ ', tone('cyan')) : run('▲ ', loud('yellow')), run(text, look)]);
-  if (!hasButton) return rows;
-  if (!isWide) return [...rows, [press]];
-  rows[0].push(run(' '.repeat(width - 2 - cellWidth(texts[0]) - cellWidth(press.text))), press);
+// What the session has to do, with Hand off at the end of its first row; in a narrow pane at the end of the next.
+function handRows({ words = null, isWriting = false, lacks = null, hasButton }, width, ic) {
+  const press = [button('Hand off')];
+  const isBeside = hasButton && width >= NARROW - 4;
+  const mark = isWriting ? run(`${ic('wait')} `, tone('cyan')) : run('▲ ', loud('yellow'));
+  const lead = cellWidth(mark.text);
+  const says = isWriting ? 'the session writes its note' : lacks === null ? words : `the note lacks: ${lacks}`;
+  const rows = listRows(says, width - lead - (isBeside ? runsWidth(press) + 1 : 0)).map((text, index) => [index === 0 ? mark : run(' '.repeat(lead)), run(text, isWriting ? {} : loud('yellow'))]);
+  if (isBeside) rows[0] = spread(rows[0], press, width);
+  else if (hasButton) rows.push(spread([], press, width));
   return rows;
 }
 
+// How much of what the session sent the prompt cache had; nothing before a request was counted.
+function cacheParts(spent, ic) {
+  if (!spent || spent.input === 0) return [];
+  const percent = Math.floor((spent.cached / spent.input) * 100);
+  return [run(`${ic('cache')} ${percent}% cache hit`, tone(percent >= CACHE_WELL ? 'green' : 'yellow'))];
+}
+const CACHE_WELL = 80;
+
 /**
- * The Context card (C1, C2, C3*): what the session has to do, then the bar
- * with the handoff and auto-compaction marks, the words, and the tokens in and
- * out; the headline warns as the bar does from 75% of the budget, with ▲ from
- * 90%. `budget` is the setting, `effective` the budget in force. `hand`: the
- * words of dueWords, drawn past the budget alone; or, at any size, that the
- * session writes its note after a press, or what that note lacks. `spent` is
- * the session's token counts.
+ * The Context card (C1, C2, C3*, O1–O5): the whole window as a bar, `┃` at the
+ * budget and its colour by how near the context is to that; what the session
+ * has to do; and the share of its input that the prompt cache had. The headline
+ * is the context of the budget, `▲` from 90% of it on. `effective` is the
+ * budget in force. `hand`: the words of dueWords, drawn past the budget alone;
+ * or, at any size, that the session writes its note after a press, or what that
+ * note lacks. On no plan the figure says it already, and Hand off stands beside
+ * the cache. `spent` is the session's token counts.
  */
-export function contextCard({ context, budget, effective, hand = null, spent = null }, width) {
-  const counted = tokenParts(spent);
-  const inOut = counted.length === 0 ? [] : wrapParts(counted, width);
+export function contextCard({ context, effective, hand = null, spent = null }, width, ic = iconsOf()) {
+  const isRead = typeof context?.tokens === 'number';
+  const line = isRead ? (effective * context.window) / 100 : 0;
   const isPressed = hand !== null && (hand.isWriting === true || typeof hand.lacks === 'string');
-  if (typeof context?.tokens !== 'number') return card('context', 'no reading yet', [...(isPressed ? handRows(hand, width) : []), [dim('Shown after the first reply.')], ...inOut], width, 'cyan', '○');
-  const { tokens, window, compactAt } = context;
-  const share = tokens / window;
-  const line = (effective * window) / 100;
-  const isPast = tokens > line;
-  const heat = heatOf(tokens / line);
-  const rows = isPressed || (isPast && hand !== null) ? handRows(hand, width) : [];
-  rows.push(contextMeter(context, effective, width));
-  const words = [
-    [run(kTokens(tokens), { bold: true }), dim(` / ${windowLabel(window)}`)],
-    [run('┃ ', loud('yellow')), run(`handoff ${kTokens(line)}`)],
-    [isPast ? run(`${kTokens(tokens - line)} over`, tone('red')) : run(`${kTokens(line - tokens)} left`, tone(heat))],
+  const isDue = !isPressed && hand !== null && isRead && context.tokens > line;
+  const isBare = isDue && hand.hasButton && hand.words === NO_PLAN_DUE;
+  const cache = cacheParts(spent, ic);
+  const under = [
+    ...(isPressed || (isDue && !isBare) ? handRows(hand, width, ic) : []),
+    ...(isBare ? [spread(cache, [button('Hand off')], width)] : cache.length > 0 ? [cache] : []),
   ];
-  if (typeof compactAt === 'number') words.push([run('◆ ', loud('red')), run(`auto-compact ${kTokens(compactAt)}`)]);
-  rows.push(...wrapParts(words, width));
-  if (budget !== effective) rows.push([dim(`${budget}% held at ${effective}%: compaction first`)]);
-  else if (typeof compactAt === 'number' && compactAt <= line) rows.push([dim(`compaction first, at ${Math.round((compactAt / window) * 100)}%`)]);
-  rows.push(...inOut);
-  const color = isPast ? 'yellow' : 'cyan';
-  const percent = `${Math.round(share * 100)}%`;
-  const headline = `${heat === 'red' ? '▲ ' : ''}${isPast && width < NARROW - 4 ? percent : `${percent} of ${windowLabel(window)}`}${isPast ? ' · past budget' : ''}`;
-  const look = loud(heat === 'red' || heat === 'orange' ? heat : color);
-  const icon = OLD_ICONS.context[Math.min(4, Math.round(share * 4))];
-  return card('context', context.isStale ? staleHead('context', headline, width, look) : [run(headline, look)], rows, width, color, icon);
+  const cardOf = (headline, first) => card('context', headline, [first, ...under], width, COLORS.context, ic('context'));
+  if (!isRead) return cardOf('no reading yet', [dim('Shown after the first reply.')]);
+  const { tokens, window } = context;
+  const heat = heatOf(tokens / line);
+  const size = ` ${windowLabel(window)}`;
+  const stale = context.isStale ? [run('stale', loud('yellow')), dim(SEPARATOR)] : [];
+  const figure = `${heat === 'red' ? '▲ ' : ''}${kTokens(tokens)}`;
+  // The budget's own figure gives way first: the bar's mark shows it.
+  const whole = `${figure} of ${kTokens(line)}`;
+  const room = width - cellWidth(`▾ ${ic('context')} ${TITLES.context} `) - runsWidth(stale);
+  return cardOf([...stale, run(cellWidth(whole) <= room ? whole : figure, loud(heat))], [...barRuns(tokens / window, heat, width - cellWidth(size), effective / 100), dim(size)]);
 }
 
 // ---- Agents ----
@@ -534,8 +509,6 @@ export function waitingRows(waiting, width) {
 
 // ---- Plans ----
 
-// A count done of a total, as the one bar.
-const progressRow = (done, total, width) => oldMeterRow(`${done}/${total}`, done / total, 'flow', width);
 const rule = (color, width) => [run('─'.repeat(width), tone(`${color}-rule`))];
 
 function sessionRow(plan, current, isReported) {

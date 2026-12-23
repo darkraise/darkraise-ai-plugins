@@ -5,7 +5,7 @@ import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, 
 import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFile, runsFromFile, runsToFile } from './kept.mjs'
 import { landingName } from './landing.mjs'
 // The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
-import { mockOf } from './mock.fixture.mjs'
+import { MOVED, mockOf } from './mock.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -1042,6 +1042,17 @@ export const headline = async (pane: any, key: string) => {
 export const label = async (pane: any, key: string) => (await pane.find({ key }))?.props.label
 export const place = async (pane: any) => ((await pane.find({ key: 'header-switcher' }))?.text ?? '').trim()
 
+// The new pictures are of a terminal with somebody at the prompt. On the desktop no run starts and no conversation is cleared:
+// a row there ends without the button, one that has nothing else goes.
+const TERMINAL_ONLY = ['Auto run', 'Go on', 'Resume', 'Hand off']
+const onDesktop = (rows: any[][]): any[][] => rows.map(row => (TERMINAL_ONLY.includes(row.at(-1)?.button) ? withoutEnd(row.slice(0, -1)) : row)).filter(row => row.length > 0)
+const withoutEnd = (row: Cell[]): Cell[] => {
+  const last = row.at(-1)
+  if (last === undefined) return row
+  const text = last[0].trimEnd()
+  return text === '' ? withoutEnd(row.slice(0, -1)) : [...row.slice(0, -1), [text, last[1]]]
+}
+
 /** One card of the pane against its mockup: frame, title, headline and every row, text and colour; `leave` names rows the mockup leaves out. */
 export async function expectCard(pane: any, surface: Surface, mock: any, where: string, leave?: RegExp) {
   const key = mock.key as string
@@ -1068,7 +1079,8 @@ export async function expectCard(pane: any, surface: Surface, mock: any, where: 
     headline: merged(mock.head.map(([text, look]: Cell): Cell => [text, real(look)])),
   })
   const rows = (await itemRowsOf(pane, `${key}-row-`)).map(mergedItems).filter(row => leave === undefined || !leave.test(JSON.stringify(row)))
-  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : mock.rows.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
+  const drawn: any[][] = surface === 'desktop' && MOVED.has(key) ? onDesktop(mock.rows) : mock.rows
+  expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : drawn.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
 }
 
 /** The header against the mockup's: the place, and the arrows with more than one plan. */
@@ -1280,6 +1292,8 @@ export const HALF = 'dforge: the handoff budget is back to half the window.'
 export const CSV = 'Export orders to CSV'
 // Each step a turn of its own, as the main loop numbers them.
 export let stepNo = 0
+/** A request whose input the prompt cache had to so many percent. */
+export const cachedBy = (percent: number) => ({ input_tokens: 100 - percent, cache_read_input_tokens: percent, cache_creation_input_tokens: 0, output_tokens: 10 })
 export const mainStep = ($: any) => stepTurn($, { ...STEP, turnId: `m${(stepNo += 1)}` })
 
 /** The context back under the budget for a request, then past it again. */
@@ -2050,7 +2064,7 @@ export async function attended($: any, on: any, { plan = D1 as string | null, ..
   await w.clock.advance(1000)
   return { w, pane: await paneOf($) }
 }
-export const handRow = async (pane: any) => (await rowText(pane, 'context')).filter(row => /^[▲◷]/.test(row) || row.startsWith('  ')).map(row => row.trimEnd()).slice(0, 4)
+export const handRow = async (pane: any) => (await rowText(pane, 'context')).filter(row => /^([▲⏳]|  +\S)/.test(row)).map(row => row.trimEnd()).slice(0, 4)
 export const handButtons = (pane: any) => buttonsOf(pane, 'context-row-')
 /** The command, and the moment after it. */
 export async function presses($: any, w: World) {
