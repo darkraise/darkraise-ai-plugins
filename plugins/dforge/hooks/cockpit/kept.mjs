@@ -71,13 +71,14 @@ function withSizes(sizes, older) {
 /**
  * What the store of an older dforge, one a profile, holds of the project whose
  * main checkout is `main` (D12): the plan picked in the checkout at `at`, which
- * goes by `name`, the sizes of every checkout at or under the main one, standing
- * or not, and the last good fetch; and the keys all that stands under. Null for
- * nothing.
+ * goes by `name`, the sizes of that one, of the main one and of the worktrees
+ * under it, standing or not, and the last good fetch; and the keys all that
+ * stands under. Null for nothing.
  */
 export function olderCockpit({ plans, sizes, fetched }, { main, at, name }) {
   const [here, own] = [folderKey(main), folderKey(at)];
-  const isOurs = key => key === here || key === own || key.startsWith(`${here}/`);
+  // Any other checkout under the main one is a repository of its own, as a submodule is.
+  const isOurs = key => key === here || key === own || key.startsWith(`${here}/.claude/worktrees/`);
   const keys = {
     plans: Object.keys(plans).filter(key => folderKey(key) === own),
     sizes: Object.keys(sizes).filter(key => isOurs(folderKey(key))),
