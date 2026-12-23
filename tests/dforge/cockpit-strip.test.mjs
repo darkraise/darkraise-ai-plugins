@@ -135,12 +135,15 @@ test('names as long as they come keep to the room too, and characters of two cel
 test('the way to the cards stands on the bottom edge wherever it fits beside the whole words, else it goes', () => {
   const { facts } = CARDS.R5;
   const glance = glanceOf(facts);
-  const hint = '/dforge:cockpit full';
-  for (let columns = 48; columns <= 200; columns += 1) {
-    const bottom = textOf(stripRows(glance, { columns, maxRows: 4 }).at(-1));
-    const isWhole = bottom.includes(glance.below.words);
-    assert.equal(bottom.includes(hint), cellWidth(`🔔 ${glance.below.words}${hint}`) + 9 <= columns, String(columns));
-    assert.ok(isWhole || !bottom.includes(hint), String(columns));
+  // The short form is heard in the middle of a turn, the long one where another command has that name.
+  for (const command of ['cockpit', 'dforge:cockpit']) {
+    const hint = `/${command} full`;
+    for (let columns = 48; columns <= 200; columns += 1) {
+      const bottom = textOf(stripRows(glance, { columns, maxRows: 4, command }).at(-1));
+      const isWhole = bottom.includes(glance.below.words);
+      assert.equal(bottom.includes(` ${hint} `), cellWidth(`🔔 ${glance.below.words}${hint}`) + 9 <= columns, `${hint}@${columns}`);
+      assert.ok(isWhole || !bottom.includes(hint), `${hint}@${columns}`);
+    }
   }
 });
 

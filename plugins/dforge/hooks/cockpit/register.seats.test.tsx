@@ -240,6 +240,16 @@ test('seat: the band is the host\'s own while a survey stands in it, and with th
 
 // ---- The card's buttons (D7, D12) ----
 
+test('card: its hint is the command that is heard in the middle of a turn, and the long one where that name is another\'s (D6)', async ($, on) => {
+  const w = await sits($, on, { columns: 109 })
+  const hint = async () => / (\/\S+ full) /.exec(textOf(await cardOf()).at(-1)!)?.[1]
+  expect(await hint()).toBe('/cockpit full')
+  w.takenNames = ['cockpit']
+  await $.session.start(START)
+  await drawn(w)
+  expect(await hint()).toBe('/dforge:cockpit full')
+})
+
 const picture = (key: string) => (LAYOUT as any)[key]['card 80'][0].rows.map((row: any[]) => mergedItems(row.map(one => (Array.isArray(one) ? [one[0], real(one[1])] : one))))
 test('card: its picture before anything is read, and once it is the plan with its one button in the same four rows (X20, D6)', async ($, on) => {
   const w = await begun($, on, { open: 'never' })

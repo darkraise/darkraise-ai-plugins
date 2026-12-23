@@ -9343,7 +9343,7 @@ export const register: Register = on => {
     const table = { ...elements, isDesktop: false, isWhole: false, palette: paletteFor(theme), answers: answersSoon($) }
     const glance = glanceOrBroken(facts)
     heardReason($, glance.below)
-    const rows = stripRows(glance, { columns: e.props.bodyColumns, maxRows: e.props.maxRows }, iconsOf(icons))
+    const rows = stripRows(glance, { columns: e.props.bodyColumns, maxRows: e.props.maxRows, command: hasShort ? SHORT : COMMAND }, iconsOf(icons))
     return (
       <Box key="card" flexDirection="column">
         {rows.map((row, index) => drawRow(table, `card-${index}`, row, label => pressCard($, label, shelf.resumes.get(''))))}
