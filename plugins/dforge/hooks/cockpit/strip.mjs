@@ -96,15 +96,14 @@ function edge([from, to], left, right, width, look) {
   return [run(open, look), ...said, run(`${pad[0]}${'─'.repeat(rest)}${pad[1]}`, look), ...right, run(close, look)];
 }
 
-const HINT = [dim('/dforge:cockpit full')];
-
-function framed({ account, below }, rows, width, ic) {
+function framed({ account, below }, rows, width, command, ic) {
   const look = tone(account?.color ?? 'gray');
   const lead = run(`${ic('account')} `);
   const who = account === null ? [] : [lead, account.email === null ? run('Account', loud('gray')) : run(account.email, BOLD)];
   const told = below === null ? [] : [run(`${ic(below.icon)} `), run(below.words, below.look)];
   // The way to the cards stands wherever it fits beside the whole words.
-  const hint = runsWidth(told) + runsWidth(HINT) + 9 <= width ? HINT : [];
+  const way = [dim(`/${command} full`)];
+  const hint = runsWidth(told) + runsWidth(way) + 9 <= width ? way : [];
   return [
     edge('╭╮', who, account?.plan ? runsCut([dim(account.plan)], Math.floor(width / 2)) : [], width, look),
     ...rows.map(row => [run('│ ', look), ...row, run(' '.repeat(width - 4 - runsWidth(row)), { kind: 'gap' }), run(' │', look)]),
@@ -115,12 +114,12 @@ function framed({ account, below }, rows, width, ic) {
 /** Whether the card has its frame in that room, and with it a row for the reason of what it says. */
 export const isFramed = ({ columns, maxRows }) => columns >= FRAMED && maxRows >= FRAMED_ROWS;
 
-/** The card's rows in the `columns` cells and `maxRows` rows that the host leaves it: two lines in a frame, else both without one, with one row the first alone. */
-export function stripRows(glance, { columns, maxRows }, ic = iconsOf()) {
+/** The card's rows in the `columns` cells and `maxRows` rows that the host leaves it: two lines in a frame, else both without one, with one row the first alone. `command`: the cockpit's, by the name that is heard at once. */
+export function stripRows(glance, { columns, maxRows, command = 'cockpit' }, ic = iconsOf()) {
   const hasFrame = isFramed({ columns, maxRows });
   const width = hasFrame ? columns - 4 : columns;
   const first = glance.title === null ? sayLine(glance, width, ic) : planLine(glance, width, { isFramed: hasFrame, isNamed: columns >= NAMED }, ic);
   const second = sessionLine(glance, width, ic);
   const rows = second.length === 0 ? [first] : [first, second];
-  return hasFrame ? framed(glance, rows, columns, ic) : rows.slice(0, maxRows);
+  return hasFrame ? framed(glance, rows, columns, command, ic) : rows.slice(0, maxRows);
 }
