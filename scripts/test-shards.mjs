@@ -301,9 +301,9 @@ export const pluginNodeSuites = {
 };
 
 // What a push runs on Windows, a minute at most in all: dforge's node suites,
-// of which heavy.test.mjs alone starts real shells, and the workflow guard's. A
-// green push of main releases, so a fault that only Windows shows must turn up
-// here; dagents' own suites run there in a full run.
+// of which heavy.test.mjs and skills.test.mjs start real shells, and the workflow
+// guard's. A green push of main releases, so a fault that only Windows shows must
+// turn up here; dagents' own suites run there in a full run.
 export const windowsSlice = ['tests/workflow-guard.test.mjs', ...Object.keys(pluginNodeSuites).filter(path => path.startsWith('tests/dforge/'))];
 
 // A node --test job's first argument is the --test flag every such job shares,
