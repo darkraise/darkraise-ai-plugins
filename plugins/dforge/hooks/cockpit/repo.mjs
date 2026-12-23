@@ -71,6 +71,18 @@ export const unlandedFrom = stdout =>
     return { branch, tip, folder: folder === '' ? null : slashes(folder) };
   });
 
+// What a branch has of its own is what neither default branch holds, the one here nor the remote's; one that is not there is passed over.
+const beyond = into => ['--ignore-missing', '--not', `refs/heads/${into}`, `refs/remotes/origin/${into}`];
+
+/**
+ * What git is asked for the commits up to `tip` that came after `read`, the
+ * last one that a review has read, and that no reviewer has seen (plan
+ * 2026-12-22-2350-what-lands, D3): the default branch `into` merged in had its
+ * gates again, and no review reads what is under docs/dforge. A commit that
+ * git does not know fails, since it is named ahead of `--ignore-missing`.
+ */
+export const unreadArgs = (read, tip, into) => ['log', '--no-merges', '--format=%h', `${read}..${tip}`, ...beyond(into), '--', '.', ':(exclude)docs/dforge'];
+
 // A path with forward slashes, its `.` and `..` parts resolved.
 function normal(path) {
   const parts = [];

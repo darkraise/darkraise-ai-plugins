@@ -29,6 +29,7 @@ export function repoFrom(
 export function trackFrom(stdout: string | null | undefined): Track
 export const UNLANDED_FORMAT: string
 export function unlandedFrom(stdout: string | null | undefined): { branch: string; tip: string; folder: string | null }[]
+export function unreadArgs(read: string, tip: string, into: string): string[]
 export function gitDirOf(dotGitText: string | null | undefined, root: string): string | null
 export function fetchHeadPaths(dotGit: { gitdir: string; commondir: string | null; worktrees: string[] }): { common: string; paths: string[] }
 export function fetchFrom(

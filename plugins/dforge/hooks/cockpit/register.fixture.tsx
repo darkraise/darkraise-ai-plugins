@@ -2206,14 +2206,18 @@ export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
   `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
 export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
-/** What git answers of the plan's branch: its last commit, the files changed since the report's, and the branches it does not hold. */
-export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[] }
+/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, and the code committed after its review, null where git does not know the commit that read. */
+export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; logs: string[] }
 export function branchIs(w: World, over: Partial<Branch> = {}): Branch {
-  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], ...over }
+  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], logs: [], ...over }
   w.onProc = argv => {
     const [cmd, ...rest] = argv.slice(1)
     if (cmd === 'rev-parse') return { exitCode: git.tip === '' ? 1 : 0, stdout: `${git.tip}\n`, stderr: '' }
     if (cmd === 'diff') return { exitCode: 0, stdout: git.changed.map(path => `${path}\0`).join(''), stderr: '' }
+    if (cmd === 'log') {
+      git.logs.push(rest.join(' '))
+      return git.unread === null ? { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } : { exitCode: 0, stdout: git.unread.map(one => `${one}\n`).join(''), stderr: '' }
+    }
     if (cmd !== 'merge-base') return undefined
     git.asked.push(rest[1]!)
     return { exitCode: git.lacks.includes(rest[1]!) ? 1 : 0, stdout: '', stderr: '' }
