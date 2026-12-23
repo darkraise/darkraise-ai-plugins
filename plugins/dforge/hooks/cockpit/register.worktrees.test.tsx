@@ -466,14 +466,14 @@ for (const surface of SURFACES) {
     expect(await headline(pane, 'plans')).toBe('2 of 4')
     w.detect = detect({ branch: 'main' })
     await w.clock.advance(1000)
-    expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+    expect(await headline(pane, 'plans')).toBe('other branch')
     await pane.unmount()
     await expectState($, surface, 'U1')
     pane = await mount()
     // A detached head is no branch of any plan's.
     w.detect = detect({ branch: null })
     await w.clock.advance(1000)
-    expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+    expect(await headline(pane, 'plans')).toBe('other branch')
     w.detect = detect({ branch: 'feat/gamed-studio' })
     await w.clock.advance(1000)
     expect(await headline(pane, 'plans')).toBe('2 of 4')
@@ -818,27 +818,27 @@ test('worktrees: the main checkout shows the run a background session builds, it
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
-  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▶ auto run · session 2 of 3 · in the background', '  session 5f3a9c1e · claude attach 5f3a9c1e'])
+  expect(await wtRows(pane)).toEqual(['🚀 auto run 2 of 3 in the background', 'claude attach 5f3a9c1e'])
   setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'waiting', waitingFor: 'permission prompt' } })
   await w.clock.advance(5000)
-  expect(await wtRows(pane)).toEqual(['  …/export-csv', '■ auto run waits for you: a permission prompt', '  answer it in claude attach 5f3a9c1e'])
+  expect(await wtRows(pane)).toEqual(['🔔 waits for you', 'a permission prompt is open: answer it in', 'claude attach 5f3a9c1e'])
   setRuns(w, {})
   await w.clock.advance(5000)
-  expect(await wtRows(pane)).toEqual(['  …/export-csv', '◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
+  expect(await wtRows(pane)).toEqual(['⏳ session 5f3a9c1e, no run yet', 'why shows in', 'claude attach 5f3a9c1e'])
   // The session went away: listed again only after 30 s.
   w.agentsList = []
   await w.clock.advance(5000)
-  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+  expect((await wtRows(pane))[0]).toBe('⏳ session 5f3a9c1e, no run yet')
   await w.clock.advance(30_000)
-  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ no session builds it', '  '])
+  expect(await wtRows(pane)).toEqual(['🔔 no session builds it'])
   // A record whose session is gone reads as none.
   setRuns(w, { [WORKTREE]: { ...RUN, owner: '5f3a9c1e-0000', state: 'stopped', kind: 'closed' } })
   await w.clock.advance(5000)
-  expect((await wtRows(pane))[1]).toBe('▲ no session builds it')
+  expect((await wtRows(pane))[0]).toBe('🔔 no session builds it')
   w.files[`${WORKTREE}/docs/dforge/plans/2026-12-10-export-csv.verify.md`] = { text: FINISHED_REPORT, mtimeMs: NOW + 1 }
   await w.clock.advance(5000)
-  expect((await rowText(pane, 'plans')).slice(-4, -2)).toEqual(['  …/export-csv', '✓ verification report · 6 of 6 · gates 3 of 3'])
-  expect(await headline(pane, 'plans')).toBe('in a worktree · 6 of 6 checked')
+  expect([await wtRows(pane), (await rowText(pane, 'plans')).at(-1)]).toEqual([['✅ verified, not landed yet'], '🚦 gates ● ● ●  3 of 3 pass'])
+  expect(await headline(pane, 'plans')).toBe('6 of 6 asks')
 })
 
 test('worktrees: Run in background starts the session as the pick does; its row stands in place of the button at once, and a start that failed says why beside it (WT1e, WT1i, UX-3; plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
@@ -848,28 +848,28 @@ test('worktrees: Run in background starts the session as the pick does; its row 
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
-  expect((await wtRows(pane)).slice(1)).toEqual(['▲ no session builds it', '  '])
+  expect(await wtRows(pane)).toEqual(['🔔 no session builds it'])
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
   expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 30_000]])
   // `claude --bg` named it: no list has to.
-  expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
+  expect(await wtRows(pane)).toEqual(['⏳ session 5f3a9c1e, no run yet', 'why shows in', 'claude attach 5f3a9c1e'])
   w.agentsList = [BG_SESSION]
   await w.clock.advance(30_000)
-  expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
+  expect(await wtRows(pane)).toEqual(['⏳ session 5f3a9c1e, no run yet', 'why shows in', 'claude attach 5f3a9c1e'])
   w.agentsList = []
   w.bgAnswer = { exitCode: 1, stdout: '', stderr: 'error: not logged in' }
   await w.clock.advance(30_000)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect((await rowText(pane, 'plans')).slice(-4)).toEqual(['▲ no session builds it', '× Background session not started: error: not logged', '  in.', '  '])
+  expect(await wtRows(pane)).toEqual(['🔔 no session builds it', 'Background session not started: error: not logged', 'in.'])
   // The words stay, and so does the way to try again.
   await w.clock.advance(60_000)
   expect(await buttonsOf(pane)).toEqual(['Run in background'])
   w.bgAnswer = { exitCode: 0, stdout: 'backgrounded · 5f3a9c1e', stderr: '' }
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect([(await wtRows(pane))[1], w.bgCalls.length]).toEqual(['◷ background session 5f3a9c1e · no run yet', 3])
+  expect([(await wtRows(pane))[0], w.bgCalls.length]).toEqual(['⏳ session 5f3a9c1e, no run yet', 3])
 })
 
 test('worktrees: a second press of Run in background while the first is at work starts nothing more, and the row says from the first moment that it starts (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
@@ -885,10 +885,10 @@ test('worktrees: a second press of Run in background while the first is at work 
   const press = () => pane.press({ key: 'run-background' }).then(() => (answers += 1))
   const presses = [press(), press()]
   await w.clock.advance(0)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  expect([await wtRows(pane), await buttonsOf(pane)]).toEqual([[expect.stringMatching(/^🔔 no session builds it +starting…$/)], []])
   // The card's own readings meanwhile, each of 5 s, bring no button back.
   await w.clock.advance(12_000)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane), answers]).toEqual(['◷ its background session starts…', [], 2])
+  expect([await wtRows(pane), await buttonsOf(pane), answers]).toEqual([[expect.stringMatching(/^🔔 no session builds it +starting…$/)], [], 2])
   // The line typed beside it is one start too, and hears how that went.
   const typed = answered($, `run ${D1}`)
   await w.clock.advance(0)
@@ -897,7 +897,7 @@ test('worktrees: a second press of Run in background while the first is at work 
   const WONT = '"Export orders to CSV" will not land by itself after its report, as things stand: its plan has no "Lands by" line.'
   expect(undriven(await typed)).toBe(`${WT_STARTED('acceptEdits')} ${WONT}`)
   await Promise.all(presses)
-  expect([w.bgCalls.length, (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+  expect([w.bgCalls.length, (await wtRows(pane))[0]]).toEqual([1, '⏳ session 5f3a9c1e, no run yet'])
   // To a press it is said once, in a line of its own: the row says only that the session is there (A3.210).
   expect(w.logs.filter(line => line.includes('will not land'))).toEqual([WONT])
 })
@@ -951,11 +951,11 @@ test("worktrees: a start with no answer and no background session there is told 
   const press = pressKey(pane, w, 'run-background')
   await w.clock.advance(30_000)
   await press
-  expect(await cardText(pane, 'plans')).toContain(`▲ no session builds it × ${unknown}`)
+  expect(await cardText(pane, 'plans')).toContain(`🔔 no session builds it ${unknown}`)
   expect(await buttonsOf(pane)).toEqual(['Run in background'])
   w.agentsList = [BG_SESSION]
   await w.clock.advance(35_000)
-  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+  expect((await wtRows(pane))[0]).toBe('⏳ session 5f3a9c1e, no run yet')
 })
 
 test('worktrees: a start that the host refuses at once is known to have failed: the line to paste (D4, H3.28)', async ($, on) => {
@@ -991,14 +991,14 @@ test('worktrees: a list of sessions that cannot be read is no empty one: Plans s
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
-  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ its session cannot be looked up', '  claude agents could not be read'])
+  expect(await wtRows(pane)).toEqual(['🔔 its session cannot be looked up', 'claude agents could not be read'])
   expect(await buttonsOf(pane)).toEqual([])
   const before = agentsAsked(w)
   await eachSecond(w, 30_000)
   expect(agentsAsked(w) - before).toBe(1)
   w.agentsList = [BG_SESSION]
   await eachSecond(w, 30_000)
-  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+  expect((await wtRows(pane))[0]).toBe('⏳ session 5f3a9c1e, no run yet')
 })
 
 test('worktrees: with Plans hidden no list of sessions is asked for; shown again, it is asked for at once (A3.90)', async ($, on) => {
@@ -1013,7 +1013,7 @@ test('worktrees: with Plans hidden no list of sessions is asked for; shown again
   expect(agentsAsked(w)).toBe(0)
   setOptions(w, { hidden: [] })
   await w.clock.advance(SETTLE)
-  expect([agentsAsked(w), (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+  expect([agentsAsked(w), (await wtRows(pane))[0]]).toEqual([1, '⏳ session 5f3a9c1e, no run yet'])
 })
 
 test('worktrees: a list that is slow to come is waited for, and not asked for anew meanwhile (D4, G3.31)', async ($, on) => {
@@ -1028,7 +1028,7 @@ test('worktrees: a list that is slow to come is waited for, and not asked for an
   expect(agentsAsked(w)).toBe(1)
   answer()
   await w.clock.advance(5000)
-  expect([agentsAsked(w), (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+  expect([agentsAsked(w), (await wtRows(pane))[0]]).toEqual([1, '⏳ session 5f3a9c1e, no run yet'])
 })
 
 test('worktrees: a Background pick starts nothing while the list of sessions cannot be read, and gives the line (D4, G3.21)', async ($, on) => {
@@ -1197,10 +1197,10 @@ test('worktrees: a second press on Merge or Pull request while the first is at w
   w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
   const presses = [pane.press({ key: 'land-merge' }), pane.press({ key: 'land-merge' }), pane.press({ key: 'land-pr' })]
   await w.clock.advance(0)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  expect([(await rowText(pane, 'plans')).filter(row => row.startsWith('Land it')), await buttonsOf(pane)]).toEqual([[expect.stringMatching(/^Land it +sending…$/)], []])
   // The card's own readings meanwhile bring no button back.
   await w.clock.advance(12_000)
-  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  expect([(await rowText(pane, 'plans')).filter(row => row.startsWith('Land it')), await buttonsOf(pane)]).toEqual([[expect.stringMatching(/^Land it +sending…$/)], []])
   w.holdRead = null
   answer()
   await Promise.all(presses)
@@ -1502,16 +1502,16 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
   w.git = 'origin/dforge/export-csv\t\n'
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
-  expect(await headline(pane, 'plans')).toBe('in a worktree · pull request')
+  expect(await headline(pane, 'plans')).toBe('pull request')
   // Pushed, and no line of a request in the plan: nobody has opened one.
-  expect(await rowText(pane, 'plans')).toContain('⇡ branch pushed: open its pull request')
+  expect(await wtRows(pane)).toEqual(['🔀 branch pushed', 'open its pull request'])
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w)).toEqual([LAND('pull request, merged')])
   w.git = 'origin/dforge/export-csv\tgone\n'
   await w.clock.advance(5000)
   expect(await buttonsOf(pane)).toEqual(['It is merged'])
   // Gone from the remote, as a merge leaves it there: nothing is left to open.
-  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
+  expect(await wtRows(pane)).toEqual(['🔀 pull request open'])
   for (const git of ['\t\n', 'origin/dforge/export-csv\tahead 1\n']) {
     w.git = git
     await w.clock.advance(5000)
@@ -1532,7 +1532,7 @@ test("worktrees: a pull request closed without a merge: both buttons are back on
   }
   w.git = 'origin/dforge/export-csv\t\n'
   expect(await lies(opened(main), opened(theirs), 60)).toEqual(['It is merged'])
-  expect(await rowText(pane, 'plans')).toContain('⇡ pull request opened, not merged yet')
+  expect(await wtRows(pane)).toEqual(['🔀 pull request open'])
   expect(await lies(main, theirs, 61)).toEqual(['It is merged'])
   expect(await lies(main, WT_MAIN(), 62)).toEqual(['Merge', 'Pull request'])
 })
