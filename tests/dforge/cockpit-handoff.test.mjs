@@ -342,7 +342,7 @@ test('cut: the next session hears that it starts inside a phase, and whose the f
   const rows = freshPrompt(at({ phase: 2, ours: ['src/a.ts'], unknown: ['notes\u001b[2J.md'] }), NOTE).split('\n');
   assert.deepEqual(rows, [
     `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`,
-    "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone.",
+    "These files have uncommitted changes of the owner's, made outside the run: 2026.md. List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here.",
     "You start inside phase 2: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says. Its uncommitted files, beside the plan's own: src/a.ts.",
     "Uncommitted too, and not known whose: notes.md. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.",
   ]);
@@ -404,6 +404,7 @@ test('work: the pieces a call names, whole, in any spelling, and one named alone
   assert.deepEqual(workNamed('cat docs/dforge/plans/2026-05-01-a.md docs/dforge/plans/2026-05-01-b.handoff.md docs/dforge/plans/2026-05-01-c.verify.md'), ['a', 'b', 'c'].map(one => `docs/dforge/plans/2026-05-01-${one}.md`));
   assert.deepEqual(workNamed('ls docs/dforge/work/* docs/dforge/work/../x $D/plan.md'), []);
   assert.deepEqual(workNamed('cd x; sed -i s/a/b/ plan.md', FOLDER), [FOLDER]);
+  for (const file of ['design.md', 'handoff.md', 'verify.md', 'deferred.md']) assert.deepEqual(workNamed(`cat > ${file}`, FOLDER), [FOLDER], file);
   assert.deepEqual(workNamed('cat my-plan.md plan.mdx', FOLDER), []);
   assert.deepEqual(workNamed('vi 2026-05-01-a.md', 'docs/dforge/plans/2026-05-01-a.md'), ['docs/dforge/plans/2026-05-01-a.md']);
   assert.equal(workNamed(Array.from({ length: 30 }, (_, n) => `docs/dforge/work/p${n}/`).join(' ')).length, 8);

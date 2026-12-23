@@ -1233,6 +1233,25 @@ test('check: a design needs its status and its asks', () => {
   assert.match(told('design', '# T\n\n## Asked\n\n1. a\n')[0], /No "\*\*Status:\*\*" line/);
 });
 
+// The owner lost four of 22 asks so: every part landed clean, and no list had them (C3.69, E3.37).
+test('check: an ask of a design that no part of its roadmap takes is told', () => {
+  const design = (roadmap, asked = '1. a\n2. b\n3. c\n4. d') => `# T\n**Status:** partly planned — 1 of 2 parts\n\n## Asked\n\n${asked}\n\n## Roadmap\n\n${roadmap}\n\n## Next\n\nPart 9.\n`;
+  const table = (...cells) => `| Part | Asks | Areas it changes | Depends on | Folder |\n|---|---|---|---|---|\n${cells.map((asks, i) => `| ${i + 1} | ${asks} | src/ | - | - |`).join('\n')}`;
+  const [one, ...others] = told('design', design(table('1, 2', '4')));
+  assert.match(one, /^11: no part of the roadmap takes ask 3: give each to one, or strike it out under "## Asked" with the reason/);
+  assert.deepEqual(others, []);
+  assert.match(told('design', design(table('2')))[0], /^11: no part of the roadmap takes ask 1, 3, 4/);
+  // The forms that real roadmaps have.
+  for (const cells of [['1, 2', '3, 4'], ['1-3', '4'], ['1 to 4'], ['1 and 2', '3', "4's button"], ['1 (Codex), 2', 'from 3 (A2) the skill files', '9 (4)'], ['1', 'all the others'], ['1, 2; one merge at a time (3)', '4']]) assert.deepEqual(told('design', design(table(...cells))), [], cells.join(' | '));
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n~~3. c~~ — dropped: not wanted\n4. d')), [], 'one that is struck out');
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n3. ~~c~~ dropped: not wanted\n4. d')), [], 'or behind its number');
+  assert.deepEqual(told('design', design('One plan; no parts.')), []);
+  assert.deepEqual(told('design', design(table('<the asks it takes>'))), [], "a row of the template's that nobody has filled");
+  assert.match(told('design', design(table('1, 2, 4', '-')))[0], /takes ask 3/, 'a part that takes none');
+  assert.deepEqual(told('design', design('| Part | What |\n|---|---|\n| 1 | the reader |')), [], 'a table with no asks');
+  assert.deepEqual(told('design', design(table('1')).replace('## Roadmap', '## Ways')), [], 'and one that is no roadmap');
+});
+
 test('check: a report is held against the asks of its plan', () => {
   const plan = askedPlan(1, 2, 3);
   assert.deepEqual(told('verify', reportOf([ONE, TWO, '| 3 | Three | gap | c |']), { plan }), []);
@@ -1243,6 +1262,54 @@ test('check: a report is held against the asks of its plan', () => {
   assert.match(said[4], /No gate read/);
   assert.match(told('verify', '# Verification: x\n')[0], /^1: No "## Asked items" table/);
   assert.deepEqual(told('verify', reportOf([ONE])), [], 'with no plan known its asks are not asked for');
+});
+
+// A mark that is not read counts as none: the phase is built again, or a run stops for want of progress (D3.12).
+test('check: a phase whose mark is in another form is told, with the right ones', () => {
+  const plan = heading => `# T\n\n**Asked:** 1. a\n\n## What there is\n\n### Phase 1: not of this plan (Done)\n\n## Phases\n\n### Phase 1: One (done)\n\n${heading}\n`;
+  for (const mark of ['(Done)', '(done, abc1234)', '— done', '- done', '(done).', '**(done)**', '(done) ✓', '(in progress)', '(done) 538a494)', '(deferred: 1)', '(deferred: item 1)', '(building abc1234)', '(built)', '(finished)', '✅', '(done) (abc1234)']) {
+    const [one, ...others] = told('plan', plan(`### Phase 2: Two ${mark}`));
+    assert.match(one, /^13: a mark that is not read, so phase 2 counts as not begun: end its heading with "\(done\)", "\(deferred 1\)" or "\(building from <sha7>\)"/, mark);
+    assert.deepEqual(others, [], mark);
+  }
+  for (const heading of ['### Phase 2: Two', '### Phase 2: Two (done)', '### Phase 2: Two (building)', '### Phase 2: Two (building from HEAD)', '### Phase 2: Two (building from abc1234)', '### Phase 2: Two (deferred 1)', '### Phase 2: Two (deferred items 1 and 2)', '### Phase 2: The queue (started by the cockpit)', '### Phase 2: Say what is done', '### Phase 2: Docs — building the site', '### Phase 2: Undone work (a second look)']) assert.deepEqual(told('plan', plan(heading)), [], heading);
+});
+
+// The card said "panel done", in green, of a plan whose line said "not run" (C3.25, E3.09).
+test('a Panel line that says that nobody has read the plan is no panel, and the owner is told before it is built', () => {
+  const plan = (panel, phases = '### Phase 1: One') => `# T\n\n**Asked:** 1. a\n${panel === null ? '' : `**Panel:** ${panel}\n`}**Approved:** 2026-12-22\n**Lands by:** keep\n\n## Phases\n\n${phases}\n`;
+  for (const panel of ['not run; the owner approved the mockups and the plan directly', 'none before the build (a removal, no design question open)', 'nobody could be reached', 'self-reviewed', '**not run**: the reviewer gave no answer', 'no panel: a small fix', 'skipped', '- (left out at the owner\'s word)', '-', null]) {
+    assert.equal(parsePlan(plan(panel)).panel, null, String(panel));
+    const [one, ...others] = told('plan', plan(panel), { isOwnerHere: true });
+    assert.match(one, /^\d: no reviewer has read this plan: say so to the owner before it is built/, String(panel));
+    assert.deepEqual(others, []);
+    assert.deepEqual(told('plan', plan(panel)), [], 'in a run nobody is told');
+    assert.deepEqual(told('plan', plan(panel, '### Phase 1: One (done)'), { isOwnerHere: true }), [], 'nor once it is being built');
+  }
+  assert.deepEqual(told('plan', plan('-').replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is on its way to its panel');
+  for (const panel of ['requirements, design; judge opus', "the design was read by the programme's reviewer and judge", 'No findings: requirements, design; judge opus', 'requirements; no judge (no findings)']) {
+    assert.equal(parsePlan(plan(panel)).panel, 'done', panel);
+    assert.deepEqual(told('plan', plan(panel), { isOwnerHere: true }), [], panel);
+  }
+});
+
+// The landing goes by the asked rows: a difference that stands in the UI table alone went to main under "done and checked" (G3.121).
+test('check: a screen that is not as approved is held against its ask, and a plan with UI lines needs a UI row', () => {
+  const plan = parsePlan('# T\n\n**Asked:** 1. Retry. 2. Sort. 3. Print.\n\n## Acceptance\n\n- A1 UI (asked 1): the error state has a Retry button — driven\n- A2 (asked 2): test `sorts`\n- A3 UI (asked 1, 3): the empty state\n- A10 UI (UX-4 focus): Escape\n');
+  assert.deepEqual(plan.uiLines, [{ name: 'A1', asks: [1] }, { name: 'A3', asks: [1, 3] }, { name: 'A10', asks: [] }]);
+  assert.equal(parsePlan(D1).uiLines, undefined, 'only a plan that has some');
+  const says = (rows, ask1 = 'done and checked') => told('verify', `${reportOf([`| 1 | Retry | ${ask1} | a |`, TWO, '| 3 | Print | done and checked | c |'])}${rows === null ? '' : `\n## UI\n\n| Line | Flow and state | Screenshot | Matches the mockup |\n|---|---|---|---|\n${rows.join('\n')}\n`}`, { plan });
+  assert.deepEqual(says(['| A1 | the load fails | evidence/a.png | yes |', '| A3 | empty | - | tests only: no such width |']), []);
+  const [one, ...others] = says(['| A1, UX-1 to UX-3 | the load fails | evidence/a.png | no: the Retry button is missing |', '| A3 | empty | evidence/b.png | yes |']);
+  assert.match(one, /^21: "no" for A1, UX-1 to UX-3, and its ask reads "done and checked": fix the screen, or write "gap" there, or "not verified" when only the owner's yes is missing/);
+  assert.deepEqual(others, []);
+  // The ask says it already, whichever of the two words it has.
+  for (const result of ['gap', 'not verified']) assert.deepEqual(says(['| A1 | x | - | **no**: the button is missing |'], result), [], result);
+  assert.equal(says(['| A10 | focus | - | No: Escape leaves it |']).length, 1, 'a line that names no ask is held against all');
+  assert.deepEqual(says(['| A10 | focus | - | no: Escape leaves it |'], 'gap'), []);
+  assert.deepEqual(says(['| A1 | x | a.png | nothing differs |']), [], 'another word that begins so');
+  for (const none of [null, []]) assert.match(says(none)[0], /No row under "## UI", and the plan marks A1, A3, A10 as UI: one row each, with its screenshot, or "tests only: <why>"/);
+  assert.deepEqual(told('verify', reportOf([ONE, TWO]), { plan: askedPlan(1, 2) }), [], 'a plan with no screen');
 });
 
 test('check: the words the model is given, and none when all is read', () => {

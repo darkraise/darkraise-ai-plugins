@@ -5,7 +5,7 @@
 // Pure: the mod reads and writes the file.
 import { MERGE_STALE_MS, keyName } from './claims.mjs';
 import { withoutControls } from './meter.mjs';
-import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isToLand, linesOf, parsePlan, section } from './model.mjs';
+import { askWordsOf, asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, phaseWords, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -20,6 +20,7 @@ const isApproval = one => typeof one === 'object' && one !== null && Number.isFi
 
 // What each state says beside itself.
 const FIELDS = { landing: ['by', 'into'], asked: ['by', 'into'], moved: ['by', 'into'], landed: ['by', 'into'], waiting: ['why'], 'not landed': ['why'], kept: ['why'], open: ['why'], 'pull request': [], left: [] };
+const isGroup = one => typeof one === 'object' && one !== null && (one.since === null || isText(one.since)) && Array.isArray(one.files) && one.files.every(isText);
 const isLanding = value => typeof value === 'object' && value !== null && Object.hasOwn(FIELDS, value.state) && Number.isFinite(value.at) && FIELDS[value.state].every(name => isText(value[name]));
 
 /** A landing's file as read, its text or what that holds; null for one that is empty, half written or something else. */
@@ -28,8 +29,9 @@ export function landingFrom(kept) {
     const record = typeof kept === 'string' ? JSON.parse(kept) : kept;
     if (!(isText(record.root) && isText(record.piece) && isText(record.path) && Array.isArray(record.approvals) && record.approvals.every(isApproval))) return null;
     const read = { ...record };
-    for (const name of ['branch', 'worktree']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
+    for (const name of ['branch', 'worktree', 'asks']) if (read[name] !== undefined && !isText(read[name])) read[name] = null;
     if (read.landing !== undefined && !isLanding(read.landing)) read.landing = null;
+    if (!Array.isArray(read.theirs) || !read.theirs.every(isGroup)) delete read.theirs;
     return read;
   } catch {
     return null;
@@ -115,7 +117,9 @@ export function approvalsOf(text) {
 
 const keyOf = one => JSON.stringify([one.command, one.tool, one.words]);
 // What counts of a line: the command or tool, how often, the limit and the answer (D7). Its number and other words do not.
-const isSame = (a, b) => keyOf(a) === keyOf(b) && a.times === b.times && a.limit === b.limit && a.answer === b.answer;
+const isSame = (a, b) => stepKey(a) === stepKey(b) && a.answer === b.answer;
+/** What two lines of the Approvals have alike that count as one: the uses of both go by the first. */
+export const stepKey = one => JSON.stringify([one.command, one.tool, one.words, one.times, one.limit]);
 
 // The lines that name a command or a tool.
 const stepsOf = text => approvalsOf(text).filter(one => one.command !== null || one.tool !== null);
@@ -123,26 +127,29 @@ const isAmong = (one, others) => others.some(other => isSame(one, other));
 
 /**
  * The plan's file with the answers its text gives now, which the mod takes in
- * a session of the owner's own and never in a run's (D7). The uses made and
- * how the landing went stay. `was`: the text before the write that is heard,
- * null when it is not known. Only what that write changed is the owner's: a
- * line that a run had changed before it keeps the answer they gave, and with
- * no text from before every line does.
+ * a session of the owner's own and never in a run's (D7), and the words of its
+ * asks as they approved them (plan 2026-12-22-2350-what-lands, D5). The uses
+ * made and how the landing went stay. `was`: the text before the write that is
+ * heard, null when it is not known. Only what that write changed is the
+ * owner's: a line that a run had changed before it keeps the answer they gave,
+ * and with no text from before every line does. A file from before the asks
+ * were kept takes them as they stand.
  */
 export function answersTaken(before, text, { root, piece, path, title }, was = null) {
   const kept = before?.approvals ?? [];
   const used = new Map(kept.map(one => [keyOf(one), one.used]));
   const now = stepsOf(text);
   const { landsBy } = parsePlan(text);
+  const asks = askWordsOf(text);
   const taken = now.map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
   const facts = { ...before, root, piece, path, title };
-  if (before === null) return { ...facts, landsBy, approvals: taken };
+  if (before === null) return { ...facts, landsBy, asks, approvals: taken };
   if (was === null) return { ...facts, landsBy: before.landsBy, approvals: kept };
   const old = stepsOf(was);
   const changed = new Set([...now.filter(one => !isAmong(one, old)), ...old.filter(one => !isAmong(one, now))].map(keyOf));
   const isChanged = one => changed.has(keyOf(one));
   const approvals = changed.size === 0 ? kept : [...kept.filter(one => !isChanged(one)), ...taken.filter(isChanged)].sort((a, b) => a.n - b.n);
-  return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, approvals };
+  return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, asks: isText(before.asks) && askWordsOf(was) === asks ? before.asks : asks, approvals };
 }
 
 /**
@@ -171,12 +178,14 @@ export const withUse = (record, index) => ({ ...record, approvals: record.approv
 
 /**
  * Why nothing lands by itself for the owner's answers (D7), null when each
- * stands in the plan's `text` as they gave it: how it lands, and every line of
- * the Approvals, none changed, added or taken out since.
+ * stands in the plan's `text` as they gave it: how it lands, the asks they
+ * approved, and every line of the Approvals, none changed, added or taken out
+ * since. A file from before the asks were kept has none to hold against it.
  */
 export function answersChanged(record, text) {
   if (record === null) return 'your answer on how it lands is not kept here';
   if (parsePlan(text).landsBy !== record.landsBy) return 'its landing line is not as you answered it';
+  if (isText(record.asks) && askWordsOf(text) !== record.asks) return 'its asks are not as you approved them';
   const now = stepsOf(text);
   const differs = (from, others) => from.find(one => !isAmong(one, others));
   const line = differs(now, record.approvals) ?? differs(record.approvals, now);
@@ -197,18 +206,53 @@ export function approvalsLeft(record, text) {
 const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
 const BEFORE = 200;
 
-// Whether a shell line runs `command` among others, or with more words: where a command begins, not inside a quoted text or a longer word.
-function isWithin(line, command) {
+// Whether `command` stands in a shell line as it is written, among others or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
+function beginsIn(line, command, isSo = () => true) {
   for (let at = line.indexOf(command); at >= 0; at = line.indexOf(command, at + 1)) {
     if (!/^(?:$|[\s;&|)<>}"'])/.test(line.slice(at + command.length, at + command.length + 1))) continue;
     // A line cut short does not begin where it was cut.
-    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at))) return true;
+    if (BEGINS.test(at > BEFORE ? `x${line.slice(at - BEFORE, at)}` : line.slice(0, at)) && isSo(line.slice(at + command.length))) return true;
   }
   return false;
 }
 
+// What a shell takes for the same words, for `bare`: one space between them, no quotes round a plain word, no `./` before a path. Quotes that keep something from the shell stay, with all that is in them.
+const WORDS = /(?<![^\s;&|(])(["'])([\w./:=+ -]+)\1(?![^\s;&|)])|"[^"]*"|'[^']*'|[ \t]+|(?<![^\s;&|(])(?:\.\/)+(?=[\w.*])/g;
+// For `rm` its flags too, and no slash behind a path, which means something to other commands.
+const RM = /(?<![^\s;&|(])rm [^;&|\n]*/g;
+function bareRm(text) {
+  const flags = text.replace(/^rm((?: (?:-[rRf]{1,2}|--recursive|--force))+)(?= )/, (_, said) => {
+    const short = said.replace(/--([rf])\w+/g, '-$1');
+    return `rm -${/r/i.test(short) ? 'r' : ''}${short.includes('f') ? 'f' : ''}`;
+  });
+  return flags.replace(/([^\s/:])\/+(?="?(?:\s|$))/g, '$1');
+}
+
+// A shell line in the one form that all its spellings share (plan 2026-12-22-2350-what-lands, D9).
+function bare(line) {
+  const words = line.trim().replace(WORDS, (one, _, plain) => {
+    if (plain === undefined) return /^[ \t]/.test(one) ? ' ' : one.startsWith('.') ? '' : one;
+    const word = plain.replace(/^(?:\.\/)+(?=[\w.])/, '');
+    return word.includes(' ') ? `"${word}"` : word;
+  });
+  return words.replace(RM, bareRm);
+}
+
+// Whether a shell line runs `command`, in whichever spelling. `plain`: the line's one form, made once for all that is asked of it.
+const isWithin = (line, plain, command, isSo) => beginsIn(line, command, isSo) || beginsIn(plain, bare(command), isSo);
+
 // Every text of a tool's input, whatever holds it.
 const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
+// The fields of that name, wherever they stand in it.
+const fieldsIn = (value, name) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, one]) => [...(key === name ? [String(one)] : []), ...fieldsIn(one, name)]) : []);
+
+const FIELD = /^"?([\w.-]+)"?:\s*(.*)$/;
+// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
+function isHeld(input, word) {
+  const [, name, value] = FIELD.exec(word) ?? [];
+  const fields = name === undefined ? [] : fieldsIn(input, name);
+  return fields.length > 0 ? fields.includes(value) : textsIn(input).some(one => one.includes(word));
+}
 
 // Whether a call's tool is the one a line names: by its whole name, or by the short one that a server's tool ends in.
 const isTool = (line, tool) => line.tool !== null && (line.tool === tool || String(tool).endsWith(`__${line.tool}`));
@@ -228,10 +272,10 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   const lines = [...now, ...kept.filter(one => !now.some(line => keyOf(line) === keyOf(one)))].filter(one => one.command !== null || one.tool !== null);
   if (lines.length === 0) return null;
   const command = isText(input.command) ? input.command.trim() : null;
-  const said = textsIn(input);
-  const isIt = line => (line.command !== null ? line.command === command : isTool(line, tool) && line.words.length > 0 && line.words.every(word => said.some(one => one.includes(word))));
+  const plain = command === null ? null : bare(command);
+  const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => isHeld(input, word)));
   const its = lines.filter(isIt);
-  if (its.length === 0) return besideLine(lines, command, tool);
+  if (its.length === 0) return besideLine(lines, command, plain, tool);
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
   if (rejected !== undefined) return refused(rejected, 'was rejected.');
   const approved = its.flatMap(line => {
@@ -244,62 +288,123 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   return refused(approved[0].line, `is used up, ${kept[approved[0].index].used} of ${approved[0].line.times}: a use that was cut off counts too, so look at what it did and never repeat it.`);
 }
 
+// Where a text goes that only names a command: in the shell it looks the same as one that runs it (plan 2026-12-22-2350-what-lands, D13).
+const TEXT_GOES = 'A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`.';
+
 // A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
-function besideLine(lines, command, tool) {
-  const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
-  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`.`);
+function besideLine(lines, command, plain, tool) {
+  const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, plain, line.command));
+  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. ${TEXT_GOES}`);
   const named = lines.find(line => isTool(line, tool));
   if (named === undefined) return null;
   return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
 }
 
+const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
+// What follows such a command, up to the next one, when it is only tried or asked about.
+const IS_TRIED = /^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s--(?:dry-run|help)(?![\w=-])/;
+const BEHIND = 2000;
+
+/**
+ * Why a run's shell line does not start, though no line of the Approvals speaks
+ * of it (plan 2026-12-22-2350-what-lands, D9): it pushes, merges, releases or
+ * publishes, and nothing calls that back. Null for every other. It stops the
+ * habit, not the will: `git -C <folder> push` goes, which a repository that a
+ * test has made needs.
+ */
+export function sendWhy(line) {
+  const plain = isText(line) ? bare(line) : null;
+  const isSent = plain !== null && SENDS.some(one => isWithin(line, plain, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
+  return isSent ? `dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands. After the report the cockpit lands the branch. Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred.md says. ${TEXT_GOES}` : null;
+}
+
 // ---- What the end of a report does ----
 
 const list = numbers => `ask${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')}`;
+const isOwnCheck = one => one.kind === 'your check';
+// The kind is the run's own word until a judge has confirmed it (plan 2026-12-22-2350-what-lands, D1a).
+const unjudged = item => `no judge has confirmed item ${item.n} as your check`;
 
 // Why the asks keep the branch, null when they do not. `isLanding`: a row that only waits for the owner's own check does not hold it (decision 1).
 function askWhy(plan, report, items, isLanding) {
-  const isOwnCheck = n => items.some(one => one.n === n && one.dropped === null && one.kind === 'your check');
+  // Of two items with one number each counts: else the owner's check would answer for the approval beside it.
+  const standing = n => items.filter(one => one.n === n && one.dropped === null);
+  const isTheirs = n => standing(n).length > 0 && standing(n).every(isOwnCheck);
   const isMet = row => {
     if (report.unread.includes(row.label)) return false;
-    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isOwnCheck));
+    return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isTheirs));
   };
   const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
   if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
   if (isLanding && plan.askNumbers.length === 0) return "the plan's asks cannot be read";
   const missing = asksWithoutRow(plan.askNumbers, report);
-  return missing.length === 0 ? null : `no row for ${list(missing)}`;
+  if (missing.length > 0) return `no row for ${list(missing)}`;
+  const left = report.rows.filter(row => row.result === 'not verified').flatMap(row => row.items.flatMap(standing)).find(one => one.judged === null);
+  return left === undefined ? null : unjudged(left);
+}
+
+// What the build itself says against a clean report (plan 2026-12-22-2350-what-lands, D1): a phase that nobody built, or left out for no item that is on the list; an open item that an ask or a phase waits for, or that does not say.
+function buildWhy(plan, items) {
+  const isLeftOut = phase => phase.deferred !== undefined && phase.deferred.length > 0 && phase.deferred.every(n => items.some(one => one.n === n));
+  const left = (plan.phases ?? []).filter(phase => !phase.done && !isLeftOut(phase)).map(phase => phase.n);
+  if (left.length > 0) return `${phaseWords(left)} ${left.length === 1 ? 'is' : 'are'} not built`;
+  const isWaitedFor = one => one.affects === null || one.affects.phases.length + one.affects.asks.length > 0;
+  const open = items.find(one => one.dropped === null && one.kind !== 'later' && isWaitedFor(one) && !(isOwnCheck(one) && one.judged !== null));
+  return open === undefined ? null : isOwnCheck(open) ? unjudged(open) : `item ${open.n} is open`;
 }
 
 /** How much of a line is said again. */
 const SAID = 80;
+export const cutTo = (text, most) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const quoted = name => `the gate "${name}"`;
 
-// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here.
+// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row or no result, one left to CI that the plan runs here.
 function gateWhy(plan, report) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
   const failed = rows.find(row => row.result === 'fail');
-  if (failed !== undefined) return `${quoted(failed.name)} failed`;
+  if (failed !== undefined) return failed.said === '' ? `no result for ${quoted(failed.name)}` : `${quoted(failed.name)} failed`;
   if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
   const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
   return left === undefined ? null : `${quoted(left.name)} was left to CI, and the plan does not leave it there`;
 }
 
-// What cannot be read of the gates, on either side: nothing lands by itself with it, and the owner who has looked may still press.
-function gateDoubt(plan, report) {
-  const [unread] = plan.gatesUnread ?? [];
-  if (unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
-  const loose = report.gateRows.find(row => row.said !== undefined);
-  return loose === undefined ? null : `the result of ${quoted(loose.name)} says more than "pass"`;
+// What a gate says in place of a pass, in its own words where they are one of the forms the report has for it.
+function doubtOf({ name, result, said, isUnread }) {
+  if (isUnread !== true) return `${quoted(name)}: ${cutTo(said, SAID)}`;
+  return result === 'pass' ? `the result of ${quoted(name)} says more than "pass"` : `the result of ${quoted(name)} cannot be read: "${cutTo(said, SAID)}"`;
+}
+
+// Why the review keeps the branch (plan 2026-12-22-2350-what-lands, D1, D2), null when it does not: nobody but its builder has read it, or a confirmed finding that had to be fixed is left.
+function reviewWhy({ review }) {
+  // A report that the pane had read before an update has none.
+  const { read = null, open = null } = review ?? {};
+  if (read === null) return 'no review on record';
+  if (open === null) return 'its report does not say what the review left open';
+  return open === '' ? null : `a confirmed finding is not fixed: ${cutTo(open, SAID)}`;
+}
+
+/** The plan's gates that a run of CI for another commit than the report's `head` answers: it proves only its own. */
+export const ranElsewhere = (plan, report) => (report.head === null ? [] : gatesHeld(plan, report).rows.filter(row => row.gate !== null && row.commit !== undefined && !isSameCommit(row.commit, report.head)));
+
+// What neither passed nor failed, or cannot be read of the gates on either side: nothing lands by itself with it, and the owner who has looked may still press. A pass with more behind it holds only a landing.
+function gateDoubt(plan, report, isLanding) {
+  const [unread] = isLanding ? (plan.gatesUnread ?? []) : [];
+  if (unread !== undefined) return `a line of the plan's Gates names no gate: "${cutTo(unread, SAID)}"`;
+  const loose = report.gateRows.find(row => row.result === 'doubt' || (isLanding && row.result === 'pass' && row.said !== undefined));
+  if (loose !== undefined) return doubtOf(loose);
+  const [elsewhere] = isLanding ? ranElsewhere(plan, report) : [];
+  return elsewhere === undefined ? null : `${quoted(elsewhere.name)} passed on ${elsewhere.commit}, and the report is for ${report.head}`;
 }
 
 /**
  * What the end of a report does with the plan's branch (D8, D10): 'land' as its
  * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
- * and nothing lands; 'kept' when an ask is not done, or a gate cannot be read;
- * 'open' when a gate is not passed. `why` says what kept it. Null for no report, or one that cannot be
- * read: it ends nothing.
+ * and nothing lands; 'kept' when an ask or a phase is not done, an item is
+ * open, nobody else has read the change, a confirmed finding is left, or a gate
+ * has no verdict or cannot be read; 'open' when a gate failed or is missing.
+ * `why` says what kept it. Null for no report, or one that cannot be read: it
+ * ends nothing.
  */
 export function outcomeOf(plan, report, items) {
   if (report === null || 'error' in report) return null;
@@ -310,7 +415,11 @@ export function outcomeOf(plan, report, items) {
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);
-  const doubt = isLanding ? gateDoubt(plan, report) : null;
+  const build = buildWhy(plan, items);
+  if (build !== null) return end('kept', build);
+  const review = isLanding ? reviewWhy(report) : null;
+  if (review !== null) return end('kept', review);
+  const doubt = gateDoubt(plan, report, isLanding);
   if (doubt !== null) return end('kept', doubt);
   const onCi = report.gateRows.find(row => row.result === 'ci');
   if (onCi === undefined) return end(isLanding ? 'land' : 'closed');
@@ -323,6 +432,48 @@ export function coversTip(head, tip, files, folder) {
   if (head === null || !isText(tip)) return false;
   return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
 }
+
+// The default branch of the main checkout, `copy` as the engine reads it; null where it is not known. With no remote nothing names one: that which the plan's branch was made from is it, as landing.md says, else the one that is out, `on`.
+const defaultOf = (plan, copy, on) => copy?.defaultBranch || (copy === null || copy.remote ? null : (plan.from?.branch ?? on));
+
+/** Whether a plan is built on a branch of the owner's, of which nothing lands: one with no branch yet is, where such a one is out, and else gets its own (dforge:using-dforge's work-folder.md, "Start a build"). */
+export function isOnOwners(plan, copy, on) {
+  const built = plan.from === null ? (plan.branch ?? on) : null;
+  return built !== null && built !== defaultOf(plan, copy, on) && !built.startsWith('dforge/');
+}
+
+export const NO_REMOTE = 'there is no remote to push its branch to';
+
+/** Why a plan's branch does not land by itself for what it was made from, or will be; null for nothing (plan 2026-12-22-2350-what-lands, D11a). */
+export function baseWhy(plan, copy, on) {
+  const wanted = defaultOf(plan, copy, on);
+  if (!wanted) return 'the default branch is not known here';
+  if (plan.landsBy === 'pull request' && !copy.remote) return NO_REMOTE;
+  if (plan.from !== null) return plan.from.branch === wanted ? null : `its branch was made from ${withoutControls(plan.from.branch)}, not from ${withoutControls(wanted)}`;
+  if (isOnOwners(plan, copy, on)) return `it is built on ${withoutControls(plan.branch ?? on)}, a branch of yours`;
+  return plan.branch === null || plan.branch === wanted ? null : 'its plan has no "From" line';
+}
+
+/** Why a plan's own lines never land its branch by themselves, whatever its report says; null when they do. */
+export function neverLands(plan) {
+  if (plan.landsBy === null) return 'its plan has no "Lands by" line';
+  const onCi = plan.landsBy === 'merge' ? plan.gates.find(gate => gate.isCi) : undefined;
+  return onCi === undefined ? null : `${quoted(onCi.name)} runs on CI, and a merge waits for none`;
+}
+
+const EVIDENCE = ['Asked items', 'Gates', 'UI'];
+/** Whether the report's evidence, its rows on the asks, the gates and the screens, names the file or folder at `path` by its whole path (plan 2026-12-22-2350-what-lands, D6). What it only noticed is no evidence. */
+export function isEvidence(report, path) {
+  const rows = linesOf(report);
+  const plain = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const named = new RegExp(`(?<![\\w/.-])(?:\\./)?${plain}${path.endsWith('/') ? '' : '(?![\\w/-]|\\.\\w)'}`);
+  return EVIDENCE.some(heading => (section(rows, heading) ?? []).some(row => named.test(row)));
+}
+
+// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own.
+const STEP = /\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+(?:=\S+)?)*\s+(?:push|pull|merge(?![^;&|\n]*--abort))(?![\w-])|\bgh\s+pr\s+(?:create|merge)\b/;
+/** Whether a shell line takes a step that lands a branch: a merge, a push, a pull or a pull request. */
+export const isLandingStep = line => isText(line) && STEP.test(line);
 
 // The four last lines of a landing's message (dforge:verifying's landing.md §4).
 const ENDS = { landed: 'landed', 'pull request': 'pull request', 'brought up to date': 'moved', 'not landed': 'not landed' };
@@ -337,11 +488,42 @@ export function endOfLanding(answer) {
   return found === null ? null : { said: ENDS[found[1].toLowerCase()], what: withoutControls(found[2]).trim().replace(/\.$/, '').slice(0, WHY) };
 }
 
+/** How many files a note names. */
+const FILES = 20;
+
+/**
+ * What a closing session is told beside where it stands (plan
+ * 2026-12-22-2350-what-lands, D7), empty for nothing: the rules it lands by,
+ * under `skills`, for a session that was cleared for one line has read none;
+ * what speaks against the landing and the owner has not read on the card,
+ * `doubts`; that the default branch, `into`, `hasMoved`; the `others` that lie
+ * uncommitted where the plan was built. The landing after a run has asked all
+ * but the last itself, and its prompt names its own rules.
+ */
+export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false }) {
+  const loose = others.length === 0 ? [] : [`Not committed where it was built, and so not in the branch: ${others.slice(0, FILES).join(', ')}${others.length > FILES ? `, and ${others.length - FILES} more` : ''}. Name that in your message and leave it as it is; it holds nothing up.`];
+  const isIn = branch === null || into === null ? '' : `\`git merge-base --is-ancestor ${branch} ${into}\` or `;
+  const rows = isAfterRun
+    ? loose
+    : [
+        `Read \`${skills}/planning/worktree.md\`, "Close it", first, and look before each step: a Close that broke off may have done a part.`,
+        ...(landing === 'pr-merged' ? [`Write its Landed line only when, after the pull, ${isIn}\`gh pr view${branch === null ? '' : ` ${branch}`}\` says that it is merged; else write nothing and say so.`] : []),
+        ...(doubts.length === 0 ? [] : [`The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`]),
+        ...(hasMoved ? [`${into} has commits that the branch lacks: first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`] : []),
+        ...loose,
+        ...(isPart ? [`It is a part of a design: when it is the last one to land, take "The last part to land" of \`${skills}/planning/parts.md\` too.`] : []),
+      ];
+  return withoutControls(rows.join(' '));
+}
+
 // ---- Where a landing stands (D11) ----
 
 // What the landing itself leaves, told as long as the report lets the branch land.
 const OF_LANDING = ['landing', 'asked', 'moved', 'waiting', 'not landed'];
-const isUnderWay = view => view !== null && ['landing', 'asked', 'moved', 'waiting'].includes(view.state);
+export const isLandingOn = view => view !== null && ['landing', 'asked', 'moved', 'waiting'].includes(view.state);
+/** Why a landing ended at the owner's stop, and whether a plan's file says so: a stop said in another session stands there (plan 2026-12-22-2350-what-lands, D8). */
+export const YOU_STOPPED = 'you stopped it';
+export const isStopped = record => record?.landing?.state === 'not landed' && record.landing.why === YOU_STOPPED;
 
 /**
  * What Plans tells of a plan's landing, from the plan and its report as they
@@ -365,7 +547,7 @@ export function landingNow(plan, report, items, before = null) {
 /** What the plan offers: 'land' for Merge and Pull request, 'pull request' for It is merged, null while it lands by itself, for a gate that is not passed, and when there is nothing to land. `view` is landingNow's. */
 export function landingOffer(plan, report, view, items) {
   if (view?.state === 'pull request') return 'pull request';
-  if (plan.landed !== null || plan.closed !== null || isUnderWay(view)) return null;
+  if (plan.landed !== null || plan.closed !== null || isLandingOn(view)) return null;
   if (view !== null) return view.state === 'kept' || view.state === 'not landed' ? 'land' : null;
   return isToLand(plan) && outcomeOf(plan, report, items)?.kind === 'land' ? 'land' : null;
 }
@@ -375,7 +557,7 @@ const isSameView = (a, b) => a === b || (a !== null && b !== null && a.state ===
 
 const LOST = { state: 'not landed', why: 'its session ended in the middle of it' };
 // One under way is stamped each minute by the session that carries it out: with no stamp for a claim's ten minutes that session has died.
-const isLost = (landing, now) => isUnderWay(landing) && now - landing.at > MERGE_STALE_MS;
+const isLost = (landing, now) => isLandingOn(landing) && now - landing.at > MERGE_STALE_MS;
 
 /** What a plan's file tells of its landing at `now`, null for nothing. */
 export const toldIn = (record, now) => (record?.landing ? (isLost(record.landing, now) ? LOST : viewOf(record.landing)) : null);
@@ -389,12 +571,24 @@ export function withLanding(record, view, now) {
 /** The file with `view`, which the landing's own session tells, and the time it is known to work at. */
 export const stamped = (record, view, now) => ({ ...record, landing: { ...view, at: now } });
 
-/** What the owner is told of a landing that ended. */
-export function landingWords(title, view) {
+/**
+ * The prompt that goes on with a plan whose branch was not landed, `path` the
+ * plan's: for what a session can mend, which its report says or `isMendable`.
+ * Null for the rest, which the owner's press lands (plan
+ * 2026-12-22-2350-what-lands, D10).
+ */
+export function goOnPrompt(view, path) {
+  const isForSession = view !== null && (view.state === 'kept' || view.state === 'open' || (view.state === 'not landed' && view.isMendable === true));
+  return isForSession ? `Continue ${path}: ${withoutControls(view.why)}` : null;
+}
+
+/** What the owner is told of a landing that ended, or of a branch that a run's report keeps; `path` its plan's, for the prompt that goes on. */
+export function landingWords(title, view, path) {
   const name = `"${withoutControls(title)}"`;
-  if (view.state === 'landed') return `${name} is merged into ${withoutControls(view.into)}.`;
-  if (view.state === 'pull request') return `${name}: its pull request is open. Press "It is merged" in the cockpit once it is.`;
-  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept.`;
+  if (view.state === 'landed') return view.by === 'merge' ? `${name} is merged into ${withoutControls(view.into)} on this machine; nothing is pushed.` : `${name}: its pull request is merged into ${withoutControls(view.into)}.`;
+  if (view.state === 'pull request') return `${name}: its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`;
+  const prompt = goOnPrompt(view, path);
+  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept. ${prompt === null ? 'To land it press Merge or Pull request in the cockpit.' : `To go on, say: ${prompt}`}`;
 }
 
 /** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */

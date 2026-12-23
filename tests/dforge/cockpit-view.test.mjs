@@ -779,6 +779,8 @@ for (const [key, ask] of [
   ['R2', ASK],
   ['R2b', { ...ASK, title: 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier', left: leftWords(LONG_PLAN), branch: 'feature/a-very-long-branch-name-for-the-importer-rework', changes: 132, mode: 'bypassPermissions' }],
   ['R2c', { ...ASK, changes: 0, mode: 'default' }],
+  // What is in the way of the landing stands above what the mode asks (plan 2026-12-22-2350-what-lands, D11a).
+  ['R2i', { ...ASK, mode: 'default', lands: 'the main checkout has 1 uncommitted change: src/a.ts' }],
   ['R2d', { ...ASK, mode: 'plan', refused: 'Plan mode cannot build. Change it with shift+tab, then ask again.' }],
   ['R2e', { ...GO_ON, ways: { here: true, fresh: true }, kind: 'session' }],
   ['R2f', GO_ON],
@@ -1171,6 +1173,7 @@ test('DF2: finished with deferred items, the branch kept', () => {
   const kept = { report: DF_GAP, landing: NOT_DONE, land: LAND };
   assertState('DF2', width => ({ cards: [dfHere(width, { ...kept, deferred: { own: 2, items: 2, plans: 1 } })] }));
   assertState('DF2b', width => ({ cards: [dfHere(width, kept)] }));
+  assertState('DF2c', width => ({ cards: [dfHere(width, { landing: { state: 'kept', why: 'no review on record' }, land: LAND })] }));
 });
 
 test('while the run still works, with its report written, nothing says that it finished and nothing offers to land it', () => {
@@ -1189,9 +1192,10 @@ test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open
   says('DF3c', { state: 'waiting', why: 'session 4bdef421 is landing here' });
   says('DF4', { state: 'moved', by: 'merge', into: 'main' });
   says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
-  const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts' };
+  const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts', isMendable: true };
   says('DF6', conflict, { land: LAND, landings: [IMPORT] });
   says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });
+  says('DF6c', { state: 'not landed', why: 'you stopped it' }, { land: LAND });
   says('DF7', { state: 'open', why: 'the gate "Unit" failed' }, { report: DF_RED });
   assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
 });
@@ -1201,10 +1205,34 @@ test('a worktree plan seen from the main checkout: its landing stands under its 
   assert.deepEqual(rows.slice(-3), ['✓ verification report · 6 of 6 · gates 4 of 4', '▲ not landed: main has moved', 'Land it  [ Merge ]  [ Pull request ]']);
 });
 
+const headOf = card => card.headline.map(one => one.text).join('');
+
+test('a card that is folded still warns of a branch that is not landed, and green stands over none (G3.84)', () => {
+  const NOT = { state: 'not landed', why: 'main has a conflict in src/export.ts' };
+  for (const landing of [NOT, { state: 'open', why: 'the gate "Unit" failed' }, { state: 'kept', why: 'no review on record' }]) {
+    for (const over of [{}, { isCollapsed: true }]) assert.equal(headOf(dfHere(52, { landing, ...over })), '▲ not landed · 6 of 6', `${landing.state} ${JSON.stringify(over)}`);
+  }
+  // An ask that is not done has its yellow count already, and what lands or has landed is no warning.
+  assert.equal(headOf(dfHere(52, { report: DF_GAP, landing: NOT_DONE })), '5 of 6 checked');
+  for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), '6 of 6 checked', JSON.stringify(landing));
+  // So does a plan that a worktree built, from the main checkout; and a run at work leads its folded card as before.
+  assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing: NOT })), '▲ not landed · 6 of 6');
+  assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '● auto run · 2 of 3');
+});
+
+test("the prompt that goes on names a worktree's plan where it was built, and stands for no other plan's row (E3.165)", () => {
+  const conflict = { state: 'not landed', why: 'main has a conflict in a.ts', isMendable: true };
+  const there = cardText(wtPlans(200, { worktree: CHECKED, land: LAND, landing: conflict }));
+  assert.match(there, /❯ Continue \.claude\/worktrees\/[^ ]+\/docs\/dforge\/work\/[^ ]+\/plan\.md: main has a conflict in a\.ts\nLand it/);
+  // In the worktree's own cockpit the plan is this checkout's.
+  assert.match(cardText(wtPlans(200, { stands: 'here', report: DF_CLEAN, reportPath: placeOf(WT_PATH).report, land: LAND, landing: conflict })), /❯ Continue docs\/dforge\/work\//);
+  assert.doesNotMatch(cardText(none(200, { landings: [other('Import', conflict)] })), /Continue/);
+});
+
 test('a plan this checkout built keeps Land it while another branch is out (D11)', () => {
   const away = (over = {}) => cardText(dfPlans(52, { report: DF_CLEAN, reportPath: placeOf(DF_PATH).report, stands: 'elsewhere', land: LAND, ...over }, DF_TEXT.replace(/(\*\*Approved:\*\* \S+)/, '$1\n**Branch:** dforge/csv')));
   assert.equal(away().match(/Land it {2}\[ Merge \] {2}\[ Pull request \]/g)?.length, 1);
-  assert.match(away({ landing: NOT_DONE }), /branch kept: ask 2 is not done\nLand it/);
+  assert.match(away({ landing: NOT_DONE }), /branch kept: ask 2 is not done\n❯ Continue [^:]+: ask 2 is not done\nLand it/);
   assert.match(away({ land: { kind: 'pull request' } }), /Merged on the remote\?/);
   assert.doesNotMatch(away({ land: null }), /Land it/);
 });

@@ -42,6 +42,8 @@ export type Plan = {
   gates: Gate[]
   /** The lines of its Gates that name none; left out when there is none. */
   gatesUnread?: string[]
+  /** The lines of its Acceptance marked UI, with the asks each answers; left out when there is none. */
+  uiLines?: { name: string; asks: number[] }[]
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
@@ -54,10 +56,12 @@ export type Current = number | 'built' | null
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
 /** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2; `items`: those of deferred.md its evidence names. */
 export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }
-/** `said`: a pass that says more than one, in its words. */
-export type GateRow = { name: string; result: 'pass' | 'fail' | 'ci'; said?: string }
-/** `unread`: the labels of the rows that do not read. `gates.none`: the rows that say there is no gate. `head`: the commit it was written for. */
-export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number }; gateRows: GateRow[]; head: string | null }
+/** `result`: 'doubt' for one that neither passed nor failed by the work, or that cannot be read. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are. `commit`: what the run of CI that it names was for. */
+export type GateRow = { name: string; result: 'pass' | 'fail' | 'doubt' | 'ci'; said?: string; isUnread?: true; commit?: string }
+/** `unread`: the labels of the rows that do not read. `gates`: how many of each, those in doubt among the failed; `none`: the rows that say there is no gate. `head`: the commit it was written for. */
+export type GoodReport = { rows: ReportRow[]; unread: string[]; gates: { pass: number; fail: number; ci: number; none: number }; gateRows: GateRow[]; head: string | null; review: Review }
+/** `read`: the last commit that somebody other than the builder has read, null for none. `open`: the confirmed findings that are left, '' for none, null when the report does not say. */
+export type Review = { read: string | null; open: string | null }
 export type Report = GoodReport | { error: string }
 export type ReportSummary = { done: number; notVerified: number; gap: number; total: number; gatesPass: number; gatesOnCi: number; gatesTotal: number; finished: boolean }
 export type PlanEntry = { path: string; mtimeMs: number; noteMtimeMs?: number; report?: object | null }
@@ -67,6 +71,8 @@ export function fieldAt(rows: readonly string[], name: string): { at: number; va
 export function headingAt(rows: readonly string[], heading: string): number
 export function section(rows: readonly string[], heading: string): string[] | null
 export function askNumbersOf(rows: readonly string[], top?: readonly string[]): number[]
+export function askWordsOf(text: string): string
+export function asksWithoutPart(rows: readonly string[], askNumbers: readonly number[]): number[]
 /** A problem of a file, by line from 0. */
 export type Unread = { at: number; words: string }
 export function fieldsAt(rows: readonly string[]): Map<string, { at: number; value: string }>
@@ -106,10 +112,14 @@ export function sessionOf(sessions: Session[], current: Current): (Session & { o
 export function parseHandoff(text: string): Handoff | null
 export function findReport(planName: string, entries: string[], heads: Record<string, string>): string | null
 export function parseReport(text: string): Report
-export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number; headAt: number }
+export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number; headAt: number; reviewAt: number; reviewLines: ReadonlyMap<string, { at: number | null; said: string | null }>; uiAt: number; ui: { at: number; line: string; said: string }[] }
+export const REVIEW_LINES: readonly string[]
+export function namesSeat(text: string): boolean
+export function isReadByNobody(said: string): boolean
 export function asksWithoutRow(askNumbers: readonly number[], report: GoodReport): number[]
 export function reportProblems(report: GoodReport, askNumbers: readonly number[]): string[]
 export function hasGates(report: GoodReport): boolean
+export function isSameCommit(a: string, b: string): boolean
 export function gatesHeld(plan: Plan, report: GoodReport): { rows: (GateRow & { gate: Gate | null })[]; missing: Gate[] }
 export function gatesWithoutRow(plan: Plan, report: GoodReport): string[]
 /** `at` is counted from 0. */

@@ -57,7 +57,7 @@ function unfenced(rows) {
 export const linesOf = text => unfenced(lines(text));
 
 // A field's line, its label written in any of the ways a hand writes it: `**Asked:**`, `**Asked**`, `**Asked**:`, and after a `- `. Asked may say more in brackets: a session noted there what the owner changed.
-const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Run', 'Where', 'Plan', 'Status'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
+const FIELDS = new Map(['Asked', 'Design', 'Panel', 'Approved', 'Closed', 'Landed', 'Branch', 'From', 'Worktree', 'Lands by', 'Pull request', 'Takes', 'Run', 'Where', 'Plan', 'Status', 'Reviewed', 'Confirmed and not fixed', 'Not confirmed by the review'].map(name => [name, new RegExp(`^(?:[-*]\\s+)?\\*\\*${name}${name === 'Asked' ? '(?: \\([^)*]{1,200}\\))?' : ''}(?::\\*\\*|\\*\\*:|\\*\\*(?=\\s|$))`, 'i')]));
 const FIELD_PATTERNS = [...FIELDS.values()];
 // Every label begins its line with - or *: any other line is read no further.
 const mayBeField = line => line[0] === '-' || line[0] === '*';
@@ -196,8 +196,19 @@ export function askNumbersOf(rows, top = topOf(rows)) {
   return label === null ? listed : read(underLabel(rows, label));
 }
 
+/** The words of a plan's asks, whatever lines they stand on: what the owner approved. */
+export function askWordsOf(text) {
+  const rows = linesOf(text);
+  const top = topOf(rows);
+  const label = fieldAt(top, 'Asked');
+  return [...(label === null ? [] : underLabel(top, label)), ...(section(rows, 'Asked') ?? [])].join(' ').replace(/\s+/g, ' ').trim();
+}
+
+// A line that says that nobody has read the plan, and mostly why (plan 2026-12-22-2350-what-lands, D11).
+const NO_PANEL = /^[\W_]*(?:not|none|nobody|never|skipped|left out|self-reviewed|no (?:panel|review\w*|agents?|one))\b/i;
+
 function parsePanel(value) {
-  if (value === null || isPlaceholder(value)) return null;
+  if (value === null || isPlaceholder(value) || NO_PANEL.test(value)) return null;
   const match = /(?<!\d)(\d+) confirmed and fixed, (\d+) refuted/.exec(value);
   return match ? { confirmed: Number(match[1]), refuted: Number(match[2]) } : 'done';
 }
@@ -485,6 +496,7 @@ export function readPlan(text) {
     codexRun: parseCodexRun(fieldOf('Run')),
     gates: gatesOf(rows),
     ...withUnread(gatesUnreadIn(rows).map(one => one.said)),
+    ...uiLinesOf(rows),
     phases,
     marked: isMarked(phases),
     sessions,
@@ -930,6 +942,16 @@ const gatesOf = rows => gateLines(rows).filter(one => one.name !== null).map(({ 
 // Only a plan that has such lines carries them.
 const withUnread = said => (said.length === 0 ? {} : { gatesUnread: said });
 
+const UI_LINE = /^[-*]\s+\**([A-Z]+-?\d+[a-z]?)\**\s+UI\b(?:\s*\((?:asked\s+([^);]*))?)?/;
+/** The lines of a plan's Acceptance marked `UI`, each with the asks it answers; only a plan that has some carries them. */
+function uiLinesOf(rows) {
+  const uiLines = (section(rows, 'Acceptance') ?? []).flatMap(line => {
+    const [, name, asks = ''] = UI_LINE.exec(line) ?? [];
+    return name === undefined ? [] : [{ name, asks: numbersOf(asks) }];
+  });
+  return uiLines.length === 0 ? {} : { uiLines };
+}
+
 /** Each gate row of a report with the plan's gate it answers, null for one the plan does not name, and the plan's gates with no row. */
 export function gatesHeld(plan, report) {
   const rows = (report.gateRows ?? []).map(row => ({ ...row, gate: null }));
@@ -956,19 +978,25 @@ function gateResult([name = '', , result = '']) {
 }
 
 // What may stand behind a pass, as test runners and sessions count: nothing else is taken for one, since nobody is there to read it (D8).
-const COUNTED = 'fail|error|skip|cancel|todo|warning';
+const COUNTED = 'fail|error|skip|cancel|todo|warning|output';
 const ALL_WELL = [
   /^\d+ (?:suites?|files?|checks?|jobs?)$|^(?:suites?|files?|checks?|jobs?):? \d+$/,
   new RegExp(`^(?:0|no|zero|none) (?:new )?(?:${COUNTED})\\w*$|^(?:${COUNTED})\\w*:? 0$`),
-  /^all(?: \d+)?(?: tests?)?(?: pass(?:ed)?| green)?$/,
-  /^exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^at [0-9a-f]{7,40}$/,
+  /^all(?: \d+)?(?: tests?)?(?: pass(?:ed)?| green)?$|^(?:every|all) jobs?(?: pass(?:ed)?| green)?$/,
+  /^(?:each |both )?exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^(?:at|on|for) [0-9a-f]{7,40}$/,
+  /^both(?: runs)?$|^before$|^(?:again )?after (?:the |both |all )?fix(?:es)?$/,
+  // The file that has its output.
+  /^(?:[\w.-]+\/)*evidence\/[\w./-]+$/,
+  // A run of CI by its number: sessions name its commit with `on`, `at` or `for` (plan 2026-12-22-2350-what-lands, D4).
+  /^run #?\d+(?: of (?:pr|pull request) #\d+)?(?: (?:on|at|for) [0-9a-f]{7,40})?$|^(?:pr|pull request) #\d+$/,
   // What a landing writes that brought the branch up to date (D9).
   /^(?:again )?after (?:the merge|merging [\w/.-]+|(?:the )?[\w/.-]+ (?:was )?merged(?: in)?)$/,
 ];
 const TESTS = /^([1-9]\d*) tests?$|^tests?:? ([1-9]\d*)$/;
 const PASSES = /^([1-9]\d*) (?:tests? )?pass(?:ed|ing)?$|^pass(?:ed|ing)?:? ([1-9]\d*)$/;
+const COUNT = /^([1-9]\d*)$/;
 const OF = /^([1-9]\d*) ?(?:of|\/) ?(\d+)(?: tests?)?(?: pass(?:ed)?)?$/;
-const IN_DOUBT = /\b(?:new|but|except|also|plus|not|fail\w*|broke\w*|cancel\w*|skip\w*)\b/;
+const IN_DOUBT = /\b(?:new|but|except|also|plus|not|fail\w*|broke\w*|cancel\w*|skip\w*|timed out|time ?out|cut|hung|killed)\b/;
 
 // Whether a gate's cell says that all of it passed: `pass`, `pass, known failures only` with their names, and the counts a session writes behind it, `pass (3 tests, 0 fail)` (D8).
 function isPassed(said) {
@@ -979,20 +1007,66 @@ function isPassed(said) {
   // The names of what passed, behind the whole count of them.
   const named = /^\(([1-9]\d*) ?(?:of|\/) ?(\d+): ([^()]*)\)$/.exec(rest);
   if (named !== null) return named[1] === named[2] && !IN_DOUBT.test(named[3]);
-  const parts = rest.split(/[(),;:—–]|\band\b/).map(part => part.trim());
+  // `29,410` is one number; a count may name the commit it was taken at.
+  const parts = rest.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').split(/[(),;:—–]|\band\b/).map(part => part.trim().replace(/(?:^again|(?<=\d)) at [0-9a-f]{7,40}$/, ''));
   const counts = pattern => parts.flatMap(part => pattern.exec(part)?.slice(1).filter(Boolean) ?? []);
-  const [tests, passes] = [counts(TESTS), counts(PASSES)];
+  const [tests, passes] = [counts(TESTS), [...counts(PASSES), ...counts(COUNT)]];
   if (tests.length > 0 && passes.some(n => n !== tests[0])) return false;
   return parts.every(part => {
     const whole = OF.exec(part);
-    return part === '' || (whole !== null ? whole[1] === whole[2] : TESTS.test(part) || PASSES.test(part) || ALL_WELL.some(one => one.test(part)));
+    return part === '' || (whole !== null ? whole[1] === whole[2] : TESTS.test(part) || PASSES.test(part) || COUNT.test(part) || ALL_WELL.some(one => one.test(part)));
   });
 }
-const gateRow = cells => {
-  const result = gateResult(cells);
-  const said = plain(cells[2]);
-  return { name: plain(cells[0]), result, ...(result === 'pass' && !isPassed(said) ? { said } : {}) };
+
+// What is neither a pass nor a failure of the work (plan 2026-12-22-2350-what-lands, D4): the gate did not run or was cut off, the base is red too, a test passed on its second run.
+const NO_VERDICT = /^(?:(?:could|did)(?: not|n't)|not (?:run|started|finished|applicable)|skipped|cut|timed out|hung|killed)\b/i;
+const AT_BASE = /\b(?:also (?:\w+ )?at (?:the )?base|at (?:the )?base(?: \w+)? too|at (?:the )?base(?=\W*yes\b))\b(?:\W*(no\b))?/gi;
+const isAtBase = said => {
+  const found = [...said.matchAll(AT_BASE)];
+  return found.length > 0 && found.every(match => match[1] === undefined);
 };
+const RETRIED = /^pass on retry: \S/i;
+// A cell speaks of a failure with these words, but for the ones that say there is none.
+const hasFailed = said => /\b(?:fail|broke|crash|error|red\b)|[❌✗✘]/i.test(said.replace(/\b(?:0|no|none|zero) (?:\w+ )?(?:fail|error)\w*|^known failures only\b/gi, ''));
+
+/** Whether two names of a commit, each cut anywhere, are of one. */
+export const isSameCommit = (a, b) => a.startsWith(b) || b.startsWith(a);
+// The commit that a named run of CI was for.
+const runCommit = said => (/\brun #?\d/i.test(said) ? /\b(?:on|at|for) ([0-9a-f]{7,40})\b/i.exec(said)?.[1] : undefined);
+
+// One gate of a report: 'doubt' for one that neither passed nor failed by the work, or that cannot be read. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are.
+function gateRow(cells) {
+  const row = { name: plain(cells[0]), result: gateResult(cells) };
+  // The name of a test keeps its underscores.
+  const words = (cells[2] ?? '').replace(/[`*]/g, '').replace(/^_+|_+$/g, '').trim();
+  const said = isPlaceholder(words) ? '' : words;
+  if (row.result === 'pass') {
+    if (!isPassed(said)) return { ...row, said, ...(RETRIED.test(said) ? {} : { isUnread: true }) };
+    const commit = runCommit(said);
+    return commit === undefined ? row : { ...row, commit };
+  }
+  if (row.result !== 'fail') return row;
+  if (NO_VERDICT.test(said) || isAtBase(said)) return { ...row, result: 'doubt', said };
+  if (/^fail/i.test(said)) return row;
+  return { ...row, result: said === '' || hasFailed(said) ? 'fail' : 'doubt', said, isUnread: true };
+}
+
+/**
+ * The asks of a design that no part of its `## Roadmap` takes, by the column
+ * Asks (plan 2026-12-22-2350-what-lands, D11); none without such a table, with
+ * "all" or a hint that nobody has filled in it, or for an ask that is struck
+ * out. Every number of a cell counts: a roadmap says `9 (4)` and `20's button`.
+ */
+export function asksWithoutPart(rows, askNumbers) {
+  const body = section(rows, 'Roadmap') ?? [];
+  const column = cellsOf(body.find(isTableRow) ?? '').findIndex(cell => /^ask(?:s|ed)?$/i.test(plain(cell)));
+  if (column < 0) return [];
+  const cells = tablesIn(body)[0].map(row => row.cells[column] ?? '');
+  if (cells.some(cell => /\b(?:all|every|rest)\b|^</i.test(cell))) return [];
+  const taken = new Set(cells.flatMap(cell => [...numbersOf(cell), ...[...cell.matchAll(/(?<!\w)\d{1,6}/g)].map(match => Number(match[0]))]));
+  const struck = new Set((section(rows, 'Asked') ?? []).filter(line => line.includes('~~')).map(line => Number(/^\W*(\d{1,6})\./.exec(line)?.[1])));
+  return askNumbers.filter(n => !taken.has(n) && !struck.has(n));
+}
 
 // The commit a report was written for, on a line above its first section; null when none stands there. `at`: that line, else the first.
 function headOf(rows) {
@@ -1001,21 +1075,94 @@ function headOf(rows) {
   return { at, commit: /\*\*Head:\*\*\s*`?([0-9a-f]{7,40})(?![\w])/.exec(top[at] ?? '')?.[1] ?? null };
 }
 
-/** A report's reading with its asked rows by line, for the cockpit's check (check.mjs). */
+// ---- What a report says of its review (plan 2026-12-22-2350-what-lands, D2) ----
+
+/** The lines under a report's `## Review` that have one form. */
+export const REVIEW_LINES = ['Reviewed', 'Confirmed and not fixed', 'Not confirmed by the review'];
+
+// What stands behind a label, or on the line under it, as a list does; null for a line that is missing, or that nobody has filled.
+function saidBehind(rows, name) {
+  const found = fieldAt(rows, name);
+  if (found === null) return { at: null, said: null };
+  const under = found.value === '' ? (rows.slice(found.at + 1).find(line => line.trim() !== '') ?? '') : '';
+  const said = found.value || (/^(?:#|\*\*)/.test(under) ? '' : (item(under) ?? under)).trim();
+  return { at: found.at, said: isPlaceholder(said) ? null : said };
+}
+
+// Who reads a change besides the one who built it: a judge, a reviewer, an agent or its model.
+const SEAT = /\b(?:judge|reviewer|agent|fable|opus|sonnet|haiku|gpt|codex|gemini)/i;
+const NOBODY = /^\W*(?:nobody|no|none|not|myself|me|itself|self(?:-\w+)?|(?:the|this) (?:builder|session|author)(?!'))\b/i;
+/** Whether a text names somebody else than the builder as who read it; the template's hint, left as it is, names nobody. */
+export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text) && !text.includes('<');
+
+/** How much of the line is looked at: it names a commit and who read it. */
+const REVIEWED_READ = 500;
+const reviewedWords = said => said.slice(0, REVIEWED_READ).replace(/[`*_]/g, '');
+// Each `by` of the line: where it stands, whom it names, and what else is said of them.
+const readersIn = text => [...text.matchAll(/\bby\b/gi)].map(({ index }) => {
+  const said = text.slice(index + 2).split(/;|\bby\b/i, 1)[0];
+  return { at: index, who: said.split(/[,(]/, 1)[0], said };
+});
+const GAVE_UP = /\b(?:error|limit|failed|died|crash\w*|no answer|timed out|cut off)\b/i;
+
+/** Whether a Reviewed line says that nobody but the builder has read the change. */
+export function isReadByNobody(said) {
+  const text = reviewedWords(said);
+  return NOBODY.test(text) || readersIn(text).some(({ who }) => NOBODY.test(who));
+}
+
+// The last commit that somebody else has read, before the `by` that names them: a range counts by its end, a fix that the judge read by its own commit.
+function commitRead(said) {
+  const text = reviewedWords(said);
+  if (NOBODY.test(text)) return null;
+  let read = null;
+  for (const { at, who, said: more } of readersIn(text)) {
+    const commit = [...text.slice(0, at).matchAll(/(?<![\w-])[0-9a-f]{7,40}(?![\w-])/g)].at(-1);
+    if (commit !== undefined && namesSeat(who) && !GAVE_UP.test(more) && !/\b(?:not|never|nobody|unread)\b/i.test(text.slice(commit.index, at))) read = commit[0];
+  }
+  return read;
+}
+
+const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: above low)?(?: (?:left|open|found|known|remain(?:s|ing)?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
+// Other words for none: "none of them is left", where "none of the two is fixed" is two; "all of them are fixed"; "no Blocker, High or Medium", and no word more.
+const isNoneOf = said => /^none of\b/i.test(said) && /\b(?:left|open|remains?)\b/i.test(said) && !/\bfixed\b/i.test(said);
+const isAllFixed = said => /^all\b(?: \w+){0,4} fixed\b/i.test(said);
+const isNoGrade = said => /^no\b/i.test(said) && said.replace(/\b(?:no|nor|or|and|blockers?|highs?|mediums?|findings?)\b|[\s,.]/gi, '') === '';
+function isNoneLeft(said) {
+  const text = said.replace(/[`*_]/g, '');
+  return [text => NONE_LEFT.test(text), isNoneOf, isAllFixed, isNoGrade].some(isIt => isIt(text)) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(text);
+}
+
+// `read`: the last commit that somebody other than the builder has read, null for none. `open`: the confirmed findings that are left, '' for none, null when the report does not say.
+function reviewOf(lines) {
+  const [reviewed, open] = REVIEW_LINES.map(name => lines.get(name).said);
+  return { read: reviewed === null ? null : commitRead(reviewed), open: open === null ? null : isNoneLeft(open) ? '' : open };
+}
+
+// The rows of a report's `## UI`: the lines each answers, and what it says of the mockup.
+function uiRows(rows) {
+  const uiAt = Math.max(0, headingAt(rows, 'UI'));
+  return { uiAt, ui: tablesIn(section(rows, 'UI') ?? []).flat().map(({ at, cells }) => ({ at: uiAt + 1 + at, line: plain(cells[0]), said: plain(cells[3]) })) };
+}
+
+const NOT_READ = { items: [], gatesAt: 0, headAt: 0, reviewAt: 0, reviewLines: new Map(), uiAt: 0, ui: [] };
+
+/** A report's reading with its asked rows, its UI rows and the lines of its review by line, for the cockpit's check (check.mjs). */
 export function readReport(text) {
   const rows = linesOf(text);
   const at = headingAt(rows, 'Asked items');
-  if (at < 0) return { report: { error: 'No "## Asked items" table' }, at: 0, items: [], gatesAt: 0, headAt: 0 };
+  if (at < 0) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at: 0 };
   // Only the first table holds the asks: a report may say more in a second one.
   const seen = new Set();
   const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
-  if (items.every(one => one.row.n === null)) return { report: { error: 'No "## Asked items" table' }, at, items, gatesAt: 0, headAt: 0 };
+  if (items.every(one => one.row.n === null)) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at, items };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
   const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
-  for (const { result } of gateRows) gates[result] += 1;
+  for (const { result } of gateRows) gates[result === 'doubt' ? 'fail' : result] += 1;
   const head = headOf(rows);
-  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit };
-  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at };
+  const reviewLines = new Map(REVIEW_LINES.map(name => [name, saidBehind(rows, name)]));
+  const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit, review: reviewOf(reviewLines) };
+  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at, reviewAt: Math.max(0, headingAt(rows, 'Review')), reviewLines, ...uiRows(rows) };
 }
 
 /** A report's reading: its asked rows by result, the labels of those that do not read, its gates by what came of them. */

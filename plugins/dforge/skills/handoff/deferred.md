@@ -75,6 +75,10 @@ gap, keeps the branch; an item `later` has no row and keeps nothing. Give the ju
 the review these rows and their items: the judge confirms the kind, or it is `not
 done`.
 
+That judge's seat goes on the item, `- Judged: dforge:judge-opus`: without that line
+`your check` keeps the branch too. A review without findings had no judge: start one
+for the items.
+
 Confirmed Low findings stay in the report. They are no items. Where Git tracks the
 folder, commit the report and the items on the branch, the last thing before your
 message.

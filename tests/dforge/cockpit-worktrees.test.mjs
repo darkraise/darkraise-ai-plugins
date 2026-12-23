@@ -1,14 +1,18 @@
 // Part B, worktrees without manual steps (plan 2026-12-21-2012-worktrees): the
 // pure rules of the cockpit for a plan in a worktree, its landing and removal.
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { closeLookWords } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
 import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { committedArgs, committedFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
@@ -120,6 +124,27 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
   assert.equal(closeOf(undefined), null);
 });
 
+test('a Close is told the rules it lands by and what the cockpit sees of its branch: one question to the owner for all that speaks against it (E3.104, E3.156, E3.166, E3.154, E3.164, E3.167, E3.168)', () => {
+  const said = over => closeLookWords({ landing: 'merge', skills: 'D:/p/skills', branch: 'dforge/csv', into: 'main', ...over });
+  const RULES = 'Read `D:/p/skills/planning/worktree.md`, "Close it", first, and look before each step: a Close that broke off may have done a part.';
+  assert.equal(said({}), RULES);
+  assert.equal(
+    said({ doubts: ["its report does not cover the branch's last commit", 'its branch was made from feat/base, not from main'] }),
+    `${RULES} The cockpit sees what the owner may not know: its report does not cover the branch's last commit; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
+  );
+  assert.match(said({ hasMoved: true }), /main has commits that the branch lacks: first bring the branch up to date as §2 of `D:\/p\/skills\/verifying\/landing\.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why\.$/);
+  assert.match(said({ landing: 'pr-merged' }), /Write its Landed line only when, after the pull, `git merge-base --is-ancestor dforge\/csv main` or `gh pr view dforge\/csv` says that it is merged; else write nothing and say so\.$/);
+  // With a branch that the plan names no more, the request alone says it.
+  assert.match(said({ landing: 'pr-merged', branch: null }), /only when, after the pull, `gh pr view` says that it is merged;/);
+  assert.match(said({ others: ['notes.md', 'a.ts'] }), /Not committed where it was built, and so not in the branch: notes\.md, a\.ts\. Name that in your message and leave it as it is; it holds nothing up\.$/);
+  assert.match(said({ others: Array.from({ length: 300 }, (_, i) => `out/${i}.txt`) }), /out\/19\.txt, and 280 more\. Name/);
+  assert.match(said({ isPart: true }), /It is a part of a design: when it is the last one to land, take "The last part to land" of `D:\/p\/skills\/planning\/parts\.md` too\.$/);
+  // The landing after a run has rules of its own, named in its prompt.
+  assert.equal(said({ isAfterRun: true }), '');
+  assert.match(said({ isAfterRun: true, others: ['notes.md'] }), /^Not committed where it was built/);
+  assert.doesNotMatch(said({ doubts: ['x\u001b[2J'], others: ['y\u001b[2J'] }), /\u001b/);
+});
+
 test('backgroundArgv: the call the cockpit makes, the same as the line it gives', () => {
   const plan = 'C:/src/orders/.claude/worktrees/2026-12-21-0930-export-csv/docs/dforge/work/2026-12-21-0930-export-csv/plan.md';
   assert.deepEqual(backgroundArgv({ piece: '2026-12-21-0930-export-csv', mode: 'auto', plan }), ['claude', '--bg', '--name', '2026-12-21-0930-export-csv', '--permission-mode', 'auto', `/dforge:cockpit run ${plan}`]);
@@ -131,7 +156,7 @@ test('backgroundArgv: the call the cockpit makes, the same as the line it gives'
 });
 
 test("BACKGROUND_WHY: it runs in this session's mode", () => {
-  assert.match(BACKGROUND_WHY, /It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion\.$/);
+  assert.match(BACKGROUND_WHY, /It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion\.$/);
   assert.doesNotMatch(BACKGROUND_WHY, /its line names/);
 });
 
@@ -231,4 +256,91 @@ test('changedSince: nothing, a file that came, and other changes', () => {
   assert.equal(changedSince(SEEN, { ...SEEN, sessions: ['5f3a9c1e', '1a2b3c4d'] }), '1 more session, 1a2b3c4d.');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: SEEN.ignored.slice(1) }), 'the list is not the same.');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: [{ ...SEEN.ignored[0], bytes: 2 * 1024 ** 3 }, ...SEEN.ignored.slice(1)] }), 'the list is not the same.');
+});
+
+// ---- What git is asked before a branch lands, of a repository there is (plan 2026-12-22-2350-what-lands, phase 2) ----
+
+/** A repository with a plan's branch out, made from `main`; `write` changes a file, `commit` writes files and answers their commit's short name. */
+function repository(t) {
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-lands-'));
+  t.after(() => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5 }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Toy', '-c', 'user.email=toy@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { cwd: at, encoding: 'utf8', timeout: 20_000 }).trim();
+  const write = file => {
+    fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true });
+    fs.appendFileSync(path.join(at, file), `${file}\n`);
+  };
+  const commit = (subject, ...files) => {
+    files.forEach(write);
+    git('add', '--', ...files);
+    git('commit', '-q', '-m', subject);
+    return git('rev-parse', '--short', 'HEAD');
+  };
+  git('init', '-q', '-b', 'main');
+  commit('the project', 'src/old.ts');
+  git('switch', '-q', '-c', 'dforge/csv');
+  // As the cockpit asks: the answer, and how git ended.
+  const asks = args => {
+    const { status, stdout } = spawnSync('git', args, { cwd: at, encoding: 'utf8', timeout: 20_000 });
+    return { status, stdout };
+  };
+  return { git, commit, asks, write };
+}
+
+test('git names the code that came after the review: not the plan\'s own files, not the default branch merged in (E3.04)', t => {
+  const { git, commit, asks } = repository(t);
+  commit('phase 1', 'src/export.ts');
+  const read = commit('the fix of F1', 'src/export.ts');
+  const unread = (from = read) => asks(unreadArgs(from, git('rev-parse', 'HEAD'), 'main'));
+  assert.deepEqual(unread(), { status: 0, stdout: '' });
+  commit('the report', 'docs/dforge/work/csv/verify.md');
+  commit("the design's status", 'docs/dforge/work/orders/design.md');
+  assert.deepEqual(unread(), { status: 0, stdout: '' }, 'no reviewer reads them');
+  git('switch', '-q', 'main');
+  commit('another plan', 'src/other.ts');
+  git('switch', '-q', 'dforge/csv');
+  git('merge', '-q', '--no-edit', 'main');
+  assert.deepEqual(unread(), { status: 0, stdout: '' }, 'the gates ran on it again');
+  // The remote's default branch may be ahead of the one here.
+  git('switch', '-q', 'main');
+  const ahead = commit('a colleague', 'src/theirs.ts');
+  git('update-ref', 'refs/remotes/origin/main', ahead);
+  git('reset', '-q', '--hard', 'HEAD~1');
+  git('switch', '-q', 'dforge/csv');
+  git('merge', '-q', '--no-edit', 'origin/main');
+  assert.deepEqual(unread(), { status: 0, stdout: '' });
+  const gate = commit('the red gate', 'src/export.ts', 'docs/dforge/work/csv/plan.md');
+  assert.deepEqual(unread(), { status: 0, stdout: `${gate}\n` });
+  const drive = commit('what the drive found', 'tests/export.test.ts');
+  assert.deepEqual(unread(), { status: 0, stdout: `${drive}\n${gate}\n` });
+  assert.notEqual(unread('1234567').status, 0, 'a commit there is not says nothing, and lands nothing');
+});
+
+test("git names the files that a branch's own commits hold, from a commit on: a staged file of the owner's goes along with a bare commit, never with one by name (B3.92, F3.56, D3.02)", t => {
+  const { git, commit, asks, write } = repository(t);
+  const begun = commit('phase 1, with the owner there', 'src/export.ts');
+  const files = (since = begun) => {
+    const { status, stdout } = asks(committedArgs(git('rev-parse', 'HEAD'), 'main', since));
+    return status === 0 ? committedFrom(stdout).sort() : status;
+  };
+  assert.deepEqual([files(), files(null)], [[], ['src/export.ts']], 'what was there as the run began is no fault of its own');
+  // The owner's half change is staged, and another file of theirs new, its name not ASCII.
+  write('config/key.ts');
+  write('Dữ liệu.md');
+  git('add', '--', 'config/key.ts');
+  write('src/csv.ts');
+  git('add', '--', 'src/csv.ts');
+  git('commit', '-q', '-m', 'phase 2, by name', '--', 'src/csv.ts');
+  assert.deepEqual([files(), git('diff', '--cached', '--name-only')], [['src/csv.ts'], 'config/key.ts'], 'as the prompt of a run says');
+  write('src/csv.ts');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'phase 3, all of it');
+  assert.deepEqual(files(), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts']);
+  // The default branch merged in brings files that are no commit of the run's.
+  git('switch', '-q', 'main');
+  commit('another plan', 'src/other.ts');
+  git('switch', '-q', 'dforge/csv');
+  git('merge', '-q', '--no-edit', 'main');
+  assert.deepEqual(files(), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts']);
+  assert.notEqual(asks(committedArgs('1234567', 'main', null)).status, 0);
+  assert.deepEqual(files('1234567'), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts', 'src/export.ts'], 'with no such commit every one of the branch counts');
 });

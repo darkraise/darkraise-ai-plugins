@@ -1,7 +1,7 @@
 // What a run left for the owner: the items of a plan's deferred.md, the plans
 // that take them, and what became of each (plan 2026-12-22-0422-runs-to-the-end,
 // D1, D14). Pure: the mod hands it the text.
-import { isClosed, linesOf, numbersOf, pieceName, placeOf } from './model.mjs';
+import { isClosed, linesOf, namesSeat, numbersOf, pieceName, placeOf } from './model.mjs';
 
 /** The kinds of an item. */
 export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later'];
@@ -16,8 +16,8 @@ export function itemsPath(planPath) {
 }
 
 const HEADING = /^##\s+(?:~~\s*)?(\d{1,6})\.\s+(\S[^]*)$/;
-const LABELS = { kind: 'kind', why: 'why', 'why it is left': 'why', affects: 'affects', 'closing it takes': 'closing', state: 'state' };
-const FIELD = /^(?:[-*]\s+)?(?:\*\*)?(kind|why it is left|why|affects|closing it takes|state)(?::\*\*|\*\*:|:)\s*([^]*)$/i;
+const LABELS = { kind: 'kind', why: 'why', 'why it is left': 'why', affects: 'affects', 'closing it takes': 'closing', judged: 'judged', state: 'state' };
+const FIELD = /^(?:[-*]\s+)?(?:\*\*)?(kind|why it is left|why|affects|closing it takes|judged|state)(?::\*\*|\*\*:|:)\s*([^]*)$/i;
 // What ends a line's text: another heading, or a line of a list.
 const isBreak = line => /^(?:#|[-*]\s)/.test(line);
 
@@ -42,19 +42,26 @@ const kindOf = value => {
   return KINDS.includes(said) ? said : null;
 };
 
+// The seat that confirmed an item's kind (plan 2026-12-22-2350-what-lands, D1a); null for none, and for one that says no.
+const judgedBy = value => {
+  const said = (value ?? '').replace(/^by\s+/i, '');
+  return namesSeat(said) && !/\b(?:not|refuted)\b/i.test(said) ? said : null;
+};
+
 const listAfter = (text, word) => [...text.matchAll(word)].flatMap(match => numbersOf(match[1]));
 
 // The phases and asks an Affects line names; null when it names neither and does not say nothing.
 function affectsOf(value) {
   if (value === null) return null;
-  if (/^(?:nothing|none|no\s)/i.test(value)) return { phases: [], asks: [] };
-  const phases = listAfter(value, /\bphases?\s+((?:[\d\s,–—-]|and|to)+)/gi);
+  // "nothing later; asked 2": no phase waits, and the ask does.
+  const isNothing = /^(?:nothing|none|no\s)/i.test(value);
+  const phases = isNothing ? [] : listAfter(value, /\bphases?\s+((?:[\d\s,–—-]|and|to)+)/gi);
   const asks = listAfter(value, /\bask(?:ed|s)?\s+((?:[\d\s,–—-]|and|to)+)/gi);
-  return phases.length + asks.length === 0 ? null : { phases, asks };
+  return !isNothing && phases.length + asks.length === 0 ? null : { phases, asks };
 }
 
-/** The items of a deferred.md, each as it stands there; `dropped` is why the owner ended one by hand, null while they did not. */
-export function parseItems(text) {
+/** The items of a deferred.md, each with the line it begins on, from 0, for the cockpit's check (check.mjs). */
+export function readItems(text) {
   const rows = linesOf(text);
   const heads = rows.flatMap((line, at) => {
     const match = line.startsWith('##') ? HEADING.exec(line) : null;
@@ -67,9 +74,15 @@ export function parseItems(text) {
     const field = fieldsIn(rows.slice(at + 1, ends[k] ?? rows.length));
     const state = /^dropped\b[\s—–:-]*([^]*)$/i.exec(field('state') ?? '');
     const dropped = state !== null ? state[1] || 'no reason given' : line.includes('~~') ? 'struck out' : null;
-    return { n, what: what.replaceAll('~~', '').trim(), kind: kindOf(field('kind')), why: field('why'), affects: affectsOf(field('affects')), closing: field('closing'), dropped };
+    return { at, item: { n, what: what.replaceAll('~~', '').trim(), kind: kindOf(field('kind')), why: field('why'), affects: affectsOf(field('affects')), closing: field('closing'), judged: judgedBy(field('judged')), dropped } };
   });
 }
+
+/** The items of a deferred.md, each as it stands there; `dropped` is why the owner ended one by hand, null while they did not. */
+export const parseItems = text => readItems(text).map(one => one.item);
+
+/** Whether a line begins an item. */
+export const isItemHead = line => HEADING.test(line);
 
 // The piece a Takes line means, by its folder's name or the path of its list.
 function pieceFrom(name) {
