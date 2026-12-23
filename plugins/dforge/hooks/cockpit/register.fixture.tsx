@@ -69,8 +69,8 @@ export type World = {
   /** Every other process the mod ran, and what one answers: undefined leaves it to end at once with nothing; folders `fs.list` shows that hold no file. */
   procs: { argv: string[]; cwd: string; timeoutMs: number | undefined; env: Record<string, string> }[]
   onProc: ((argv: string[]) => unknown) | null
-  /** Holds the answer of any program until what it gives has resolved. */
-  holdProc: ((argv: string[]) => Promise<void> | undefined) | null
+  /** Hears each program as it starts, and holds its answer until what it gives has resolved. */
+  holdProc: ((argv: string[], init?: { timeoutMs?: number }) => Promise<void> | undefined) | null
   emptyDirs: Set<string>
   stored: Record<string, unknown>
   sessionId: string
@@ -732,7 +732,7 @@ export function world(on: any, given: Given = {}): World {
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
-    const held = w.holdProc?.(e.argv)
+    const held = w.holdProc?.(e.argv, e.init)
     return held === undefined ? ran(e) : held.then(() => ran(e))
   })
   const ran = (e: any) => {

@@ -696,13 +696,13 @@ test('background: the words are given: a Where asked as the line under the plann
   expect(called.deny).toBeUndefined()
 })
 
-test('worktrees: after a Background pick the Stop starts its session once, with its argv, folder, profile and 8 s, and holds with its id', async ($, on) => {
+test('worktrees: after a Background pick the Stop starts its session once, with its argv, folder, profile and 30 s, and holds with its id (H3.200)', async ($, on) => {
   const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
   w.mode = 'bypassPermissions'
   expect((await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)).context).toEqual([BG_CONTEXT])
   makesWorktree(w)
   const block = await stopsWith($, [], 'The worktree is made.')
-  expect(bgCall(w)).toEqual([[WT_ARGV('bypassPermissions'), WORKTREE, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' }, 8000]])
+  expect(bgCall(w)).toEqual([[WT_ARGV('bypassPermissions'), WORKTREE, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' }, 30_000]])
   expect(undriven(block)).toBe(`dforge: ${WT_STARTED('bypassPermissions')} claude attach and claude stop need this session's profile, C:/Users/me/.claude-work, set as CLAUDE_CONFIG_DIR. Tell the owner so in a few lines, and give no line to paste.`)
   // Held once: the model's next answer ends the turn, and nothing starts again.
   expect(await stopsWith($, [], 'Started: 5f3a9c1e.')).toBe(undefined)
@@ -812,7 +812,7 @@ test('worktrees: Run in background starts the session as the pick does; its row 
   expect((await wtRows(pane)).slice(1)).toEqual(['▲ no session builds it', '  '])
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 8000]])
+  expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 30_000]])
   // `claude --bg` named it: no list has to.
   expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
   w.agentsList = [BG_SESSION]
@@ -855,6 +855,66 @@ test('worktrees: a second press of Run in background while the first is at work 
   expect(undriven(await typed)).toBe(WT_STARTED('acceptEdits'))
   await Promise.all(presses)
   expect([w.bgCalls.length, (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+})
+
+/** `claude --bg` cut at its limit; what it started, if it did, stands in the list from that call on. */
+const CUT = { exitCode: null, stdout: '', stderr: 'Starting background service…' }
+const listsAfter = (w: World, session: Record<string, unknown>) => {
+  w.holdProc = argv => {
+    if (argv[1] === '--bg') w.agentsList = [session as any]
+    return undefined
+  }
+}
+
+test('worktrees: a start that is cut at its limit, or answers in other words, is the background session that stands there now (plan 2026-12-22-2352-removing-pressing-showing, D4, H3.28, F3.78)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  listsAfter(w, BG_SESSION)
+  w.bgAnswer = CUT
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: ${WT_STARTED('acceptEdits')} Tell the owner so in a few lines, and give no line to paste.`)
+  await turn($, w, 'Started.')
+  w.agentsList = []
+  w.bgAnswer = { exitCode: 0, stdout: 'Session 5f3a9c1e now runs by itself', stderr: '' }
+  expect(undriven(await answered($, `run ${D1}`))).toBe(WT_STARTED('acceptEdits'))
+  expect(w.bgCalls.length).toBe(2)
+})
+
+test("worktrees: a start with no answer and no background session there is told as not known, with no line to paste; the owner's own session there is not it (D4, H3.28, F3.78)", async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  inWorktree(w)
+  listsAfter(w, { ...BG_SESSION, kind: 'interactive' })
+  w.bgAnswer = CUT
+  const unknown = 'It is not known whether the background session started: claude --bg gave no answer in 30 s, and no session shows there yet. The Plans card shows it if it comes; if not, start it again.'
+  expect(undriven(await stopsWith($, [], 'Made.'))).toBe(`dforge: ${unknown} Tell the owner so in a few lines, with /dforge:cockpit run ${D1} as the way to start it again, and give no other line.`)
+  await turn($, w, 'Not known.')
+  w.agentsList = []
+  w.holdProc = null
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(35_000)
+  await pressKey(pane, w, 'run-background')
+  expect(await cardText(pane, 'plans')).toContain(`▲ no session builds it × ${unknown}`)
+  expect(await buttonsOf(pane)).toEqual(['Run in background'])
+  w.agentsList = [BG_SESSION]
+  await w.clock.advance(35_000)
+  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+})
+
+test('worktrees: the list of sessions has 15 s (D4a, H3.200)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  const limits: unknown[] = []
+  w.holdProc = (argv, init) => {
+    if (argv[1] === 'agents') limits.push(init?.timeoutMs)
+    return undefined
+  }
+  await answered($, '')
+  await w.clock.advance(SETTLE)
+  expect(limits).toEqual([15_000])
 })
 
 /** How often the list of sessions was asked for. */

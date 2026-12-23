@@ -4531,8 +4531,9 @@ async function runPlanned($: any, path: string): Promise<string> {
 
 /** What a Background or New worktree pick leaves for its turn's Stop (D1, D2). */
 let pendingStart: { kind: 'background' | 'move'; plan: string } | null = null
-const START_MS = 8000
-const AGENTS_MS = 3000
+/** `claude --bg` took 1.2 s when it was tried; the list 0.2 s, and 2.2 s on cores with three busy processes each: far over that no healthy one is cut (plan 2026-12-22-2352-removing-pressing-showing, D4a). A hook's own time stands still while a program runs. */
+const START_MS = 30_000
+const AGENTS_MS = 15_000
 
 /** The line a background session's start gives in place of what did not start, after `said` (D1). */
 async function backgroundSaid($: any, plan: string, said?: string): Promise<string> {
@@ -4578,7 +4579,8 @@ async function askAgents($: any): Promise<unknown[] | null> {
   }
 }
 
-type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
+/** `isUnknown`: it may have started all the same. */
+type Started = { isStarted: boolean; isUnknown?: boolean; id: string | null; why: string | null; mode: string; worktree: string }
 const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
 
 /**
@@ -4599,13 +4601,19 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const profile = await profileOf($)
   const argv = backgroundArgv({ piece: pieceName(plan), mode: await permissionMode($), plan: `${worktree}/${plan}` })
   const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
-  const id = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran?.stdout ?? ''))?.[1] ?? null
-  if (ran?.exitCode === 0 && id !== null) {
+  const told = ran?.exitCode === 0 ? (/backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran.stdout))?.[1] ?? null) : null
+  // One that was cut, or answers in other words, may have started all the same: the background session that stands there now is it (D4 of the same plan).
+  const after = told === null ? await agentsListed($, 0) : null
+  const id = told ?? sessionsIn(after ?? [], worktree).find(one => one.kind === 'background')?.id ?? null
+  if (id !== null) {
     // The list has it from now on, until it is asked for anew.
-    agentsSeen = { at: await $.clock.now(), list: Promise.resolve([...list, { id, sessionId: id, kind: 'background', cwd: worktree }]) }
+    if (told !== null) agentsSeen = { at: await $.clock.now(), list: Promise.resolve([...list, { id, sessionId: id, kind: 'background', cwd: worktree }]) }
     return { isStarted: true, id, why: null, mode, worktree }
   }
-  return refused(firstLine(ran?.stderr) || firstLine(ran?.stdout) || `claude --bg ended with ${ran?.exitCode ?? 'no exit code'}`)
+  const said = firstLine(ran?.stderr) || firstLine(ran?.stdout)
+  if (ran?.exitCode) return refused(said || `claude --bg ended with ${ran.exitCode}`)
+  const answer = ran?.exitCode === 0 ? `answered "${said}"` : `gave no answer in ${START_MS / 1000} s`
+  return { ...refused(`claude --bg ${answer}, and ${after === null ? 'claude agents could not be read' : 'no session shows there yet'}`), isUnknown: true }
 }
 
 /** The background starts at work, by their worktree: whoever asks for another there meanwhile, by a press, a pick or a line, waits for that one (plan 2026-12-22-2352-removing-pressing-showing, D3). */
@@ -4619,11 +4627,13 @@ function startOnce($: any, plan: string, worktree: string): Promise<Started> {
   return ended
 }
 
-/** What the owner reads of a start: the session, where its run shows, how to see and stop it; or why nothing started. */
+/** What the owner reads of a start: the session, where its run shows, how to see and stop it; or why nothing started, or is not known to have. */
 const startedWords = (started: Started): string =>
   started.isStarted
     ? `Background session ${started.id} started in ${started.worktree}, in ${started.mode} mode: its run shows in the Plans card; claude attach ${started.id} shows it, claude stop ${started.id} stops it.`
-    : `Background session not started: ${started.why}.`
+    : started.isUnknown
+      ? `It is not known whether the background session started: ${started.why}. The Plans card shows it if it comes; if not, start it again.`
+      : `Background session not started: ${started.why}.`
 
 /** At the Stop of a turn whose pick left a start (D1, D2): what holds it once, the words the model goes on with; null when the worktree is not made. */
 async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: string }): Promise<string | null> {
@@ -4636,6 +4646,7 @@ async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: s
     const named = profile === null ? '' : ` claude attach and claude stop need this session's profile, ${slash(profile)}, set as CLAUDE_CONFIG_DIR.`
     return `dforge: ${startedWords(started)}${named} Tell the owner so in a few lines, and give no line to paste.`
   }
+  if (started.isUnknown) return `dforge: ${startedWords(started)} Tell the owner so in a few lines, with /dforge:cockpit run ${start.plan} as the way to start it again, and give no other line.`
   if (started.id !== null) return `dforge: nothing was started: ${started.why}. Tell the owner so: claude attach ${started.id} shows it.`
   return backgroundSaid($, start.plan, `dforge: the background session did not start: ${started.why}. Give the owner the line that starts it: end your message with`)
 }
@@ -4658,7 +4669,7 @@ async function backgroundRun($: any, written: string): Promise<string | null> {
   if (place === null || (found.folder !== null && folderKey(found.folder) !== folderKey(place.worktree))) return null
   const started = await startOnce($, found.plan, place.worktree)
   await readWorktree($, true).catch(() => undefined)
-  return started.isStarted ? startedWords(started) : `Auto run not started: ${started.why}.`
+  return started.isStarted || started.isUnknown ? startedWords(started) : `Auto run not started: ${started.why}.`
 }
 
 /** Why no session can be started for a plan that is built elsewhere. A session that ended while it made the worktree leaves the folder without the plan (plan 2026-12-22-2352-removing-pressing-showing, D4): the words that finish it. */
