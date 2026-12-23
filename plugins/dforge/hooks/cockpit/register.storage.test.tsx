@@ -1394,6 +1394,14 @@ test('start: Always opens the pane at every start, also where the owner had clos
   await sessionStart($, START)
   expect(w.isPaneUp).toBe(true)
 })
+test('start: Never keeps the pane closed, with a plan there too, until the command opens it (D11)', async ($, on) => {
+  const w = world(on, { options: { openAtStart: 'never' } })
+  await sessionStart($, START)
+  await w.clock.advance(MINUTE)
+  expect([w.isPaneUp, w.logs]).toEqual([false, []])
+  await answered($, '')
+  expect(w.isPaneUp).toBe(true)
+})
 
 const WAITS = 'The cockpit waits for a wider terminal. /dforge:cockpit opens it now.'
 const NO_SURFACE = 'no-surface: nothing draws in this session yet'
