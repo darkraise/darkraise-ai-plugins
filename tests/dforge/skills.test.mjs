@@ -986,7 +986,9 @@ test('ui: the skill and its references name only what this version has', () => {
 
 // Asked 4: Codex draws a Markdown image of a local file in its reply, from 0.174 in the terminal too; where it cannot, the alt text alone is left.
 test('a picture that the owner asks to see stands in the message, in the form Codex draws, wherever one is made', () => {
-  for (const name of ['ui', 'game-visual-debugging', 'game-asset-production']) assert.match(flatText(`skills/${name}/SKILL.md`), /`!\[<what it shows>\]\(<its absolute path[^>]*>\)`/, name);
+  // Markdown takes the backslash before `.game-dev` for an escape and drops it, and a path with a space is no picture at all.
+  for (const name of ['ui', 'game-visual-debugging', 'game-asset-production']) assert.match(flatText(`skills/${name}/SKILL.md`), /`!\[<what it shows>\]\(<its absolute path, (?:in forward slashes|\/ not \\)>\)`/, name);
+  for (const name of ['ui', 'game-visual-debugging']) assert.match(flatText(`skills/${name}/SKILL.md`), />\)`, (?:the path )?between `<` and `>` when it holds a space/, name);
 });
 
 // ---- The game studio skills ----
