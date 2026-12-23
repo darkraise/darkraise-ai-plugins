@@ -103,6 +103,8 @@ export type World = {
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
+  /** While set, `session.usage` answers only once it resolves, with what stood as it was asked. */
+  holdUsage: Promise<void> | null
   clock: { advance: (ms: number) => Promise<void>; now: () => number; sleep: (ms: number) => Promise<void> }
   /** Until when the cockpit's poll of each second rests (`passes`). */
   restsUntil: number
@@ -469,6 +471,7 @@ export function world(on: any, given: Given = {}): World {
     onWrite: null,
     failUsage: false,
     hold: null,
+    holdUsage: null,
     sets: [],
     usage: null,
     tokenSets: [],
@@ -659,13 +662,15 @@ export function world(on: any, given: Given = {}): World {
   })
   on('settings.read', () => ({ value: w.settings }))
   on('config.list', () => (w.failConfig ? { deny: 'no settings to be had' } : { value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
-  on('session.usage', (_: unknown, e: any) => {
+  on('session.usage', async (_: unknown, e: any) => {
     w.calls.push(e?.breakdown ? 'usage breakdown' : 'usage')
     if (w.failUsage) throw new Error('no usage')
     const context: any = { window: w.window, ...(w.tokens === undefined ? {} : { tokens: w.tokens }) }
     if (e?.breakdown) context.breakdown = { categories: [], isAutoCompactEnabled: w.compactAt !== undefined, autoCompactThreshold: w.compactAt }
     const promptCache = w.ttl === null ? {} : { promptCache: { isWarm: (w.expiresAt ?? 0) > w.clock.now(), ttl: w.ttl, ...(w.expiresAt === undefined ? {} : { expiresAt: w.expiresAt }) } }
-    return { value: { startedAt: w.startedAt, context, rateLimits: w.limits, ...promptCache } }
+    const value = { startedAt: w.startedAt, context, rateLimits: w.limits, ...promptCache }
+    if (w.holdUsage !== null) await w.holdUsage
+    return { value }
   })
   on('session.repo', () => {
     w.calls.push('session.repo')

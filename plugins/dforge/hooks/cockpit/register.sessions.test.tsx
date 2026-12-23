@@ -2720,6 +2720,28 @@ test('lines: no second one where auto-compaction comes first, with the pane clos
   expect(w.said().at(-1)).toBe(remindOwn('191k', '70k'))
 })
 
+test("lines: a slow reading at a turn's end does not take the next turn's compaction point back", async ($, on) => {
+  const w = await onPiece($, on)
+  setOptions(w, { budget: 35 })
+  await ownerTypes($, `Build ${PIECE_PLAN} (dforge:using-dforge).`)
+  await mainStep($)
+  await edits($, w, PIECE_PLAN, BUILDING(3))
+  let release = () => undefined as void
+  w.holdUsage = new Promise<void>(done => (release = done))
+  w.tokens = 45_000
+  await turnEnd($, TURN)
+  await w.clock.advance(1000)
+  w.holdUsage = null
+  w.compactAt = 88_000
+  await mainStep($)
+  release()
+  await w.clock.advance(1000)
+  w.tokens = 95_000
+  await mainStep($)
+  // Past the second line too, but auto-compaction comes before that.
+  expect(w.said().at(-1)).toBe(remindOwn('95k', '70k'))
+})
+
 test('lines: Verify is told its own words', async ($, on) => {
   const w = await onPiece($, on, { files: { [PIECE_PLAN]: BUILT(PIECE_TEXT) } })
   setOptions(w, { budget: 35 })
