@@ -19,7 +19,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, setOptions, READ_AGAIN, NOT_KNOWN, HALF_BUILT,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, setOptions, READ_AGAIN, NOT_TOLD, HALF_BUILT,
 } from './register.fixture'
 
 
@@ -766,8 +766,8 @@ test('background: a run whose session died begins again at once where nothing is
 test('background: a run whose session died begins again beside its uncommitted files, and its first prompt has them as not known whose (F3.320)', async ($, on) => {
   const w = await beginsAgain($, on, 'src/a.ts', 'src/half.ts', 'src/notes.ts')
   expect([w.clears, recordAt(w, WORKTREE).state, w.logs.filter(line => /waiting|whose/.test(line))]).toEqual([1, 'running', []])
-  // Neither the owner's nor surely the run's: the note says which, as auto-run.md has it.
-  expect(prompts(w)[0]!.split('\n').slice(-3)).toEqual([owners('src/a.ts'), NOT_KNOWN('src/half.ts, src/notes.ts'), itsWork])
+  // Neither the owner's nor surely the run's, and no note tells: what belongs to the phase in hand is its work.
+  expect(prompts(w)[0]!.split('\n').slice(-3)).toEqual([owners('src/a.ts'), NOT_TOLD('src/half.ts, src/notes.ts'), itsWork])
   expect(recordAt(w, WORKTREE).ownerFiles).toEqual(['src/a.ts'])
 })
 

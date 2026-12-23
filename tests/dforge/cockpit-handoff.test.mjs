@@ -369,6 +369,14 @@ test('cut: the next session hears that it starts inside a phase, and whose the f
   assert.doesNotMatch(dead, /You start inside/);
 });
 
+test('cut: after a session that died no note tells whose the files are: what belongs to the phase in hand is taken up and not thrown away (F3.320)', () => {
+  const dead = note => freshPrompt(run({ state: 'stopped', kind: 'closed', leftFiles: [], cutFiles: { phase: null, ours: [], unknown: ['src/half.ts'], isDead: true } }), note);
+  const row = claims =>
+    `\nUncommitted too, and not known whose: src/half.ts. Its last session died before it could say which are its own. One that belongs to the phase in hand by the plan's text${claims} is the run's: take it up, and throw none of it away. Any other is the owner's: list it with theirs in the plan's Log and leave it alone.\n`;
+  assert.ok(dead(null).includes(row('')), dead(null));
+  assert.ok(dead(NOTE).includes(row(', or that the note claims for the run,')), dead(NOTE));
+});
+
 test("cut: the files in three groups: the owner's stay out, the run's are what it wrote or was left, the rest nobody knows", () => {
   const changes = ['mine.md', 'src/a.ts', 'src/b.ts', 'out.txt', 'new/', 'drafts/x.md'];
   const known = { ownerFiles: ['mine.md', 'drafts/'], written: ['src/a.ts', 'mine.md', 'new/one.ts', 'gone.ts'], before: ['src/b.ts'] };

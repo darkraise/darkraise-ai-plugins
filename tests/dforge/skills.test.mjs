@@ -1775,7 +1775,8 @@ test('skills: after a cut the uncommitted files are in three groups, the unclaim
   const run = flatText('skills/handoff/auto-run.md').split('## Uncommitted changes')[1];
   assert.match(run, /you start inside a phase/);
   inOrder(run, ["The owner's", "The run's", 'Not known whose']);
-  assert.match(run, /one the note does not claim for the run is the owner's: list it there too and leave it alone/);
+  // By the note after a cut, by the phase's text after a session that died: the prompt has the rule of its case.
+  assert.match(run, /your prompt says which is the run's\. Any other is the owner's: list it there too and leave it alone/);
   const reconcile = flatText('skills/handoff/reconcile.md');
   assert.match(reconcile, /a handoff inside the phase/);
   assert.match(reconcile, /One that neither the note nor the prompt gives to this work is the owner's/);

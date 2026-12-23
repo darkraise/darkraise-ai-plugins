@@ -579,7 +579,7 @@ export function freshPrompt(run, note, isClean = false, approvals = null, branch
   if (branch !== null) rows.push(withoutControls(built === null ? makeBranch(branch) : takeAlong(branch, built)));
   if (run.state === 'stopped' && run.why === 'away') rows.push(lookFirst(run.stray));
   rows.push(...heldRows(run, approvals));
-  if (run.cutFiles !== undefined) rows.push(...cutRows(run));
+  if (run.cutFiles !== undefined) rows.push(...cutRows(run, note));
   // Taken back from aside, its own commits end where it was set aside (D2).
   const { back } = run;
   if (run.state === 'stopped' && !isClean) {
@@ -600,11 +600,13 @@ export function freshPrompt(run, note, isClean = false, approvals = null, branch
 const listed = files => `${files.slice(0, FILES).map(withoutControls).join(', ')}${files.length > FILES ? ` and ${files.length - FILES} more` : ''}`;
 
 // What a session that starts inside a phase hears (plan 2026-12-20-2304-handoff-in-time, D8): the owner's files stand above.
-function cutRows({ state, cutFiles: { phase, ours, unknown } }) {
-  const notKnown =
-    unknown.length === 0
-      ? []
-      : [`Uncommitted too, and not known whose: ${listed(unknown)}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`];
+function cutRows({ state, cutFiles: { phase, ours, unknown, isDead } }, note) {
+  // A session that died has told nobody what it did: a note, if there is one, is older than its files.
+  const whose =
+    isDead === true
+      ? `Its last session died before it could say which are its own. One that belongs to the phase in hand by the plan's text${note === null ? '' : ', or that the note claims for the run,'} is the run's: take it up, and throw none of it away. Any other is`
+      : "The note says which of them are the run's. One it does not claim is";
+  const notKnown = unknown.length === 0 ? [] : [`Uncommitted too, and not known whose: ${listed(unknown)}. ${whose} the owner's: list it with theirs in the plan's Log and leave it alone.`];
   // A later session of the run stopped since: what it left is told below.
   if (state === 'stopped') return notKnown;
   const start = `You start inside ${phase === null ? 'Verify' : `phase ${phase}`}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`;

@@ -103,8 +103,8 @@ When it says that you start inside a phase, or sorts the uncommitted files:
 - The owner's: as above.
 - The run's, left by the last session: take them up as
   [reconcile.md](reconcile.md) says.
-- Not known whose: one the note does not claim for the run is the owner's: list
-  it there too and leave it alone.
+- Not known whose: your prompt says which is the run's. Any other is the owner's:
+  list it there too and leave it alone.
 
 When it says the last session ended early, the commits after the head it names and
 every other uncommitted change are that session's: take them up the same way,

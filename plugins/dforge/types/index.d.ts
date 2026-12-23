@@ -346,7 +346,7 @@ export type CockpitRun = {
   /** How many sessions were stopped inside one phase. */
   cuts?: { phase: number; n: number }
   /** The last session stopped inside this phase, null for Verify, and left these uncommitted: the run's, and those whose nobody knows. */
-  cutFiles?: { phase: number | null; ours: string[]; unknown: string[] }
+  cutFiles?: { phase: number | null; ours: string[]; unknown: string[]; /** Left by a session that died, of whose work no note tells. */ isDead?: true }
   /** A stop the cockpit carries on by itself: a usage limit's reset waited for, a full context renewed (D6, D7, D8). */
   auto?: true
   /** When an auto stop was made: only the owner's acts and a new stop change it, never a wait's stamp (D6). */
