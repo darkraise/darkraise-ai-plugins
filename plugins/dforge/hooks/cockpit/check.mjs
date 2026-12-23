@@ -3,7 +3,7 @@
 // 2026-12-20-1946-cockpit-bugs, D3): each problem with its line and the right
 // form. Pure: the mod hands it the text.
 import { KINDS as ITEM_KINDS, isItemHead, readItems, takesOf } from './deferred.mjs';
-import { approvalsOf, cutTo, neverLands, ranElsewhere, stepKey } from './landing.mjs';
+import { approvalLines, approvalsOf, cutTo, neverLands, ranElsewhere, stepKey } from './landing.mjs';
 import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, asksWithoutPart, codeSpans, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify', 'deferred.md': 'deferred' };
@@ -103,8 +103,14 @@ const STEP = 'write "1. `<the exact command>`: <what it touches>; at most <how m
 // What a hand means by a step: an item of a list, a row of a table, or a command.
 const looksLikeStep = line => /^\s*(?:[-*+•]\s|\(?\d+[.)]|\*\*\d|\|)/.test(line) || codeSpans(line).length > 0;
 
-// What stands under the Approvals and gives no step to count or to refuse: a run would take a rejected command for one that no line names (plan 2026-12-22-2350-what-lands, D11).
-function approvalProblems(text, rows, plan) {
+// Whether a second command stands beside the first, with a sign or a word between them that only joins the two.
+function isTwo({ text }) {
+  const [one, other] = codeSpans(text);
+  return other !== undefined && /^(?:[,;+]|&&?|,? ?(?:and|or|(?:and )?then))$/i.test(text.slice(one.to, other.from).replace(/\s+/g, ' ').trim());
+}
+
+// What stands under the Approvals and gives no step to count or to refuse: a run would take a rejected command for one that no line names (plan 2026-12-22-2350-what-lands, D11). `isOwnerHere`: a line that gives one step of two is written anew only while they can answer both.
+function approvalProblems(text, rows, plan, isOwnerHere) {
   if (plan.closed !== null || plan.landed !== null) return [];
   const start = headingAt(rows, 'Approvals') + 1;
   const lines = section(rows, 'Approvals') ?? [];
@@ -125,6 +131,7 @@ function approvalProblems(text, rows, plan) {
   const firsts = new Map([...steps].reverse().map(one => [stepKey(one), one]));
   return [
     ...loose,
+    ...(isOwnerHere ? approvalLines(text).filter(isTwo) : []).map(({ at, n }) => ({ at, words: `line ${n} of the Approvals names more than one command, and a run is held to the first alone: give each a line of its own` })),
     ...steps.filter(one => !isNamed(one)).map(({ at, n }) => ({ at, words: `line ${n} of the Approvals names no command in backticks, and a run is not held to it: ${STEP}` })),
     ...steps.filter(one => isNamed(one) && firsts.get(stepKey(one)) !== one).map(one => ({ at: one.at, words: `line ${one.n} of the Approvals is line ${firsts.get(stepKey(one)).n} once more, and both count as one: write there how often it runs, "\`${cutTo(one.command ?? one.tool, SAID)}\`, twice:", and take this one out` })),
   ];
@@ -149,7 +156,7 @@ function planProblems(text, { known, isOwnerHere }) {
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan, isOwnerHere), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
 }
 
 function designProblems(text) {
