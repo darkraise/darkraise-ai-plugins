@@ -508,11 +508,13 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
-      # The line dforge gives macOS in place of timeout, on the perl it ships.
-      - name: dforge perl limit
+      # Every node suite of dforge: the line it gives macOS in place of timeout,
+      # its program for heavy commands and its Codex hooks meet a Mac nowhere
+      # else, and a green push of main releases.
+      - name: dforge node tests
         if: ${{ !cancelled() }}
         timeout-minutes: 2
-        run: node --test --test-name-pattern "D14" tests/dforge/skills.test.mjs
+        run: node --test tests/dforge/*.test.mjs
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.

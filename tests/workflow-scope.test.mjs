@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RUN_TITLES } from '../scripts/ci-scope.mjs';
 
+const root = fileURLToPath(new URL('../', import.meta.url));
 const yml = readFileSync(new URL('../.github/workflows/validate.yml', import.meta.url), 'utf8');
 const job = name => new RegExp(`\\n  ${name}:\\n((?:    .*\\n|\\n)+)`).exec(yml)?.[1] ?? '';
 const needsOf = name => {
@@ -22,7 +23,6 @@ test('every job exists and needs scope', () => {
 test('A20: the twins step fails on a fail: decision, a missing range or an anchor outside the clone', () => {
   const body = /\n {8}run: \|\n((?: {10}.*\n)+)/.exec(job('twins'))?.[1].replace(/^ {10}/gm, '');
   assert.ok(body, 'the twins step has a run block');
-  const root = fileURLToPath(new URL('../', import.meta.url));
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const step = twins => spawnSync('bash', ['-c', body], { cwd: root, encoding: 'utf8', timeout: 90000, env: { ...process.env, TWINS: twins, TO: head } });
   const cases = [
@@ -134,6 +134,15 @@ test('the macos job runs the dagents smoke suite under bash 3.2 and BSD sed', ()
     assert.ok(at > assertStep, `${suite} runs after the assertion`);
   }
   assert.doesNotMatch(block, /continue-on-error/);
+});
+
+test('the macos job runs every node suite of dforge on a push too, so that what only a Mac shows does not go out first', () => {
+  const step = job('macos').split(/\n {6}- /).find(text => text.startsWith('name: dforge node tests\n')) ?? '';
+  assert.match(step, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+  // Its line, as the shell hands it to node.
+  const { stdout } = spawnSync('bash', ['-ec', `node() { printf '%s\\n' "$@"; }\n${/^ {8}run: (.*)$/m.exec(step)?.[1]}`], { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  const suites = readdirSync(new URL('./dforge/', import.meta.url)).filter(name => name.endsWith('.test.mjs')).map(name => `tests/dforge/${name}`);
+  assert.deepEqual(stdout.trim().split('\n').sort(), ['--test', ...suites].sort());
 });
 
 test('the macos job runs the core node tests, and the flock they need, only in a full run', () => {
