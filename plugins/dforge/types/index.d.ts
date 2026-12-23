@@ -270,7 +270,7 @@ export type CockpitHand = {
 }
 
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
-export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
+export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'branch' | 'owner'
 
 /**
  * One thing that was done with an auto run: a step of its own, the owner's Go on (`fresh`, `here`, `unstop`) or
@@ -325,8 +325,10 @@ export type CockpitRun = {
   still?: number
   /** Hand-offs since every phase was built, without the report (D5). */
   after?: number
-  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind. */
-  why?: 'still' | 'verify' | 'idle' | 'cuts' | CockpitApiStop
+  /** Which progress stop: two sessions with no phase, or three of Verify without its report (D5); two cuts that wrote nothing, or a phase's third (plan 2026-12-20-2304-handoff-in-time, D8). Which API errors, for a stop of that kind; and of `branch`, whether the checkout was on another one than the plan names, or on the default one with none named. */
+  why?: 'still' | 'verify' | 'idle' | 'cuts' | 'away' | 'default' | CockpitApiStop
+  /** Where a hand-off stood that stopped the run as `branch`: the branch checked out, null on a detached head, and the plan's own; with none (`default`) the commit from before the run's first one there (plan 2026-12-22-2351-runs-and-sessions, D3). */
+  stray?: { on: string | null; plan: string | null; before?: string }
   /** The phase that a stop of `cuts` names. */
   phase?: number
   /** The session was told what its note lacks (D8). */

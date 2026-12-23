@@ -27,6 +27,8 @@ export type Seen = {
   hasWritten?: boolean
   /** The session stands in another checkout than the run's. */
   isMoved: boolean
+  /** The branch checked out, null on a detached head, the one its plan names, and whether it is the default one; null where Git does not say (plan 2026-12-22-2351-runs-and-sessions, D3). */
+  branch?: { on: string | null; plan: string | null; isDefault: boolean } | null
   phasesDone: number
   /** Every phase of the plan is marked done (D5). */
   isBuilt: boolean
@@ -40,7 +42,7 @@ export type Seen = {
   /** The main loop's StopFailure of the turn, its `error` (D8). */
   failure?: string | null
 }
-export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: CockpitRun['why']; phase?: number; auto?: true }
+export type Stop = { act: 'stop'; kind: CockpitRunStop; reason?: string; limit?: string; resetsAt?: number | null; isTurnOn?: true; why?: CockpitRun['why']; stray?: CockpitRun['stray']; phase?: number; auto?: true }
 /** `over`: the plan was closed, and the run's record goes. A relay carries the counts of hand-offs with no phase done, before and after every phase is built (D5). */
 /** `isCut`: inside a phase or Verify; `cuts`, how often that phase was cut; `idle`, the cuts in a row that wrote nothing. */
 export type Relay = { act: 'relay'; still?: number; after?: number; isCut?: true; idle?: number; cuts?: { phase: number; n: number } }
@@ -77,7 +79,7 @@ export function isPathIn(path: string, files: readonly string[]): boolean
 export function withDeed(run: Run, deed: NonNullable<Run['did']>[number]): Run
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null; why?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
-export function freshPrompt(run: Run, note: string | null, isClean?: boolean, approvals?: readonly (Approval & { left: number | null })[] | null, branch?: string | null): string
+export function freshPrompt(run: Run, note: string | null, isClean?: boolean, approvals?: readonly (Approval & { left: number | null })[] | null, branch?: string | null, built?: { on: string; before: string | null } | null): string
 export function noteHead(text: string | null | undefined): string | null
 export function isCleanStop(input: { note: string | null; head: string | null; building: readonly number[]; leftFiles: readonly string[] | undefined; ownerFiles: readonly string[] }): boolean
 export const EARLIER: string

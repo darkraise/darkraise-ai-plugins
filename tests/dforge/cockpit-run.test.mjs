@@ -1393,3 +1393,51 @@ test('a plan that stayed out of reach stops a hand-off alone, with a reason that
   assert.deepEqual(at({ reason: 'error', answer: '' }), { act: 'retry', wait: MIN });
   assert.deepEqual(at({}), { act: 'nudge' });
 });
+
+test('branch: a hand-off on another branch than the plan names starts no next session (D3.66)', () => {
+  const branch = (on, plan, isDefault = false) => ({ on, plan, isDefault });
+  const at = (where, over = {}) => decide(run(), seen({ answer: READY, branch: where, ...over }));
+  const away = { act: 'stop', kind: 'branch', why: 'away', stray: { on: 'main', plan: 'feat/csv' } };
+  assert.deepEqual(at(branch('main', 'feat/csv', true)), away);
+  assert.deepEqual(at(branch(null, 'feat/csv')).stray, { on: null, plan: 'feat/csv' }, 'a detached head');
+  assert.deepEqual(at(branch('main', 'feat/csv', true), { lacks: { words: 'the right branch', isSoft: false } }), away, 'ahead of a note that would have to name that branch');
+  for (const where of [branch('feat/csv', 'feat/csv'), branch('main', 'main', true), null, undefined]) assert.deepEqual(at(where), { act: 'relay' }, JSON.stringify(where));
+  // Only where it would start the next session: a turn that waits, asks or fails is judged as before.
+  const elsewhere = branch(null, 'feat/csv');
+  assert.deepEqual(decide(run(), seen({ branch: elsewhere })), { act: 'nudge' });
+  assert.deepEqual(decide(run(), seen({ branch: elsewhere, reason: 'error', answer: '' })), { act: 'retry', wait: MIN });
+  assert.equal(decide(run(), seen({ branch: elsewhere, answer: 'Auto run stopped: the key is missing.' })).kind, 'session');
+  assert.equal(at(elsewhere, { hasReport: true }).act, 'finish');
+  assert.deepEqual(at(elsewhere, { phasesDone: 0, head: 'aaa' }), { act: 'stop', kind: 'progress' });
+
+  const stopped = advance(run(), away, NOW);
+  const why = 'the checkout is on main, and the plan is built on feat/csv';
+  assert.equal(stopWords(stopped, NOW), why);
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · switch to feat/csv, then go on with /dforge:cockpit run`);
+  assert.deepEqual(stopRow(stopped, NOW, '/repo'), { why: `Auto run stopped: ${why}.`, way: 'Switch to feat/csv, then go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d' });
+  assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
+  assert.match(freshPrompt(stopped, NOTE, true), /\nThis checkout stood on main as the last session handed off, and the plan is built on feat\/csv: the run stopped for it\. Look first where that session's commits are\. Those that went to main you bring over with git cherry-pick, and you change nothing on main\./);
+  assert.equal(advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }).stray, undefined, 'a Go on forgets it');
+});
+
+test('branch: commits on the default branch with no Branch line stop the run at the first hand-off (B3.91)', () => {
+  const at = (over = {}, record = run()) => decide(record, seen({ answer: READY, branch: { on: 'main', plan: null, isDefault: true }, ...over }));
+  const stray = { act: 'stop', kind: 'branch', why: 'default', stray: { on: 'main', plan: null, before: 'aaa' } };
+  assert.deepEqual(at(), stray);
+  assert.deepEqual(at({ head: 'aaa' }), { act: 'relay' }, 'nothing was committed: the next session makes the branch');
+  assert.deepEqual(at({ branch: { on: 'feat/mine', plan: null, isDefault: false } }), { act: 'relay' }, 'a branch of the owner\'s');
+  assert.deepEqual(at({ branch: { on: 'main', plan: 'main', isDefault: true } }), { act: 'relay' }, 'the plan names it');
+  assert.deepEqual(at({}, run({ head: null })), { act: 'relay' }, 'a repository whose first commit this was');
+
+  const stopped = advance(run(), stray, NOW, { phasesDone: 1, head: 'bbb' });
+  const why = 'its commits stand on main, and the plan has no Branch line';
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`);
+  assert.deepEqual(stopRow(stopped, NOW, '/repo'), {
+    why: `Auto run stopped: ${why}. To build on there, write **Branch:** main under the plan's Approved line first.`,
+    way: "Go on, and the next session makes the plan's branch from them: /dforge:cockpit run, or press a in the cockpit · Dismiss: d",
+  });
+  const prompt = freshPrompt(stopped, NOTE, true, null, 'dforge/csv', { on: 'main', before: 'aaa1111bbb' });
+  assert.equal(prompt.split('\n')[1], 'Before anything else, ahead of "Resume": the plan has no "**Branch:**" line, and what is built of it stands on main, the default branch. Make `dforge/csv` from the present commit, switch to it, and write under the plan\'s "**Approved:**" line `**Branch:** dforge/csv` and `**From:** main at aaa1111`: what is built comes along and lands with the branch. Leave main as it is.');
+  assert.doesNotMatch(prompt, /stood on/);
+  assert.match(freshPrompt(run(), NOTE, true, null, 'dforge/csv', { on: 'main', before: null }), /`\*\*From:\*\* main at <the sha7 of the commit before its first one>`/);
+});

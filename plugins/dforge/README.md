@@ -484,6 +484,9 @@ you press `a` (Go on) in the Plans card. It has no session cap: it stops only
 for you. It stops when a session needs something only you have, or reaches a
 step the plan marks `- Stop:`; when you interrupt it with Esc, clear the
 conversation or close the terminal; when the session leaves the run's checkout;
+when it hands off while the checkout is on another branch than the plan names, or
+has committed on the default branch and the plan names none (the row says what to
+do first; a plan whose `**Branch:**` line names the default branch goes on there);
 at a spend limit, at an API error that no waiting mends (a login that has run
 out, a bill, an account on hold, a model that is not there), after a hand-off with
 nothing new, after two sessions in a row that finish no phase, leaving out
