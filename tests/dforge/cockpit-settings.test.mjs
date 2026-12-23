@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { RADIOS, settingsRows } from '../../plugins/dforge/hooks/cockpit/pages.mjs';
-import { DEFAULT_OPTIONS, ESCAPE_FOCUS, MECHANISMS, SWITCHES, WIRED, escapeStep, optionsFrom, whenWords } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { DEFAULT_OPTIONS, ESCAPE_FOCUS, MECHANISMS, SWITCHES, escapeStep, optionsFrom, whenWords } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 test('options: the icons are one of three sets, each switch true or false; anything else is the default', () => {
   for (const icons of ['picture', 'nerd', 'plain']) assert.equal(optionsFrom({ icons }).icons, icons);
@@ -20,7 +20,6 @@ test('what dforge does by itself: ten switches, each an option, on but for the f
   assert.equal(new Set(keys).size, keys.length);
   assert.deepEqual(MECHANISMS.filter(one => one.isAlways).map(one => one.group), ['Safety']);
   assert.deepEqual(keys.filter(key => !SWITCHES.includes(key) && Object.hasOwn(DEFAULT_OPTIONS, key)), []);
-  assert.deepEqual(WIRED.filter(key => !SWITCHES.includes(key)), []);
 });
 
 test('whenWords: today, yesterday, an earlier day, or never', () => {
@@ -38,7 +37,7 @@ test('whenWords: today, yesterday, an earlier day, or never', () => {
 test('Escape and Back lead from a page to the settings, from those to the cards, each to the button that led in, one the pane draws', () => {
   assert.deepEqual(['reset', 'icons', 'automatic', 'settings', 'run', 'cards'].map(escapeStep), ['settings', 'settings', 'settings', 'cards', 'cards', null]);
   assert.deepEqual(['reset', 'icons', 'automatic', 'settings', 'run'].map(view => ESCAPE_FOCUS[view]), ['options-reset', 'settings-icons', 'settings-automatic', 'pane-settings', 'run-ask']);
-  const drawn = settingsRows({ options: optionsFrom({}), figures: null, wired: WIRED, radios: RADIOS, hasHome: true }, { width: 56 }).flat().map(one => one.name);
+  const drawn = settingsRows({ options: optionsFrom({}), figures: null, radios: RADIOS, hasHome: true }, { width: 56 }).flat().map(one => one.name);
   for (const view of ['reset', 'icons', 'automatic']) assert.ok(drawn.includes(ESCAPE_FOCUS[view]), view);
   const pane = fs.readFileSync(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url), 'utf8');
   for (const view of ['settings', 'run']) assert.ok(pane.includes(`key: '${ESCAPE_FOCUS[view]}'`), view);

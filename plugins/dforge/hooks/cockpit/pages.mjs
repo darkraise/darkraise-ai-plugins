@@ -40,10 +40,8 @@ const SET_NAMES = { picture: 'Picture icons', nerd: 'Nerd Font', plain: 'Plain s
 const SAMPLE = ['account', 'plans', 'run', 'context'];
 const NAMED = 16;
 
-const isOnNow = (key, options, wired) => !wired.includes(key) || options[key];
-
 // `rows` of the settings between the title and what stands below them. `figures` is null before the first reply, for the host's window is not the session's until then (RM-27).
-function settingRows({ options, figures, wired, radios }, width, ic, isNarrow) {
+function settingRows({ options, figures, radios }, width, ic, isNarrow) {
   const lead = run(' '.repeat(isNarrow ? 2 : NAMED));
   const row = (name, items, right = null) => {
     const ends = left => (right === null ? left : spread(left, [right], Math.max(width, runsWidth(left) + 1 + runsWidth([right]))));
@@ -61,7 +59,7 @@ function settingRows({ options, figures, wired, radios }, width, ic, isNarrow) {
     ...(figures === null ? [] : wrap(budgetWords(options.budget, figures), width - runsWidth([lead])).map(text => [dim(`${lead.text}${text}`)])),
     ...(isNarrow ? [[heading('Open at start')], ...choices.map(one => [lead, one])] : row('Open at start', choices.flatMap((one, at) => (at === 0 ? [one] : [run('  '), one])))),
     ...row('Icons', [run(`${SET_NAMES[options.icons]}  ${isNarrow ? '' : SAMPLE.map(ic).join(' ')}`)], named('settings-icons', 'Change')),
-    ...row('Automatic', [run(`${SWITCHES.filter(key => isOnNow(key, options, wired)).length} of ${SWITCHES.length} on`)], named('settings-automatic', 'Show')),
+    ...row('Automatic', [run(`${SWITCHES.filter(key => options[key]).length} of ${SWITCHES.length} on`)], named('settings-automatic', 'Show')),
   ];
 }
 
@@ -121,25 +119,23 @@ function linesIn(budget, figures) {
 
 /**
  * What dforge does by itself (S1, D1F): every act with when it comes, whether
- * it is on, and when it last came. `wired`: the switches that act already;
- * `acted`: the times of the acts by their key, null while nothing keeps them;
+ * it is on, and when it last came: `acted`, the times of the acts by their key;
  * `paused`: why nothing is fetched though that is on.
  */
-export function automaticRows({ options, figures, wired, acted, now, paused }, room) {
+export function automaticRows({ options, figures, acted, now, paused }, room) {
   const { width } = room;
   const lines = linesIn(options.budget, figures);
   const under = (text, look = { dim: true }) => wrap(text, width - 2).map(row => [run(`  ${row}`, look)]);
   const rowsOf = ({ key, name, when }, isAlways) => {
-    const isSwitch = !isAlways && wired.includes(key);
-    const isOn = !isSwitch || options[key];
-    const state = [isSwitch ? run(isOn ? 'on' : 'off', isOn ? tone('green') : { dim: true }) : run('always', tone('green'))];
-    const [begins, ...more] = isSwitch ? [name(lines)] : wrap(name(lines), width - 3 - runsWidth(state));
+    const isOn = isAlways || options[key];
+    const state = [run(isAlways ? 'always' : isOn ? 'on' : 'off', isOn ? tone('green') : { dim: true })];
+    const [begins, ...more] = !isAlways ? [name(lines)] : wrap(name(lines), width - 3 - runsWidth(state));
     const look = isOn ? { bold: true } : { dim: true };
     const parts = [markOf(isOn), run(begins, look)];
-    const last = isSwitch && isOn && key === 'fetch' && paused !== null
+    const last = isOn && key === 'fetch' && paused !== null
       ? under(`paused: Repo is ${paused}`, tone('yellow'))
-      : acted === null ? [] : [[dim('  last: '), acted[key] === undefined ? dim('never') : run(whenWords(acted[key], now), tone('cyan'))]];
-    return [spread(isSwitch ? [own(`option-${key}`, begins, parts)] : parts, state, width), ...more.map(row => [run(`  ${row}`, look)]), ...under(when(lines)), ...last];
+      : [[dim('  last: '), acted[key] === undefined ? dim('never') : run(whenWords(acted[key], now), tone('cyan'))]];
+    return [spread(isAlways ? parts : [own(`option-${key}`, begins, parts)], state, width), ...more.map(row => [run(`  ${row}`, look)]), ...under(when(lines)), ...last];
   };
   const groups = MECHANISMS.map(({ group, isAlways = false, rows }) => [[heading(group)], ...rows.flatMap(row => rowsOf(row, isAlways))]);
   return [pageTitle(['dforge · settings · automatic', 'dforge · automatic'], room), ...groups.flatMap(rows => [[], ...rows])];

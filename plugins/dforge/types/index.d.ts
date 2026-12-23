@@ -264,11 +264,14 @@ export type CockpitRepo = {
 /**
  * What the model was told of the handoff budget (UX-10), kept with the
  * transcript: whether the reminder was told since the context was last at or
- * under the budget, and the budget last noted (null: none, read as half).
+ * under the budget, and the budget last noted (null: none, read as half;
+ * `off`: that the owner turned the handoff at the budget off).
  */
 export type CockpitHandoff = {
   told: boolean
-  noted: number | null
+  noted: number | 'off' | null
+  /** The run's session was told that the owner turned deferring off (plan 2026-12-23-0010-cockpit-layout, D19). */
+  defers?: false
   /** The second line was told: a build was to stop inside its phase (plan 2026-12-20-2304-handoff-in-time, D4). */
   cut?: true
   /** The plan this session is on, by its path from the checkout's root (D2). */
@@ -310,7 +313,7 @@ export type CockpitDeed = {
 }
 
 /** What the API errors were that stopped a run: a failure that no waiting mends, or a request it refuses, as the host names them; or an outage that outlasted every try (plan 2026-12-22-2351-runs-and-sessions, D2). */
-export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage'
+export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage' | 'alone'
 
 /** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
@@ -579,6 +582,8 @@ declare module 'claude-code' {
   interface PluginState {
     dforge: {
       view: CockpitView
+      /** When each thing that dforge does by itself last came in the project, by its key. */
+      acted: Record<string, number>
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>

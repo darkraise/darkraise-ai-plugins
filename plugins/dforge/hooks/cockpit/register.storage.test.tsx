@@ -599,7 +599,7 @@ async function starts($: any, w: World, path = D1): Promise<string> {
 
 test('runs: a run stands in a file of its checkout, with a copy of its last change beside it, and nothing goes into the store (A1, D6)', async ($, on) => {
   const w = await started($, on)
-  expect([inState(w), inFile(w), w.stored]).toEqual([[`${STATE}/.gitignore`, RUNS, COPY], [[D1, 'running']], {}])
+  expect([inState(w), inFile(w), w.stored]).toEqual([[`${STATE}/.gitignore`, `${STATE}/cockpit.json`, RUNS, COPY], [[D1, 'running']], {}])
   const copied = w.files[COPY]!.text
   expect(copied).toBe(w.files[RUNS]!.text)
   // The minute's stamp is no change: it is the write that a power cut hits.

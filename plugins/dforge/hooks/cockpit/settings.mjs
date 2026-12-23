@@ -67,8 +67,6 @@ export const MECHANISMS = Object.freeze([
 ]);
 /** The rows that can be turned off, each an option under its key. */
 export const SWITCHES = Object.freeze(MECHANISMS.filter(one => !one.isAlways).flatMap(one => one.rows.map(row => row.key)));
-/** Those whose act asks its option already: a row whose switch did nothing would be worse than one without, so the others are drawn without (phase 7b brings them). */
-export const WIRED = Object.freeze(['fetch']);
 
 export const DEFAULT_OPTIONS = Object.freeze({
   hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: BUDGET.half,

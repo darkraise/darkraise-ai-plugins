@@ -1291,18 +1291,19 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 
 // ---- T1, T3, T4: the settings view against the mockups ----
 
-/** The rows of a page of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. `asOf` changes the picture's rows. */
-export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings', asOf = (rows: any[][]) => rows) {
+/** The rows of a page of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
+export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
   const mock = mockOf(key, columns).find((one: any) => one.kind === 'page')
   const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
-  const want = asOf(mock.rows).map((row: any[]) =>
+  const want = mock.rows.map((row: any[]) =>
     words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
   )
   const got = (await itemRowsOf(pane, kind === 'settings' ? 'settings-row-' : 'run-row-')).map(words)
   const where = `${key}@${columns} ${surface}`
   expect({ where, rows: got }).toEqual({ where, rows: want })
   for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
-  await expectNoClock(pane, where)
+  // When a thing last came is a time (plan 2026-12-23-0010-cockpit-layout, D20).
+  if (key !== 'S1') await expectNoClock(pane, where)
 }
 
 // ---- UX-9: the readings ----

@@ -18,6 +18,7 @@ export function checkoutName(mainRoot: string, at: string): string
 export function parseKept(text: string): Record<string, unknown> | null
 export function keptText(value: Record<string, unknown>): string
 export function cockpitFrom(value: Record<string, unknown>): Cockpit
+export function actedFrom(value: Record<string, unknown>, seen?: Record<string, number>): Record<string, number>
 /** Each map by its key in the store: a checkout's root, or a repository's git folder. */
 export function olderCockpit(
   stored: Record<'plans' | 'sizes' | 'fetched', Record<string, unknown>>,

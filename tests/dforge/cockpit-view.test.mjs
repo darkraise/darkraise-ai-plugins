@@ -19,7 +19,7 @@ import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { statusText } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { RADIOS, automaticRows, iconsRows, resetRows, settingsRows } from '../../plugins/dforge/hooks/cockpit/pages.mjs';
-import { SWITCHES, effectiveBudget, optionsFrom } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { effectiveBudget, optionsFrom } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 import {
   accountCard,
   agentsCard,
@@ -971,8 +971,8 @@ test('R2: the question with the other two sets of icons', () => {
 // ---- The settings and the pages behind them (plan 2026-12-23-0010-cockpit-layout, D17, D18) ----
 
 const [WINDOW, ALL] = [1_000_000, optionsFrom({ fetch: true })];
-const settingsAt = (stored, over = {}) => (room, ic) => settingsRows({ options: optionsFrom(stored), figures: { window: WINDOW, compact: 65 }, wired: SWITCHES, radios: RADIOS, hasHome: true, ...over }, room, ic);
-const automaticAt = (options, over = {}) => room => automaticRows({ options, figures: { window: WINDOW, compact: null }, wired: SWITCHES, acted: {}, now: local(15, 0), paused: null, ...over }, room);
+const settingsAt = (stored, over = {}) => (room, ic) => settingsRows({ options: optionsFrom(stored), figures: { window: WINDOW, compact: 65 }, radios: RADIOS, hasHome: true, ...over }, room, ic);
+const automaticAt = (options, over = {}) => room => automaticRows({ options, figures: { window: WINDOW, compact: null }, acted: {}, now: local(15, 0), paused: null, ...over }, room);
 const acted = {
   handOff: local(11, 20), keepWarm: local(14, 5), away: local(23, 10) - 86_400_000, carryOn: local(9, 0), defer: local(12, 41), holdShell: local(14, 31),
   checkPlan: local(10, 2), judgeReads: local(10, 15),
@@ -1032,13 +1032,9 @@ test('before the first reply the settings make no figure of the window or its co
   assert.deepEqual([lines[0], ...lines.slice(3)], ['✓ Hand off at 85% on', '✓ Hand off inside a phase on', 'not here: the context is all but full by then']);
 });
 
-test('a switch that nothing asks yet is drawn without one, as always on, and no time stands where none is kept', () => {
-  const rows = automaticAt({ ...optionsFrom({}), keepWarm: false }, { wired: ['fetch'], acted: null })({ width: 56 });
-  assert.deepEqual(rows.slice(1).flat().filter(one => one.button).map(one => one.name), ['option-fetch']);
-  assert.equal(rows.map(text).filter(row => /last:/.test(row)).length, 0);
-  assert.match(rows.map(text).find(row => row.includes('Keep the cache warm')), /^✓ Keep the cache warm +always$/);
-  const count = wired => settingsAt({ keepWarm: false }, { wired })({ width: 56 }).map(text).find(row => row.startsWith('Automatic'));
-  assert.deepEqual([count(['fetch']), count(SWITCHES)].map(row => /\d+ of \d+ on/.exec(row)[0]), ['9 of 10 on', '8 of 10 on']);
+test('the settings count the switches that are on', () => {
+  const count = stored => settingsAt(stored)({ width: 56 }).map(text).find(row => row.startsWith('Automatic'));
+  assert.deepEqual([{}, { keepWarm: false }, { fetch: true }].map(one => /\d+ of \d+ on/.exec(count(one))[0]), ['9 of 10 on', '8 of 10 on', '10 of 10 on']);
 });
 
 test('the question opens on Cancel, on Go on here, or on Back when it is refused', () => {

@@ -22,7 +22,6 @@ export const DEFAULT_OPTIONS: Readonly<Options>
 export const OLDER_KEYS: readonly (keyof OlderOptions)[]
 export const MECHANISMS: readonly { group: string; isAlways?: boolean; rows: readonly Mechanism[] }[]
 export const SWITCHES: readonly Switch[]
-export const WIRED: readonly Switch[]
 export function optionsFrom(stored: Record<string, unknown>): Options
 export function givenOptions(stored: Record<string, unknown>): Partial<OlderOptions>
 export function withGiven(value: Record<string, unknown>, given: Partial<OlderOptions>): { value: Record<string, unknown>; differs: (keyof OlderOptions)[] }
