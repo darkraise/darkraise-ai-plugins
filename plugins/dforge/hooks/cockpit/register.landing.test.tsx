@@ -17,7 +17,7 @@ import {
   landing, pressKey, BUILT_OTHER, LANDS, HAS_LANDED, PR_OPEN, GAP_REPORT, RED_REPORT, CSV_PIECE, landingAt, landingRecord, putLanding, CLOSE_HERE,
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
-  PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
+  PHONE, reportsThere, claimsIt, UP, ASKS, THERE, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
   defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, LAND, BUILT_IN,
 } from './register.fixture'
 
@@ -1097,6 +1097,30 @@ test('deferred: nothing is sent while a turn or a run is on, with text not sent 
   await pressKey(pane, w, 'deferred-plan')
   expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
   expect([prompts(w), w.clears]).toEqual([[], 0])
+})
+
+test("deferred: what was put off for later is planned as soon as its plan is drafted, beside a landed plan's items; any other item of it waits for its session (plan 2026-12-22-2352-removing-pressing-showing, D3a, C3.81)", async ($, on) => {
+  const { w, pane } = await defers($, on, { ...ROADMAP, [D1]: PLAN_TEXT.replace('**Approved:** 2026-12-10', '**Approved:** -'), [ITEM_FILE]: DEFERRED([1, 'a sound for the rain', 'later'], [2, 'the column order', 'approval']) })
+  await pressKey(pane, w, 'deferred')
+  expect((await listRows(pane)).slice(0, 4)).toEqual(['4 deferred items in 2 plans', CSV, '[ ] 1 a sound for the rain · later', '[ ] 2 the column order · approval'])
+  for (const n of [1, 2]) await pickItem(pane, w, CSV_PIECE, n)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
+  await pickItem(pane, w, CSV_PIECE, 2)
+  await pickItem(pane, w, PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(prompts(w)).toEqual([PLAN_THEM(`${CSV_PIECE} 1 · ${PIECE} 1`, `They stand in ${ITEM_FILE} and ${IN_PIECE(PIECE, 'deferred.md')}.`)])
+})
+
+test('deferred: an item for later of a plan that is built in its worktree is planned in the main checkout, which has no such file, so its whole path is given (D3a, C3.81)', async ($, on) => {
+  const { [`${WORKTREE}/${REPORT}`]: _, ...files } = IN_TREE
+  const { w, pane } = await defers($, on, { ...files, [`${WORKTREE}/${D1}`]: THERE(PLAN_TEXT), [`${WORKTREE}/${ITEM_FILE}`]: DEFERRED([3, 'a sound for the rain', 'later']) }, { 'dforge/export-csv': { folder: WORKTREE } })
+  placedAt(w, '/repo')
+  await pressKey(pane, w, 'deferred')
+  expect((await listRows(pane)).slice(0, 3)).toEqual(['1 deferred item in 1 plan', CSV, '[ ] 3 a sound for the rain · later'])
+  await pickItem(pane, w, CSV_PIECE, 3)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([w.enters, w.cds, prompts(w)]).toEqual([[], [], [PLAN_THEM(`${CSV_PIECE} 3`, `They stand in ${WORKTREE}/${ITEM_FILE}.`)]])
 })
 
 test('deferred: the command opens the list, empty or not, and unfolds its card; the arrows and the handoffs take its place (D14, UX-1)', async ($, on) => {
