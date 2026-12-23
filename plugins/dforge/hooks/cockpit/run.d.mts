@@ -132,7 +132,6 @@ export function resetWords(run: Run): string
 export function waitWords(run: Pick<Run, 'waitingFor'>): string
 export function retryWords(retryAt: number, now: number): string
 export function sessionWords(run: Run): string
-export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
 export function choiceWords(n: number): string
 export function statusText(run: Run, choices: number, now: number, retryAt?: number | null, then?: string | null, waits?: { what: string; by: number } | null): string
 /** What the checkout tells of the plan a start dialog names (D1): `liveElsewhere` the title of a run live in another session here, `aside` whether the plan has a run here a pick goes on with, stopped or set aside, `folder` the other checkout that the dialog's path names. */

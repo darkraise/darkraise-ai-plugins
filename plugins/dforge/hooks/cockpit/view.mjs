@@ -2,11 +2,11 @@
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, modelName } from './account.mjs';
-import { MOST_WAKES } from './agents.mjs';
+import { MOST_WAKES, nameOf, waitAge } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
 import { goOnPrompt } from './landing.mjs';
-import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, withoutControls } from './meter.mjs';
+import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, stackedRuns, track, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
@@ -14,7 +14,7 @@ import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
 // The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
-const OLD_ICONS = { agents: 'Σ', plans: '◆', repo: '⬢' };
+const OLD_ICONS = { plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
@@ -331,17 +331,6 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
 
 // ---- Context ----
 
-// A hundred million and more without its decimal.
-const tokenCount = n => (n < 1000 ? String(n) : n >= 99_950_000 ? `${Math.round(n / 1_000_000)}M` : kTokens(n));
-
-/** The session's tokens in, the share of them the prompt cache served, and out, as parts of a row; none before a request was counted. */
-export function tokenParts(tokens) {
-  if (!tokens || tokens.input + tokens.output === 0) return [];
-  const parts = [[run('↓ ', tone('blue')), run(`${tokenCount(tokens.input)} in`)]];
-  if (tokens.input > 0) parts.push([run('◈ ', tone('green')), run(`${Math.floor((tokens.cached / tokens.input) * 100)}% cached`, tone('green'))]);
-  return [...parts, [run('↑ ', tone('magenta')), run(`${tokenCount(tokens.output)} out`)]];
-}
-
 // On no plan there is nothing to name but that.
 const NO_PLAN_DUE = 'handoff due';
 
@@ -437,13 +426,15 @@ export function contextCard({ context, effective, hand = null, spent = null }, w
 
 // ---- Agents ----
 
-const RUNNING_SHOWN = 4;
-const TYPES_SHOWN = 5;
+const RUNNING_SHOWN = 3;
+// The kinds that keep their name, the most called first; the rest are the others.
+const HUES = ['blue', 'orange', 'green', 'magenta', 'cyan'];
+const KIND = 26;
 
 // A name at the left, cut for what stands at the right end of the row.
 function spread(left, right, width) {
   const cut = runsCut(left.map(clean), Math.max(0, width - runsWidth(right) - 1));
-  return [...cut, run(' '.repeat(Math.max(0, width - runsWidth(cut) - runsWidth(right)))), ...right];
+  return [...cut, run(' '.repeat(Math.max(0, width - runsWidth(cut) - runsWidth(right))), { kind: 'gap' }), ...right];
 }
 
 /** Parts on as many rows as they need, " · " between those that share one. */
@@ -458,34 +449,24 @@ function joinParts(parts, width) {
 }
 
 /**
- * The Agents card (G1–G3): the agents that run, four at most, then under a
- * rule the tokens by type, five at most, then for all. `totals` is
- * agentTotals'; `earlier` what the sessions before this one of an auto run had.
+ * The Agents card (G1–G3): the agents that run, the longest first, by what
+ * they do and since when; then one bar of every call so far, split by kind.
+ * `totals` is agentTotals', `now` the time that the ages are counted to.
  */
-export function agentsCard({ totals, earlier, now }, width) {
-  const { count, types, total, running } = totals;
-  const inOut = ({ input, output }) => `${tokenCount(input)} in · ${tokenCount(output)} out`;
-  const rows = [];
-  for (const one of running.slice(0, RUNNING_SHOWN)) {
-    rows.push(spread([run('● ', loud('green')), run(one.description || one.type)], [dim(duration(now - one.startedAt) || '<1m')], width));
-    rows.push([dim(`  ${one.type} · ${one.input + one.output > 0 ? inOut(one) : 'starting'}`)]);
-  }
-  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more running`)]);
-  if (running.length > 0) rows.push(rule('green', width));
-  for (const one of types.slice(0, TYPES_SHOWN)) {
-    const times = one.count > 0 ? [dim(`×${one.count}  `)] : [];
-    rows.push(spread([run(one.type)], [...times, run(`${tokenCount(one.input)} in`), dim(SEPARATOR), run(`${tokenCount(one.output)} out`)], width));
-  }
-  const more = types.length - TYPES_SHOWN;
-  if (more > 0) rows.push([dim(`+${more} more ${more === 1 ? 'type' : 'types'}`)]);
-  const inAll = tokenParts(total);
-  if (inAll.length > 0) rows.push(...wrapParts(inAll, width));
-  if (earlier !== null) {
-    const lead = width >= NARROW - 4 ? 'earlier in this run: ' : 'earlier: ';
-    rows.push(...joinParts([[dim(`${lead}${counted(earlier.count, 'agent')}`)], [dim(`${tokenCount(earlier.input)} in`)], [dim(`${tokenCount(earlier.output)} out`)]], width));
-  }
-  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(`${SEPARATOR}${count} in all`)] : [run(`${count} finished`, loud('green'))];
-  return card('agents', headline, rows, width);
+export function agentsCard({ totals, now }, width, ic = iconsOf()) {
+  const { count, types } = totals;
+  const running = [...totals.running].sort((a, b) => a.startedAt - b.startedAt);
+  const rows = running.slice(0, RUNNING_SHOWN).map(one => spread([run('● ', tone('green')), run(nameOf(one.description) || nameOf(one.type))], [dim(waitAge(now - one.startedAt))], width));
+  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more`)]);
+  const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(one.type), KIND), count: one.count, hue: HUES[index] }));
+  const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
+  if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
+  const cells = stackedRuns(kinds.map(one => one.count), width);
+  rows.push(kinds.map((one, index) => run('█'.repeat(cells[index]), { ...tone(one.hue), kind: 'stack', share: one.count / count })));
+  rows.push(...wrapParts(kinds.map(one => [run('■ ', tone(one.hue)), run(`${one.name} `), run(String(one.count), { bold: true })]), width, GAP));
+  const calls = counted(count, 'call');
+  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(SEPARATOR), run(calls)] : [run(calls, loud('green'))];
+  return card('agents', headline, rows, width, COLORS.agents, ic('agents'));
 }
 
 /**

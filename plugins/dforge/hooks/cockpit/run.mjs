@@ -977,14 +977,6 @@ export function sessionWords(run) {
   return n <= run.planned ? `session ${n} of ${run.planned}` : `session ${n} (${run.planned} planned)`;
 }
 
-/** What the agents of a run's sessions before its last one came to; null when there were none. */
-export function earlierAgents(run) {
-  const past = run.sessions.slice(0, -1).map(one => one.agents).filter(one => ['count', 'input', 'output'].every(key => Number.isFinite(one?.[key])));
-  if (past.length === 0) return null;
-  const sum = key => past.reduce((total, one) => total + one[key], 0);
-  return { count: sum('count'), input: sum('input'), output: sum('output') };
-}
-
 export const choiceWords = n => `${n} ${n === 1 ? 'choice' : 'choices'}`;
 
 /** The line under the prompt while a run exists; `retryAt` is when it tries again after an API error; `then` the title of the plan kept to follow a stopped one; `waits`, what work its last turn left holds the next step, and `by` when it goes on all the same (plan 2026-12-20-1505-resume-button, D14). */

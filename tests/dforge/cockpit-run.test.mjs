@@ -29,7 +29,6 @@ import {
   refusalWords,
   decide,
   dueThen,
-  earlierAgents,
   elsewhereWords,
   endingOf,
   freshPrompt,
@@ -731,15 +730,6 @@ test("a file of the owner's that is committed or put away since is theirs no lon
   assert.deepEqual(after(['docs/a.md'], ['docs/'], { leftFiles: undefined }), ['docs/a.md']);
   assert.deepEqual(after(['docs/'], ['docs.md'], { leftFiles: undefined }), []);
   assert.doesNotMatch(freshPrompt(withOwnerEdits(run({ state: 'stopped', kind: 'session', ownerFiles: ['README.md'], leftFiles: ['README.md'] }), []), null), /README/);
-});
-
-test("D19: the agents of a run's earlier sessions, this one left out, and none when they had none", () => {
-  const agents = (count, input, output) => ({ agents: { count, input, output } });
-  const of = (...sessions) => earlierAgents(run({ sessions: sessions.map((one, i) => ({ id: `s${i}`, ...one })) }));
-  assert.equal(of(agents(3, 30, 3)), null);
-  assert.deepEqual(of(agents(3, 30, 3), {}, agents(2, 20, 2), agents(9, 90, 9)), { count: 5, input: 50, output: 5 });
-  assert.equal(of({ tokens: 10 }, {}), null);
-  assert.equal(of({ agents: { count: 'x' } }, {}), null);
 });
 
 // Plan 2026-12-18-1153-auto-run-start: the Build question checked before the owner sees it (D1), the old run's question (D2), the owner's turns (D6).

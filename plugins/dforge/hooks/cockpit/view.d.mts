@@ -10,9 +10,10 @@ import type { Run as RunRecord } from './run.mjs'
 /**
  * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
  * `kind` says what they are, for a surface that draws it otherwise than as this text (plan 2026-12-23-0010-cockpit-layout, Interfaces):
- * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run.
+ * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run; each part of a `stack`, with
+ * its share; the `gap` between a row's two ends.
  */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'bar'; share?: number; mark?: number }
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack'; share?: number; mark?: number }
 /** `titleColor` is the card's colour, or '' for a title of its own (Account's email), drawn in the ink. */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
@@ -48,13 +49,12 @@ export function accountCard(
 ): Card
 export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'
 export function meterRow(label: string, share: number, color: string, width: number, isWarning?: boolean): Run[]
-export function tokenParts(tokens: TokenCounts | null): Run[][]
 export function dueWords(of: { plan: Pick<Plan, 'phases'> | null; isFar?: boolean; isVerifying?: boolean }): string
 export function handKey(of: { view: string; hidden: readonly string[]; collapsed: readonly string[]; isWriting: boolean; hasButton: boolean }): 'busy' | 'press' | null
 /** What Context says under its bar: `words` past the budget; or that the session writes its note, or what that lacks. */
 export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string | null; hasButton: boolean }
 export function contextCard(input: { context: ContextReading | null; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number, ic?: IconsOfSet): Card
-export function agentsCard(input: { totals: AgentTotals; earlier: { count: number; input: number; output: number } | null; now: number }, width: number): Card
+export function agentsCard(input: { totals: AgentTotals; now: number }, width: number, ic?: IconsOfSet): Card
 export function waitingRows(waiting: CockpitWaiting | null, width: number): Run[][]
 export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null; landing?: LandingView | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
 export function runButtons(run: AutoRun): string[]

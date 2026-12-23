@@ -79,12 +79,12 @@ export function keepRunning(agents, list, askedAt) {
   return keep(agents, one => one.isWorkflow === true || one.startedAt >= askedAt || (status.has(one.id) && !OVER.includes(status.get(one.id))));
 }
 
-/** What the card draws: the agents started, the totals by type, the most input first, and for all, and the running ones but a workflow's. */
+/** What the card draws and a run's record keeps: the agents started, the types that were called, the most called first, the tokens of all, and the running ones but a workflow's. */
 export function agentTotals({ types, running }) {
   const sum = key => types.reduce((total, one) => total + one[key], 0);
   return {
     count: sum('count'),
-    types: [...types].sort((a, b) => b.input - a.input),
+    types: types.filter(one => one.count > 0).sort((a, b) => b.count - a.count),
     total: { input: sum('input'), cached: sum('cached'), output: sum('output') },
     running: running.filter(one => one.isWorkflow !== true),
   };
