@@ -41,7 +41,7 @@ export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | '
 export function isLandingStep(line: unknown): boolean
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
-export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
+export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null, answered?: LandsBy | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
 export const YOU_STOPPED: string
 export function isStopped(record: Landing | null | undefined): boolean
