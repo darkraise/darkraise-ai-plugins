@@ -152,6 +152,17 @@ test('another session: sessions that cannot be listed are said as well, and this
   expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST('phase 3 is marked as being built, and whether another session works here could not be seen'))
 })
 
+test('another session: a list that is long in coming holds what the owner typed for five seconds at most, and this one asks first (B3.50, H3.200)', async ($, on) => {
+  const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: [BUSY] })
+  // The line of a start with the pane closed is over by then.
+  await w.clock.advance(SETTLE)
+  w.logs.length = 0
+  w.holdProc = argv => (argv[1] === 'agents' ? w.clock.sleep(15_000) : undefined)
+  const heard = hears($, w, `Continue ${D1}`)
+  await w.clock.advance(5000)
+  expect(await heard).toEqual(ASKS_FIRST('phase 3 is marked as being built, and whether another session works here could not be seen'))
+})
+
 test('another session: a handoff that its owner goes on with by its line is claimed as by a press, so that one elsewhere is told who took it (A3.13)', async ($, on) => {
   const w = await resumable($, on)
   for (const text of ['What stands in this checkout?', `Continue ${D1}`, ROW.replace('/repo/', '/other/')]) await ownerWrites($, text)

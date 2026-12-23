@@ -224,8 +224,6 @@ export type CockpitAccount = {
 
 export type CockpitEngine = { model: string | null; effort: string | number | null }
 
-export type CockpitRemote = { clients: { id: string; surface: string }[]; setting: string | null }
-
 export type CockpitRepo = {
   repo: {
     name: string
@@ -412,8 +410,26 @@ export type CockpitAway = {
   isTold: boolean
 }
 
-/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7). */
-export type CockpitSeen = { status: { path: string; state: string }[]; ignored: { name: string; bytes: number; isOver: boolean }[]; sessions: string[]; branch: string; isUnseen?: boolean }
+/** An ignored entry of a worktree, by its path there: `bytes` null when its size could not be read, `isOver` when it holds more files than are counted. */
+export type CockpitSeenEntry = { name: string; bytes: number | null; isOver: boolean }
+
+/** What a Remove reads in a worktree (plan 2026-12-21-2012-worktrees, D7; plan 2026-12-22-2352-removing-pressing-showing, D1, D2). */
+export type CockpitSeen = {
+  status: { path: string; state: string }[]
+  ignored: CockpitSeenEntry[]
+  /** The folders at its top that an install or a build makes again. */
+  made: CockpitSeenEntry[]
+  /** How many ignored entries are not named, by the first folder they stand in, '' for the top. */
+  more: { folder: string; count: number }[]
+  /** The files of dforge's that the main checkout lacks, or has in an older form. */
+  missing: string[]
+  /** The background sessions there, which are stopped; null when the sessions could not be listed. */
+  sessions: string[] | null
+  branch: string
+  /** Why its branch stays; null when a default branch holds its commits. */
+  stays: string | null
+  isUnseen?: boolean
+}
 
 /** A landed worktree in the main checkout's Repo, and where its removal stands (D7, D8); `shown`: the list the last press showed. */
 export type CockpitRemoval = {
@@ -427,9 +443,17 @@ export type CockpitRemoval = {
     | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
     | { kind: 'held'; session: string | null }
     | { kind: 'failed'; words: string }
-    | { kind: 'kept' }
+    | { kind: 'kept'; why: string }
   shown: CockpitSeen | null
 }
+
+/**
+ * The `dforge/` branches that are in no default branch and that no other card
+ * names (plan 2026-12-22-2352-removing-pressing-showing, D7), the newest first
+ * by name; `base`: the default branch's name; `isHere`, `isFetched`: whether
+ * git was asked of the one here, and of origin's as last fetched.
+ */
+export type CockpitStrays = { base: string; isHere: boolean; isFetched: boolean; branches: { branch: string; hasWorktree: boolean }[] }
 
 /** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
 export type CockpitLandingView =
@@ -442,13 +466,15 @@ export type CockpitLandingView =
 /** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */
 export type CockpitLanding = { piece: string; title: string; landing: CockpitLandingView; items?: number; refusal?: string | null }
 
-/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, or its report; `said`, the last start's answer. For any plan on a branch of dforge's: what it offers for its landing. */
+/** What the main checkout's Plans shows of a plan a worktree builds (plan 2026-12-21-2012-worktrees, D3): its run, its session, one that starts, none, a list of sessions that could not be read, or its report; `said`, why the last start came to nothing. For any plan on a branch of dforge's: what it offers for its landing. */
 export type CockpitWorktree = {
   path: string
   view:
     | { kind: 'run'; record: CockpitRun; id: string; now: number }
     | { kind: 'session'; id: string }
     | { kind: 'none'; said?: string | null }
+    | { kind: 'unlisted' }
+    | { kind: 'starting' }
     | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
     | null
   said: string | null
@@ -467,7 +493,7 @@ export type CockpitDeferred = {
   branch: string | null
   folder: string | null
   isBuilt: boolean
-  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | null }[]
+  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | 'later' | null }[]
 }
 /** The Deferred list while it stands in Plans: the page, the picks by plan and number, and why the last press did nothing. */
 export type CockpitPicking = { page: number; picks: string[]; said: string | null }
@@ -494,7 +520,8 @@ declare module 'claude-code' {
       watching: string | null
       account: CockpitAccount | null
       engine: CockpitEngine | null
-      remote: CockpitRemote
+      /** Whether Remote Control is on; null until that was heard. */
+      remote: Shaped<boolean | null>
       repo: CockpitRepo | null
       minute: number
       theme: string | null
@@ -509,12 +536,15 @@ declare module 'claude-code' {
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]
+      /** The plan whose landing a press is sending, by its piece (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+      sending: string | null
       deferred: CockpitDeferred[]
       picking: CockpitPicking | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
-      removals: CockpitRemoval[]
+      removals: Shaped<CockpitRemoval[]>
+      strays: CockpitStrays | null
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */

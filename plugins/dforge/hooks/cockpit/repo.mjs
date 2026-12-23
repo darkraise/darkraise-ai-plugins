@@ -88,6 +88,76 @@ export const committedArgs = (tip, into, since) => ['log', '--no-merges', '--no-
 /** Those files, each once. */
 export const committedFrom = stdout => [...new Set(String(stdout).split('\0').filter(Boolean))];
 
+/**
+ * Git's settings for the two questions of a Remove (plan
+ * 2026-12-22-2352-removing-pressing-showing, D1). An owner's
+ * `status.showUntrackedFiles = no` has git refuse the first, and lets `git
+ * worktree remove`, the second, take untracked files along with no word.
+ */
+export const SEES_ALL = ['-c', 'status.showUntrackedFiles=normal'];
+/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. */
+export const LOOSE_FILES = [...SEES_ALL, 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
+
+/** What that prints: the untracked and the changed paths, and those git ignores, a folder with its slash. */
+export function statusFrom(stdout) {
+  const rows = String(stdout ?? '').split('\0');
+  const status = [];
+  const ignored = [];
+  for (let at = 0; at < rows.length; at += 1) {
+    const [code, path] = [rows[at].slice(0, 2), rows[at].slice(3)];
+    if (path === '') continue;
+    if (code === '!!') ignored.push(path);
+    else status.push({ path, state: code === '??' ? 'untracked' : 'changed' });
+    // The name that a renamed file had comes after its new one.
+    if (/[RC]/.test(code)) at += 1;
+  }
+  return { status, ignored };
+}
+
+/** How many names of one sort the list of a Remove gives, and how many of a kind that has no room there. */
+export const NAMED = 20;
+const OF_MANY = 3;
+// What an install or a build makes again, by its name: at the top of a checkout only, for further down it may be the owner's.
+const MADE = /^(?:node_modules|\.next|\.turbo|\.cache|\.venv|__pycache__|coverage|dist|build|target)\/$/;
+// What sorts a name with others of its kind: what stands behind its last dot, or all of a folder's.
+function kindOf(name) {
+  const last = name.slice(name.lastIndexOf('/', name.length - 2) + 1);
+  return last.endsWith('/') ? last : last.slice(Math.max(0, last.lastIndexOf('.')));
+}
+// From the top down, then by name.
+const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
+
+/**
+ * The ignored entries as a Remove lists them (D1): `made`, what an install or a
+ * build makes again; the `named` of the others, all of them while they are
+ * twenty at most, else the rarest kinds first, so that a `.env` does not stand
+ * behind 2,000 object files; and how many are left, by the first folder they
+ * stand in, '' for the top.
+ */
+export function ignoredIn(names) {
+  const made = names.filter(one => MADE.test(one)).sort();
+  const others = names.filter(one => !MADE.test(one)).map(name => ({ name, depth: name.slice(0, -1).split('/').length })).sort(byPlace);
+  if (others.length <= NAMED) return { made, named: others.map(one => one.name), more: [] };
+  const kinds = new Map();
+  for (const one of others) {
+    const kind = kindOf(one.name);
+    if (!kinds.has(kind)) kinds.set(kind, []);
+    kinds.get(kind).push(one);
+  }
+  const named = [];
+  const left = new Map();
+  for (const kind of [...kinds.values()].sort((a, b) => a.length - b.length || byPlace(a[0], b[0]))) {
+    const room = NAMED - named.length;
+    const shown = kind.length <= room ? kind.length : Math.min(room, OF_MANY);
+    kind.forEach(({ name }, at) => {
+      if (at < shown) return void named.push(name);
+      const folder = name.slice(0, name.slice(0, -1).indexOf('/') + 1);
+      left.set(folder, (left.get(folder) ?? 0) + 1);
+    });
+  }
+  return { made, named, more: [...left].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count) };
+}
+
 // A path with forward slashes, its `.` and `..` parts resolved.
 function normal(path) {
   const parts = [];
@@ -128,9 +198,10 @@ export function fetchHeadPaths({ gitdir, commondir, worktrees }) {
  * one not there), the newest good time the cockpit kept (a failed fetch empties
  * the file), this session's own fetch, the clock and the fetch shown last: the
  * last good one, a failure since then, and git's words when the failure is this
- * session's (D4, D5). An empty file under 60 s old that is not this session's
- * is a fetch still running elsewhere (`busyAt`): no failure, and a failure
- * already shown stays, its words too (follow-up F2, D1).
+ * session's (D4, D5). An empty file that is not this session's and younger
+ * than the longest a fetch of any cockpit runs is a fetch still running
+ * elsewhere (`busyAt`): no failure, and a failure already shown stays, its
+ * words too (follow-up F2, D1).
  */
 export function fetchFrom(stats, kept, own, now, shown = null) {
   const times = isFull => stats.filter(one => one && Number.isFinite(one.mtimeMs) && (one.size > 0) === isFull).map(one => one.mtimeMs);
@@ -153,8 +224,10 @@ export function fetchFrom(stats, kept, own, now, shown = null) {
   return { goodAt, failedAt: stays?.at ?? null, busyAt, isRunning, ...(stays?.own ? { own: stays.own } : {}) };
 }
 
+// The most that the host gives a program, and nobody waits for a fetch. One that is cut brings nothing and the
+// next begins anew: one of 33 s, cut at 4 s, brought nothing in two tries (plan 2026-12-22-2352-removing-pressing-showing, D4a).
 /** The longest a fetch runs before the cockpit gives it up (D5). */
-export const FETCH_TIMEOUT_MS = 60_000;
+export const FETCH_TIMEOUT_MS = 10 * 60_000;
 
 /**
  * Why a fetch failed, in git's words: the first line of its error output that
@@ -162,7 +235,7 @@ export const FETCH_TIMEOUT_MS = 60_000;
  * dropped; or, when `$.process.run` rejected, the clock's answer (D5).
  */
 export function fetchWords(result, askpass) {
-  if ('rejectedAfterMs' in result) return result.rejectedAfterMs >= FETCH_TIMEOUT_MS ? 'no answer in 60 s' : 'git could not start';
+  if ('rejectedAfterMs' in result) return result.rejectedAfterMs >= FETCH_TIMEOUT_MS ? `no answer in ${FETCH_TIMEOUT_MS / 60_000} minutes` : 'git could not start';
   const line = String(result.stderr ?? '')
     .split(/\r?\n/)
     .map(one => one.trim())

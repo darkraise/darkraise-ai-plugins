@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 // The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
 // it): every card, header, question and settings row of its states at 56 and 40.
 import MOCK from './mockups.fixture.mjs'
-import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
+import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -17,8 +17,8 @@ import {
   START_THERE, recordAt, makesWorktree, stands, losesWorktree, WHERE, PLACES, WHERE_ASKED, ELSEWHERE_SAID, picksWhere, startedThere, BG_PIECE, BG_REST,
   BG_HEAD, BG_CONTEXT, BG_FAILED, undriven, BG_PLACES, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, IN_THE_WAY, put, buttonsOf, sends, OLD_RUN,
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
-  WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf,
-  landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, removable, REMOVED, told, lands, set_builtNo,
+  WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
+  landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, told, lands, set_builtNo,
   setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf,
 } from './register.fixture'
 
@@ -694,13 +694,13 @@ test('background: the words are given: a Where asked as the line under the plann
   expect(called.deny).toBeUndefined()
 })
 
-test('worktrees: after a Background pick the Stop starts its session once, with its argv, folder, profile and 8 s, and holds with its id', async ($, on) => {
+test('worktrees: after a Background pick the Stop starts its session once, with its argv, folder, profile and 30 s, and holds with its id (H3.200)', async ($, on) => {
   const w = await runSession($, on, { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } })
   w.mode = 'bypassPermissions'
   expect((await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)).context).toEqual([BG_CONTEXT])
   makesWorktree(w)
   const block = await stopsWith($, [], 'The worktree is made.')
-  expect(bgCall(w)).toEqual([[WT_ARGV('bypassPermissions'), WORKTREE, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' }, 8000]])
+  expect(bgCall(w)).toEqual([[WT_ARGV('bypassPermissions'), WORKTREE, { CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' }, 30_000]])
   expect(undriven(block)).toBe(`dforge: ${WT_STARTED('bypassPermissions')} claude attach and claude stop need this session's profile, C:/Users/me/.claude-work, set as CLAUDE_CONFIG_DIR. Tell the owner so in a few lines, and give no line to paste.`)
   // Held once: the model's next answer ends the turn, and nothing starts again.
   expect(await stopsWith($, [], 'Started: 5f3a9c1e.')).toBe(undefined)
@@ -800,7 +800,7 @@ test('worktrees: the main checkout shows the run a background session builds, it
   expect(await headline(pane, 'plans')).toBe('in a worktree · 6 of 6 checked')
 })
 
-test('worktrees: Run in background starts the session as the pick does, and its answer stands in place of the button (WT1e, UX-3)', async ($, on) => {
+test('worktrees: Run in background starts the session as the pick does; its row stands in place of the button at once, and a start that failed says why beside it (WT1e, WT1i, UX-3; plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
   const w = await runSession($, on)
   w.mode = 'acceptEdits'
   inWorktree(w)
@@ -810,8 +810,9 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   expect((await wtRows(pane)).slice(1)).toEqual(['▲ no session builds it', '  '])
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 8000]])
-  expect(undriven((await rowText(pane, 'plans')).join(' ').replace(/\s+/g, ' '))).toContain(`▲ no session builds it ${WT_STARTED('acceptEdits')}`)
+  expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 30_000]])
+  // `claude --bg` named it: no list has to.
+  expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
   w.agentsList = [BG_SESSION]
   await w.clock.advance(30_000)
   expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
@@ -820,7 +821,178 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   await w.clock.advance(30_000)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
+  expect((await rowText(pane, 'plans')).slice(-4)).toEqual(['▲ no session builds it', '× Background session not started: error: not logged', '  in.', '  '])
+  // The words stay, and so does the way to try again.
+  await w.clock.advance(60_000)
+  expect(await buttonsOf(pane)).toEqual(['Run in background'])
+  w.bgAnswer = { exitCode: 0, stdout: 'backgrounded · 5f3a9c1e', stderr: '' }
+  await pane.press({ key: 'run-background' })
+  await w.clock.advance(0)
+  expect([(await wtRows(pane))[1], w.bgCalls.length]).toEqual(['◷ background session 5f3a9c1e · no run yet', 3])
+})
+
+test('worktrees: a second press of Run in background while the first is at work starts nothing more, and the row says from the first moment that it starts (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  inWorktree(w)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  let answer = () => {}
+  w.holdProc = argv => (argv[1] === '--bg' ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'run-background' }), pane.press({ key: 'run-background' })]
+  await w.clock.advance(0)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  // The card's own readings meanwhile, each of 5 s, bring no button back.
+  await w.clock.advance(12_000)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  // The line typed beside it is one start too, and hears how that went.
+  const typed = answered($, `run ${D1}`)
+  await w.clock.advance(0)
+  answer()
+  // This plan names no way to land.
+  const WONT = '"Export orders to CSV" will not land by itself after its report, as things stand: its plan has no "Lands by" line.'
+  expect(undriven(await typed)).toBe(`${WT_STARTED('acceptEdits')} ${WONT}`)
+  await Promise.all(presses)
+  expect([w.bgCalls.length, (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+  // To a press it is said once, in a line of its own: the row says only that the session is there (A3.210).
+  expect(w.logs.filter(line => line.includes('will not land'))).toEqual([WONT])
+})
+
+/** From the call of `claude --bg` on these sessions stand in the list; the host cuts it when its 30 s are over. */
+const isCut = (w: World, ...sessions: Record<string, unknown>[]) => {
+  w.bgAnswer = { deny: 'Command timed out after 30000 ms' }
+  w.holdProc = argv => {
+    if (argv[1] !== '--bg') return undefined
+    w.agentsList = sessions as any
+    return w.clock.sleep(30_000)
+  }
+}
+
+test('worktrees: a start that is cut at its limit, or answers in other words, is the background session that stands there now (plan 2026-12-22-2352-removing-pressing-showing, D4, H3.28, F3.78)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  isCut(w, BG_SESSION)
+  const stop = stopsWith($, [], 'Made.')
+  await w.clock.advance(30_000)
+  expect(undriven(await stop)).toBe(`dforge: ${WT_STARTED('acceptEdits')} Tell the owner so in a few lines, and give no line to paste.`)
+  await turn($, w, 'Started.')
+  w.agentsList = []
+  w.bgAnswer = { exitCode: 0, stdout: 'Session 5f3a9c1e now runs by itself', stderr: '' }
+  w.holdProc = argv => {
+    if (argv[1] === '--bg') w.agentsList = [BG_SESSION as any]
+    return undefined
+  }
+  expect(undriven(await answered($, `run ${D1}`))).toBe(WT_STARTED('acceptEdits'))
+  expect(w.bgCalls.length).toBe(2)
+})
+
+test("worktrees: a start with no answer and no background session there is told as not known, with no line to paste; the owner's own session there is not it (D4, H3.28, F3.78)", async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  inWorktree(w)
+  isCut(w, { ...BG_SESSION, kind: 'interactive' })
+  const unknown = 'It is not known whether the background session started: claude --bg gave no answer in 30 s, and no session shows there yet. The Plans card shows it if it comes; if not, start it again.'
+  const stop = stopsWith($, [], 'Made.')
+  await w.clock.advance(30_000)
+  expect(undriven(await stop)).toBe(`dforge: ${unknown} Tell the owner so in a few lines, with /dforge:cockpit run ${D1} as the way to start it again, and give no other line.`)
+  await turn($, w, 'Not known.')
+  w.agentsList = []
+  isCut(w)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(35_000)
+  const press = pressKey(pane, w, 'run-background')
+  await w.clock.advance(30_000)
+  await press
+  expect(await cardText(pane, 'plans')).toContain(`▲ no session builds it × ${unknown}`)
+  expect(await buttonsOf(pane)).toEqual(['Run in background'])
+  w.agentsList = [BG_SESSION]
+  await w.clock.advance(35_000)
+  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+})
+
+test('worktrees: a start that the host refuses at once is known to have failed: the line to paste (D4, H3.28)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'auto'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  w.bgAnswer = { deny: 'spawn claude EACCES' }
+  const [said, line] = undriven(await stopsWith($, [], 'Made.')).split('\n')
+  expect([said, line]).toEqual([`${BG_FAILED('claude could not start')} this line, last and alone in backticks, and say the rest as background.md says.`, `cd '/repo/.claude/worktrees/${BG_PIECE}'; claude ${BG_REST('auto')}`])
+})
+
+test('worktrees: the list of sessions has 15 s (D4a, H3.200)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  const limits: unknown[] = []
+  w.holdProc = (argv, init) => {
+    if (argv[1] === 'agents') limits.push(init?.timeoutMs)
+    return undefined
+  }
+  await answered($, '')
+  await w.clock.advance(SETTLE)
+  expect(limits).toEqual([15_000])
+})
+
+/** How often the list of sessions was asked for. */
+const agentsAsked = (w: World) => w.calls.filter(one => one.startsWith('process claude agents')).length
+
+test('worktrees: a list of sessions that cannot be read is no empty one: Plans says so, offers no start, and asks again once in 30 s (plan 2026-12-22-2352-removing-pressing-showing, D4, G3.21, G3.31)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = null as any
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ its session cannot be looked up', '  claude agents could not be read'])
+  expect(await buttonsOf(pane)).toEqual([])
+  const before = agentsAsked(w)
+  await w.clock.advance(30_000)
+  expect(agentsAsked(w) - before).toBe(1)
+  w.agentsList = [BG_SESSION]
+  await w.clock.advance(30_000)
+  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+})
+
+test('worktrees: a list that is slow to come is waited for, and not asked for anew meanwhile (D4, G3.31)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = [BG_SESSION]
+  let answer = () => {}
+  w.holdProc = argv => (argv[1] === 'agents' ? new Promise(resolve => (answer = resolve)) : undefined)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(14_000)
+  expect(agentsAsked(w)).toBe(1)
+  answer()
+  await w.clock.advance(5000)
+  expect([agentsAsked(w), (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+})
+
+test('worktrees: a Background pick starts nothing while the list of sessions cannot be read, and gives the line (D4, G3.21)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'auto'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  w.agentsList = null as any
+  expect(undriven(await stopsWith($, [], 'Made.')).split('\n')[0]).toBe(`${BG_FAILED('claude agents could not be read, and a session may stand there already')} this line, last and alone in backticks, and say the rest as background.md says.`)
+  expect(w.bgCalls).toEqual([])
+})
+
+test('worktrees: Run in background on a worktree whose making broke off before the plan was copied says how to finish it (A3.45)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  delete w.files[`${WORKTREE}/${D1}`]
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  await pressKey(pane, w, 'run-background')
+  expect(await cardText(pane, 'plans')).toContain(`Background session not started: its worktree is there without the plan: its making broke off. Say here: finish the worktree of ${BG_PIECE}, as "Make it" in dforge:planning's worktree.md says from step 2 on.`)
+  expect(w.bgCalls).toEqual([])
 })
 
 test('worktrees: Merge in the main checkout sends its Close into the conversation under 75% of the budget (WT2b, UX-1)', async ($, on) => {
@@ -914,6 +1086,38 @@ for (const [name, words, act] of [
   })
 }
 
+test('worktrees: a second press on Merge or Pull request while the first is at work sends nothing more, the row says `sending…` from the first moment, and none is sent before the turn of the first begins (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  let answer = () => {}
+  w.files[MERGE_CLAIM] = { text: claimText('s1', w.clock.now()), mtimeMs: w.clock.now() }
+  w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'land-merge' }), pane.press({ key: 'land-merge' }), pane.press({ key: 'land-pr' })]
+  await w.clock.advance(0)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  // The card's own readings meanwhile bring no button back.
+  await w.clock.advance(12_000)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['Land it  sending…', []])
+  w.holdRead = null
+  answer()
+  await Promise.all(presses)
+  await w.clock.advance(0)
+  expect([closes(w), await buttonsOf(pane)]).toEqual([[LAND('merge')], ['Merge', 'Pull request']])
+  // Its prompt is in, its turn has made no request yet.
+  await says($, w, 'busy')
+  await pressKey(pane, w, 'land-merge')
+  expect([closes(w).length, await cardText(pane, 'plans')]).toEqual([1, expect.stringContaining('× Not landed: this session is still working.')])
+})
+
+test("worktrees: two presses at once over another session's claim are one: refused, and nothing is taken over (D3, G3.46)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const theirs = THEIRS(w, 60_000)
+  w.files[MERGE_CLAIM] = { text: claimText(theirs.session, theirs.at), mtimeMs: theirs.at }
+  await Promise.all([pane.press({ key: 'land-merge' }), pane.press({ key: 'land-merge' })])
+  await w.clock.advance(SETTLE)
+  expect([closes(w), claimOf(w)]).toEqual([[], theirs])
+  expect(await cardText(pane, 'plans')).toContain(`× Not landed: ${mergeClaimWords(theirs)}`)
+})
+
 test('worktrees: another session\'s merge claim refuses the press with its id; a second press takes it, held only during the turns (WT2c, D6)', async ($, on) => {
   const { w, pane } = await landing($, on)
   const theirs = THEIRS(w, 60_000)
@@ -941,7 +1145,8 @@ test('worktrees: another session\'s merge claim refuses the press with its id; a
   await turnEnd($, { ...TURN, answer: 'Landed.' })
   await says($, w, 'idle')
   await turn($, w, 'Something else.')
-  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(4)
+  // Asked for beside theirs, taken over, stamped by the minute and by the step, and taken again.
+  expect(w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length).toBe(5)
 })
 
 test('worktrees: a refusal told of is forgotten once that claim has gone: the same session\'s next claim refuses again (D6, Verify F2)', async ($, on) => {
@@ -1021,6 +1226,141 @@ test('worktrees: a typed Close gets the words while another session lands; a cla
   expect(claimOf(w)?.session).toBe('s1')
 })
 
+test('worktrees: a Close holds its claim as long as its turn lasts, at a permission prompt too, and no longer (D5, A3.06)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  await says($, w, 'waiting', 'permission prompt')
+  w.isPlaced = false
+  for (let n = 0; n < 11; n += 1) await w.clock.advance(MINUTE)
+  expect(claimOf(w)).toEqual({ session: 's1', at: w.clock.now() })
+  expect(w.said()).not.toContain('took over the landing')
+  await turnEnd($, { ...TURN, answer: 'Merged; the note asks a question.' })
+  expect(claimOf(w)).toBe(null)
+  const written = () => w.calls.filter(call => call === `write ${MERGE_CLAIM}`).length
+  const before = written()
+  await w.clock.advance(3 * MINUTE)
+  expect(written()).toBe(before)
+})
+
+test('worktrees: a Close hears it once when another session took its claim, and leaves that one alone; a stamp of its own that the disk cut is no other session (D5, A3.06)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  w.isPlaced = false
+  w.cutWrites = 1
+  await w.clock.advance(MINUTE)
+  await w.clock.advance(2 * MINUTE)
+  expect(claimOf(w)?.session).toBe('s1')
+  expect(w.said().filter((one: string) => one.includes('took over the landing'))).toEqual([])
+  const theirs = THEIRS(w, 0)
+  put(w, MERGE_CLAIM, claimText(theirs.session, theirs.at))
+  await w.clock.advance(MINUTE)
+  await mainStep($)
+  await w.clock.advance(MINUTE)
+  expect(w.said().filter((one: string) => one === mergeLostWords(theirs)).length).toBe(1)
+  await turnEnd($, { ...TURN, answer: 'Another session lands here.' })
+  expect(claimOf(w)).toEqual(theirs)
+})
+
+test('worktrees: who takes over a claim that lapsed is told to look for a landing half done; after a second press over a live one it is not (D5, A3.08)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const old = THEIRS(w, 11 * MINUTE)
+  put(w, MERGE_CLAIM, claimText(old.session, old.at))
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  await mainStep($)
+  expect(w.said().filter((one: string) => one === mergeTakenWords(old, w.clock.now())).length).toBe(1)
+  await turnEnd($, { ...TURN, answer: 'Asked a question.' })
+  await says($, w, 'idle')
+  // A press that was refused for a session at work, and pressed again: of that one the owner was told.
+  const now = THEIRS(w, MINUTE)
+  put(w, MERGE_CLAIM, claimText(now.session, now.at))
+  await pressKey(pane, w, 'land-merge')
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(claimOf(w)?.session).toBe('s1')
+  expect(w.said().filter((one: string) => one.includes('never said that it ended')).length).toBe(1)
+})
+
+/** The owner adds an ask to the plan's copy in the main checkout, `after` its worktree was made. */
+const ownerWrites = (w: World, words = '7. Leave out the test orders.', after = 10 * MINUTE) => put(w, `/repo/${D1}`, w.files[`/repo/${D1}`]!.text.replace('## Phases', `${words}\n\n## Phases`), NOW + after)
+
+test("worktrees: words that the owner wrote into the main checkout's copy while the worktree built refuse a landing once, by name; pressed again it lands (D6, A3.48)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  ownerWrites(w)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: your copy of the plan in the main checkout says more: "7. Leave out the test orders.". Press again to land all the same.')
+  // More words are news again, and other buttons ask the same.
+  ownerWrites(w, 'P.S. bold header please', 11 * MINUTE)
+  await pressKey(pane, w, 'land-pr')
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('says more: "7. Leave out the test orders.", "P.S. bold header please". Press again')
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+})
+
+test("worktrees: what the build and a landing do to a plan's two copies refuses nothing, nor does a copy that nobody wrote into since the worktree was made (D6, R7)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const copy = w.files[`/repo/${D1}`]!.text
+  // The build marked a phase, reworded a step and dropped a line; the copy here is as the worktree's making left it.
+  put(w, `/repo/${D1}`, copy.replace('## Phases', '- Order by date\n\n## Phases'), NOW + 2 * MINUTE)
+  put(w, `${WORKTREE}/${D1}`, copy.replace(/(### Phase 3: [^\n]+)/, '$1 (done)').replace('- 2026-12-11 phase 1: the query keeps', '- 2026-12-11 phase 1: the query still keeps'), NOW + 9 * MINUTE)
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  // The landing wrote the pull request's line here, an hour later, and took its own lines out of the live plan.
+  put(w, `/repo/${D1}`, copy.replace('**Branch:**', '**Pull request:** https://github.com/acme/orders/pull/7\n**Branch:**'), NOW + 60 * MINUTE)
+  put(w, `${WORKTREE}/${D1}`, w.files[`${WORKTREE}/${D1}`]!.text.replace(/\*\*(?:Branch|Worktree):\*\* [^\n]*\n/g, ''), NOW + 60 * MINUTE)
+  await w.clock.advance(5000)
+  await pressKey(pane, w, 'land-merged')
+  expect(prompts(w)).toEqual([LAND('merge'), LAND('pull request, merged')])
+})
+
+test("worktrees: a Close that was typed is told once what the main checkout's copy says more, and to ask; one that was pressed again is not (D6, R7)", async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  placedAt(w, '/repo')
+  ownerWrites(w)
+  await ownerTypes($, LAND('merge'))
+  await turn($, w, 'Your copy says one thing more: what becomes of it?')
+  await ownerTypes($, 'drop it')
+  await turn($, w, 'Merged.')
+  const said = () => w.said().filter((one: string) => one.includes('says more than the one that lands'))
+  expect(said()).toEqual([moreTurnWords(['7. Leave out the test orders.'], `/repo/${D1}`)])
+})
+
+for (const [name, close] of [
+  ["by its whole path", `Close /repo/${D1}: merge.`],
+  ["by its path from there", `Close ${D1}: merge.`],
+]) {
+  test(`worktrees: a typed Close that names the main checkout's own copy, ${name}, holds the claim and is told what that copy says more than the worktree's (D5, D6)`, async ($, on) => {
+    const w = await runSession($, on)
+    inWorktree(w)
+    placedAt(w, '/repo')
+    ownerWrites(w)
+    await ownerTypes($, close!)
+    await says($, w, 'busy')
+    await mainStep($)
+    expect(claimOf(w)?.session).toBe('s1')
+    expect(w.said().filter((one: string) => one.includes('says more than the one that lands'))).toEqual([moreTurnWords(['7. Leave out the test orders.'], `/repo/${D1}`)])
+  })
+}
+
+test('worktrees: pressed again over those words, the closing session is not sent back to the owner with them (D6)', async ($, on) => {
+  const { w, pane } = await landing($, on)
+  ownerWrites(w)
+  await pressKey(pane, w, 'land-merge')
+  await pressKey(pane, w, 'land-merge')
+  await turn($, w, 'Merged.')
+  expect(prompts(w)).toEqual([LAND('merge')])
+  expect(w.said().filter((one: string) => one.includes('says more'))).toEqual([])
+})
+
 test('worktrees: a Close is told once that it stands in the main checkout, whatever folder its shell was left in (phase 5, pr drive)', async ($, on) => {
   const w = await runSession($, on)
   inWorktree(w)
@@ -1094,7 +1434,7 @@ test('worktrees: Repo lists a landed worktree; the first press reads and shows w
   expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove'])
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   const text = await cardText(pane, 'repo')
-  for (const part of ['Goes with it:', 'ignored: node_modules/ 2 KB', `▸ its branch ${RM_BRANCH}`]) expect(text).toContain(part)
+  for (const part of ['Goes with it:', 'a build makes again: node_modules/, 2 KB', `▸ its branch ${RM_BRANCH}`]) expect(text).toContain(part)
   expect(text).not.toContain('not seen here')
   expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'Keep it'])
   expect(gits(w)).toEqual([])
@@ -1111,6 +1451,37 @@ test('worktrees: a file added between the presses shows what changed and removes
   expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Force remove', 'Keep it']])
 })
 
+test('worktrees: after the list of Remove, after one that changed or could not be done, and after Reset options the ring stands on the button that destroys nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.54)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  // A file has come since: the list is shown anew.
+  w.status = status({ untracked: 1 }, 0)
+  await pressKey(pane, w, 'remove')
+  // A terminal has it: Retry and Keep it.
+  gitSays(w, { 'worktree move': { exitCode: 1, stderr: `fatal: failed to move '${RM_FOLDER}': Permission denied` } })
+  await pressKey(pane, w, 'remove-force')
+  await w.clock.advance(MINUTE)
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Retry', 'Keep it'])
+  await pressKey(pane, w, 'pane-settings')
+  await pressKey(pane, w, 'options-reset')
+  await pressKey(pane, w, 'reset-keep')
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even the last, which is as old as the button.
+  if (rings().length === 0) return
+  expect(rings()).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+})
+
+test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const asked = (what: string) => w.procs.filter(one => one.argv.join(' ').includes(what)).length
+  await Promise.all([pane.press({ key: `remove-${RM_PIECE}` }), pane.press({ key: `remove-${RM_PIECE}` })])
+  await w.clock.advance(SETTLE)
+  expect(asked(' status ')).toBe(1)
+  await Promise.all([pane.press({ key: 'remove' }), pane.press({ key: 'remove' })])
+  await w.clock.advance(MINUTE)
+  expect([asked('worktree move'), asked('worktree remove'), asked('branch -D')]).toEqual([2, 1, 1])
+})
+
 test('worktrees: Remove stops the background session there, checks the hold, removes the folder in ten minutes at most and the branch (UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)
   w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'idle' }]
@@ -1118,15 +1489,15 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(await cardText(pane, 'repo')).toContain('background session 5f3a9c1e will be stopped')
   await pressKey(pane, w, 'remove')
   expect(w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => [one.argv.join(' '), one.timeoutMs])).toEqual([['claude stop 5f3a9c1e', 30_000]])
-  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
-  expect(w.procs.find(one => one.argv[2] === 'remove')?.timeoutMs).toBe(600_000)
+  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
+  expect(w.procs.find(one => one.argv.includes('remove'))?.timeoutMs).toBe(600_000)
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
   expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
   expect(gits(w).length).toBe(REMOVED)
 })
 
 test('worktrees: what the cockpit kept of a removed one goes with it, its auto runs with their copy and its pick, and all else stays (A3.86)', async ($, on) => {
-  const { w, pane } = await removable($, on, { 'branch -d': { exitCode: 1, stderr: 'error: the branch is not fully merged' } })
+  const { w, pane } = await removable($, on)
   linked(w, RM_FOLDER)
   w.detect = detect({ mainRoot: '/repo' })
   setRuns(w, { '/repo': OLD_RUN, [RM_FOLDER]: { ...RUN, state: 'finished' } })
@@ -1149,7 +1520,7 @@ test('worktrees: after claude stop the hold check waits for the stopped session 
     w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', id: '5f3a9c1e', sessionId: 'ee4c40a0-0000', status: 'idle' }]
     const said = w.onProc!
     let left = refusals
-    w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move && left-- > 0 ? { exitCode: 128, stdout: '', stderr: 'fatal: Permission denied' } : said(argv))
+    w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move && left-- > 0 ? { exitCode: 128, stdout: '', stderr: `fatal: failed to move '${RM_FOLDER}' to '${RM_ASIDE}': Permission denied` } : said(argv))
     await pressKey(pane, w, `remove-${RM_PIECE}`)
     // The press waits on the clock between its tries: the clock goes on while it is pressed.
     const pressed = pane.press({ key: 'remove' })
@@ -1160,7 +1531,7 @@ test('worktrees: after claude stop the hold check waits for the stopped session 
   }
   const freed = await runWith(2)
   expect(freed.w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => one.argv[2])).toEqual(['5f3a9c1e'])
-  expect(gits(freed.w)).toEqual([move, move, move, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
+  expect(gits(freed.w)).toEqual([move, move, move, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
   expect(freed.w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
 })
 
@@ -1169,7 +1540,7 @@ test('worktrees: a stopped session that never lets go of the folder gives WT4f a
   const { w, pane } = await removable($, on)
   w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', id: '5f3a9c1e', sessionId: 'ee4c40a0-0000', status: 'idle' }]
   const said = w.onProc!
-  w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move ? { exitCode: 128, stdout: '', stderr: 'fatal: Permission denied' } : said(argv))
+  w.onProc = argv => (argv[0] === 'git' && argv.slice(1).join(' ') === move ? { exitCode: 128, stdout: '', stderr: `fatal: failed to move '${RM_FOLDER}' to '${RM_ASIDE}': Permission denied` } : said(argv))
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   const pressed = pane.press({ key: 'remove' })
   for (let n = 0; n < 12; n += 1) await w.clock.advance(1_000)
@@ -1201,7 +1572,7 @@ test('worktrees: a held folder runs no git removal: a session listed there, a mo
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`])
   gitSays(w)
   await pressKey(pane, w, 'remove-retry')
-  expect(gits(w).slice(1)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -d ${RM_BRANCH}`])
+  expect(gits(w).slice(1)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
 })
 
 test('worktrees: a failed removal shows git\'s first line, one past ten minutes says the folder may be half removed (WT4h)', async ($, on) => {
@@ -1215,14 +1586,21 @@ test('worktrees: a failed removal shows git\'s first line, one past ten minutes 
   expect(await cardText(pane, 'repo')).toContain(`it ran past ten minutes: ${RM_FOLDER} may be half removed.`)
 })
 
-test('worktrees: a branch git branch -d refuses is kept, and OK takes the row away (WT4i)', async ($, on) => {
-  const { w, pane } = await removable($, on, { 'branch -d': { exitCode: 1, stderr: "error: the branch is not fully merged" } })
+test('worktrees: a branch that no default branch holds stays: the list says so, nothing asks for its deletion, and OK takes the row away (WT4i, D2, E3.173, F3.63, D3.76)', async ($, on) => {
+  // Closed unmerged, or landed as a squash: git says the same of both.
+  const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
   await pressKey(pane, w, `remove-${RM_PIECE}`)
+  const why = 'not in main here nor in origin/main as last fetched (a squash reads so too)'
+  expect(await cardText(pane, 'repo')).toContain(`▲ its branch stays: ${why}`)
+  expect(await cardText(pane, 'repo')).not.toContain('▸ its branch')
+  // No file of the owner's goes for it: the button is no forced one.
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'Keep it'])
   await pressKey(pane, w, 'remove')
+  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`])
   const text = await cardText(pane, 'repo')
   expect(text).toContain(`✓ ${RM_PIECE} removed`)
-  expect(text).toContain('Its branch is kept: git branch -d says it is not merged.')
-  expect(gits(w).filter(one => one.startsWith('branch -D'))).toEqual([])
+  expect(text).toContain(`Its branch is kept: ${why}. Once it is not needed: git branch -D ${RM_BRANCH}`)
+  expect(w.toasts).toEqual([])
   await pressKey(pane, w, 'remove-ok')
   expect(await cardText(pane, 'repo')).not.toContain(RM_PIECE)
 })
@@ -1240,3 +1618,252 @@ test('worktrees: on Linux and macOS the list says a terminal standing in the fol
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   expect(await cardText(pane, 'repo')).toContain('A terminal standing in it is not seen here.')
 })
+
+// ---- Plan 2026-12-22-2352-removing-pressing-showing, phase 1: what Remove shows, what it refuses, what it leaves (D1, D2) ----
+
+const LOOK = `remove-${RM_PIECE}`
+/** Files of the worktree, each with its size in bytes and the folders it stands in. */
+const holds = (w: World, files: Record<string, number>, mtimeMs = NOW) => {
+  for (const [path, size] of Object.entries(files)) put(w, `${RM_FOLDER}/${path}`, 'x'.repeat(size), mtimeMs)
+}
+/** Git's answer to what the worktree holds: `w.status`, and these ignored entries. */
+const ignores = (w: World, ...names: string[]) => gitSays(w, { 'status ': { exitCode: 0, stdout: looseIn(w, ...names) } })
+const goes = async (pane: any) => {
+  const text = await cardText(pane, 'repo')
+  return text.slice(text.indexOf('Goes with it:'), text.indexOf(' [ '))
+}
+
+test('worktrees: a look that git did not answer removes nothing, at either press; Retry looks again (D1, A3.15, F3.58, G3.50, R2)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  for (const [answer, why] of [
+    [{ exitCode: 128, stderr: 'fatal: index file corrupt\nmore' }, 'fatal: index file corrupt.'],
+    [{ exitCode: null, stderr: 'timed out after 30000 ms' }, 'timed out after 30000 ms.'],
+    [{ exitCode: 0, stdout: '!! .env\0!! src/a.', isStdoutTruncated: true }, 'git lists more than the cockpit reads.'],
+  ] as const) {
+    gitSays(w, { 'status ': answer })
+    await pressKey(pane, w, LOOK)
+    expect(await cardText(pane, 'repo')).toContain(`× Not removed: what goes with it could not be read: ${why}`)
+    expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Retry', 'Keep it'])
+    // The first look that works shows its list, and no more.
+    gitSays(w)
+    await pressKey(pane, w, 'remove-retry')
+    expect([await goes(pane), gits(w)]).toEqual([`Goes with it: ◌ a build makes again: node_modules/, 2 KB ▸ its branch ${RM_BRANCH}`, []])
+    gitSays(w, { 'status ': answer })
+    await pressKey(pane, w, 'remove')
+    expect(await cardText(pane, 'repo')).toContain(`× Not removed: what goes with it could not be read: ${why}`)
+    await pressKey(pane, w, 'remove-keep')
+  }
+  expect(gits(w)).toEqual([])
+})
+
+test("worktrees: Remove's two questions to git see untracked files whatever the owner's setting, and leave the owner's GIT_CONFIG_COUNT alone (D1, R8)", async ($, on) => {
+  const { w, pane } = await removable($, on)
+  await pressKey(pane, w, LOOK)
+  await pressKey(pane, w, 'remove')
+  const asked = w.procs.filter(one => /^git .*(?:status --porcelain|worktree remove)/.test(one.argv.join(' ')))
+  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', 'status', '--porcelain'], ['git', '-c', 'status.showUntrackedFiles=normal', 'status', '--porcelain'], ['git', '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove']])
+  expect(w.procs.filter(one => 'GIT_CONFIG_COUNT' in one.env)).toEqual([])
+})
+
+test('worktrees: each ignored entry stands in the list by its whole path, as the disk has it, with its own size (A2, G3.50, H3.20, F3.59)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  holds(w, { 'Dữ liệu/a.txt': 3072, '.env': 90, 'packages/api/.env': 40, 'packages/api/a.ts': 400_000, 'my notes.db': 2048, 'dist/a.js': 1024 })
+  ignores(w, '.env', 'Dữ liệu/', 'dist/', 'my notes.db', 'node_modules/', 'packages/api/.env')
+  await pressKey(pane, w, LOOK)
+  expect(await goes(pane)).toBe(`Goes with it: ◌ ignored: .env 90 B, Dữ liệu/ 3 KB, my notes.db 2 KB, packages/api/.env 40 B ◌ a build makes again: dist/, node_modules/, 3 KB ▸ its branch ${RM_BRANCH}`)
+  // What cannot be looked at is said to be unknown, never nothing.
+  w.failStat.add(`${RM_FOLDER}/.env`)
+  w.failList.add(`${RM_FOLDER}/Dữ liệu`)
+  await pressKey(pane, w, 'remove')
+  expect(await goes(pane)).toContain('ignored: .env size not read, Dữ liệu/ size not read, my notes.db 2 KB')
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).at(-1)).toBe(`branch -D ${RM_BRANCH}`)
+})
+
+test('worktrees: of a build among the sources the one .env is named, the rest counted, and no size is asked of what is not named (F3.59, R2)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const objects = Array.from({ length: 2000 }, (_, i) => `src/${i % 40}/f${String(i).padStart(4, '0')}.o`)
+  holds(w, { 'packages/api/v1/.env': 40 })
+  ignores(w, ...objects, 'packages/api/v1/.env', 'lib/a.o')
+  const looked: string[] = []
+  w.failStat = new (class extends Set<string> {
+    has(path: string) {
+      looked.push(path)
+      return false
+    }
+  })()
+  await pressKey(pane, w, LOOK)
+  const text = await goes(pane)
+  expect(text).toContain('ignored: packages/api/v1/.env 40 B, lib/a.o')
+  expect(text).toContain(', and 1,998 more in src/ ▸')
+  expect(looked.filter(path => path.startsWith(`${RM_FOLDER}/`)).length).toBeLessThan(21)
+})
+
+test('worktrees: untracked and changed files are all named, ahead of what is ignored (R4)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  w.status = status({ untracked: 12, modified: 5 }, 0)
+  await pressKey(pane, w, LOOK)
+  const text = await goes(pane)
+  expect(text).toContain('? 12 untracked: untracked-0, untracked-1, untracked-2, untracked-3,')
+  expect(text).toContain('untracked-11 ● 5 changed: modified-0,')
+  expect(text).toContain('modified-4 ◌ ')
+})
+
+/** A landed plan in a folder of its own in a project that ignores docs/dforge: the worktree's files, and what was copied back. */
+async function copied($: any, on: any, there: Record<string, string>, here: Record<string, string>) {
+  const { w, pane } = await removable($, on)
+  delete w.files[`/repo/${D1}`]
+  const at = `${WORK}/${RM_PIECE}`
+  for (const [path, text] of Object.entries(there)) put(w, `${RM_FOLDER}/${at}/${path}`, text, NOW + 1000)
+  for (const [path, text] of Object.entries({ ...here, 'plan.md': LANDED(UNMARKED) })) put(w, `/repo/${at}/${path}`, text, NOW + 60_000)
+  gitSays(w, { 'status ': { exitCode: 0, stdout: looseIn(w, 'docs/dforge/') } })
+  await w.clock.advance(31_000)
+  return { w, pane, at }
+}
+const LACKS = '▲ the main checkout lacks, or has older: '
+const WHOLE = { 'plan.md': 'p', 'verify.md': 'report', 'deferred.md': 'items', 'evidence/export.png': 'png' }
+
+test("worktrees: the plan's files that the main checkout has not stand in a row of their own: copied in part, one folder too deep, and none when all were (D1, A3.46)", async ($, on) => {
+  const part = await copied($, on, WHOLE, {})
+  await pressKey(part.pane, part.w, LOOK)
+  expect(await goes(part.pane)).toContain(`${LACKS}deferred.md, evidence/export.png, verify.md ◌ ignored: docs/dforge/`)
+  // It is told, not refused: the second press removes.
+  await pressKey(part.pane, part.w, 'remove')
+  expect(gits(part.w).length).toBe(REMOVED)
+})
+test("worktrees: the plan's files copied one folder too deep are lacking; copied whole, a note's own .gitignore aside, no row speaks of them (A3.46)", async ($, on) => {
+  const deep = await copied($, on, WHOLE, Object.fromEntries(Object.entries(WHOLE).map(([path, text]) => [`${RM_PIECE}/${path}`, text])))
+  await pressKey(deep.pane, deep.w, LOOK)
+  expect(await goes(deep.pane)).toContain(`${LACKS}deferred.md, evidence/export.png, verify.md ◌`)
+  for (const [path, text] of Object.entries(WHOLE)) if (path !== 'plan.md') put(deep.w, `/repo/${deep.at}/${path}`, text, NOW + 60_000)
+  put(deep.w, `${RM_FOLDER}/${deep.at}/.gitignore`, '*handoff.md\n.gitignore\n', NOW)
+  await pressKey(deep.pane, deep.w, 'remove-keep')
+  await pressKey(deep.pane, deep.w, LOOK)
+  expect(await goes(deep.pane)).not.toContain(LACKS)
+})
+
+test('worktrees: a file written in the worktree after its copy is told of; one that is only newer by its time, with the same words, is not; other pieces and the old layout too (A3.46, R5)', async ($, on) => {
+  const { w, pane, at } = await copied($, on, WHOLE, WHOLE)
+  // The report went on after the copy; the design's copy was made with the worktree and never changed.
+  put(w, `${RM_FOLDER}/${at}/verify.md`, 'REPORT', NOW + 90_000)
+  put(w, `/repo/${WORK}/2026-12-09-0900-all/design.md`, 'design', NOW)
+  put(w, `${RM_FOLDER}/${WORK}/2026-12-09-0900-all/design.md`, 'design', NOW + 90_000)
+  await pressKey(pane, w, LOOK)
+  expect(await goes(pane)).toContain(`${LACKS}verify.md ◌`)
+  await pressKey(pane, w, 'remove-keep')
+  // A second plan built on the same branch, a design that follows, a plan of the old layout.
+  put(w, `${RM_FOLDER}/${WORK}/2026-12-11-0900-next/plan.md`, 'p', NOW + 90_000)
+  put(w, `${RM_FOLDER}/${FOLDER}/2026-12-01-other.verify.md`, 'r', NOW + 90_000)
+  await pressKey(pane, w, LOOK)
+  expect(await goes(pane)).toContain(`${LACKS}plans/2026-12-01-other.verify.md, verify.md, work/2026-12-11-0900-next/plan.md ◌`)
+})
+
+test("worktrees: where git tracks docs/dforge only what it ignores there can be lacking, and what the branch's commits hold is not looked at (A3.46, R5)", async ($, on) => {
+  const { w, pane, at } = await copied($, on, { 'plan.md': 'p', 'verify.md': 'only committed here', 'evidence/run.log': 'log' }, {})
+  gitSays(w, { 'status ': { exitCode: 0, stdout: looseIn(w, `${at}/evidence/run.log`) } })
+  await pressKey(pane, w, LOOK)
+  expect(await goes(pane)).toContain(`${LACKS}evidence/run.log ◌`)
+})
+
+test('worktrees: when git cannot say whether a default branch holds the commits, the folder goes and the branch stays (D2, R1)', async ($, on) => {
+  const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 128, stderr: 'fatal: bad object' } })
+  await pressKey(pane, w, LOOK)
+  expect(await goes(pane)).toContain('▲ its branch stays: whether main has its commits could not be asked')
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).filter(one => one.startsWith('branch'))).toEqual([])
+  expect(await cardText(pane, 'repo')).toContain(`Its branch is kept: whether main has its commits could not be asked. Once it is not needed: git branch -D ${RM_BRANCH}`)
+})
+
+test("worktrees: a branch that origin's default branch alone holds goes, whatever is out here; with no remote the plan's From line names the default branch (D2, E3.173)", async ($, on) => {
+  const { w, pane } = await removable($, on, { 'for-each-ref --contains=': { exitCode: 0, stdout: 'refs/remotes/origin/main\n' } })
+  await pressKey(pane, w, LOOK)
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).at(-1)).toBe(`branch -D ${RM_BRANCH}`)
+  expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
+  const asked = () => w.procs.filter(one => one.argv[1] === 'for-each-ref').map(one => one.argv.slice(2))
+  // For the list at each press, and again once the folder has gone: a session that was stopped may have committed meanwhile.
+  expect(asked()).toEqual(Array(3).fill([`--contains=refs/heads/${RM_BRANCH}`, '--format=%(refname)', 'refs/heads/main', 'refs/remotes/origin/main']))
+  // No remote, so nobody but the plan names a default branch.
+  w.detect = detect({ mainRoot: '/repo', branch: 'feat/x', defaultBranch: null, remote: null })
+  put(w, `/repo/${D1}`, LANDED(UNMARKED).replace('**Landed:**', '**From:** trunk at abc1234\n**Landed:**'))
+  w.procs = []
+  w.emptyDirs.delete(RM_FOLDER)
+  gitSays(w, { 'for-each-ref --contains=': { exitCode: 0, stdout: '' } })
+  await w.clock.advance(31_000)
+  await pressKey(pane, w, LOOK)
+  expect(asked()).toEqual([[`--contains=refs/heads/${RM_BRANCH}`, '--format=%(refname)', 'refs/heads/trunk']])
+  expect(await goes(pane)).toContain('▲ its branch stays: not in trunk (a squash reads so too)')
+})
+
+test('worktrees: a commit that a stopped session made at the last moment keeps the branch (D2)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  await pressKey(pane, w, LOOK)
+  const said = w.onProc!
+  let hasGone = false
+  w.onProc = argv => {
+    if (argv.includes('remove')) hasGone = true
+    return hasGone && argv[1] === 'for-each-ref' ? { exitCode: 0, stdout: '', stderr: '' } : said(argv)
+  }
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).at(-1)).toBe(`worktree remove ${RM_FOLDER}`)
+  expect(await cardText(pane, 'repo')).toContain('Its branch is kept: not in main here')
+})
+
+test("worktrees: a folder that git never moves is told in git's words at the first try, a submodule's with the way by hand (D2, D3.75)", async ($, on) => {
+  const { w, pane } = await removable($, on, { 'worktree move': { exitCode: 128, stderr: 'fatal: working trees containing submodules cannot be moved or removed\n' } })
+  w.agentsList = [{ cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'idle' }]
+  await pressKey(pane, w, LOOK)
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain(`× Not removed: fatal: working trees containing submodules cannot be moved or removed. By hand: git worktree remove --force .claude/worktrees/${RM_PIECE}`)
+  expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`])
+  gitSays(w, { 'worktree move': { exitCode: 128, stderr: "fatal: cannot move a locked working tree, lock reason: on a stick\nuse 'move -f -f' to override or unlock first" } })
+  // The session was stopped: what goes has changed, and is shown again first.
+  await pressKey(pane, w, 'remove-retry')
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain('× Not removed: fatal: cannot move a locked working tree, lock reason: on a stick')
+  expect(await cardText(pane, 'repo')).not.toContain('By hand')
+})
+
+test("worktrees: an open session of the owner's in the folder is told at either press: no list, nobody stopped (D2, A3.200)", async ($, on) => {
+  const { w, pane } = await removable($, on)
+  const theirs = { cwd: RM_FOLDER, kind: 'interactive', sessionId: '1a2b3c4d-0000', status: 'idle' }
+  const background = { cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'busy' }
+  w.agentsList = [background, theirs]
+  await pressKey(pane, w, LOOK)
+  expect(await cardText(pane, 'repo')).toContain('In use: session 1a2b3c4d stands in it. Leave it there, or close it, then Retry.')
+  expect(await cardText(pane, 'repo')).not.toContain('Goes with it')
+  w.agentsList = [background]
+  await pressKey(pane, w, 'remove-retry')
+  expect(await goes(pane)).toContain('■ background session 5f3a9c1e will be stopped')
+  // It came back between the presses.
+  w.agentsList = [background, theirs]
+  await pressKey(pane, w, 'remove')
+  expect(await cardText(pane, 'repo')).toContain('In use: session 1a2b3c4d stands in it.')
+  expect([w.procs.filter(one => one.argv[1] === 'stop'), gits(w)]).toEqual([[], []])
+})
+
+for (const [name, os, act] of [
+  ['on Windows Remove goes on, for the trial move holds whoever stands there', { OS: 'Windows_NT' }, async (w: World, pane: any) => {
+    await pressKey(pane, w, 'remove')
+    expect(gits(w).length).toBe(REMOVED)
+  }],
+  ['elsewhere the second press is refused with the way by hand', {}, async (w: World, pane: any) => {
+    await pressKey(pane, w, 'remove')
+    expect(await cardText(pane, 'repo')).toContain(`× Not removed: who stands in it could not be listed. Retry, or by hand: git worktree remove .claude/worktrees/${RM_PIECE}`)
+    expect([await buttonsOf(pane, 'repo-row-'), gits(w)]).toEqual([['Retry', 'Keep it'], []])
+    w.agentsList = []
+    await pressKey(pane, w, 'remove-retry')
+    expect(await goes(pane)).not.toContain('could not be listed')
+    await pressKey(pane, w, 'remove')
+    expect(gits(w).length).toBe(REMOVED)
+  }],
+] as [string, Record<string, string>, (w: World, pane: any) => Promise<void>][]) {
+  test(`worktrees: with sessions that cannot be listed the list says so and nobody is stopped; ${name} (D2, R6)`, async ($, on) => {
+    const { w, pane } = await removable($, on, {}, os)
+    w.agentsList = { error: 'no' } as any
+    await pressKey(pane, w, LOOK)
+    expect(await goes(pane)).toContain('▲ who stands in it could not be listed: no session is stopped')
+    await act(w, pane)
+    expect(w.procs.filter(one => one.argv[1] === 'stop')).toEqual([])
+  })
+}

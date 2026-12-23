@@ -46,6 +46,7 @@ const words = (text, over) => lacks(text, over).map(one => one.words);
 test('note: one that has it all lacks nothing, its folder in any spelling', () => {
   assert.deepEqual(lacks(note()), []);
   assert.deepEqual(lacks(note({ where: 'd:\\Work\\Shop\\ · dforge/export · abc1234' })), []);
+  assert.deepEqual(lacks(note({ where: '/d/work/shop · dforge/export · abc1234' })), [], "Git Bash's (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.17)");
   assert.deepEqual(lacks(note({ where: `${ROOT} · detached · abc1234` }), { branch: null }), []);
   assert.deepEqual(lacks(note({ where: `${ROOT} · dforge/export` }), { head: null }), [], 'a repository with no commit');
 });
@@ -54,6 +55,7 @@ test('note: each part of the Where line, missing or wrong; a missing branch or c
   const cases = [
     [null, ['the folder', 'the branch', 'the commit'], false],
     ['D:/work/other · dforge/export · abc1234', ['the right folder'], false],
+    ['/c/work/shop · dforge/export · abc1234', ['the right folder'], false],
     ['dforge/export · abc1234', ['the folder'], false],
     [`${ROOT} · abc1234`, ['the branch'], true],
     [`${ROOT} · dforge/export`, ['the commit'], true],
@@ -96,6 +98,8 @@ test('note: every uncommitted file is named by its path, a folder it is in, or a
   assert.deepEqual(left('Uncommitted: `src/ui/run.mjs`, src/view.mjs; everything in `assets`.'), []);
   assert.deepEqual(left('Uncommitted: src/ and the files in assets/.'), []);
   assert.deepEqual(left('Uncommitted: D:\\work\\shop\\src\\ui\\run.mjs, ./src/view.mjs:12, assets/*.meta.'), []);
+  assert.deepEqual(left('Uncommitted: /d/work/shop/src/ui/run.mjs, `/d/work/shop/src/view.mjs`, /d/work/shop/assets/*.meta.'), []);
+  assert.deepEqual(left('Uncommitted: /c/work/shop/src/view.mjs'), changes, 'of another drive');
   assert.deepEqual(left('Uncommitted: run.mjs, …/view.mjs and `assets/{a,b}.png.meta`.'), []);
   assert.deepEqual(left('Uncommitted: `src/{view,ui/run}.mjs`, `assets/`'), []);
   // A file of the same name elsewhere names none here, and a word of the text no folder.
@@ -435,7 +439,8 @@ test('a folder whose name the command builds is the new one in work/ that it nam
 
 test('work: the piece a prompt starts on: a note, a plan or a design of this checkout, and no other words', () => {
   for (const text of [`Continue from ${ROOT}/${NOTE}: phase 3, write it.`, `Continue from ${NOTE} as an auto run (dforge:handoff).`, `Build ${PLAN} (dforge:using-dforge).`, `\`Continue from d:\\work\\shop\\${NOTE.replaceAll('/', '\\')}\``, `Plan ${FOLDER}/design.md part A with dforge:planning.`]) assert.equal(promptWork(text, ROOT), FOLDER, text);
-  for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
+  assert.equal(promptWork(`Continue from /d/work/shop/${NOTE}: phase 3, write it.`, ROOT), FOLDER);
+  for (const text of [`Continue from D:/work/other/${NOTE}: x.`, `Continue from /c/work/shop/${NOTE}: x.`, `Close ${ROOT}/${PLAN}: merged.`, `Look at ${PLAN}`, 'Continue.', `Build it as ${PLAN} says`]) assert.equal(promptWork(text, ROOT), null, text);
   assert.equal(promptWork('Build docs/dforge/plans/2026-05-01-a.md (dforge:using-dforge).', ROOT), 'docs/dforge/plans/2026-05-01-a.md');
   assert.deepEqual([planIn(FOLDER), pieceOf(PLAN), planIn('docs/dforge/plans/a.md'), pieceOf('docs/dforge/plans/a.md')], [PLAN, FOLDER, 'docs/dforge/plans/a.md', 'docs/dforge/plans/a.md']);
 });

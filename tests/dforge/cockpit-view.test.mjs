@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-22-2351-runs-and-sessions/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-22-2330-programme/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,6 +21,7 @@ import {
   agentsCard,
   askFocus,
   askRows,
+  builtCard,
   contextCard,
   deferredCard,
   deferredKey,
@@ -38,6 +39,7 @@ import {
   resumeRows,
   stopRows,
   repoCard,
+  staysWords,
   switcherText,
   tokenParts,
   waitingRows,
@@ -127,13 +129,12 @@ const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
 const ENGINE = { model: 'claude-opus-5-5[1m]', effort: 'high' };
-const REMOTE_ON = { clients: [], setting: 'true' };
 const LIMITS_2 = [
   { kind: 'seven_day', percent: 41, resetsAt: NOW + 421_200_000 },
   { kind: 'five_hour', percent: 22, resetsAt: NOW + 9_900_000 },
 ];
 const account = (width, over = {}) =>
-  accountCard({ account: ACCOUNT, engine: ENGINE, remote: REMOTE_ON, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
+  accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
 
 const M = 1_000_000;
 const SPENT = { input: 4_200_000, cached: 4_050_000, output: 58_000 };
@@ -234,9 +235,9 @@ test('C7: no claude.ai login with a spend limit; a phone and no limits; no accou
   const unread = accountFrom(null, '', HOME);
   assertState('C7', width => ({
     cards: [
-      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: { clients: [], setting: 'false' }, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
-      account(width, { account: team, engine: null, remote: { clients: [{ surface: 'mobile' }], setting: 'false' }, limits: [] }),
-      account(width, { account: unread, engine: null, remote: { clients: [], setting: null }, limits: [], hasReply: false }),
+      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: false, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
+      account(width, { account: team, engine: null, remote: true, limits: [] }),
+      account(width, { account: unread, engine: null, remote: null, limits: [], hasReply: false }),
     ],
   }));
 });
@@ -321,6 +322,29 @@ test('B5: the headline of a folded card warns', () => {
   assertState('B5', width => ({ cards: [...[380_000, 490_000, 560_000].map(tokens => context(tokens, width)), limitsAt(width, ...week(89)), limitsAt(width, ...week(92))] }));
 });
 
+test('B7: a card that cannot be drawn has its name and the reason, and the others are drawn (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.37)', () => {
+  const nameless = width => limitsAt(width, [undefined, 12, H]);
+  assertState('B7', width => ({ cards: [builtCard('account', () => nameless(width), width), builtCard('context', () => nameless(width), width), builtCard('repo', () => repo(width, CLEAN), width)] }));
+  assert.equal(builtCard('repo', () => null, 52), null);
+  const long = builtCard('plans', () => { throw new Error(`\u001b[2J${'a/b '.repeat(300)}`); }, 36).rows.map(text);
+  assert.ok(long.length <= 3 && long.every(row => cellWidth(row) <= 36 && !row.includes('\u001b')), long.join('\n'));
+});
+
+test('B6: a limit whose reset has passed is not used up, and no forecast stands without its figure (G3.08, G3.14)', () => {
+  assertState('B6', width => ({
+    cards: [limitsAt(width, ['five_hour', 95, -3 * H], ['seven_day', 41, 4 * DAY]), limitsAt(width, ['five_hour', 99.6, H], ['seven_day', 41, 4 * DAY])],
+  }));
+  // On both sides of the reset; the next highest limit takes the headline.
+  const week = ['seven_day', 92, DAY];
+  const at = left => [text(limitsAt(52, ['five_hour', 95, left], week).headline), text(limitsAt(52, ['five_hour', 95, left], week).rows[1])];
+  assert.deepEqual(at(0), ['▲ 7d 92% · Claude Max', '5h  has reset since the last reply']);
+  assert.equal(at(1)[0], '▲ 5h 95% · Claude Max');
+  assert.match(at(1)[1], /▰/);
+  for (let percent = 1; percent < 100; percent += 0.2) {
+    for (const row of limitsAt(52, ['five_hour', percent, H]).rows) assert.doesNotMatch(text(row), /\s$/, `${percent}%: ${text(row)}`);
+  }
+});
+
 test('A2: each threshold on its two sides, by the rounded figure, for a limit and for the share of the budget', () => {
   const steps = [[0, 'green'], [49, 'green'], [49.4, 'green'], [49.6, 'yellow'], [50, 'yellow'], [74, 'yellow'], [75, 'orange'], [89, 'orange'], [89.4, 'orange'], [89.6, 'red'], [90, 'red'], [100, 'red'], [130, 'red']];
   for (const [percent, color] of steps) {
@@ -348,10 +372,9 @@ test('the headline of Account warns only for limits it shows, in its own words w
 // ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
 
 const LONG_EMAIL = 'a.very.long.address.for.the.worst.case@example-company.com';
-const REMOTE_OFF = { clients: [], setting: 'false' };
 
 test('D1A: Account at the start: the effort the settings keep, the email as the title, remote off', () => {
-  assertState('D1A', width => ({ cards: [account(width, { remote: REMOTE_OFF, showLimits: false }), account(width)] }));
+  assertState('D1A', width => ({ cards: [account(width, { remote: false, showLimits: false }), account(width)] }));
 });
 
 test('D1B: no effort kept for the model, then the request\'s; an effort as a number', () => {
@@ -359,12 +382,11 @@ test('D1B: no effort kept for the model, then the request\'s; an effort as a num
   assertState('D1B', width => ({ cards: [account(width, haiku(null)), account(width, haiku('medium')), account(width, { engine: { ...ENGINE, effort: 42 }, hasReply: false })] }));
 });
 
-test('Account: remote on with a device attached or the setting on, off otherwise; no device is named', () => {
-  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /remote/.test(text(row))));
-  for (const remote of [REMOTE_ON, { clients: [{ surface: 'mobile' }], setting: 'false' }, { clients: [{ surface: 'desktop' }, { surface: 'vscode' }], setting: null }]) {
-    assert.match(remoteRow(remote), /^◉ remote on {2}⌂/, JSON.stringify(remote));
-  }
-  for (const remote of [REMOTE_OFF, { clients: [], setting: null }, null]) assert.match(remoteRow(remote), /^◎ remote off {2}⌂/, JSON.stringify(remote));
+test('Account: remote on, remote off, and no word of it before it was heard (D8; plan 2026-12-22-2352-removing-pressing-showing, D7, G3.13)', () => {
+  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /⌂/.test(text(row))));
+  assert.match(remoteRow(true), /^◉ remote on {2}⌂/);
+  assert.match(remoteRow(false), /^◎ remote off {2}⌂/);
+  assert.match(remoteRow(null), /^⌂/);
   const on = account(52).rows.find(row => /remote/.test(text(row)));
   assert.deepEqual(on.slice(0, 2).map(classOf), ['green bold', 'green']);
 });
@@ -409,8 +431,8 @@ test("D1E: a fetch failed here with git's words, elsewhere without; git cannot r
     cards: [
       repo(width, onMain(BEHIND_2, own(4 * MINUTE, "could not read Username for 'https://git.example-company.com': terminal prompts disabled"))),
       repo(width, onMain(BEHIND_2, own(4 * MINUTE, 'ssh: connect to host git.example-company.com port 22: Connection refused'))),
-      repo(width, onMain(BEHIND_2, own(MINUTE, 'no answer in 60 s'))),
-      repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { failedAt: NOW - 4 * MINUTE }))),
+      repo(width, onMain(BEHIND_2, own(MINUTE, 'no answer in 10 minutes'))),
+      repo(width, onMain(BEHIND_2, fetched(NOW - 180 * MINUTE, { failedAt: NOW - 12 * MINUTE }))),
       repo(width, onMain(null, fetched(NOW - 180 * MINUTE))),
     ],
   }));
@@ -1069,7 +1091,7 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   const who = accountFrom({ oauthAccount: { emailAddress: `x${evil}@y.z`, planDisplayName: `Max${evil}` } }, '', HOME);
   assert.doesNotMatch(text(plans(D1, 52, { run: running({ state: 'stopped', kind: 'session', reason: `no${evil}` }), choices: [{ n: 1, name: `a${evil}` }], report: FAILED_GATE, reportPath: VERIFY_PATH })), bad);
   assert.doesNotMatch(text({ headline: [], rows: askRows({ ...GO_ON, title: `t${evil}`, branch: `b${evil}`, choices: [{ n: 1, name: `a${evil}` }] }, 56) }), bad);
-  assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: REMOTE_ON, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
+  assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: true, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
   const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
   assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
 });
@@ -1115,13 +1137,16 @@ const wtPlans = (width, over = {}) => plansCard({ plan: parsePlan(WT_TEXT), path
 const bgRun = (record, width) => wtPlans(width, { worktree: { kind: 'run', record: { sessions: [{}, {}], planned: 3, ...record }, id: BG, now: local(13, 0) } });
 const CHECKED = { kind: 'report', summary: { done: 6, total: 6, gatesPass: 4, gatesTotal: 4, finished: true } };
 
-test('WT1-WT1f: a plan a background session builds, seen from the main checkout', () => {
+test('WT1-WT1i: a plan a background session builds, seen from the main checkout', () => {
   assertState('WT1', width => ({ cards: [bgRun({ state: 'running' }, width)] }));
   assertState('WT1b', width => ({ cards: [bgRun({ state: 'waiting', waitingFor: 'permission prompt' }, width)] }));
   assertState('WT1f', width => ({ cards: [bgRun({ state: 'stopped', kind: 'session', reason: 'a request failed twice' }, width)] }));
   assertState('WT1c', width => ({ cards: [bgRun({ state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: local(14, 0) }, width)] }));
   assertState('WT1d', width => ({ cards: [wtPlans(width, { worktree: { kind: 'session', id: BG } })] }));
   assertState('WT1e', width => ({ cards: [wtPlans(width, { worktree: { kind: 'none' } })] }));
+  assertState('WT1g', width => ({ cards: [wtPlans(width, { worktree: { kind: 'unlisted' } })] }));
+  assertState('WT1h', width => ({ cards: [wtPlans(width, { worktree: { kind: 'starting' } })] }));
+  assertState('WT1i', width => ({ cards: [wtPlans(width, { worktree: { kind: 'none', said: 'Background session not started: error: not logged in.' } })] }));
 });
 
 test('WT2, WT2e: a worktree plan with its report stays open in its own checkout, with Land it', () => {
@@ -1150,15 +1175,31 @@ test('WT3-WT3c: Repo in a linked worktree, with Leave and its refusals', () => {
 
 const SEEN = {
   status: ['notes.txt', 'tmp/run.log', 'a.txt', 'b.txt'].map(path => ({ path, state: 'untracked' })),
-  ignored: [{ name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }, { name: 'node_modules/', bytes: 0, isOver: true }, { name: '.env', bytes: 1024, isOver: false }],
+  missing: ['verify.md', 'evidence/export.png'],
+  ignored: [{ name: '.env', bytes: 1024, isOver: false }, { name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }],
+  made: [{ name: 'dist/', bytes: 15 * 1024 ** 2, isOver: false }, { name: 'node_modules/', bytes: 330 * 1024 ** 2, isOver: true }],
   sessions: [BG],
   branch: `dforge/${WP}`,
 };
+const NO_MAIN = staysWords({ base: 'main', hasRemote: true, isAsked: true });
 
-test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', () => {
+test('WT4m: the branches of dforge that are in no default branch stand under the landed worktrees, by the words git was asked (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)', () => {
+  const branches = [`dforge/${LONG_WP}`, 'dforge/2026-12-19-1336-parallel-bg-sessions', 'dforge/2026-12-18-0800-prices', 'dforge/2026-12-02-0900-bag', 'dforge/2026-12-01-1415-dates', 'dforge/2026-11-30-1000-first'].map((branch, index) => ({ branch, hasWorktree: index === 1 }));
+  const removals = [{ piece: WP, branch: `dforge/${WP}`, step: { kind: 'listed' } }];
+  const main = (over, width) => repoCard({ ...CLEAN, failed: false, now: NOW, ...over }, width);
+  assertState('WT4m', width => ({
+    cards: [main({ removals, strays: { base: 'main', isHere: true, isFetched: true, branches } }, width), main({ strays: { base: 'main', isHere: true, isFetched: false, branches: [{ branch: 'dforge/2026-12-02-0900-bag', hasWorktree: true }] } }, width)],
+  }));
+  const words = (over, width = 52) => main({ strays: { base: 'trunk', isHere: true, isFetched: true, branches: branches.slice(2, 3), ...over } }, width).rows.slice(-2).map(text);
+  assert.deepEqual(words({}), ['▸ not in trunk here or as last fetched:', '  dforge/2026-12-18-0800-prices']);
+  assert.deepEqual(words({ isHere: false }), ['▸ not in origin/trunk as last fetched:', '  dforge/2026-12-18-0800-prices'], 'no such branch here');
+  assert.deepEqual(main({ strays: null }, 52).rows.length, main({}, 52).rows.length, 'none');
+});
+
+test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', () => {
   const main = (removals, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals }, width);
-  const one = step => width => ({ cards: [main([{ piece: WP, step }], width)] });
-  assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, step: { kind: 'listed' } })), width)] }));
+  const one = step => width => ({ cards: [main([{ piece: WP, branch: `dforge/${WP}`, step }], width)] });
+  assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, branch: `dforge/${piece}`, step: { kind: 'listed' } })), width)] }));
   assertState('WT4b', one({ kind: 'seen', seen: SEEN, changed: null }));
   assertState('WT4u', one({ kind: 'seen', seen: { ...SEEN, isUnseen: true }, changed: null }));
   assertState('WT4c', one({ kind: 'seen', seen: { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` }, changed: null }));
@@ -1169,7 +1210,12 @@ test('WT4-WT4i: Repo in the main checkout, landed worktrees and their removal', 
   assertState('WT4g', one({ kind: 'reading' }));
   assertState('WT4gr', one({ kind: 'removing', size: 1.2 * 1024 ** 3 }));
   assertState('WT4h', one({ kind: 'failed', words: "git worktree remove: fatal: '…/2026-12-21-0930-export-csv' is a main working tree" }));
-  assertState('WT4i', one({ kind: 'kept' }));
+  assertState('WT4i', one({ kind: 'kept', why: NO_MAIN }));
+  const empty = { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` };
+  const built = [{ name: '.env', bytes: 90, isOver: false }, { name: 'local.db', bytes: 4.8 * 1024 ** 2, isOver: false }, { name: 'src/a.o', bytes: 2048, isOver: false }];
+  assertState('WT4j', one({ kind: 'seen', seen: { ...empty, ignored: built, more: [{ folder: 'src/', count: 1985 }, { folder: 'lib/', count: 12 }], sessions: null, stays: NO_MAIN }, changed: null }));
+  assertState('WT4k', one({ kind: 'seen', seen: { ...empty, stays: staysWords({ base: 'main', hasRemote: false, isAsked: true }) }, changed: null }));
+  assertState('WT4l', one({ kind: 'failed', words: `fatal: working trees containing submodules cannot be moved or removed. By hand: git worktree remove --force .claude/worktrees/${WP}` }));
 });
 
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end): its UI section's DF1-DF12 ----
@@ -1217,17 +1263,21 @@ test('while the run still works, with its report written, nothing says that it f
   assert.doesNotMatch(cardText(dfHere(52, { run: running(), land: LAND })), /Land it/);
 });
 
-test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a gate that failed', () => {
+test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open, not landed, a press on its way, a gate that failed', () => {
   const says = (key, landing, over = {}) => assertState(key, width => ({ cards: [dfHere(width, { landing, ...over })] }));
   says('DF3', { state: 'landing', by: 'merge', into: 'main' });
   says('DF3b', { state: 'asked', by: 'merge', into: 'main' });
   says('DF3c', { state: 'waiting', why: 'session 4bdef421 is landing here' });
   says('DF4', { state: 'moved', by: 'merge', into: 'main' });
   says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
+  says('DF5b', null, { report: DF_CI, land: { kind: 'pull request', isSending: true } });
   const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts', isMendable: true };
   says('DF6', conflict, { land: LAND, landings: [IMPORT] });
   says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });
   says('DF6c', { state: 'not landed', why: 'you stopped it' }, { land: LAND });
+  // What the last press was refused for goes with the next one.
+  says('DF6d', conflict, { land: { ...LAND, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }, landings: [IMPORT] });
+  says('DF6e', conflict, { land: LAND, landings: [{ ...IMPORT, refusal: 'the main checkout has 2 uncommitted changes.', isSending: true }] });
   says('DF7', { state: 'open', why: 'the gate "Unit" failed' }, { report: DF_RED });
   assert.match(cardText(dfHere(52, { landing: { state: 'landing', by: 'pull request', into: 'main' } })), /● landing: pull request to main/);
 });

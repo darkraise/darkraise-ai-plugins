@@ -17,8 +17,8 @@ import {
   landing, pressKey, BUILT_OTHER, LANDS, HAS_LANDED, PR_OPEN, GAP_REPORT, RED_REPORT, CSV_PIECE, landingAt, landingRecord, putLanding, CLOSE_HERE,
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
-  TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS,
+  TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, THERE, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN,
 } from './register.fixture'
 
 
@@ -122,6 +122,45 @@ test("landing: a kept plan's row stands beside the next one's, on another branch
   expect(landingRecord(w).landing.isDismissed).toBe(true)
 })
 
+test("landing: a press on another plan's row says so in that row alone, and a press on any other meanwhile does nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)", async ($, on) => {
+  const { w, pane } = await landsHere($, on, {})
+  const at = w.clock.now()
+  for (const [piece, title] of [['import', 'Import'], ['prices', 'Prices']] as const) putLanding(w, { piece, path: `${WORK}/${piece}/plan.md`, title, landing: { state: 'not landed', why: 'a conflict', at } })
+  await w.clock.advance(READ_AGAIN)
+  let answer = () => {}
+  put(w, MERGE_CLAIM, claimText('s1', at), at)
+  w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'land-merge-import' }), pane.press({ key: 'land-merge-prices' })]
+  await w.clock.advance(0)
+  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(expect.arrayContaining(['▲ Import · not landed: a conflict', '  sending…', '▲ Prices · not landed: a conflict']))
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request', 'Dismiss'])
+  w.holdRead = null
+  answer()
+  await Promise.all(presses)
+  await w.clock.advance(0)
+  expect(closes(w)).toEqual([`Close /repo/${WORK}/import/plan.md: merge.`])
+  expect((await buttonsOf(pane)).length).toBe(6)
+})
+
+test('landing: "Press again" counts for the plan it was said of, not for the one that took its place (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.201)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT, [SECOND]: LANDS('merge', BUILT(OTHER('Other plan'))).replace('### Phase 2: Last', '### Phase 2: Last (done)'), [SECOND.replace('.md', '.verify.md')]: FINISHED_REPORT })
+  setPicked(w, { '/repo': D1 })
+  await w.clock.advance(READ_AGAIN)
+  const theirs = THEIRS(w, 60_000)
+  put(w, MERGE_CLAIM, claimText(theirs.session, theirs.at), theirs.at)
+  await pressKey(pane, w, 'land-merge')
+  expect(await cardText(pane, 'plans')).toContain('Press again to land all the same.')
+  // That session lands just this plan, and goes on holding the checkout: the next one stands in its place.
+  put(w, D1, HAS_LANDED(LANDS('merge')), w.clock.now() + 5)
+  put(w, MERGE_CLAIM, claimText(theirs.session, w.clock.now()), w.clock.now())
+  await w.clock.advance(2 * READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  expect([(await rowText(pane, 'plans'))[0]!.trimEnd(), prompts(w)]).toEqual(['Other plan', []])
+  expect(await cardText(pane, 'plans')).toContain('Press again to land all the same.')
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([`Close /repo/${SECOND}: merge.`])
+})
+
 test('landing: a landed row and one kept by its own line go after a day, with their files; one that says why it did not land stays (D11)', async ($, on) => {
   const { w, pane } = await landsHere($, on, {})
   const tells = (at: number) => {
@@ -149,6 +188,23 @@ test("landing: a plan's file that a program holds at the first look at it is rea
   w.failRead.clear()
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('▲ Import · not landed: a conflict in src/read.ts')
+})
+
+test("landing: the row of another plan, built in a worktree, names what the owner wrote into its copy here, once (plan 2026-12-22-2352-removing-pressing-showing, D6)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const text = WT_MAIN().replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
+  put(w, `${WORKTREE}/${D1}`, text, NOW + 20)
+  put(w, `/repo/${D1}`, text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000)
+  putLanding(w, { branch: 'dforge/export-csv', worktree: BUILT_IN, landing: { state: 'not landed', why: 'a conflict in src/read.ts', at: w.clock.now() } })
+  put(w, SECOND, OTHER('Other plan').replace(' (done)', ''), NOW + 5)
+  setPicked(w, { '/repo': SECOND })
+  await w.clock.advance(2 * READ_AGAIN)
+  expect((await rowText(pane, 'plans'))[0]!.trimEnd()).toBe('Other plan')
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([])
+  expect(await cardText(pane, 'plans')).toContain('× Not landed: your copy of the plan in the main checkout says more: "7. Leave out the test orders.". Press again to land all the same.')
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([LAND('merge')])
 })
 
 test("landing: a worktree's kept plan says why in the main checkout, from its live report (D10)", async ($, on) => {
@@ -1051,12 +1107,37 @@ for (const [name, act, why] of [
   ['the main checkout stands on another branch', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'fix/tax' })), 'the main checkout is on fix/tax, not main'],
   ['the main checkout has uncommitted changes', (w: World) => (w.status = status({ modified: 1 }, 0)), 'the main checkout has 1 uncommitted change: modified-0'],
   ['the session cannot leave', (w: World) => (w.cdRefusal = 'the folder is not trusted'), '/cd was refused: the folder is not trusted'],
+  ["the owner wrote into the main checkout's copy meanwhile (plan 2026-12-22-2352-removing-pressing-showing, D6)", (w: World) => put(w, D1, w.files[`/repo/${D1}`]!.text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000), 'your copy of the plan in the main checkout says more: "7. Leave out the test orders."'],
 ] as [string, (w: World) => void, string][]) {
   test(`landing by itself: from a worktree, ${name}: nothing is sent (D8)`, async ($, on) => {
     const w = await reportsThere($, on, act)
     expect([closes(w), told(w), w.sessionRoot]).toEqual([[], NOT_LANDED(why), WORKTREE])
   })
 }
+
+test("landing by itself: words of the owner's in the main checkout's copy keep each run's landing from beginning, for nobody has pressed again over them; their press then lands (plan 2026-12-22-2352-removing-pressing-showing, D6)", async ($, on) => {
+  const more = 'your copy of the plan in the main checkout says more: "7. Leave out the test orders."'
+  const w = await reportsThere($, on, one => put(one, D1, one.files[`/repo/${D1}`]!.text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000))
+  expect(told(w)).toEqual(NOT_LANDED(more))
+  // They go on building, by a second run, and it reports too.
+  const built = w.files[`${WORKTREE}/${D1}`]!.text
+  put(w, `${WORKTREE}/${D1}`, built.replace('### Phase 4: Download button (done)', '### Phase 4: Download button'), NOW + 700_000)
+  delete w.files[`${WORKTREE}/${REPORT}`]
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await turn($, w, 'Verified.', 'answer', () => {
+    put(w, `${WORKTREE}/${D1}`, built, NOW + 800_000)
+    put(w, `${WORKTREE}/${REPORT}`, GREEN, NOW + 800_000)
+  })
+  await w.clock.advance(SETTLE)
+  expect([closes(w), told(w)]).toEqual([[], NOT_LANDED(more)])
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain(`▲ not landed ${more}`)
+  await pressKey(pane, w, 'land-merge')
+  expect(closes(w)).toEqual([LAND('merge')])
+})
 
 test("landing by itself: it waits for another session's landing, looks each minute, never takes it over, and lands once that is over (DF3, D8)", async ($, on) => {
   const w = await endsRun($, on, { act: w => claimsIt(w) })
@@ -2050,7 +2131,11 @@ test("deferred: the plan on show counts its own items, and a landed one's row op
 test('deferred: git is asked of the branches only when they may have changed, and a branch is read again only once it has a new commit (D14, D24)', async ($, on) => {
   const { w, pane, git } = await defers($, on, ROADMAP, KEPT_IMPORT)
   const shows = () => git.asked.filter(one => one.startsWith('show ')).length
-  expect(git.asked.filter(one => one.startsWith('for-each-ref'))).toEqual(['for-each-ref --no-merged=refs/heads/main --format=%(refname:short)%09%(objectname)%09%(worktreepath) refs/heads/dforge/'])
+  // Once for the list, and once more for Repo's row of what origin holds of them (plan 2026-12-22-2352-removing-pressing-showing, D7).
+  expect(git.asked.filter(one => one.startsWith('for-each-ref'))).toEqual([
+    'for-each-ref --no-merged=refs/heads/main --format=%(refname:short)%09%(objectname)%09%(worktreepath) refs/heads/dforge/',
+    'for-each-ref --merged=refs/remotes/origin/main --format=%(refname:short) refs/heads/dforge/',
+  ])
   const [asked, read] = [git.asked.length, shows()]
   // The two plans of the branch whole, and of the old copy no more than its plan.
   expect(read).toBe(7)
@@ -2106,6 +2191,15 @@ test('deferred: picks of several plans that have landed go into one prompt, sent
   put(w, IN_PIECE('2026-12-22-0900-small'), taker('\n**Closed:** 2026-12-22 — given up'), w.clock.now())
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('3 deferred items in 2 plans')
+})
+
+test('deferred: Plan them pressed twice at once sends one prompt (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const { w, pane } = await defers($, on, ROADMAP)
+  await pressKey(pane, w, 'deferred')
+  await pickItem(pane, w, PIECE, 1)
+  await Promise.all([pane.press({ key: 'deferred-plan' }), pane.press({ key: 'deferred-plan' })])
+  await w.clock.advance(SETTLE)
+  expect(prompts(w)).toEqual([PLAN_THEM(`${PIECE} 1`, STAND_IN(PIECE))])
 })
 
 test('deferred: past three quarters of the budget the conversation is cleared first (D14)', async ($, on) => {
@@ -2203,6 +2297,30 @@ test('deferred: nothing is sent while a turn or a run is on, with text not sent 
   await pressKey(pane, w, 'deferred-plan')
   expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
   expect([prompts(w), w.clears]).toEqual([[], 0])
+})
+
+test("deferred: what was put off for later is planned as soon as its plan is drafted, beside a landed plan's items; any other item of it waits for its session (plan 2026-12-22-2352-removing-pressing-showing, D3a, C3.81)", async ($, on) => {
+  const { w, pane } = await defers($, on, { ...ROADMAP, [D1]: PLAN_TEXT.replace('**Approved:** 2026-12-10', '**Approved:** -'), [ITEM_FILE]: DEFERRED([1, 'a sound for the rain', 'later'], [2, 'the column order', 'approval']) })
+  await pressKey(pane, w, 'deferred')
+  expect((await listRows(pane)).slice(0, 4)).toEqual(['4 deferred items in 2 plans', CSV, '[ ] 1 a sound for the rain · later', '[ ] 2 the column order · approval'])
+  for (const n of [1, 2]) await pickItem(pane, w, CSV_PIECE, n)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(await cardText(pane, 'plans')).toContain(`× Not planned: "${CSV}" is not finished. Tell its session what you decide, and it goes on.`)
+  await pickItem(pane, w, CSV_PIECE, 2)
+  await pickItem(pane, w, PIECE, 1)
+  await pressKey(pane, w, 'deferred-plan')
+  expect(prompts(w)).toEqual([PLAN_THEM(`${CSV_PIECE} 1 · ${PIECE} 1`, `They stand in ${ITEM_FILE} and ${IN_PIECE(PIECE, 'deferred.md')}.`)])
+})
+
+test('deferred: an item for later of a plan that is built in its worktree is planned in the main checkout, which has no such file, so its whole path is given (D3a, C3.81)', async ($, on) => {
+  const { [`${WORKTREE}/${REPORT}`]: _, ...files } = IN_TREE
+  const { w, pane } = await defers($, on, { ...files, [`${WORKTREE}/${D1}`]: THERE(PLAN_TEXT), [`${WORKTREE}/${ITEM_FILE}`]: DEFERRED([3, 'a sound for the rain', 'later']) }, { 'dforge/export-csv': { folder: WORKTREE } })
+  placedAt(w, '/repo')
+  await pressKey(pane, w, 'deferred')
+  expect((await listRows(pane)).slice(0, 3)).toEqual(['1 deferred item in 1 plan', CSV, '[ ] 3 a sound for the rain · later'])
+  await pickItem(pane, w, CSV_PIECE, 3)
+  await pressKey(pane, w, 'deferred-plan')
+  expect([w.enters, w.cds, prompts(w)]).toEqual([[], [], [PLAN_THEM(`${CSV_PIECE} 3`, `They stand in ${WORKTREE}/${ITEM_FILE}.`)]])
 })
 
 test('deferred: the command opens the list, empty or not, and unfolds its card; the arrows and the handoffs take its place (D14, UX-1)', async ($, on) => {

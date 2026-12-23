@@ -9,12 +9,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
-import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, MERGE_STALE_MS, moreAgainWords, moreTurnWords, moreWords, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
 import { closeLookWords } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
-import { insideOf, isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { committedArgs, committedFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { insideOf, isClosed, isOver, landingState, parsePlan, parseReport, ownersLines, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { LOOSE_FILES, SEES_ALL, committedArgs, committedFrom, ignoredIn, statusFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
-import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
+import { changedSince, goesWith, sizeText, staysWords } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
 const PLAN = fixture('export-csv.md');
@@ -63,6 +63,60 @@ test('landingState: land, a pull request opened, a Close stopped after its step 
   assert.equal(landingState(IN_WT, IN_WT, { error: 'x' }, none), null);
   assert.equal(landingState(PLAIN, PLAIN, CLEAN, none), null, 'not a plan in a worktree');
   assert.equal(landingState(IN_WT, null, CLEAN, none), null, 'no live copy');
+});
+
+test("ownersLines: what the owner wrote into the main checkout's copy of a plan that a worktree builds, and nothing that the build or a landing did (A3.48, R7)", () => {
+  const main = withLines(PLAN).replace('## Phases', '- The notes: C:/src/orders/docs/dforge/work/x/notes.md\n- [ ] Write the reader\n- Check: `npm test`\n\nA paragraph that somebody\nwrapped by hand.\n\n<one line per decision made during the build>\n\n## Phases');
+  const built = main
+    .replace('**Worktree:**', '**Landing:** see worktree.md\n**Worktree:**')
+    .replace('C:/src/orders/docs', 'C:/src/orders/.claude/worktrees/x/docs')
+    .replace('- [ ] Write', '- [x] Write')
+    .replace('- Check: `npm test`', '- Check: `npm test -- --run`')
+    .replace('A paragraph that somebody\nwrapped by hand.', 'A paragraph that\nsomebody wrapped by hand.')
+    .replace('<one line per decision made during the build>', '- 2026-12-21 phase 3: streams, not one string')
+    .replace(/(### Phase 3: [^\n]+)/, '$1 (building from 1a2b3c4)');
+  assert.notEqual(built, main);
+  assert.deepEqual(ownersLines(main, main), []);
+  assert.deepEqual(ownersLines(main, built), []);
+  // A landing takes lines out of the live copy, and writes the pull request's into both.
+  const pushed = main.replace(LINES, '').replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Pull request:** https://github.com/acme/orders/pull/7');
+  assert.deepEqual(ownersLines(main.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Pull request:** https://github.com/acme/orders/pull/7'), pushed), []);
+  // The owner's: a line of its own anywhere, an ask behind the others of its line, a clause behind a step.
+  const added = (text, from, to) => text.replace(from, () => to);
+  assert.deepEqual(ownersLines(added(main, '## Phases', '7. Leave out the test orders.\n\n## Phases'), built), ['7. Leave out the test orders.']);
+  assert.deepEqual(ownersLines(`${main}\nP.S. the header stays bold`, built), ['P.S. the header stays bold']);
+  assert.deepEqual(ownersLines(`${main}\nNone yet.\n\nNone of the test orders, please`, built), ['None of the test orders, please']);
+  const asked = /\*\*Asked:\*\*[^\n]*/.exec(main)[0];
+  assert.deepEqual(ownersLines(added(main, asked, `${asked} 9. And as PDF.`), built), ['9. And as PDF.']);
+  assert.deepEqual(ownersLines(added(main, '- Check: `npm test`\n', '- Check: `npm test`\n- Later: ask Nam about the header\n'), built), ['- Later: ask Nam about the header']);
+  assert.deepEqual(ownersLines(added(main, '- [ ] Write the reader', '- [ ] Write the reader, and keep the old one'), main), [', and keep the old one']);
+});
+
+test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line and in a list; one that a session added or struck out in the live plan is not (A3.48)', () => {
+  const head = '# Export\n\n**Asked:** 1. Export the orders. 2. Keep the order of the columns. 3. Files of over 1M rows.\n**Approved:** 2026-12-10\n\n## Phases\n\n### Phase 1: All\n';
+  assert.deepEqual(ownersLines(head.replace('over 1M', 'over 5M'), head), ['3. Files of over 5M rows.']);
+  const list = head.replace(/\*\*Asked:\*\* .*\n/, '').replace('## Phases', '## Asked\n\n1. Export the orders.\n2. Keep the order of the columns.\n3. Files of over 1M rows.\n\n## Phases');
+  assert.deepEqual(ownersLines(list.replace('over 1M', 'over 5M'), list), ['3. Files of over 5M rows.']);
+  assert.deepEqual(ownersLines(head, head.replace(' 3. Files of over 1M rows.', ' 3. Files of over 1M rows. 4. And as PDF.')), []);
+  assert.deepEqual(ownersLines(list, list.replace('3. Files of over 1M rows.', '~~3. Files of over 1M rows.~~ dropped: not now')), []);
+});
+
+test("ownersLines: a path into the plan's folder, which the making of a worktree writes anew in its copy, is no word of the owner's, in an ask neither (R7)", () => {
+  const at = folder => `# Export\n\n**Asked:** 1. Export as in ${folder}/docs/dforge/work/x/mock.html. 2. Keep the order.\n**Approved:** 2026-12-10\n\n${folder}/docs/dforge/work/x/notes.md has the numbers\n\n## Phases\n\n### Phase 1: All\n`;
+  for (const main of ['D:/src/orders', 'D:\\src\\orders', '/home/an/orders']) {
+    const live = at(`${main}/.claude/worktrees/2026-12-10-export`);
+    assert.deepEqual(ownersLines(at(main), live), [], main);
+    assert.deepEqual(ownersLines(at(main).replace('Export as in', 'Export, sorted, as in'), live), [`1. Export, sorted, as in ${main}/docs/dforge/work/x/mock.html.`], 'what they changed beside one is');
+  }
+});
+
+test("the words of what the main checkout's copy says more: each line quoted, ten at most, a long one cut (D6)", () => {
+  assert.equal(moreWords([]), null);
+  assert.equal(moreWords(['3. Leave out the test orders.', 'P.S. bold']), 'your copy of the plan in the main checkout says more: "3. Leave out the test orders.", "P.S. bold"');
+  assert.equal(moreWords(Array.from({ length: 12 }, (_, i) => `line ${i}`)), `your copy of the plan in the main checkout says more: ${Array.from({ length: 10 }, (_, i) => `"line ${i}"`).join(', ')}, and 2 more lines`);
+  assert.equal(moreWords(['x'.repeat(300)]), `your copy of the plan in the main checkout says more: "${'x'.repeat(120)}…"`);
+  assert.equal(moreAgainWords(moreWords(['a b'])), 'your copy of the plan in the main checkout says more: "a b". Press again to land all the same.');
+  assert.equal(moreTurnWords(['a b'], 'C:/src/orders/docs/dforge/work/x/plan.md'), 'dforge: the copy of this plan in the main checkout, C:/src/orders/docs/dforge/work/x/plan.md, says more than the one that lands: "a b". Once the branch is in, that copy goes: before your first step name these words to the owner and ask what becomes of them.');
 });
 
 test('toRemove: landed worktrees of dforge, no other', () => {
@@ -173,6 +227,11 @@ test('the merge claim: one file per main checkout, stale after ten minutes, word
   assert.equal(mergeClaimWords(claim, at + 60_000), 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.');
   assert.equal(mergeTurnWords(claim, at + 60_000), 'dforge: session 7c1d0e2a is landing a plan in this checkout since 14:02: land nothing now; say so and stop.');
   assert.equal(landingHereWords(claim), 'session 7c1d0e2a is landing here');
+  // Who takes over a claim that lapsed hears whose it was, and who lost one that it holds hears who has it (plan 2026-12-22-2352-removing-pressing-showing, D5).
+  assert.match(mergeTakenWords(claim, at + 86_400_000), /in this checkout at 14:02 on Dec 21 and never said/);
+  assert.equal(mergeTakenWords(claim, at + 11 * 60_000), "dforge: session 7c1d0e2a was landing a plan in this checkout at 14:02 and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.");
+  assert.match(mergeTakenWords(null, at), /^dforge: a session was landing a plan in this checkout and never said that it ended: look at git status/);
+  assert.equal(mergeLostWords(claim), 'dforge: session 7c1d0e2a took over the landing in this checkout at 14:02 and may be at work in it now: look at git status before your next step, undo nothing that is not yours, and say so to the owner.');
   assert.deepEqual(staleClaims([{ name: mergeClaimName('C:/src/orders'), kind: 'file', mtimeMs: 0 }], at), [], 'not a note claim');
 });
 
@@ -211,6 +270,82 @@ test('sessionsIn: a background session goes by the short id claude agents gives 
   assert.deepEqual(sessionsIn(json, 'C:/src/orders/.claude/worktrees/export-csv').map(one => one.id), ['49fea3d9', '1a2b3c4d']);
 });
 
+test('statusFrom: what a worktree holds that no commit has, each name whole and as the disk has it (A3.15, G3.50, H3.20)', () => {
+  const said = ['R  packages/api/b.ts', 'packages/api/a.ts', ' M src/a.c', '?? tmp/', '?? tên có dấu.txt', '!! .env', '!! Dữ liệu/', '!! packages/api/v1/.env', '!! with space.db', '!! "quoted".db', ''].join('\0');
+  assert.deepEqual(statusFrom(said), {
+    status: [
+      { path: 'packages/api/b.ts', state: 'changed' },
+      { path: 'src/a.c', state: 'changed' },
+      { path: 'tmp/', state: 'untracked' },
+      { path: 'tên có dấu.txt', state: 'untracked' },
+    ],
+    ignored: ['.env', 'Dữ liệu/', 'packages/api/v1/.env', 'with space.db', '"quoted".db'],
+  });
+  assert.deepEqual(statusFrom(''), { status: [], ignored: [] });
+});
+
+test('ignoredIn: what a build makes again stands by itself, everything else is named (F3.59)', () => {
+  const web = ['.cache/', '.env', '.next/', '.turbo/', 'coverage/', 'docs/dforge/', 'local.db', 'node_modules/'];
+  assert.deepEqual(ignoredIn(web), { made: ['.cache/', '.next/', '.turbo/', 'coverage/', 'node_modules/'], named: ['.env', 'local.db', 'docs/dforge/'], more: [] });
+  assert.deepEqual(ignoredIn([]), { made: [], named: [], more: [] });
+  // By its name at the top alone: further down it may be the owner's, and a file is no folder.
+  assert.deepEqual(ignoredIn(['data/.cache/', 'dist', 'packages/a/build/']), { made: [], named: ['dist', 'data/.cache/', 'packages/a/build/'], more: [] });
+});
+
+test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
+  const objects = Array.from({ length: 2000 }, (_, i) => `src/${i % 40}/f${String(i).padStart(4, '0')}.o`);
+  const built = ignoredIn([...objects, 'tests/a.o', 'a.o', 'packages/api/v1/.env', 'zz/secrets.json', 'local.db']);
+  assert.deepEqual(built, { made: [], named: ['local.db', 'zz/secrets.json', 'packages/api/v1/.env', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
+  // A workspace of thirty packages: what each install and build made does not stand before the one file nobody can bring back.
+  const packages = Array.from({ length: 30 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
+  const wide = ignoredIn(packages.flatMap(one => [`${one}/dist/`, `${one}/node_modules/`]).concat('packages/p07/.env', 'apps/web/node_modules/'));
+  assert.deepEqual(wide.named, ['packages/p07/.env', 'packages/p00/dist/', 'packages/p01/dist/', 'packages/p02/dist/', 'apps/web/node_modules/', 'packages/p00/node_modules/', 'packages/p01/node_modules/']);
+  assert.deepEqual(wide.more, [{ folder: 'packages/', count: 55 }]);
+  // As many as git's answer holds before the host cuts it.
+  assert.deepEqual(ignoredIn(Array.from({ length: 40_000 }, (_, i) => `src/${i % 97}/file${i}.o`)).more, [{ folder: 'src/', count: 39_997 }]);
+  // Twenty-three kinds of one file each: twenty have a name. Those at the top stand in no folder.
+  const kinds = ignoredIn(Array.from({ length: 23 }, (_, i) => `f.${String(i).padStart(2, '0')}`));
+  assert.deepEqual([kinds.named.length, kinds.more], [20, [{ folder: '', count: 3 }]]);
+});
+
+test("Remove's two questions, put to a real git: every name as it is, and no untracked file goes unasked, whatever the owner's setting (A2, A3.15, F3.58)", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-remove-')));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(root, 'none'), GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' };
+  const git = (at, ...args) => spawnSync('git', args, { cwd: at, env, encoding: 'utf8', timeout: 30_000 });
+  const put = (at, name, words = '1') => {
+    fs.mkdirSync(path.dirname(path.join(at, name)), { recursive: true });
+    fs.writeFileSync(path.join(at, name), words);
+  };
+  try {
+    fs.writeFileSync(path.join(root, 'none'), '');
+    const main = path.join(root, 'main');
+    fs.mkdirSync(main);
+    git(main, 'init', '-q', '-b', 'main');
+    put(main, '.gitignore', 'Dữ liệu/\ndist/\n.env\n*.db\n');
+    git(main, 'add', '-A');
+    git(main, 'commit', '-q', '-m', 'one');
+    git(main, 'config', 'status.showUntrackedFiles', 'no');
+    const folder = path.join(main, '.claude/worktrees/p1');
+    assert.equal(git(main, 'worktree', 'add', '-q', folder, '-b', 'dforge/p1').status, 0);
+    for (const name of ['Dữ liệu/a.txt', 'dist/a.js', '.env', 'packages/api/.env', 'with space.db', 'ghi chú.txt']) put(folder, name);
+    const asked = git(folder, ...LOOSE_FILES);
+    assert.equal(asked.status, 0, asked.stderr);
+    const { status, ignored } = statusFrom(asked.stdout);
+    assert.deepEqual(status, [{ path: 'ghi chú.txt', state: 'untracked' }]);
+    assert.deepEqual([...ignored].sort(), ['.env', 'Dữ liệu/', 'dist/', 'packages/api/.env', 'with space.db'].sort());
+    assert.deepEqual(ignoredIn(ignored), { made: ['dist/'], named: ['.env', 'Dữ liệu/', 'with space.db', 'packages/api/.env'], more: [] });
+    for (const name of ignored) assert.ok(fs.existsSync(path.join(folder, name)), `${name} stands there under that name`);
+    const refused = git(main, ...SEES_ALL, 'worktree', 'remove', folder);
+    assert.match(refused.stderr, /contains modified or untracked files/);
+    assert.ok(fs.existsSync(path.join(folder, 'ghi chú.txt')));
+    fs.rmSync(path.join(folder, 'ghi chú.txt'));
+    assert.equal(git(main, ...SEES_ALL, 'worktree', 'remove', folder).status, 0);
+    assert.equal(fs.existsSync(folder), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('sizeText', () => {
   assert.equal(sizeText(0), '0 B');
   assert.equal(sizeText(512), '512 B');
@@ -226,7 +361,8 @@ const SEEN = {
     { path: 'a.txt', state: 'untracked' },
     { path: 'b.txt', state: 'untracked' },
   ],
-  ignored: [{ name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }, { name: 'node_modules/', bytes: 0, isOver: true }, { name: '.env', bytes: 1024, isOver: false }],
+  ignored: [{ name: '.env', bytes: 1024, isOver: false }, { name: 'artifacts/', bytes: 1.2 * 1024 ** 3, isOver: false }],
+  made: [{ name: 'dist/', bytes: 15 * 1024 ** 2, isOver: false }, { name: 'node_modules/', bytes: 330 * 1024 ** 2, isOver: true }],
   sessions: ['5f3a9c1e'],
   branch: 'dforge/2026-12-21-0930-export-csv',
 };
@@ -240,21 +376,56 @@ test('goesWith: what goes with a worktree, and which button removes it', () => {
   assert.equal(much.button, 'Force remove');
   assert.deepEqual(text(much.rows), [
     '  Goes with it:',
-    '  ? 4 untracked: notes.txt, tmp/run.log, a.txt, and',
-    '    1 more',
-    '  ◌ ignored: artifacts/ 1.2 GB, node_modules/ over',
-    '    20,000 files, .env 1 KB',
+    '  ? 4 untracked: notes.txt, tmp/run.log, a.txt,',
+    '    b.txt',
+    '  ◌ ignored: .env 1 KB, artifacts/ 1.2 GB',
+    '  ◌ a build makes again: dist/, node_modules/, over',
+    '    345 MB',
     '  ■ background session 5f3a9c1e will be stopped',
     '  ▸ its branch dforge/2026-12-21-0930-export-csv',
   ]);
-  const changed = goesWith({ ...SEEN, status: [{ path: 'src/a.mjs', state: 'modified' }], ignored: [], sessions: [] }, 52);
+  const changed = goesWith({ ...SEEN, status: [{ path: 'src/a.mjs', state: 'changed' }], ignored: [], made: [], sessions: [] }, 52);
   assert.equal(changed.button, 'Force remove', 'a changed file goes too');
   assert.deepEqual(text(changed.rows).slice(1, 2), ['  ● 1 changed: src/a.mjs']);
   const only = goesWith({ ...SEEN, status: [], sessions: [] }, 52);
   assert.equal(only.button, 'Remove', 'ignored files alone need no force');
-  const many = goesWith({ ...SEEN, status: [], sessions: [], ignored: Array.from({ length: 7 }, (_, i) => ({ name: `f${i}`, bytes: 1, isOver: false })) }, 80);
-  assert.deepEqual(text(many.rows).slice(1, 2), ['  ◌ ignored: f0 1 B, f1 1 B, f2 1 B, f3 1 B, f4 1 B, and 2 more']);
   assert.deepEqual(text(goesWith({ ...SEEN, isUnseen: true }, 52).rows).at(-1), '  A terminal standing in it is not seen here.');
+});
+
+test('goesWith: untracked and changed files are named, twenty each, ahead of anything ignored; what is only counted says where (F3.59, R2, R4)', () => {
+  const files = (state, n) => Array.from({ length: n }, (_, i) => ({ path: `${state[0]}${String(i).padStart(2, '0')}`, state }));
+  const { rows } = goesWith({ ...SEEN, status: [...files('untracked', 23), ...files('changed', 20)], more: [{ folder: 'src/', count: 1985 }, { folder: 'lib/', count: 12 }, { folder: '', count: 1 }], sessions: [] }, 400);
+  assert.deepEqual(text(rows).slice(1, 4), [
+    `  ? 23 untracked: ${files('untracked', 20).map(one => one.path).join(', ')}, and 3 more`,
+    `  ● 20 changed: ${files('changed', 20).map(one => one.path).join(', ')}`,
+    '  ◌ ignored: .env 1 KB, artifacts/ 1.2 GB, and 1,985 more in src/, 12 in lib/, 1 at the top',
+  ]);
+  const wide = goesWith({ ...SEEN, status: [], more: Array.from({ length: 23 }, (_, i) => ({ folder: `p${i}/`, count: 2 })) }, 900);
+  assert.match(text(wide.rows)[1], /, and 2 more in p0\/, 2 in p1\/, .*, 2 in p19\/, 6 in 3 other folders$/);
+  // A size that could not be read is said to be unknown, not nothing; a long name is broken after a slash or a dash, never cut.
+  const long = goesWith({ ...SEEN, status: [], sessions: [], made: [], ignored: [{ name: 'docs/dforge/work/2026-12-10-0930-export-csv/evidence/run.log', bytes: null, isOver: false }] }, 36);
+  assert.deepEqual(text(long.rows).slice(1, 4), ['  ◌ ignored: docs/dforge/work/2026-', '    12-10-0930-export-csv/evidence/', '    run.log size not read']);
+});
+
+test("goesWith: the plan's files that the main checkout lacks, sessions that could not be listed, and a branch that stays (A3.46, R6, E3.173)", () => {
+  const seen = { ...SEEN, status: [], ignored: [], made: [], sessions: [] };
+  assert.deepEqual(text(goesWith({ ...seen, missing: ['verify.md', 'evidence/export.png'] }, 80).rows), [
+    '  Goes with it:',
+    '  ▲ the main checkout lacks, or has older: verify.md, evidence/export.png',
+    '  ▸ its branch dforge/2026-12-21-0930-export-csv',
+  ]);
+  const unlisted = goesWith({ ...seen, sessions: null }, 80);
+  assert.deepEqual([text(unlisted.rows).slice(1, 2), unlisted.button], [['  ▲ who stands in it could not be listed: no session is stopped'], 'Remove']);
+  const stays = staysWords({ base: 'main', hasRemote: true, isAsked: true });
+  assert.deepEqual(text(goesWith({ ...seen, stays }, 120).rows), [
+    '  Goes with it: nothing but the folder.',
+    '  ▲ its branch stays: not in main here nor in origin/main as last fetched (a squash reads so too)',
+  ]);
+  const kept = goesWith({ ...SEEN, stays }, 120);
+  assert.deepEqual([text(kept.rows).at(-1), kept.button], [`  ▲ its branch stays: ${stays}`, 'Force remove'], 'a branch that stays asks for no force: the untracked files do');
+  assert.equal(staysWords({ base: 'main', hasRemote: false, isAsked: true }), 'not in main (a squash reads so too)');
+  assert.equal(staysWords({ base: 'trunk', hasRemote: true, isAsked: false }), 'whether trunk has its commits could not be asked');
+  assert.equal(staysWords({ base: null, hasRemote: true, isAsked: false }), 'the default branch is not known here');
 });
 
 test('changedSince: nothing, a file that came, and other changes', () => {
@@ -266,6 +437,9 @@ test('changedSince: nothing, a file that came, and other changes', () => {
   assert.equal(changedSince(SEEN, two), '2 more changed files, x, y.');
   assert.equal(changedSince(SEEN, { ...SEEN, sessions: ['5f3a9c1e', '1a2b3c4d'] }), '1 more session, 1a2b3c4d.');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: SEEN.ignored.slice(1) }), 'the list is not the same.');
+  // What the owner read is what goes: every row of the list counts.
+  for (const other of [{ made: SEEN.made.slice(1) }, { made: SEEN.made.map(one => ({ ...one, bytes: 1 })) }, { more: [{ folder: 'src/', count: 1 }] }, { missing: ['verify.md'] }, { sessions: null }, { stays: 'not in main (a squash reads so too)' }]) assert.equal(changedSince(SEEN, { ...SEEN, ...other }), 'the list is not the same.', JSON.stringify(other));
+  assert.equal(changedSince({ ...SEEN, sessions: null }, SEEN), '1 more session, 5f3a9c1e.');
   assert.equal(changedSince(SEEN, { ...SEEN, ignored: [{ ...SEEN.ignored[0], bytes: 2 * 1024 ** 3 }, ...SEEN.ignored.slice(1)] }), 'the list is not the same.');
 });
 

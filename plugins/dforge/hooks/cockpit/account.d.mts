@@ -13,7 +13,6 @@ export type Account = {
   key: string
   color: string
 }
-export type RemoteClient = { surface: string }
 
 export function accountKey(configDir: string, home: string): string
 export function accountColor(key: string): string

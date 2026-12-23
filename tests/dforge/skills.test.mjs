@@ -1828,7 +1828,22 @@ test('worktrees: Remove is the owner\'s word in Close it, and the README names e
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
   const readme = flatText('README.md');
-  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -d dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
+  for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -D dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
+});
+
+test('the README says what the cockpit does with a press that is on its way, a start without an answer, and what it cannot read (plan 2026-12-22-2352-removing-pressing-showing, D3, D4, D7)', () => {
+  const readme = flatText('README.md');
+  for (const part of [
+    'its row says `sending…`',
+    'The keys stand on `Keep it` then',
+    'whether it started is not known',
+    'its session cannot be looked up',
+    'no bar before the next reply',
+    'the `dforge/` branches that are in no default branch',
+    'could not be drawn',
+    'ten minutes',
+    'An item of the kind `later`',
+  ]) assert.ok(readme.includes(part), part);
 });
 
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end) ----
