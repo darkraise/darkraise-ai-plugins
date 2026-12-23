@@ -140,7 +140,7 @@ const LANDINGS = {
   landed: ({ by, into }) => ({ icon: 'ok', words: by === 'merge' ? `merged into ${into}` : 'pull request merged', tiny: 'merged', look: loud('green') }),
   left: () => ({ icon: 'ok', words: 'finished, branch kept', tiny: 'branch kept', look: loud('green') }),
 };
-const LANDING_ORDER = Object.keys(LANDINGS);
+export const LANDING_ORDER = Object.keys(LANDINGS);
 const isForOwner = ({ state }) => ['not landed', 'open', 'kept', 'pull request'].includes(state);
 
 function landingOf({ plan, path, stands, deferred, land, landing }) {
@@ -321,7 +321,7 @@ function ofPlan({ shown, duty, step }) {
   const { note = null, noteEnd = null } = shown;
   if (duty !== null && (state.isAtRest || state.icon === '▸')) return { state: dutyState(duty), press: duty.press };
   if (step !== null && [null, 'Open', 'Auto run'].includes(state.card)) return { state, press: 'Resume', near: step };
-  if (state.isAtRest && note !== null && noteEnd !== null && noteEnd !== 'used') {
+  if (state.isAtRest && note !== null && noteEnd !== null && noteEnd !== 'used' && noteEnd !== 'here') {
     return { state: whole({ icon: 'note', words: ['handoff', note.n, 'ready'].filter(one => one !== null).join(' '), look: loud('blue') }), press: 'Resume', near: nextOf(note.step) };
   }
   return { state, press: state.card };
@@ -350,7 +350,8 @@ function ofNone({ fails, duty, step, notes, landings, deferred, designs }) {
   return { says: NO_PLAN, press: null };
 }
 
-const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
+/** How many items are deferred here, and in how many plans. */
+export const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
 
 // One thing by its name, several counted and then the longest by its name (waitingOf).
 function waitingWords({ counts, shown: [{ name, age }] }) {
@@ -358,7 +359,8 @@ function waitingWords({ counts, shown: [{ name, age }] }) {
   return `waiting ${age} · ${isOne ? '' : `${counts.map(([kind, n]) => counted(n, kind)).join(', ')}: `}${name}`;
 }
 
-function otherPlan({ title, landing }) {
+/** Another plan's landing, in one line. */
+export function otherPlan({ title, landing }) {
   const { icon, words, why = null, look } = LANDINGS[landing.state](landing);
   return { icon, words: `${title} · ${words}${why === null ? '' : `: ${why}`}`, look: calm(look) };
 }

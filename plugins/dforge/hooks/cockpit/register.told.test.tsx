@@ -429,7 +429,7 @@ test('stopped: the card says why a run did not go on by itself at the reset, unt
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(SETTLE)
-  expect(await cardText(pane, 'plans')).toContain('auto run waits for the 5-hour limit')
+  expect(await cardText(pane, 'plans')).toContain('waits for the 5-hour limit')
   await passes(w, MINUTE)
   put(w, D1, `${PLAN_TEXT}- 2026-12-15 · phase 3 · taken up after a break\n`, w.clock.now())
   await passes(w, 5 * MINUTE)

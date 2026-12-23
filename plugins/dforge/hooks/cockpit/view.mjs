@@ -5,11 +5,12 @@ import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES, nameOf, waitAge, workWords } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
-import { goOnPrompt } from './landing.mjs';
+import { asksLeft, goOnPrompt } from './landing.mjs';
 import { ageOf, agoText, cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, stackedRuns, track, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
+import { LANDING_ORDER, deferredWords, otherPlan, statusOf } from './status.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', shells: 'Shells', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', shells: 'yellow', agents: 'green', plans: 'magenta', repo: 'blue' };
@@ -207,7 +208,7 @@ export function builtCard(key, build, width, ic = iconsOf()) {
     return build();
   } catch (error) {
     const why = wrapWhole(String(error?.message ?? error), width).slice(0, BROKEN_ROWS);
-    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], OLD_ICONS[key] ?? ic(key));
+    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], ic(key));
   }
 }
 
@@ -597,26 +598,19 @@ function elsewhereRows(plan, path, stands, width, wt, land) {
   return [...rows, ...wrap("Its phases show in that checkout's cockpit.", width - 2).map(text => [dim(`  ${text}`)])];
 }
 
-// Phases marked building that no session of now marked: what a crash leaves (D5).
-function leftRows(plan, path, width) {
-  const building = buildingPhases(plan.phases);
-  const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
-  return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
-}
-
 // What was not read of a file.
 const problemRows = (problems, width) => problems.flatMap(problem => wrap(problem, width - 2).map((text, index) => [run(index === 0 ? '× ' : '  ', index === 0 ? loud('red') : {}), run(text)]));
 
 // A phase left out for an item (plan 2026-12-22-0422-runs-to-the-end, D3): what holds it beside its name, else on a row below.
-function deferredPhaseRows({ n, name, deferred }, width) {
+function deferredPhaseRows({ n, name, deferred }, width, lead) {
   const words = `deferred${deferred.length === 0 ? '' : `, item${deferred.length === 1 ? '' : 's'} ${deferred.join(', ')}`}`;
-  const head = [run('▪ ', loud('yellow')), run(`${n} ${name}`)];
+  const head = [run(lead, loud('yellow')), run(`${n} ${name}`)];
   const inline = [...head, dim(`${SEPARATOR}${words}`)];
-  return runsWidth(inline.map(clean)) <= width ? [inline] : [head, [dim(`  ${words}`)]];
+  return runsWidth(inline.map(clean)) <= width ? [inline] : [head, [dim(`${' '.repeat(cellWidth(lead))}${words}`)]];
 }
 
 // The plan's own rows: its title, path and asks, a rule, then its phases.
-function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
+function planRows(plan, path, { isReported, stands, wt, land }, width) {
   const rows = [[run(plan.title, { bold: true })], [dim(placeText(path, width))]];
   if (plan.asks > 0 || plan.panel !== null) rows.push(...wrapParts([[run('≡ ', tone('blue')), run(`${plan.asks} asks`)], panelPart(plan.panel)], width));
   rows.push(...problemRows(plan.problems, width));
@@ -631,7 +625,7 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
     const { shown, before, after } = phaseWindow(plan.phases, current ?? stuckOf(plan.phases)?.phases[0] ?? null);
     for (const phase of shown) {
       if (phase.done) rows.push([run('✓ ', loud('green')), dim(`${phase.n} ${phase.name}`)]);
-      else if (phase.deferred !== undefined) rows.push(...deferredPhaseRows(phase, width));
+      else if (phase.deferred !== undefined) rows.push(...deferredPhaseRows(phase, width, '▪ '));
       else if (inHand.includes(phase.n)) rows.push([run(`▸ ${phase.n} ${phase.name}`, loud('yellow'))]);
       else rows.push([dim('○ '), run(`${phase.n} ${phase.name}`)]);
     }
@@ -643,7 +637,6 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   }
   const session = sessionRow(plan, current, isReported);
   if (session !== null) rows.push(session);
-  if (isLeft) rows.push(...leftRows(plan, path, width));
   return rows;
 }
 
@@ -700,25 +693,6 @@ function ended(head, rows, end, width) {
   return [[...head, run(' '.repeat(isUsed ? 3 : room)), last], ...rows];
 }
 
-// The handoff note: its title, its next step and its counts.
-function noteRows(note, end, width) {
-  const title = ['handoff note' + (note.n === null ? '' : ` ${note.n}`), note.date].filter(Boolean).join(' · ');
-  const isPressed = end !== null && end !== 'used';
-  const step = isPressed ? stepRows(note.step, width) : note.next === null ? [] : [[run('❯ ', loud('blue')), run(note.next)]];
-  const counts = [[run(`✓ ${note.done} done`, tone('green'))]];
-  if (note.notVerified > 0) counts.push([run(`? ${note.notVerified} not verified`, tone('yellow'))]);
-  if (note.gaps > 0) counts.push([run(`× ${note.gaps} ${note.gaps === 1 ? 'gap' : 'gaps'}`, tone('red'))]);
-  return ended([run(`→ ${title}`, loud('blue'))], [...step, ...wrapParts(counts, width)], end, width);
-}
-
-// The step an answer ended with: to send, or only to copy.
-function nextRows({ text, isAsking, canResume }, width) {
-  const asks = isAsking ? wrap('A question above is still open.', width - 2).map((one, index) => [run(index === 0 ? '▲ ' : '  ', loud('yellow')), run(one, tone('yellow'))]) : [];
-  return [rule('blue', width), ...ended([run('→ next step', loud('blue'))], [...stepRows(text, width), ...asks], canResume ? 'main' : null, width)];
-}
-
-const othersRows = (n, width) => wrapParts([[run(`+${counted(n, 'other handoff')}`)], [button('Handoffs')]], width);
-
 const LISTED = 5;
 /** How many pages the list of `n` handoffs has. */
 export const handoffPages = n => Math.max(1, Math.ceil(n / LISTED));
@@ -750,7 +724,7 @@ export function handoffsCard({ notes, page, usedPlan, canResume, now }, width) {
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
 // dots wrap under each other and the count stays whole. One left to CI is a ring.
-function gateRows({ gatesPass, gatesOnCi, gatesTotal }, width) {
+function gateRowsToday({ gatesPass, gatesOnCi, gatesTotal }, width) {
   const indent = 8;
   const isKnown = i => i < gatesTotal - gatesOnCi;
   const dots = Array.from({ length: gatesTotal }, (_, i) => (i < gatesPass ? run('●', tone('green')) : isKnown(i) ? run('×', loud('red')) : dim('○')));
@@ -795,39 +769,6 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
 
-// What the cockpit does with a run by itself, as the card of one that stopped tells it.
-const DEEDS = { retry: 'tried again', nudge: 'asked for its closing line', mend: 'sent back for its note', fresh: 'went on by itself' };
-const isOwners = ({ act, isAuto }) => ['fresh', 'here', 'unstop'].includes(act) && isAuto !== true;
-
-/**
- * A stopped run's second line (plan 2026-12-22-2351-runs-and-sessions, D7), of
- * what was done with it since its owner last acted on it: why it did not go on
- * by itself, else the latest things that it did, as many as two rows hold. None
- * for your own stop, and for a wait that ends by itself.
- */
-function didRows(record, now, width) {
-  if (record.state !== 'stopped' || record.kind === 'owner' || isLimitWait(record) || !Array.isArray(record.did)) return [];
-  const own = record.did.slice(record.did.findLastIndex(isOwners) + 1);
-  const refused = own.findLast(one => one.act === 'refused');
-  // Its first sentence: how to go on stands on the button beside it.
-  if (refused !== undefined) return inThree(`did not go on by itself, ${agoText(now - refused.at)}: ${String(refused.why).replace(/\.(\s.*)?$/s, '')}`, width).map(one => [run(`  ${one}`)]);
-  // The same thing in a row is one, as old as its last time.
-  const said = [];
-  own.forEach(({ at, act }, i) => {
-    if (DEEDS[act] === undefined) return;
-    if (own[i - 1]?.act === act) Object.assign(said.at(-1), { at, times: said.at(-1).times + 1 });
-    else said.push({ act, at, times: 1 });
-  });
-  let text = '';
-  for (const { act, at, times } of said.reverse()) {
-    const words = `${DEEDS[act]}${times === 1 ? '' : ` ×${times}`}, ${agoText(now - at)}`;
-    const longer = text === '' ? words : `${words} · ${text}`;
-    if (text !== '' && wrap(longer, width).length > 2) break;
-    text = longer;
-  }
-  return text === '' ? [] : wrap(text, width).map(one => [dim(`  ${one}`)]);
-}
-
 // Text in three rows at most, the last one cut.
 function inThree(text, width) {
   const rows = wrap(text, width);
@@ -835,7 +776,7 @@ function inThree(text, width) {
 }
 
 /** The run's buttons in Plans: none where another session has it. */
-export function runButtons(autoRun) {
+function runButtons(autoRun) {
   if (autoRun === 'offer') return ['Auto run'];
   const { record, isElsewhere, canGoOn, isAside = false } = autoRun;
   if (isElsewhere) return [];
@@ -870,24 +811,11 @@ function runRows(autoRun, plan, choices, now, width) {
   const buttons = buttonRows(runButtons(autoRun), width);
 
   const joined = parts.flatMap((part, index) => (index === 0 ? part : [dim(SEPARATOR), ...part]));
-  const reasonRows = [...(why === null ? [] : inThree(why, width - 2).map(text => [run(`  ${text}`)])), ...(isOffer || autoRun.isAside ? [] : didRows(autoRun.record, now, width - 2))];
+  const reasonRows = [...(why === null ? [] : inThree(why, width - 2).map(text => [run(`  ${text}`)]))];
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 
   return [...joinParts(parts, width), ...reasonRows, ...buttons];
-}
-
-// What a collapsed card says of the run in place of its own headline.
-function runHeadline(autoRun) {
-  if (autoRun.isElsewhere) return [dim('auto run elsewhere')];
-  const { mark, words, color } = runState(autoRun, 0, 0);
-  const { record } = autoRun;
-  if (autoRun.isAside) return [run(`${mark} run set aside`, loud(color))];
-  if (isLimitWait(record)) return [run(`${mark} auto run waits`, loud(color))];
-  if (record.state === 'stopped') return [run(`${mark} auto run stopped`, loud(color))];
-  if (record.state !== 'running') return [run(`${mark} ${words[0]}`, loud(color))];
-  const n = record.sessions.length;
-  return [run(`${mark} auto run · ${n <= record.planned ? `${n} of ${record.planned}` : `session ${n}`}`, loud(color))];
 }
 
 // The choices a run took for the owner, the first three by name.
@@ -912,29 +840,13 @@ function reportRows(report, reportPath, path, plan, choices, width) {
   if (summary.gap > 0) rows.push([run('× ', loud('red')), run(`${summary.gap} ${summary.gap === 1 ? 'gap' : 'gaps'}: `, tone('red')), run(items('gap'))]);
   // A closed plan is over whatever its report leaves out.
   if (plan?.closed === null) rows.push(...problemRows(reportProblems(report, plan.askNumbers), width));
-  if (summary.gatesTotal > 0) rows.push(...gateRows(summary, width));
+  if (summary.gatesTotal > 0) rows.push(...gateRowsToday(summary, width));
   return [...rows, ...choiceRows(choices)];
 }
 
-/**
- * The Plans card (C2–C6, C10): the plan, a rule, its phase bar and phases,
- * its auto run (R1, R3–R7), then a rule and its handoff note, and last a rule
- * and its verification report with the choices a run took (V1). When the shown
- * plan cannot be read, `error` leads `last`, the reading kept; `isNoteStale`
- * says the note's last reread failed. `noteEnd`: what stands beside the note,
- * `main` for a Resume, `{ at }` for one beside the next step's, `used` while the
- * plan's run is on; `others`: how many more handoffs are here; `next`: the step
- * the last answer ended with. `isLeft`: its phases marked building were so before this
- * session (P2). `stands`: 'here', or 'elsewhere' or 'gone' for a plan built on
- * another branch or in a worktree (U1, U2, P3, P3b). `landing`: where the
- * landing of its branch stands, told under its run with Land it; `landings`,
- * those of other plans, and `deferred`, the items a run left to the owner,
- * `own` of them this plan's (plan 2026-12-22-0422-runs-to-the-end, D11, D14).
- */
-export function plansCard({ plan, path, note, error, last, isNoteStale = false, report = null, reportPath = null, run: autoRun = null, choices = [], now = 0, isCollapsed = false, isLeft = false, stands = 'here', noteEnd = null, others = 0, next = null, worktree: wt = null, land: offered = null, landing: known = null, landings = [], deferred = null }, width) {
+// Today's card, for what AS_TODAY names; it goes with the last of them.
+function plansToday({ plan, path, note, error, last, isNoteStale, report, reportPath, run: autoRun, choices, now, isCollapsed, stands, noteEnd, others, next, worktree: wt, land, landing, landings, deferred }, width, ic) {
   const shown = error ? last : plan;
-  // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
-  const [land, landing] = autoRun?.record?.state === 'running' ? [null, null] : [offered, known];
   const rows = [];
   const told = toldRows(landing, deferred?.own ?? 0, stands !== 'here' && shown?.worktree ? `${shown.worktree}/${path}` : path, width);
   // Where its landing has rows, Land it stands with them; a pull request open here is told there too.
@@ -944,7 +856,7 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
     rows.push([run('× ', loud('red')), run(`${placeOf(path).isOld ? cutText(besidePlan(path), room) : endOf(pieceName(path), room)}: ${error}`)]);
     if (shown) rows.push([dim('The last reading:')]);
   }
-  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, isLeft, stands, wt, land: isTold ? null : land }, width));
+  if (shown) rows.push(...planRows(shown, path, { isReported: report !== null, stands, wt, land: isTold ? null : land }, width));
   if (autoRun !== null && (autoRun !== 'offer' || !error)) rows.push(...runRows(autoRun, shown, choices.length, now, width));
   rows.push(...told, ...(isTold ? landRows(land, width, false) : []));
   const below = belowRows(landings, deferred, hasList(told), width);
@@ -952,34 +864,21 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   const isAlone = landings.length === 0;
   if (isAlone) rows.push(...below);
   if (note || others > 0) rows.push(rule('blue', width));
-  if (note) rows.push(...noteRows(note, noteEnd, width));
-  if (others > 0) rows.push(...othersRows(others, width));
+  if (note) rows.push(...noteRows(note, noteEnd, width, ic));
+  if (others > 0) rows.push(...othersRows(others, width, ic));
   if (report) rows.push(...reportRows(report, reportPath, path, shown, choices, width));
   // One that this checkout built keeps it while another branch is out (D11); a worktree's stands with its folder.
   if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
   if (!isAlone) rows.push(rule('magenta', width), ...below);
-  if (next !== null) rows.push(...nextRows(next, width));
+  if (next !== null) rows.push(...nextRows(next, width, ic));
   const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
   const unlanded = error ? null : unlandedHead(landing, counts);
   const headline = error ? [run('stale', loud('yellow')), run(SEPARATOR, tone('red')), run('could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
   // A run that has finished gives way to what became of its branch.
   const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
-  if (isCollapsed && isRunFirst) return card('plans', runHeadline(autoRun), rows, width);
+  if (isCollapsed && isRunFirst) return card('plans', plansHead(statusOf({ plan, path, error, last, report, run: autoRun, now, stands }), { plan, note, error, report, isCollapsed, isNoteStale }, width, ic), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead(headline.map(one => one.text).join('')), rows, width);
   return card('plans', headline, rows, width);
-}
-
-/** The Plans card with no open plan (C1, P5), naming plans left in docs/plans (C11); the rest as plansCard's. */
-export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null }, width) {
-  const rows = [[dim('No plan.')]];
-  if (oldPlans > 0) {
-    const what = oldPlans === 1 ? '1 plan in docs/plans is' : `${oldPlans} plans in docs/plans are`;
-    rows.push(...wrap(`▲ ${what} not read: dforge reads docs/dforge only.`, width).map(text => [run(text, tone('yellow'))]));
-  }
-  rows.push(...belowRows(landings, deferred, false, width));
-  if (others > 0) rows.push(rule('blue', width), ...othersRows(others, width));
-  if (next !== null) rows.push(...nextRows(next, width));
-  return card('plans', 'none', rows, width);
 }
 
 // ---- A plan in a worktree, its landing and its removal (plan 2026-12-21-2012-worktrees) ----
@@ -1075,8 +974,6 @@ const LANDING_SAID = {
   open: ({ why }) => ['▲', 'yellow', 'branch kept', why],
   left: () => ['✓', 'green', 'finished, branch kept'],
 };
-// The states that need the owner, first; then those that go on, and those that are over (UX-5).
-const LANDING_ORDER = ['not landed', 'open', 'kept', 'pull request', 'waiting', 'landing', 'asked', 'moved', 'landed', 'left'];
 const LANDING_KEYS = {
   'not landed': ['Merge', 'Pull request', 'Dismiss'],
   kept: ['Merge', 'Pull request', 'Dismiss'],
@@ -1093,17 +990,14 @@ const isFinished = landing => landing !== null && ['kept', 'landed', 'left'].inc
 const plainText = text => String(withoutControls(text ?? ''));
 
 // A row with its button at its end, else the button on a row below.
-function besideRows(head, last, width) {
+function endedRows(head, last, width) {
   const room = width - runsWidth(head) - cellWidth(last.text);
   return room > 0 ? [[...head, run(' '.repeat(room)), last]] : [head, [last]];
 }
 
-const deferredRows = (words, width) => besideRows([run('▪ ', loud('yellow')), run(words)], button('Deferred'), width);
-const finishedRows = (n, width) => deferredRows(`finished, with ${counted(n, 'deferred item')}`, width);
+const deferredToday = (words, width) => endedRows([run('▪ ', loud('yellow')), run(words)], button('Deferred'), width);
+const finishedRows = (n, width) => deferredToday(`finished, with ${counted(n, 'deferred item')}`, width);
 const hasList = rows => rows.some(row => row.some(one => one.button === 'Deferred'));
-/** How many items are deferred here, and in how many plans. */
-const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
-
 // The landing of the plan on show, under its run (DF2-DF4, DF6, DF7): with items, why the branch is kept stands under their count; without, the prompt that goes on with the plan at `path`.
 function toldRows(landing, items, path, width) {
   if (landing === null) return [];
@@ -1126,7 +1020,7 @@ function landingRows({ piece, title, landing, items = 0, refusal = null, isSendi
   const text = `${cutText(plainText(title), room)}${tail}${what === undefined ? '' : ` ${plainText(what)}`}`;
   const head = [run(`${mark} `, loud(color)), run(text)];
   const isOne = keys.length === 1 && runsWidth(head) + 1 + cellWidth(keys[0].text) <= width;
-  const rows = isOne ? besideRows(head, keys[0], width) : saidRows(`${mark} `, loud(color), text, width);
+  const rows = isOne ? endedRows(head, keys[0], width) : saidRows(`${mark} `, loud(color), text, width);
   if (isSending) rows.push([run('  '), SENDING]);
   else if (!isOne && keys.length > 0) rows.push(...wrapParts(keys.map(one => [one]), width - 2).map(row => [run('  '), ...row]));
   if (refusal !== null && !isSending) rows.push(...saidRows('× ', loud('red'), `Not landed: ${refusal}`, width));
@@ -1143,8 +1037,226 @@ function belowRows(landings, deferred, isListed, width) {
   const rows = [];
   for (const one of sorted.slice(0, LANDINGS_SHOWN)) rows.push(...landingRows(one, isListed || hasList(rows), width));
   if (sorted.length > LANDINGS_SHOWN) rows.push([dim(`  +${sorted.length - LANDINGS_SHOWN} more`)]);
-  if (deferred !== null && deferred.items > 0 && !isListed && !hasList(rows)) rows.push(...deferredRows(deferredWords(deferred), width));
+  if (deferred !== null && deferred.items > 0 && !isListed && !hasList(rows)) rows.push(...deferredToday(deferredWords(deferred), width));
   return rows;
+}
+
+// ---- Plans as it is drawn now (plan 2026-12-23-0010-cockpit-layout, D4) ----
+
+// Buttons, or what stands in their place, at the right end of as many rows as they need.
+const keyRows = (keys, width) => (keys.length === 0 ? [] : wrapParts(keys.map(one => [one]), width).map(row => spread([], row, width)));
+
+const isBeside = (head, keys, width) => runsWidth(head) + 1 + runsWidth(keys) <= width;
+const inOneRow = keys => keys.flatMap((one, index) => (index === 0 ? [one] : [run('  '), one]));
+
+// Words behind their icon, with their buttons at the end of that row, else of the next.
+function besideRows(icon, look, words, keys, width, ic) {
+  const lead = `${ic(icon)} `;
+  const row = inOneRow(keys);
+  if (keys.length > 0 && isBeside([run(lead), run(words)], row, width)) return [spread([run(lead, look), run(words)], row, width)];
+  return [...saidRows(lead, look, words, width).map(([mark, ...rest]) => [{ ...mark, ...look }, ...rest]), ...keyRows(keys, width)];
+}
+
+// Of what a run did by itself as much of the latest as two rows hold.
+function lately(did, width) {
+  const from = did.findIndex((_, index) => index === did.length - 1 || wrap(did.slice(index).join(SEPARATOR), width).length <= 2);
+  return wrap(did.slice(Math.max(0, from)).join(SEPARATOR), width);
+}
+
+/** How the plan stands, from statusOf: its words with their buttons, else those at the end of a row below; between them why, what to say, and what a run did by itself. */
+function statusRows({ icon, words, look, why, say, did, refused, then, buttons, busy }, width, ic) {
+  const lead = `${icon === '▸' ? icon : ic(icon)} `;
+  const pad = run(' '.repeat(cellWidth(lead)));
+  const room = width - cellWidth(lead);
+  const under = (rows, own = {}) => rows.map(text => [pad, run(text, own)]);
+  const below = [
+    // A line to say that ends with the why stands in its place.
+    ...(why === null || say?.endsWith(why) ? [] : under(inThree(why, room))),
+    ...(say === null ? [] : under(wrapWhole(say, room), tone('cyan'))),
+    ...(refused === null ? [] : under(inThree(refused, room))),
+    ...under(lately(did, room), { dim: true }),
+    ...(then === null ? [] : under([cutText(`then: ${then}`, room)], { dim: true })),
+  ];
+  const head = [run(lead, look), run(words, look)];
+  if (busy !== null) return [spread(head, [dim(busy)], width), ...below];
+  const keys = buttons.map(label => button(label));
+  if (keys.length > 0 && isBeside(head, inOneRow(keys), width)) return [spread(head, inOneRow(keys), width), ...below];
+  return [...wrap(words, room).map((text, index) => [index === 0 ? head[0] : { ...pad, ...look }, run(text, look)]), ...below, ...keyRows(keys, width)];
+}
+
+/** Whether the phases say how far the plan is: with no mark of a phase but a note, only the note does. */
+const isCounted = ({ marked }, note) => marked || !note;
+
+// The bar and the phases, with a report only while some are left out or still to build. Once nothing is left to build those left out are named alone.
+function phaseRows(plan, note, hasReport, width, ic) {
+  const { phases } = plan;
+  if (phases === null || phases.length === 0) return [];
+  const done = phases.filter(one => one.done);
+  const out = phases.filter(one => !one.done && one.deferred !== undefined);
+  const isLeft = done.length + out.length < phases.length;
+  if (hasReport && !isLeft && out.length === 0) return [];
+  const isKnown = isCounted(plan, note);
+  const rows = [rule('magenta', width), ...(isKnown ? [meterRow(`${done.length}/${phases.length}`, done.length / phases.length, 'blue', width)] : [])];
+  const outRows = one => deferredPhaseRows(one, width, `${ic('defer')} `);
+  if (isKnown && !isLeft) return [...rows, ...out.flatMap(outRows)];
+
+  const inHand = plan.marked ? currentPhases(phases) : isKnown ? [phases[0].n] : [];
+  const { shown, before, after } = phaseWindow(phases, currentPhase(phases) ?? stuckOf(phases)?.phases[0] ?? null);
+  for (const one of shown) {
+    const name = `${one.n} ${one.name}`;
+    if (out.includes(one)) rows.push(...outRows(one));
+    else rows.push(one.done ? [run('✓ ', loud('green')), dim(name)] : inHand.includes(one.n) ? [run(`▸ ${name}`, loud('yellow'))] : [dim('○ '), run(name)]);
+  }
+  const beyond = [before > 0 ? `+${before} before` : '', after > 0 ? `+${after} after` : ''].filter(Boolean).join(SEPARATOR);
+  return beyond === '' ? rows : [...rows, [dim(`  ${beyond}`)]];
+}
+
+// What stands at the end of a note's row: its Resume, `at` telling it from another one, or who has it.
+const END_WORDS = { used: 'in use by the run', here: 'in use here' };
+const endRuns = end => (end === null ? [] : [END_WORDS[end] === undefined ? button('Resume', end === 'main' ? undefined : end.at) : dim(END_WORDS[end])]);
+
+// A note or a step under its head, whole; what does not fit beside the head is the last row.
+function titledRows(title, rows, end, width, ic) {
+  const head = [run(`${ic('note')} ${title}`, loud('blue'))];
+  const right = endRuns(end);
+  if (right.length === 0) return [head, ...rows];
+  return isBeside(head, right, width) ? [spread(head, right, width), ...rows] : [head, ...rows, spread([], right, width)];
+}
+
+const wholeRows = (words, width) => (words === null ? [] : wrapWhole(words, width).map(text => [run(text)]));
+
+function noteRows({ n, step, next }, end, width, ic) {
+  const isPressed = end !== null && END_WORDS[end] === undefined;
+  return titledRows(n === null ? 'handoff note' : `handoff note ${n}`, wholeRows(isPressed ? step : next, width), end, width, ic);
+}
+
+// The step an answer ended with: to send, or only to copy.
+function nextRows({ text, isAsking, canResume }, width, ic) {
+  const asks = isAsking ? saidRows('▲ ', loud('yellow'), 'A question above is still open.', width) : [];
+  return [rule('blue', width), ...titledRows('next step', [...wholeRows(text, width), ...asks], canResume ? 'main' : null, width, ic)];
+}
+
+const othersRows = (n, width, ic) => besideRows('note', tone('blue'), `+${counted(n, 'other handoff')}`, [button('Handoffs')], width, ic);
+
+// A dot a gate: passed, failed, in doubt, left to CI; then how many passed, below them where it does not fit.
+function gateRows({ gates, gateRows: read = [] }, width, ic) {
+  const doubt = read.filter(({ result, said }) => result === 'doubt' && said !== '').length;
+  const { pass, fail, ci } = gates;
+  const all = pass + fail + ci;
+  if (all === 0) return [];
+  const indent = cellWidth(`${ic('gate')} gates `);
+  const dots = [[pass, '●', tone('green')], [fail - doubt, '×', loud('red')], [doubt, '?', loud('yellow')], [ci, '○', { dim: true }]].flatMap(([n, sign, look]) => Array.from({ length: n }, () => run(sign, look)));
+  const inRow = Math.max(1, Math.floor((width - indent) / 2));
+  const rows = [];
+  for (let at = 0; at < dots.length; at += inRow) rows.push([...(at === 0 ? [run(`${ic('gate')} `), run('gates ')] : [run(' '.repeat(indent))]), ...dots.slice(at, at + inRow).map((one, index) => (index === 0 ? one : { ...one, text: ` ${one.text}` }))]);
+  const words = `${pass} of ${all} pass${doubt > 0 ? `, ${doubt} in doubt` : ''}${ci > 0 ? `, ${ci} on CI` : ''}`;
+  if (runsWidth(rows.at(-1)) + 2 + cellWidth(words) <= width) rows.at(-1).push(dim(`  ${words}`));
+  else rows.push([run(' '.repeat(indent)), dim(words)]);
+  return rows;
+}
+
+const isRead = report => report !== null && !('error' in report);
+/** What a report counts: an ask without a row is one that is open. */
+function askCounts(plan, report) {
+  const { done, total } = reportSummary(report);
+  return { done, total: total + asksLeft(plan, report).missing.length };
+}
+
+// Last of the plan's own: what its report counts, and its gates.
+function reportedRows(plan, report, width, ic) {
+  if (plan === null || !isRead(report)) return [];
+  const { done, total } = askCounts(plan, report);
+  return [rule('green', width), ...(total > 0 ? [meterRow(`${done}/${total}`, done / total, 'green', width)] : []), ...gateRows(report, width, ic)];
+}
+
+// Other plans' landings, those that need the owner first, three at most: each whole, with its buttons and what the last press was refused for.
+function otherLandingRows(landings, width, ic) {
+  const sorted = [...landings].sort((a, b) => LANDING_ORDER.indexOf(a.landing.state) - LANDING_ORDER.indexOf(b.landing.state));
+  const rows = sorted.slice(0, LANDINGS_SHOWN).flatMap(one => {
+    const { icon, words, look } = withoutControls(otherPlan(one));
+    const keys = one.isSending ? [SENDING] : (LANDING_KEYS[one.landing.state] ?? []).map(label => button(label, one.piece));
+    return [...besideRows(icon, look, words, keys, width, ic), ...(one.refusal == null || one.isSending ? [] : saidRows('× ', loud('red'), `Not landed: ${one.refusal}`, width))];
+  });
+  return sorted.length > LANDINGS_SHOWN ? [...rows, [dim(`  +${sorted.length - LANDINGS_SHOWN} more`)]] : rows;
+}
+
+const deferredRows = (deferred, width, ic) => (deferred === null || deferred.items === 0 ? [] : besideRows('defer', tone('magenta'), deferredWords(deferred), [button('Show')], width, ic));
+
+// What matters first: that it could not be read again; folded how it stands; else what the report counts, or the phases done.
+function plansHead(status, { plan, note, error, report, isCollapsed, isNoteStale }, width, ic) {
+  if (error) return [run('stale', loud('yellow'))];
+  const own = ownHead(status, { plan, note, report, isCollapsed }, width - cellWidth(`▾ ${ic('plans')} ${TITLES.plans}`) - HEAD_GAP, ic);
+  return isNoteStale ? [run('stale', loud('yellow')), ...(own.length === 0 ? [] : [dim(SEPARATOR), ...own])] : own;
+}
+
+function ownHead({ icon, short, tiny, look }, { plan, note, report, isCollapsed }, room, ic) {
+  if (isCollapsed && !look.dim) {
+    const lead = `${icon === '▸' ? icon : ic(icon)} `;
+    return [run(lead, look), run(cellWidth(lead + short) <= room ? short : tiny, look)];
+  }
+  if (plan.closed !== null) return [run('closed', loud('green'))];
+  if (report !== null && !isRead(report)) return [run(short, look)];
+  if (report !== null) {
+    const { done, total } = askCounts(plan, report);
+    return [run(`${done} of ${total} asks`, loud(done === total ? 'green' : 'yellow'))];
+  }
+  if (plan.approved === null) return [run('not approved', loud('yellow'))];
+  const n = plan.phases?.length ?? 0;
+  if (n === 0) return [];
+  const done = plan.phases.filter(one => one.done).length;
+  return isCounted(plan, note) ? [run(`${done} of ${n}`, loud(done === n ? 'green' : 'magenta'))] : [run(counted(n, 'phase'), loud('magenta'))];
+}
+
+// Drawn as today until their rows have moved too: a plan whose own branch lands, or may, and one that is built elsewhere.
+const AS_TODAY = [
+  ({ land, landing }) => land !== null || landing !== null,
+  ({ stands }) => stands !== 'here',
+];
+
+const NOTHING_KNOWN = { isNoteStale: false, report: null, reportPath: null, run: null, choices: [], now: 0, isCollapsed: false, isLeft: false, stands: 'here', noteEnd: null, others: 0, next: null, worktree: null, land: null, landing: null, landings: [], deferred: null };
+
+/**
+ * The Plans card: the plan's name and how it stands (statusOf), its phases, its
+ * handoff note or the step the last answer ended with, its report's bar and
+ * gates, and last what stands of other plans. When the plan cannot be read,
+ * `last` is the reading kept; `isNoteStale` says that the note's last reread
+ * failed. `noteEnd`: what stands beside the note, `main` for a Resume, `{ at }`
+ * for one beside the next step's, `used` while the plan's run is on, `here` in
+ * the conversation that went on from it; `others`: how many more handoffs are
+ * here; `next`: the step an answer ended with. `landings`: those of other plans;
+ * `deferred`: what runs left to the owner, `own` of them this plan's.
+ */
+export function plansCard(input, width, ic = iconsOf()) {
+  const facts = { ...NOTHING_KNOWN, ...input };
+  // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
+  if (facts.run?.record?.state === 'running') Object.assign(facts, { land: null, landing: null });
+  if (AS_TODAY.some(is => is(facts))) return plansToday(facts, width, ic);
+
+  const { path, note, error, last, report, choices, noteEnd, others, next, landings, deferred } = facts;
+  const status = statusOf(facts);
+  const shown = error ? last : facts.plan;
+  const rows = [[run(shown?.title || endOf(pieceName(path), width), { bold: true })], ...statusRows(status, width, ic)];
+  if (report !== null && choices.length > 0) rows.push(...saidRows('▲ ', loud('yellow'), `${choiceWords(choices.length)} made for you, in the report`, width).map(([mark, words]) => [mark, run(words.text, tone('yellow'))]));
+  if (shown !== null) rows.push(...problemRows(shown.problems, width), ...phaseRows(shown, note, isRead(report), width, ic));
+  if (note || others > 0) rows.push(rule('blue', width));
+  if (note) rows.push(...noteRows(note, noteEnd, width, ic));
+  if (others > 0) rows.push(...othersRows(others, width, ic));
+  if (next !== null) rows.push(...nextRows(next, width, ic));
+  rows.push(...reportedRows(shown, report, width, ic));
+  // The status's own button opens the list already: a card has one for it.
+  const beside = [...otherLandingRows(landings, width, ic), ...(status.buttons.includes('Deferred') ? [] : deferredRows(deferred, width, ic))];
+  if (beside.length > 0) rows.push(rule('magenta', width), ...beside);
+  return card('plans', plansHead(status, facts, width, ic), rows, width, COLORS.plans, ic('plans'));
+}
+
+/** The Plans card with no open plan, naming plans left in docs/plans; the rest as plansCard's. */
+export function noPlansCard({ oldPlans, others = 0, next = null, landings = [], deferred = null }, width, ic = iconsOf()) {
+  const rows = [[dim('Say what you want to build.')]];
+  if (oldPlans > 0) rows.push(...saidRows('▲ ', loud('yellow'), `${counted(oldPlans, 'plan')} in docs/plans ${oldPlans === 1 ? 'is' : 'are'} not read: dforge reads docs/dforge only.`, width));
+  const beside = [...otherLandingRows(landings, width, ic), ...(others > 0 ? othersRows(others, width, ic) : []), ...deferredRows(deferred, width, ic)];
+  if (beside.length > 0) rows.push(rule('magenta', width), ...beside);
+  if (next !== null) rows.push(...nextRows(next, width, ic));
+  return card('plans', 'none', rows, width, COLORS.plans, ic('plans'));
 }
 
 const itemsIn = groups => groups.flatMap(group => group.items.map(item => ({ group, item })));

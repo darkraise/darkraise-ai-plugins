@@ -59,6 +59,11 @@ export type Status = {
 }
 
 export function statusOf(facts: StatusFacts): Status
+/** Another plan's landing, in one line. */
+export function otherPlan(other: Pick<OtherLanding, 'title' | 'landing'>): Told
+/** The states of a landing, those that need the owner first. */
+export const LANDING_ORDER: readonly string[]
+export function deferredWords(count: DeferredCount): string
 
 /**
  * What the card is made from. `shown`: the plan as Plans is given it, null

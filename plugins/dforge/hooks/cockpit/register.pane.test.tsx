@@ -20,14 +20,12 @@ import {
 
 // ---- C1–C11: the cards view against the mockups ----
 
-/** A state past the budget, the session on its plan: Context of a terminal with somebody at the prompt, Plans as today's picture has it, with nobody there, until that moves too (plan 2026-12-23-0010-cockpit-layout). */
+/** A state past the budget, the session on its plan. */
 async function expectPast($: any, surface: Surface, key: string) {
-  for (const [isInteractive, at] of [[true, 0], [false, 1]] as const) {
-    await start($, surface, isInteractive)
-    await onPlan($)
-    await turnEnd($, TURN)
-    await expectState($, surface, key, cards => [cards[at]])
-  }
+  await start($, surface)
+  await onPlan($)
+  await turnEnd($, TURN)
+  await expectState($, surface, key)
 }
 
 for (const surface of SURFACES) {
@@ -63,7 +61,7 @@ for (const surface of SURFACES) {
 
   test(`C3n on ${surface}: past the budget a session on no plan is due a handoff, whatever Plans shows`, async ($, on) => {
     world(on, { files: { [D1]: UNMARKED }, tokens: 560_000 })
-    await start($, surface)
+    await start($, surface, false)
     await expectState($, surface, 'C3n')
   })
 
@@ -83,9 +81,10 @@ for (const surface of SURFACES) {
   })
 
   test(`C5 on ${surface}: an unmarked plan, then an older one with no phases`, async ($, on) => {
-    const w = world(on, { files: { [D1]: UNMARKED, [`${FOLDER}/2026-11-02-importer.md`]: { text: OLDER, mtimeMs: NOW - 99_000 } } })
+    const w = world(on, { files: { [D1]: UNMARKED, [NOTE]: NOTE_TEXT, [`${FOLDER}/2026-11-02-importer.md`]: { text: OLDER, mtimeMs: NOW - 99_000 } } })
     await start($, surface)
     await expectState($, surface, 'C5', cards => [cards[0]])
+    delete w.files[`/repo/${NOTE}`]
     setPicked(w, { '/repo': `${FOLDER}/2026-11-02-importer.md` })
     w.sessionId = 's2'
     await w.clock.advance(1000)
@@ -238,7 +237,7 @@ for (const surface of SURFACES) {
 
   test(`B3, B4 on ${surface}: the context before, at and past the handoff budget`, async ($, on) => {
     const w = world(on)
-    await start($, surface)
+    await start($, surface, false)
     await onPlan($)
     for (const [key, at, tokens] of [['B3', 0, 240_000], ['B3', 1, 260_000], ['B3', 2, 380_000], ['B3', 3, 440_000], ['B4', 0, 490_000], ['B4', 1, 560_000]] as const) {
       w.tokens = tokens
@@ -284,16 +283,15 @@ for (const surface of SURFACES) {
     await expectState($, surface, surface === 'terminal' ? 'P2r' : 'P2')
   })
 
-  test(`P4 on ${surface}: closed with its report, then given up, while its run goes on elsewhere`, async ($, on) => {
+  test(`P4 on ${surface}: closed with its report while its run is stopped, then on in another session`, async ($, on) => {
     const w = world(on, { files: { [D1]: CLOSED(BUILT(PLAN_TEXT), '2026-12-14 — accepted with 1 gap'), [REPORT]: FAILED_GATE } })
-    setRuns(w, { '/repo': { ...RUN, owner: 'theirs' } })
+    // Its last turn still goes on: once that is over the run goes, and its plan with it.
+    setRuns(w, { '/repo': { ...RUN, owner: 'theirs', state: 'stopped', kind: 'owner', isTurnOn: true } })
     await start($, surface)
-    const ofRun = /auto run|Stop|session/
-    await expectState($, surface, 'P4', undefined, undefined, ofRun)
-    w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — superseded by the importer rework and never built past phase 2'), mtimeMs: NOW }
-    delete w.files[`/repo/${REPORT}`]
+    await expectState($, surface, 'P4')
+    setRuns(w, { '/repo': { ...RUN, owner: 'theirs' } })
     await w.clock.advance(1000)
-    await expectState($, surface, 'P4b', undefined, undefined, ofRun)
+    await expectState($, surface, 'P4c')
   })
 
   test(`P5 on ${surface}: every plan closed`, async ($, on) => {
@@ -483,7 +481,7 @@ test('the plans folder is docs/dforge/plans under the repository root, from a se
   const w = world(on, { sessionRoot: '/repo/packages/web' })
   w.dirs.add('/repo/packages/web')
   const pane = await opened($)
-  expect(await rowText(pane, 'plans')).toContain(D1)
+  expect(await shownTitle(pane)).toBe('Export orders to CSV')
 })
 
 test('A8: a stored plans folder changes nothing', async ($, on) => {
@@ -535,15 +533,15 @@ test('control characters from a plan, a note, the account and git are stripped',
 test('a report that cannot be parsed says so in Plans', async ($, on) => {
   world(on, { files: { [D1]: BUILT(PLAN_TEXT), [REPORT]: '# Verification: Export orders to CSV\n\nNo table yet.\n' } })
   const pane = await opened($)
-  expect(await headline(pane, 'plans')).toBe('report unreadable')
-  expect((await rowText(pane, 'plans')).at(-1)).toBe('× No "## Asked items" table')
+  expect(await headline(pane, 'plans')).toBe('report not read')
+  const rows = await rowText(pane, 'plans')
+  expect(rows.slice(1, 3).map(row => row.trim())).toEqual(['❌ its report cannot be read', 'No "## Asked items" table'])
 })
 
 test('a report under another name is found by its heading and Plan line', async ($, on) => {
   world(on, { files: { [D1]: BUILT(PLAN_TEXT), [`${FOLDER}/2026-12-14-report.md`]: REPORT_TEXT } })
   const pane = await opened($)
-  expect(await headline(pane, 'plans')).toBe('4 of 6 checked')
-  expect(await rowText(pane, 'plans')).toContain('…/2026-12-14-report.md')
+  expect(await headline(pane, 'plans')).toBe('4 of 6 asks')
 })
 
 test('a folder that can no longer be read keeps the last reading, stale', async ($, on) => {
@@ -551,9 +549,8 @@ test('a folder that can no longer be read keeps the last reading, stale', async 
   const pane = await opened($)
   w.failList.add(`/repo/${FOLDER}`)
   await w.clock.advance(1000)
-  expect(await headline(pane, 'plans')).toBe('stale · could not read')
-  expect((await rowText(pane, 'plans'))[0]).toBe('× …/2026-12-10-export-csv.md: not found')
-  expect((await rowText(pane, 'plans'))[2]).toBe('Export orders to CSV')
+  expect(await headline(pane, 'plans')).toBe('stale')
+  expect((await rowText(pane, 'plans')).slice(0, 3).map(row => row.trim())).toEqual(['Export orders to CSV', '❌ plan.md could not be read', 'the last reading:'])
 })
 
 // ---- Account readers ----
@@ -715,7 +712,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   expect(await rowText(pane, 'account')).toEqual(account)
   expect(await headline(pane, 'context')).toBe('stale · 380k of 500k')
   expect(await rowText(pane, 'context')).toEqual(context)
-  expect(await headline(pane, 'plans')).toBe('stale · 2 of 4 phases')
+  expect(await headline(pane, 'plans')).toBe('stale · 2 of 4')
   // The last reading is no text to send: the note has no Resume meanwhile.
   expect(await buttonsOf(pane)).toEqual(['Auto run'])
   expect((await rowText(pane, 'plans')).map(row => row.trim())).toEqual(plans.map(row => row.trim()))
@@ -724,7 +721,7 @@ test('D6: an account, a context or a note that cannot be reread keeps its readin
   await pane.press({ key: 'pane-refresh' })
   expect(await headline(pane, 'account')).toBe('Max')
   expect(await headline(pane, 'context')).toBe('380k of 500k')
-  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('2 of 4')
 })
 
 test('a repository answer about a root the session has left is dropped', async ($, on) => {
@@ -881,7 +878,7 @@ test('UX-9: a change shows within a second, and the context is read at a turn en
   const pane = await opened($)
   w.files[`/repo/${D1}`] = { text: PLAN_TEXT.replace('### Phase 3: Streaming writer', '### Phase 3: Streaming writer (done)'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
-  expect(await headline(pane, 'plans')).toBe('3 of 4 phases · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('3 of 4')
   w.tokens = 420_000
   await turnEnd($, TURN)
   expect(await headline(pane, 'context')).toBe('420k of 500k')
@@ -1068,7 +1065,7 @@ test('a closed plan, by its line or by a clean report, is neither shown nor coun
   delete w.files[`/repo/${FOLDER}/a.md`]
   delete w.files[`/repo/${FOLDER}/b.md`]
   await w.clock.advance(1000)
-  expect([await place(pane), await rowText(pane, 'plans'), await headline(pane, 'plans')]).toEqual(['', ['No plan.'], 'none'])
+  expect([await place(pane), await rowText(pane, 'plans'), await headline(pane, 'plans')]).toEqual(['', ['Say what you want to build.'], 'none'])
   // One opened again comes back by itself.
   w.files[`/repo/${FOLDER}/closed-1.md`] = { text: OTHER('Closed 1'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
@@ -1124,7 +1121,7 @@ test('UX-4: Settings opens the view, and Back returns to the cards', async ($, o
   await pane.press({ key: 'pane-settings' })
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
   await pane.press({ key: 'settings-back' })
-  expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
+  expect(await headline(pane, 'plans')).toBe('2 of 4')
 })
 
 test('UX-5: a card toggle hides the card at once, and the last one stays', async ($, on) => {
@@ -1431,7 +1428,7 @@ test('UX-5: the words of a half-built plan go once its file changes, and Auto ru
   w.engine = $
   await sessionStart($, START)
   const pane = await paneOf($)
-  const left = async () => (await rowText(pane, 'plans')).some(row => row.includes('was building before this session'))
+  const left = async () => (await rowText(pane, 'plans')).some(row => row.includes('left half built'))
   const offers = async () => (await itemRowsOf(pane, 'plans-row-')).flat().some(one => !Array.isArray(one) && one.button === 'Auto run')
   expect([await left(), await offers()]).toEqual([true, false])
   // A run on record says what it is doing, or why it stopped.
@@ -1651,7 +1648,7 @@ test('UX-2: a switch of branch shows within 5 seconds in an idle pane, and a pla
   const before = w.calls.length
   await eachSecond(w, 20_000)
   const asked = w.calls.slice(before).filter(call => call === 'vcs.detect').length
-  expect([await headline(pane, 'plans'), asked <= 1]).toEqual(['2 of 4 phases · approved 2026-12-17', true])
+  expect([await headline(pane, 'plans'), asked <= 1]).toEqual(['2 of 4', true])
 })
 
 test('D24: an idle minute lists two folders and the open pieces alone; the rest after a turn, on Refresh and when a folder comes or goes', async ($, on) => {

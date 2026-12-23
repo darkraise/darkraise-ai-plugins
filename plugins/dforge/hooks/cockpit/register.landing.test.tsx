@@ -29,7 +29,7 @@ for (const [name, text, isOpen] of [
 ] as [string, string, boolean][]) {
   test(`landing: a plan of this checkout with a clean report, ${name}, ${isOpen ? 'stays open with Land it' : 'is closed as before'} (D11)`, async ($, on) => {
     const { pane } = await landsHere($, on, { [D1]: text, [REPORT]: FINISHED_REPORT })
-    expect([await buttonsOf(pane), (await rowText(pane, 'plans'))[0]]).toEqual(isOpen ? [['Merge', 'Pull request'], CSV] : [[], 'No plan.'])
+    expect([await buttonsOf(pane), (await rowText(pane, 'plans'))[0]]).toEqual(isOpen ? [['Merge', 'Pull request'], CSV] : [[], 'Say what you want to build.'])
   })
 }
 
@@ -64,7 +64,7 @@ test('landing: each press for a plan of the main checkout sends its Close, and a
   await w.clock.advance(READ_AGAIN)
   put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
   await w.clock.advance(2 * READ_AGAIN)
-  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(['No plan.', '✓ Export orders to C… · merged into main'])
+  expect((await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => /^[^─]/.test(row))).toEqual(['Say what you want to build.', '✅ Export orders to CSV · merged into main'])
   expect(landingRecord(w).landing).toEqual({ state: 'landed', by: 'merge', into: 'main', at: expect.any(Number) })
 })
 
@@ -130,7 +130,7 @@ test("landing: a press on another plan's row says so in that row alone, and a pr
   w.holdRead = path => (path === MERGE_CLAIM ? new Promise(resolve => (answer = resolve)) : undefined)
   const presses = [pane.press({ key: 'land-merge-import' }), pane.press({ key: 'land-merge-prices' })]
   await w.clock.advance(0)
-  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(expect.arrayContaining(['▲ Import · not landed: a conflict', '  sending…', '▲ Prices · not landed: a conflict']))
+  expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(expect.arrayContaining([`🔔 Import · not landed: a conflict${' '.repeat(10)}sending…`, '🔔 Prices · not landed: a conflict']))
   expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request', 'Dismiss'])
   w.holdRead = null
   answer()
@@ -169,11 +169,11 @@ test('landing: a landed row and one kept by its own line go after a day, with th
   }
   tells(w.clock.now())
   await w.clock.advance(READ_AGAIN)
-  const rows = async () => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => /^[✓▲▪]/.test(row))
-  expect(await rows()).toEqual(['▲ Import · not landed: a conflict in src/read.ts', '✓ Export orders to C… · merged into main', '✓ Prices · finished, branch kept'])
+  const rows = async () => (await rowText(pane, 'plans')).map(row => row.trim()).filter(row => /^[^─S]/.test(row))
+  expect(await rows()).toEqual(['🔔 Import · not landed: a conflict in src/read.ts', '✅ Export orders to CSV · merged into main', '✅ Prices · finished, branch kept'])
   tells(w.clock.now() - DAY)
   await w.clock.advance(READ_AGAIN)
-  expect(await rows()).toEqual(['▲ Import · not landed: a conflict in src/read.ts'])
+  expect(await rows()).toEqual(['🔔 Import · not landed: a conflict in src/read.ts'])
   expect([landingRecord(w), landingRecord(w, 'prices'), landingRecord(w, 'import').title, landingRecord(w, 'theirs').title]).toEqual([null, null, 'Import', 'Theirs'])
 })
 
@@ -182,7 +182,7 @@ test('landing: a plan whose landing line a run changed to keep says so in its ro
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('keep'), [REPORT]: GREEN })
   putLanding(w)
   await w.clock.advance(READ_AGAIN)
-  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringMatching(/▲ Export orders.* · not landed: its landing line is not as you answered it/), ['Merge', 'Pull request', 'Dismiss']])
+  expect([await squeezed(pane), await buttonsOf(pane)]).toEqual([expect.stringMatching(/🔔 Export orders to CSV · not landed: its landing line is not as you answered it/), ['Merge', 'Pull request', 'Dismiss']])
   await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
   expect(prompts(w)).toEqual([CLOSE_HERE('merge')])
 })
@@ -204,7 +204,7 @@ test("landing: a plan's file that a program holds at the first look at it is rea
   expect(await cardText(pane, 'plans')).not.toContain('not landed')
   w.failRead.clear()
   await w.clock.advance(READ_AGAIN)
-  expect(await cardText(pane, 'plans')).toContain('▲ Import · not landed: a conflict in src/read.ts')
+  expect(await cardText(pane, 'plans')).toContain('🔔 Import · not landed: a conflict in src/read.ts')
 })
 
 test("landing: the row of another plan, built in a worktree, names what the owner wrote into its copy here, once (plan 2026-12-22-2352-removing-pressing-showing, D6)", async ($, on) => {
@@ -2476,8 +2476,8 @@ test("deferred: the plan on show counts its own items, and a landed one's row op
   putLanding(w)
   put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
   await w.clock.advance(2 * READ_AGAIN)
-  expect((await listRows(pane)).slice(1)).toEqual(['✓ Export orders to C… · merged into main', '▪ finished, with 2 deferred items'])
-  expect(await buttonsOf(pane)).toEqual(['Dismiss', 'Deferred'])
+  expect((await listRows(pane)).slice(2)).toEqual(['✅ Export orders to CSV · merged into main', '📌 2 deferred items in 1 plan'])
+  expect(await buttonsOf(pane)).toEqual(['Dismiss', 'Show'])
 })
 
 test('deferred: git is asked of the branches only when they may have changed, and a branch is read again only once it has a new commit (D14, D24)', async ($, on) => {
@@ -2501,7 +2501,7 @@ test('deferred: git is asked of the branches only when they may have changed, an
   put(w, `/repo/.git/refs/heads/dforge/${IMPORT}`, 'y\n', w.clock.now())
   await w.clock.advance(30_000)
   expect(shows()).toBe(2 * read)
-  expect((await listRows(pane)).at(-1)).toBe('▪ 5 deferred items in 3 plans')
+  expect((await listRows(pane)).at(-1)).toBe('📌 5 deferred items in 3 plans')
   // Git that fails says nothing new: what was read stands.
   w.onProc = () => ({ exitCode: 128, stdout: '', stderr: 'fatal: busy' })
   put(w, '/repo/.git/logs/HEAD', 'xx', w.clock.now())

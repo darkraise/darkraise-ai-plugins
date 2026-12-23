@@ -12,7 +12,7 @@ import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/m
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
 import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
-import { mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
+import { PLANS_AS_TODAY, mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
 import { parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import TODAY from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
@@ -95,6 +95,7 @@ import {
   PATH,
   phased,
   PLAN_NEXT,
+  PLANS,
   PROSE,
   REASON,
   REPORT_TEXT,
@@ -221,6 +222,8 @@ const context = (tokens, width, over = {}, ic = undefined) => contextCard({ cont
 
 const plans = (text, width, over = {}) => plansCard({ plan: parsePlan(text), path: PATH, note: null, error: null, last: null, ...over }, width);
 
+/** The plan of a picture, as Plans is given it (cockpit-states.mjs). */
+const planOf = (key, width, over = {}, ic = undefined) => plansCard({ ...PLANS[key], ...over }, width, ic);
 const ROOT = 'D:/work/acme/orders';
 const SESSION_REPO = { root: ROOT, remote: 'https://github.com/acme/orders.git', internal: false, name: null };
 const detect = over => ({ vcs: 'git', root: ROOT, mainRoot: null, revision: 'a1b2c3d4e5f60718', branch: 'feat/export-csv', defaultBranch: 'main', remote: SESSION_REPO.remote, ...over });
@@ -244,26 +247,26 @@ test('C1: no plan, before the first reply', () => {
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
     header: header(0, 2, width),
-    cards: [account(width), context(380_000, width, hit(96)), plans(D1, width, { note: NOTE }), repo(width)],
+    cards: [account(width), context(380_000, width, hit(96)), planOf('C2', width), repo(width)],
   }));
 });
 
-test('C2 with the other two sets of icons, the cards that have moved', () => {
-  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ header: header(0, 2, width), cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set)), repo(width, DIRTY, {}, iconsOf(set))] }));
+test('C2 with the other two sets of icons', () => {
+  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ header: header(0, 2, width), cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set)), planOf('C2', width, {}, iconsOf(set)), repo(width, DIRTY, {}, iconsOf(set))] }));
 });
 
 test('C3: past a 40% budget, compaction at 65%', () => {
   assertState('C3', width => ({
-    cards: [context(450_000, width, { context: { tokens: 450_000, window: M, compactAt: 650_000 }, effective: 40, ...hand(due(D1), true) }), plans(D1, width, { note: NOTE })],
+    cards: [context(450_000, width, { context: { tokens: 450_000, window: M, compactAt: 650_000 }, effective: 40, ...hand(due(D1), true) }), planOf('C3', width)],
   }));
 });
 
 test('C3u: past the budget with an unmarked plan and a note', () => {
-  assertState('C3u', width => ({ cards: [context(560_000, width, hand(due(D1u), true)), plans(D1u, width, { note: NOTE })] }));
+  assertState('C3u', width => ({ cards: [context(560_000, width, hand(due(D1u), true)), planOf('C3u', width)] }));
 });
 
 test('C3b: past the budget, all built and no report', () => {
-  assertState('C3b', width => ({ cards: [context(560_000, width, hand(due(D3a), true)), plans(D3a, width)] }));
+  assertState('C3b', width => ({ cards: [context(560_000, width, hand(due(D3a), true)), planOf('C3b', width)] }));
 });
 
 test('C3n: past the budget a session on no plan is due a handoff', () => {
@@ -286,18 +289,7 @@ test('C3w: a 200k window, the budget set above compaction is held under it', () 
   }));
 });
 
-test('C4: all built, verified with a gap and a failed gate', () => {
-  assertState('C4', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH })] }));
-});
-
-test('C5: an unmarked plan, and an older one with no phases, not approved', () => {
-  assertState('C5', width => ({
-    cards: [plans(D1u, width), plans(D5, width, { path: 'docs/dforge/plans/2026-11-02-importer.md' })],
-  }));
-});
-
 test('C5s: a Sessions section not read is a problem row, wrapped whole at the width (D10)', () => {
-  assertState('C5s', width => ({ cards: [plans(PROSE, width)] }));
   for (const [, width] of SIZES) {
     const rows = plans(PROSE, width).rows.map(row => row.map(one => one.text).join(''));
     const at = rows.findIndex(row => row.startsWith('× '));
@@ -311,7 +303,7 @@ test('C5s: a Sessions section not read is a problem row, wrapped whole at the wi
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
     header: header(0, 2, width),
-    cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
+    cards: [planOf('C6', width)],
   }));
 });
 
@@ -354,12 +346,8 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
     header: header(1, 3, width),
-    cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md', others: 1 }), repo(width, LONG_BRANCH)],
+    cards: [planOf('C10', width, { others: 1 }), repo(width, LONG_BRANCH)],
   }));
-});
-
-test('C10b: many phases', () => {
-  assertState('C10b', width => ({ cards: [plans(THIRTY, width)] }));
 });
 
 test('C11: plans left in docs/plans are named', () => {
@@ -581,18 +569,7 @@ test('Repo: the folder stands with Copy at its end, whole where there is room, e
 // ---- Plans open, closed and building (P1-P5, V1) ----
 
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
-  assertState('P1', width => ({ header: header(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
-  // Plan 2026-12-19-1336-parallel-bg-sessions, D8: the session of a group in parallel shows its phases, which are built in order.
-  const rows = plans(PARALLEL, 80, {}).rows.map(text);
-  assert.ok(rows.includes('◷ Session 2 of 4: phases 2-4'), rows.join('\n'));
-  assert.ok(rows.every(row => !row.includes('in parallel')));
-});
-
-test('P2: a phase left half built says so and how to take it up', () => {
-  assertState('P2', width => ({ cards: [plans(HALF, width, { note: NOTE, isLeft: true })] }));
-  assertState('P2r', width => ({ cards: [plans(HALF, width, { note: NOTE, noteEnd: 'main', isLeft: true })] }));
-  const rows = plans(PARALLEL, 52, { isLeft: true }).rows.map(text);
-  assert.ok(rows.includes('▲ phases 3-4 were building before this session'));
+  assertState('P1', width => ({ header: header(0, 2, width), cards: [planOf('P1', width)] }));
 });
 
 test('P3, P3b: a plan built in a worktree shows where, or that it is gone, and none of its phases', () => {
@@ -632,36 +609,17 @@ test('U1: a branch longer than a row goes on in the next one, whole, broken afte
   }
 });
 
-test('a piece is named by its folder, cut in its date when it does not fit and never at its end', () => {
+test('a plan that was never read is named by its folder, cut in its date when it does not fit and never at its end; so is the folder of a worktree that is gone', () => {
   const path = 'docs/dforge/work/2026-12-17-1905-export-every-single-order/plan.md';
-  const drawn = (width, over = {}) => plans(D1, width, { path, ...over }).rows.map(text);
-  assert.equal(drawn(52)[1], '2026-12-17-1905-export-every-single-order');
-  assert.equal(drawn(36)[1], '…2-17-1905-export-every-single-order');
-  const report = parseReport(REPORT_TEXT);
-  assert.ok(!drawn(52, { report, reportPath: path.replace('plan.md', 'verify.md') }).some(row => row.includes('verify.md')), "the piece's own report needs no path");
-  const error = plansCard({ plan: null, path, note: null, error: 'unreadable', last: null }, 36).rows.map(text)[0];
-  assert.ok(error.startsWith('× …') && error.endsWith('every-single-order: unreadable'), error);
+  const unread = width => plansCard({ plan: null, path, note: null, error: 'unreadable', last: null }, width).rows.map(text);
+  assert.deepEqual(unread(52), ['2026-12-17-1905-export-every-single-order', '❌ plan.md could not be read']);
+  assert.equal(unread(36)[0], '…2-17-1905-export-every-single-order');
   const gone = plans(builtOn('dforge/x', '.claude/worktrees/2026-12-17-1905-export-every-single-order'), 36, { path, stands: 'gone' }).rows.map(text);
   for (const row of gone.slice(-3).filter(one => one.includes('export'))) assert.match(row, /every-single-order$/);
 });
 
-test('P4, P4b: a closed plan says when and why, with its report and without one', () => {
-  assertState('P4', width => ({
-    cards: [plans(closedAs(D3a, '2026-12-14 — accepted with 1 gap'), width, { report: FAILED_GATE, reportPath: VERIFY_PATH })],
-  }));
-  assertState('P4b', width => ({
-    cards: [plans(closedAs(D1, '2026-12-15 — superseded by the importer rework and never built past phase 2'), width)],
-  }));
-  const row = line => plans(closedAs(D1, line), 52).rows.map(text).find(one => one.startsWith('✓ closed'));
-  assert.equal(row('2026-12-15'), '✓ closed 2026-12-15');
-});
-
 test('P5: every plan closed', () => {
   assertState('P5', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
-});
-
-test('V1: a gate left to CI is neither passed nor failed', () => {
-  assertState('V1', width => ({ cards: [plans(D3a, width, { report: ON_CI, reportPath: VERIFY_PATH })] }));
 });
 
 // ---- G1–G3: the Agents card; W1–W7, H4, X10: what runs beside the session ----
@@ -805,23 +763,20 @@ test('Shells is no wider than its frame, however narrow and whatever runs', () =
 const buttonsOf = card => card.rows.flat().filter(one => one.button !== undefined).map(one => [one.button, one.at]);
 
 test('H1: a handoff note has its Resume beside it, or below where it does not fit, and its whole next step', () => {
-  assertState('H1', width => ({ cards: [plans(D1, width, { note: NOTE_3, noteEnd: 'main' })] }));
-  assertState('H1b', width => ({ cards: [plans(D1, width, { note: NOTE_3, noteEnd: 'main', others: 2 })] }));
-  assertState('H1c', width => ({ cards: [plans(D1, width, { others: 1 })] }));
+  assertState('H1b', width => ({ cards: [planOf('H1b', width, { others: 2 })] }));
+  assertState('H1c', width => ({ cards: [planOf('H1c', width, { others: 1 })] }));
   const long = { ...NOTE_3, step: Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ') };
   for (const width of [52, 36, 20, 10]) {
     const card = plans(D1, width, { note: long, noteEnd: 'main' });
     const rows = card.rows.map(text);
-    const at = rows.findIndex(row => row.startsWith('❯ '));
-    const end = rows.findIndex((row, i) => i > at && !row.startsWith('  '));
-    assert.equal(rows.slice(at, end).map(row => row.slice(2)).join(' '), long.step, `${width}: whole`);
+    const step = rows.slice(rows.findIndex(row => row.startsWith('word')));
+    assert.equal(step.filter(row => row.startsWith('word')).join(' '), long.step, `${width}: whole`);
     assert.ok(rows.every(row => cellWidth(row) <= width), `${width}: too wide`);
     assert.deepEqual(buttonsOf(card), [['Resume', undefined]]);
   }
-  // Beside the next step's Resume it has a name of its own; without one its step is one row, as ever.
+  // Beside the next step's Resume it has a name of its own.
   assert.deepEqual(buttonsOf(plans(D1, 52, { note: NOTE_3, noteEnd: { at: 'a' }, next: { text: PLAN_NEXT, isAsking: false, canResume: true } })), [['Resume', 'a'], ['Resume', undefined]]);
-  const plain = plans(D1, 36, { note: NOTE_3 });
-  assert.deepEqual([buttonsOf(plain), plain.rows.map(text).filter(row => row.startsWith('❯')).length, plain.rows.map(text).includes('❯ Phase 6, build the settings scree…')], [[], 1, true]);
+  for (const end of [null, 'used', 'here']) assert.deepEqual(buttonsOf(plans(D1, 36, { note: NOTE_3, noteEnd: end })), [], String(end));
 });
 
 const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
@@ -842,56 +797,53 @@ test('H2: the list, five to a page, each with its own Resume but the one the run
 });
 
 test('H3: the step an answer ended with: its Resume, the open question, and no button for a line to copy', () => {
-  assertState('H3', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH, next: { text: PLAN_NEXT, isAsking: true, canResume: true } })] }));
+  assertState('H3', width => ({ cards: [planOf('H3', width, { next: { text: PLAN_NEXT, isAsking: true, canResume: true } })] }));
   assertState('H3b', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
   const card = noPlansCard({ oldPlans: 0, others: 1, next: { text: 'x'.repeat(120), isAsking: false, canResume: true } }, 36);
   assert.ok(card.rows.every(row => cellWidth(text(row)) <= 36));
-  assert.equal(card.rows.map(text).filter(row => /^(❯ | {2})x/.test(row)).map(row => row.slice(2)).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
+  assert.equal(card.rows.map(text).filter(row => row.startsWith('x')).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
   assert.deepEqual(buttonsOf(card), [['Handoffs', undefined], ['Resume', undefined]]);
 });
 
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
 
-// Beside the note: its Resume, or that the run of its plan is on or goes on by itself.
-const endOf = run => (run !== 'offer' && !run.isAside && (['running', 'waiting'].includes(run.record.state) || run.record.auto) ? 'used' : 'main');
+test('the line under the input says of each run what its picture has', () => {
+  for (const [key, { run, then = null }] of Object.entries(PLANS)) {
+    const status = TODAY[key]?.['56']?.find(one => one.kind === 'status');
+    // The longest reason is cut by each in its own words; a plan built elsewhere has no line here.
+    if (status === undefined || key === 'R5a' || run?.record === undefined) continue;
+    const { choices = [] } = PLANS[key];
+    const said = Number(/(\d+) choices?/.exec(status.text)?.[1] ?? choices.length);
+    assert.equal(statusText(run.record, said, NOW, run.retryAt ?? null, then), status.text, key);
+  }
+});
 
-for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
-  ['R1', 'offered, half built', 'offer', 0],
-  ['R1b', 'offered on a fresh plan', 'offer', 0, D1u, { note: null }],
-  ['R1c', 'offered with only Verify left', 'offer', 0, D3a, { note: null }],
-  ['R3', 'running', running()],
-  ['R3b', 'running, the worst case', running({ planned: 12, cap: 15, sessions: sessions(14) }), 11],
-  ['R3c', 'running, Plans collapsed', running(), 1, D1, { isCollapsed: true }],
-  ['R4', 'waiting on the owner', running({ state: 'waiting', waitingFor: 'permission prompt' })],
-  ['R4b', 'waiting: the owner talks in its session', running({ state: 'waiting', waitingFor: 'you' })],
-  ['R5', 'stopped by the session', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' })],
-  ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
-  ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
-  ['R5e', 'waiting for a usage limit to reset', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true })],
-  ['R5f', 'stopped, with what it did by itself before', running({ state: 'stopped', kind: 'note', reason: 'the next step', did: [did('retry', 130), did('retry', 125), did('retry', 110), did('mend', 4), did('stop', 2, { kind: 'note', why: 'the next step' })] })],
-  ['R5g', 'stopped, its Go on by itself refused', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW - 180 * 60_000, did: [did('nudge', 400), did('stop', 300, { kind: 'limit' }), did('refused', 180, { why: CHANGED })] })],
-  ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
-  ['R5d', 'stopped, a plan kept to follow it', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.', then: 'docs/dforge/work/2026-12-18-0900-next/plan.md' })],
-  ['R8', 'a run set aside', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { isAside: true })],
-  ['R6', 'finished, with choices', running({ state: 'finished', sessions: sessions(3) }), 2, D3a, VERIFIED],
-  ['R6b', 'finished, with many', running({ state: 'finished', sessions: sessions(14) }), 5, D3a, VERIFIED],
-  ['R7', 'a run in another session', running({}, { isElsewhere: true })],
-]) {
-  test(`${key}: ${what}`, () => {
-    assertState(key, width => ({ cards: [plans(planText, width, { note: NOTE, noteEnd: endOf(run), run, choices: chosen(choices), now: NOW, ...over })] }));
-    const status = mockOf(key, 56).find(one => one.kind === 'status');
-    // The longest reason is cut by each in its own words.
-    // The plan kept to follow a run is named by its title, which the plan says.
-    if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW, null, run.record.then === undefined ? null : 'Next plan'), status.text);
-  });
-}
+test('Plans in every state that has moved, as its picture: the name, how it stands, the phases, the note, the report, what stands beside it (plan 2026-12-23-0010-cockpit-layout, D4)', () => {
+  // What a picture shows beside the plan's own facts.
+  const besides = { H1b: { others: 2 }, H1c: { others: 1 }, C10: { others: 1 }, H3: { next: { text: PLAN_NEXT, isAsking: true, canResume: true } }, DF1c: { landings: [landedRow()] }, R3c: { isCollapsed: true } };
+  // Designs without a plan are not read yet (phase 6).
+  const others = ['X16', ...Object.values(PLANS_AS_TODAY).flat()];
+  const keys = Object.keys(PLANS).filter(key => !others.includes(key) && LAYOUT[key]?.[56] !== undefined);
+  assert.ok(keys.length >= 45, `${keys.length}`);
+  for (const key of keys) {
+    for (const set of SETS) {
+      const pictures = LAYOUT[set === 'picture' ? key : `${key} ${set}`];
+      if (pictures === undefined) continue;
+      for (const [outer, width] of SIZES) {
+        const mocks = pictures[outer].filter(one => one.key === 'plans');
+        const made = [PLANS[key]].flat().map(one => plansCard({ ...one, ...besides[key] }, width, iconsOf(set)));
+        assert.equal(made.length, mocks.length, key);
+        made.forEach((card, i) => assertCard(card, mocks[i], `${key} ${set}@${outer}`));
+      }
+    }
+  }
+});
 
 // Plan 2026-12-22-2351-runs-and-sessions, D7: what a run did of its own accord left a trace nowhere, and its owner asked the next day.
 test('a stopped run says what it did by itself since its owner last acted on it, the latest in two rows at most (B3.77, R4)', () => {
   const second = (list, over = {}, seen = {}) => {
-    const rows = plans(D1, 52, { run: running({ state: 'stopped', kind: 'lines', did: list, ...over }, seen), choices: [], now: NOW }).rows.map(text);
-    const at = rows.findIndex(row => /■ (auto run stopped|run set aside)/.test(row));
-    return rows.slice(at + 1).map(row => row.trim()).filter(row => row !== 'a session ended without saying why');
+    const rows = plans(D1, 52, { run: running({ state: 'stopped', kind: 'lines', did: list, ...over }, seen), now: NOW }).rows.map(text);
+    return rows.slice(2, rows.indexOf('─'.repeat(52))).map(row => row.trim()).filter(row => row !== 'a session ended without saying why');
   };
   assert.deepEqual(second([did('nudge', 3), did('stop', 1)]), ['asked for its closing line, 3m ago']);
   assert.deepEqual(second([did('relay', 500), did('fresh', 90, { isAuto: true }), did('stop', 1)]), ['went on by itself, 1h ago'], 'a hand-off is no news');
@@ -912,16 +864,19 @@ test('a stopped run says what it did by itself since its owner last acted on it,
   assert.equal(waits.some(row => row.includes('closing line')), false);
 });
 
-test('a collapsed Plans carries every state of the run, beside its title at any width', () => {
-  const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1) }).headline);
-  assert.equal(head({ state: 'waiting' }), '▲ auto run waits for you');
-  assert.equal(head({ state: 'stopped', kind: 'owner' }), '■ auto run stopped');
-  assert.equal(head({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1, auto: true }), '▲ auto run waits', 'a limit waited out (D7)');
-  assert.equal(head({ state: 'finished' }), '✓ auto run finished');
-  assert.equal(head({ planned: 12, sessions: sessions(14) }), '● auto run · session 14');
-  assert.equal(head({}, { isElsewhere: true }), 'auto run elsewhere');
-  for (const state of ['running', 'waiting', 'stopped', 'finished']) assert.ok(cellWidth(`▸  ◆ Plans  ${head({ state, planned: 12, sessions: sessions(14) })}`) <= 36, state);
-  assert.equal(text(plans(D1, 52, { run: 'offer', isCollapsed: true }).headline), '2 of 4 phases · approved 2026-12-10', 'an offer is no news');
+test('a folded Plans says how the plan stands, beside its title at any width, its first icon and all; what is at rest leaves the count (plan 2026-12-23-0010-cockpit-layout, D4)', () => {
+  const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1), now: NOW }).headline);
+  assert.equal(head({ state: 'waiting', waitingFor: 'you' }), '🔔 waits for you');
+  assert.equal(head({ state: 'stopped', kind: 'owner' }), '⏳ stopped by you');
+  assert.equal(head({ state: 'stopped', kind: 'lines' }), '🔔 stopped, needs you');
+  assert.equal(head({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1, auto: true }), '⏳ waits for a limit', 'a limit waited out (D7)');
+  assert.equal(head({ planned: 12, sessions: sessions(14) }), '🚀 auto run 14');
+  assert.equal(head({}, { retryAt: NOW + 60_000 }), '🚀 auto run 2 of 3');
+  assert.equal(head({}, { isElsewhere: true }), '2 of 4', 'nothing here to do');
+  assert.equal(text(plans(D1, 52, { run: 'offer', isCollapsed: true }).headline), '2 of 4', 'an offer is no news');
+  assert.equal(text(plans(D1, 52, { startsAfter: "don't ask mode", isCollapsed: true }).headline), "⏳ waits for don't ask mode");
+  assert.equal(text(plans(HALF, 36, { isLeft: true, isCollapsed: true }).headline), '🔔 phase 3 half built');
+  assert.equal(text(plans(D3a, 36, { ...VERIFIED, isCollapsed: true }).headline), '🔔 verified, 2 asks open');
 });
 
 test('the run is drawn where the plan itself cannot be, and where no terminal can go on with it', () => {
@@ -933,8 +888,10 @@ test('the run is drawn where the plan itself cannot be, and where no terminal ca
   assert.deepEqual(buttons(plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1), run: 'offer' }, 52)), []);
 });
 
-test('the choices stay under the report once the run is dismissed', () => {
-  assert.ok(plans(D3a, 52, { ...VERIFIED, choices: chosen(1) }).rows.map(text).includes('▲ 1 choice made for you'));
+test('the choices stay in the card once the run is dismissed, for the report names them; without one they stand beside the run alone', () => {
+  const rows = over => plans(D3a, 52, { choices: chosen(1), now: NOW, ...over }).rows.map(text);
+  assert.ok(rows(VERIFIED).includes('▲ 1 choice made for you, in the report'));
+  assert.ok(!rows({ run: 'offer' }).some(row => row.includes('choice')));
 });
 
 const ASK = { plan: PATH, title: 'Export orders to CSV', left: leftWords(parsePlan(D1)), branch: 'feat/export-csv', revision: 'a1b2c3d4e5f60718', changes: 4, mode: 'auto', refused: null, ways: null, kind: null, sessions: 0, choices: [], unlisted: null, folders: {} };
@@ -1013,13 +970,16 @@ test('U1: nothing to ask about, or a mode that cannot build, keeps the question 
   assert.ok(!asked({ ...U1, refused: 'Plan mode cannot build.' }, 56).some(row => row.includes('Mine')));
 });
 
-test('U3: a run that waits to try again: yellow, with why and Stop beside it', () => {
+test('what a picture has at one width or in one case holds in the others: a run that tries again says when, and what matters of a run is never cut', () => {
   const card = plans(D1, 52, { run: running({}, { retryAt: NOW + 15 * 60_000 }), now: NOW });
-  const at = card.rows.findIndex(row => text(row).startsWith('▲ auto run'));
-  assert.match(text(card.rows[at]), /^▲ auto run · session 2 of 3 +\[ Stop \]$/);
-  assert.equal(card.rows[at][0].color, 'yellow');
-  assert.equal(text(card.rows[at + 1]), '  API error, tries again in 15m');
-  assert.equal(text(plans(D1, 36, { run: running({}, { retryAt: NOW + 60_000 }), now: NOW, isCollapsed: true }).headline), '▲ auto run · 2 of 3');
+  assert.deepEqual(rowTexts(card).slice(1, 3), [`🚀 auto run 2 of 3${' '.repeat(26)}[ Stop ]`, '   API error, tries again in 15m']);
+  // A step under way in the place of the buttons of the row that was pressed; the longest words of a landing whole, their buttons under them.
+  const long = 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier';
+  for (const width of [52, 36]) {
+    const [, , ...rows] = rowTexts(noPlansCard({ oldPlans: 0, landings: [{ ...IMPORT, title: long }] }, width));
+    const at = rows.findIndex(row => row.includes('[ '));
+    assert.equal(rows.slice(0, at).map(row => row.slice(3)).join(' '), `${long} · not landed: a conflict in src/read.ts`, `${width}`);
+  }
 });
 
 test('the question leaves out what the checkout or the host does not say', () => {
@@ -1068,8 +1028,8 @@ test('O3: on no plan the figure says that a handoff is due, and Hand off stands 
 });
 
 test('X13, X19: a session that has handed off, past the budget, has nothing to do; a reading that is old', () => {
-  assertState('X13', width => ({ cards: [context(560_000, width, hit(97))] }));
-  assertState('X19', width => ({ cards: [context(0, width, { context: { tokens: 490_000, window: M, compactAt: null, isStale: true }, ...hit(96) })] }));
+  assertState('X13', width => ({ cards: [context(560_000, width, hit(97)), planOf('X13', width)] }));
+  assertState('X19', width => ({ cards: [context(0, width, { context: { tokens: 490_000, window: M, compactAt: null, isStale: true }, ...hit(96) }), planOf('X19', width)] }));
 });
 
 test('handKey: h presses with Context folded, says that a note is being written, and is nobody\'s else (UX-1, UX-4)', () => {
@@ -1110,7 +1070,7 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
     for (const [pass, fail] of [[18, 2], [14, 0], [40, 1], [0, 30]]) {
       const card = plans(D3a, width, { report: { rows: [], unread: [], gates: { pass, fail, ci: 0, none: 0 } }, reportPath: 'docs/dforge/plans/x.verify.md' });
       const rows = rowTexts(card);
-      const gates = rows.slice(rows.findIndex(row => row.startsWith('■ gates ')));
+      const gates = rows.slice(rows.findIndex(row => row.startsWith('🚦 gates ')));
       assert.equal([...gates.join('')].filter(ch => ch === '●').length, pass);
       assert.equal([...gates.join('')].filter(ch => ch === '×').length, fail);
       assert.ok(gates.at(-1).endsWith(`${pass} of ${pass + fail} pass`), gates.at(-1));
@@ -1119,23 +1079,22 @@ test('more gates than a row holds wrap, every dot and the count kept', () => {
   }
 });
 
-test('the verification report is the last part of Plans, under its rule; none before one is written', () => {
-  const shown = over => rowTexts(plans(D3a, 52, { note: NOTE, ...over }));
-  assert.ok(!shown({}).some(row => row.includes('verification')));
+test('the report comes last of what is the plan\'s own, under its rule; what cannot be read of it is the status, and the phases stay', () => {
+  const shown = over => rowTexts(plans(D3a, 52, { note: NOTE, landings: [landedRow()], ...over }));
+  assert.ok(!shown({}).some(row => row.includes('gates')));
   const rows = shown({ report: FAILED_GATE, reportPath: VERIFY_PATH });
-  assert.ok(rows.indexOf('✓ verification report') > rows.findIndex(row => row.startsWith('→ handoff note')));
-  assert.equal(rows[rows.indexOf('✓ verification report') - 1], '─'.repeat(52));
-  const broken = plans(D3a, 52, { report: { error: 'No "## Asked items" table' }, reportPath: VERIFY_PATH });
-  assert.equal(text(broken.headline), 'report unreadable');
-  assert.ok(shown({ report: FAILED_GATE, reportPath: 'docs/dforge/plans/other.md' }).includes('…/other.md'), 'a report under another name is named');
-  assert.deepEqual(rowTexts(broken).slice(-2), ['✓ verification report', '× No "## Asked items" table']);
+  const [note, bar, gates, other] = ['📝 handoff note', '4/6 ▰', '🚦 gates', '✅ Export CSV'].map(start => rows.findIndex(row => row.startsWith(start)));
+  assert.ok(note > 0 && note < bar && bar < gates && gates < other, rows.join('\n'));
+  assert.equal(rows[bar - 1], '─'.repeat(52));
+  assert.ok(!rows.some(row => row.startsWith('4/4')), 'the report counts, not the phases');
+  assert.match(shown({ report: { ...FAILED_GATE, gates: { pass: 1, fail: 2, ci: 0, none: 0 }, gateRows: [{ name: 'a', result: 'doubt', said: 'not run' }] } }).join('\n'), /gates ● × \? {2}1 of 3 pass, 1 in doubt/);
 });
 
 test('every bar of the cockpit is the one small bar: ▰▱ after a label and a percent behind it, that of Context the window with its size', () => {
   const cards = [account(52), context(380_000, 52), plans(D3a, 52, { report: FAILED_GATE, reportPath: VERIFY_PATH })];
   const bars = cards.flatMap(rowTexts).filter(row => /[▰▱█▓░▒]/.test(row));
-  assert.equal(bars.length, 5);
-  for (const bar of bars) assert.match(bar, /^((5h|7d) +[▰▱]{41} +\d+%|(4\/4|4\/6) +[▰▱]{42} +\d+%|[▰▱┃]{49} 1M)$/);
+  assert.equal(bars.length, 4);
+  for (const bar of bars) assert.match(bar, /^((5h|7d) +[▰▱]{41} +\d+%|4\/6 +[▰▱]{41} +\d+%|[▰▱┃]{49} 1M)$/);
 });
 
 test('a stale headline fits beside its title, the least of it dropped', () => {
@@ -1145,8 +1104,7 @@ test('a stale headline fits beside its title, the least of it dropped', () => {
   assert.equal(text(stale(34, 450_000).headline), 'stale · ▲ 450k', 'the mark on the bar has the budget');
   assert.deepEqual([35, 34].map(width => text(stale(width, 120_000, 200_000).headline)), ['stale · ▲ 120k of 80k', 'stale · ▲ 120k']);
   const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
-  assert.ok(cellWidth(`▾  ◆ Plans  ${text(card.headline)}`) <= 36, text(card.headline));
-  assert.match(text(card.headline), /^stale · all 11 built$/);
+  assert.equal(text(card.headline), 'stale · 11 of 11');
 });
 
 test('Repo: where its name would keep less than ten cells beside both, a reading that failed says stale alone', () => {
@@ -1227,17 +1185,17 @@ test('two blanks at least stand between the title and the headline of Plans and 
   const report = { report: FAILED_GATE, reportPath: VERIFY_PATH };
   const heads = {
     'phases built': [width => plans(D1, width), /^1 of 4|^2 of 4/],
-    'every phase built': [width => plans(ALL_BUILT, width), /^all \d+ built/],
+    'every phase built': [width => plans(ALL_BUILT, width), /^11 of 11$/],
     'not approved': [width => plans(D5, width), /not approved/],
     'on another branch': [width => plans(builtOn('feat/csv'), width, { stands: 'elsewhere' }), /^on another branch/],
     'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree/],
     'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /pull request$/],
     'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone/],
     'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^▲ not landed/],
-    'a report': [width => plans(D3a, width, report), /checked$/],
+    'a report': [width => plans(D3a, width, report), /^4 of 6 asks$/],
     'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
     unread: [width => plans(D1, width, { error: 'unreadable', last: parsePlan(D1) }), /^stale/],
-    'a stopped run': [width => plans(D1, width, { run: stopped, isCollapsed: true }), /stopped$/],
+    'a stopped run': [width => plans(D1, width, { run: stopped, isCollapsed: true }), /^🔔 (stopped, )?needs you$/],
     'the handoffs': [width => list(width), /^handoffs$/],
     'the deferred items': [width => deferredList(width), /^deferred$/],
     'no plan': [width => noPlansCard({ oldPlans: 0 }, width), /^none$/],
@@ -1512,8 +1470,7 @@ const none = (width, over) => noPlansCard({ oldPlans: 0, ...over }, width);
 test('DF1: a landed plan has a row of its own, alone or under the next plan', () => {
   assertState('DF1', width => ({ cards: [none(width, { landings: [landedRow()] })] }));
   assertState('DF1b', width => ({ cards: [none(width, { landings: [landedRow({ items: 1 })], deferred: { items: 1, plans: 1 } })] }));
-  assertState('DF1c', width => ({ cards: [dfPlans(width, { landings: [landedRow()] }, titled(D1, 'Import'))] }));
-  assert.match(cardText(none(52, { landings: [landedRow({ landing: { state: 'landed', by: 'pull request', into: 'main' } })] })), /✓ Export CSV · pull request merged/);
+  assert.match(cardText(none(52, { landings: [landedRow({ landing: { state: 'landed', by: 'pull request', into: 'main' } })] })), /✅ Export CSV · pull request merged/);
 });
 
 test('DF2: finished with deferred items, the branch kept', () => {
@@ -1527,7 +1484,8 @@ test('while the run still works, with its report written, nothing says that it f
   const over = { run: running(), report: DF_GAP, landing: NOT_DONE, land: LAND, deferred: { own: 2, items: 2, plans: 1 } };
   const said = cardText(dfHere(52, over));
   assert.doesNotMatch(said, /finished|branch kept|Land it|\[ Merge \]/);
-  assert.match(said, /✓ verification report/);
+  assert.match(said, /auto run 2 of 3/);
+  assert.match(said, /5\/6 ▰/);
   assert.match(said, /2 deferred items in 1 plan/);
   assert.doesNotMatch(cardText(dfHere(52, { run: running(), land: LAND })), /Land it/);
 });
@@ -1565,10 +1523,10 @@ test('a card that is folded still warns of a branch that is not landed, and gree
   }
   // An ask that is not done has its yellow count already, and what lands or has landed is no warning.
   assert.equal(headOf(dfHere(52, { report: DF_GAP, landing: NOT_DONE })), '5 of 6 checked');
-  for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), '6 of 6 checked', JSON.stringify(landing));
+  for (const landing of [null, { state: 'landing', by: 'merge', into: 'main' }, { state: 'waiting', why: 'x' }]) assert.equal(headOf(dfHere(52, { landing })), landing === null ? '6 of 6 asks' : '6 of 6 checked', JSON.stringify(landing));
   // So does a plan that a worktree built, from the main checkout; and a run at work leads its folded card as before.
   assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing: NOT })), '▲ not landed · 6 of 6');
-  assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '● auto run · 2 of 3');
+  assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '🚀 auto run 2 of 3');
 });
 
 test("the prompt that goes on names a worktree's plan where it was built, and stands for no other plan's row (E3.165)", () => {
@@ -1601,29 +1559,20 @@ test('DF8, DF12: a branch kept by its own line; the items of every plan; five la
   ]);
 });
 
-test('DF1-DF12: at most one row of a card opens the list, and a long title gives way to what happened', () => {
-  const opens = card => card.rows.flat().filter(one => one.button === 'Deferred').length;
+test('DF1-DF12: at most one row of a card opens the list, and a refusal stands under the landing that was pressed', () => {
+  const opens = card => card.rows.flat().filter(one => ['Deferred', 'Show'].includes(one.button)).length;
   assert.equal(opens(none(52, { landings: [landedRow({ items: 1 }), other('Import', { state: 'landed', by: 'merge', into: 'main' }, { items: 2 })], deferred: { items: 3, plans: 2 } })), 1);
   assert.equal(opens(dfHere(52, { report: DF_GAP, landing: NOT_DONE, deferred: { own: 2, items: 3, plans: 2 }, landings: [landedRow({ items: 1 })] })), 1);
   assert.equal(opens(none(52, { landings: [landedRow()] })), 0);
   assert.equal(opens(none(52, { deferred: { items: 0, plans: 0 } })), 0);
-  const long = 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier';
-  const rows = none(52, { landings: [landedRow({ title: long })] }).rows.map(row => row.map(one => one.text).join(''));
-  assert.match(rows[1], /^✓ Rework the i[^·]*… · merged into main {1,}\[ Dismiss \]$/);
-  assert.equal(rows.length, 2);
-  assert.match(cardText(none(52, { landings: [{ ...IMPORT, title: long }] })), /… · not landed:\n  a conflict in src\/read\.ts\n/);
   assert.match(cardText(none(52, { landings: [{ ...IMPORT, refusal: 'a turn is running.' }] })), /× Not landed: a turn is running\./);
 });
 
 test('DF9: a phase left out, and the stop when none can be built', () => {
-  assertState('DF9', width => ({
-    cards: [plansCard({ plan: STUCK, path: DF_PATH, note: null, error: null, last: null, now: NOW, run: running({ state: 'stopped', kind: 'stuck', reason: stuckWords(stuckOf(STUCK.phases)) }), deferred: { items: 1, plans: 1 } }, width)],
-  }));
-  assertState('DF9b', width => ({ cards: [plansCard({ plan: LEFT_OUT, path: DF_PATH, note: null, error: null, last: null, now: NOW, deferred: { items: 2, plans: 1 } }, width)] }));
   // More than seven phases: the window goes to those that wait.
   const names = Array.from({ length: 12 }, (_, i) => `Step ${i + 1}${i < 8 ? ' (done)' : i === 8 ? ' (deferred 1)' : ''}`);
   const many = withItems(parsePlan(phased(titled(D1), names)), [{ ...ITEMS[0], affects: { phases: [10, 11, 12], asks: [] } }]);
-  assert.match(cardText(plansCard({ plan: many, path: DF_PATH, note: null, error: null, last: null, now: NOW }, 52)), /▪ 9 Step 9 · deferred, item 1/);
+  assert.match(cardText(plansCard({ plan: many, path: DF_PATH, note: null, error: null, last: null, now: NOW }, 52)), /📌 9 Step 9 · deferred, item 1/);
   assert.equal(askRows({ ...GO_ON, kind: 'stuck' }, 200)[6].map(one => one.text).join(''), 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.');
 });
 
