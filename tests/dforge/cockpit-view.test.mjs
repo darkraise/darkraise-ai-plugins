@@ -1586,8 +1586,17 @@ test('f is the Deferred list\'s where no button has it: Plans folded, or the han
   assert.equal(does({ view: 'settings', collapsed: ['plans'] }), false);
 });
 
+const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
+
+test("what no test kit raises, read in the mod: a letter with Ctrl or Alt stays the prompt's, and a page begins at its first row (plan 2026-12-23-0010-cockpit-layout, D8, D13)", () => {
+  const hooks = mod.split("on('ui.key', ").slice(1).filter(one => /key: \[?'\w'/.test(one.split('\n')[0]));
+  assert.equal(hooks.length, 5);
+  for (const hook of hooks) assert.equal(hook.split('\n')[1].trim(), 'if (e.ctrl || e.meta) return next(e)', hook.split('\n')[0]);
+  // The terminal keeps one place for whatever the pane draws, a box of another key too.
+  assert.match(mod, /\nasync function showView\([^\n]*\n(?:  [^\n]*\n)*?  await update\(\$, viewAtom, [^\n]*\n  await \$\.ui\.scroll\(\{ in: PANE, to: 'start' \}\)/);
+});
+
 test('the mod draws its pane and its row in the transcript, and no third place where a fact would stand twice (G3.82)', () => {
-  const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
   const hooks = mod.split("on('ui.render', ").slice(1);
   assert.deepEqual(hooks.map(one => /component: '(\w+)'/.exec(one.split('\n')[0])?.[1]).sort(), ['Pane', 'UserMessage', 'next']);
   // The host's row of an ended task is only heard: the host draws it.
