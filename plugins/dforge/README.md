@@ -583,7 +583,8 @@ cockpit refuses `git push`, `gh pr create`, `gh pr merge`, `gh release create` a
 `npm publish`, in whatever permission mode, unless you approved the command in the
 plan's [Approvals](#what-a-run-leaves-to-you); a `--dry-run` goes. It reads the
 command that is typed, not what a script of yours does. To have the run's own session
-push something for you, stop the run first. A run leaves
+push something for you, stop the run first; a `Close` that you type into it may push and
+merge until your next prompt, or the run's. A run leaves
 alone the files you had changed before it, and those with uncommitted changes you make while it is
 stopped, but for a file its last session left half done. What an install or a
 generator wrote as the cockpit's new worktree was set up is the build's: a phase
