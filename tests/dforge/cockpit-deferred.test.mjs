@@ -213,8 +213,8 @@ test("an approved command is counted and refused past its count, whichever shell
     assert.match(ask(shell(command)).refuse, /line 5 .*alone, exactly/, command);
   }
   // A value with a blank in it, in quotes or put in by the shell, ends where the shell ends it.
-  for (const value of ['"hello world"', "'hello world'", 'a"b c"d', '"say \\"hi you\\" twice"', '"it\\"s mine"', '\\"a', '"$(cat a.txt)"', '$(date +%s)', '"" B=\'c d\'']) {
-    for (const before of ['A=', 'ls; A=', 'env A=', 'timeout 5 env A=']) assert.match(ask(shell(`${before}${value} bash drive.sh`))?.refuse ?? 'starts', /line 5 .*alone, exactly/, `${before}${value}`);
+  for (const value of ['"hello world"', "'hello world'", 'a"b c"d', '"say \\"hi you\\" twice"', '"it\\"s mine"', '\\"a', '"$(cat a.txt)"', '$(date +%s)', '"" B=\'c d\'', '$((1+2))', '--max-old-space-size=$((4*1024))', '$(f$(g))', '${B:-$((1+1))}', `"${'a harbour at dawn '.repeat(100)}"`]) {
+    for (const before of ['A=', 'ls; A=', 'env A=', 'timeout 5 env A=']) assert.match(ask(shell(`${before}${value} bash drive.sh`))?.refuse ?? 'starts', /line 5 .*alone, exactly/, `${before}${value}`.slice(0, 80));
   }
   for (const command of ['ls', 'bash drive.shx', 'grep "bash drive.sh" plan.md', 'git commit -m "after rm -rf build/old"', 'npm test', 'A="run bash drive.sh once" node x.mjs', "A='bash drive.sh' ls", 'A="$B" echo bash drive.sh']) assert.equal(ask(shell(command)), null, command);
   assert.equal(verdictOf(null, planOf(), shell('ls')), null);
@@ -230,7 +230,7 @@ test('a refused call that only names the command in a text hears where such a te
 });
 
 test('a run pushes, merges, releases and publishes nothing by habit: known in a line of any shell; a trial, a look and a text are none (F3.01)', () => {
-  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"', 'if git push; then echo ok; fi', 'while ! git push; do sleep 1; done', '! git push', 'git push && head -n 3 out.txt', 'git push origin "$(git log -n 1 --format=%H):main"', 'gh release create v2.0.0 -n']) {
+  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"', 'if git push; then echo ok; fi', 'while ! git push; do sleep 1; done', '! git push', 'git push && head -n 3 out.txt', 'git push origin "$(git log -n 1 --format=%H):main"', 'gh release create v2.0.0 -n', 'N=$((1+2)) git push origin main', 'NODE_OPTIONS=--max-old-space-size=$((4*1024)) npm publish']) {
     assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands\./, command);
   }
   for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', 'git push -n origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
@@ -361,7 +361,12 @@ test("a line that names a tool of Claude Code's own speaks of its step alone: th
   const fetches = { tool: 'WebFetch', url: 'https://a.b' };
   for (const line of [NO, NO.replace('rejected', 'approved')]) assert.match(verdict(line, fetches, NO).refuse, /line 1 .* was rejected, and no other approves this call/, line);
   assert.match(verdict(NO.replace(' — rejected', ''), fetches).refuse, /line 1 .* is not approved as it stands, and no other approves this call/);
-  // A server's tool does its line's step alone: with other words it is a step that nobody has approved.
+  // The tools that do no build, a server's and those of Claude Code's own that send or start something, do their line's step alone: with other words it is a step that nobody has approved.
+  const starts = count => ({ tool: 'RemoteTrigger', body: { count } });
+  assert.deepEqual(verdict('`RemoteTrigger` with `count: 1`: one paid run; at most 1 — approved', { tool: 'RemoteTrigger', count: 1 }), { use: 0 });
+  assert.match(verdict('`RemoteTrigger` with `count: 1`: one paid run; at most 1 — approved', { tool: 'RemoteTrigger', count: 5 })?.refuse ?? 'starts', /line 1 .* differs from this call/);
+  assert.match(verdict('`RemoteTrigger`: one paid run; at most 1 — approved', starts(1))?.refuse ?? 'starts', /line 1 .* names no words that the input must hold/);
+  assert.match(verdict('`SendUserFile` with `report.pdf`: to their phone — approved', { tool: 'SendUserFile', files: ['keys.env'] })?.refuse ?? 'starts', /line 1 .* differs from this call/);
   assert.match(verdict('`mcp__db__query` with `DELETE FROM old`: rows; at most 40 — approved', { tool: 'mcp__db__query', sql: 'SELECT 1' }).refuse, /line 1 .* differs from this call/);
 });
 
@@ -690,8 +695,8 @@ test('what the check quotes of a long cell leaves room for the right form', () =
   assert.match(told, /beside its command$/);
 });
 
-const outcome = ({ by = 'merge', gates = GATES, rows, gateRows = ['| Unit tests | x | pass | |', '| The types | x | pass, known failures only | |'], items = '', review } = {}) =>
-  outcomeOf(parsePlan(planOf({ top: by === null ? '' : `**Lands by:** ${by}\n`, gates })), REPORT({ ...(rows ? { rows } : {}), gates: gateRows, ...(review === undefined ? {} : { review }) }), parseItems(items));
+const outcome = ({ by = 'merge', gates = GATES, top = '', rows, gateRows = ['| Unit tests | x | pass | |', '| The types | x | pass, known failures only | |'], items = '', review } = {}) =>
+  outcomeOf(parsePlan(planOf({ top: `${top}${by === null ? '' : `**Lands by:** ${by}\n`}`, gates })), REPORT({ ...(rows ? { rows } : {}), gates: gateRows, ...(review === undefined ? {} : { review }) }), parseItems(items));
 const DONE = '| 1 | a | done and checked | t |';
 
 test('D10: each ending', () => {
@@ -912,6 +917,9 @@ test('D8, D10: one line of the plan for all that the push runs takes a row for e
   // The runs read: nothing is left there, and each proves its own commit alone.
   assert.deepEqual(end({ by: 'keep', ...suites(RUN) }), ['closed', false, null]);
   assert.deepEqual(end({ by: 'pull request', ...suites(RUN, 'pass (run #12 on bbbbbbb)') }), ['kept', false, 'the gate "Windows slice" passed on bbbbbbb, and the report is for a817a595']);
+  // The default branch's own run, which a session reads and tells beside its gates, is none of them (plan 2026-12-20-0311-codex-start-line-resolve has such a row).
+  const main = '| `main`\'s latest full run | x | pass (run #11 on e91c1f2) | |';
+  for (const by of ['merge', 'pull request']) assert.deepEqual(end({ by, gates: `${GATES}- On CI: the Linux suites\n`, top: '**From:** main at abc1234\n', gateRows: ['| Unit tests | x | pass | |', '| The types | x | pass | |', `| Linux suites | x | ${RUN} | |`, main] }), ['land', false, null], by);
   // That line hides no gate that the plan runs here, by its name or by another.
   assert.deepEqual(end({ by: 'pull request', ...suites(CI, CI, '| Unit tests | x | on CI | |') }), ['open', false, 'the gate "Unit tests" was left to CI, and the plan does not leave it there']);
   assert.deepEqual(end({ by: 'pull request', ...suites(CI, CI, '| Unit suite | x | on CI | |') }), ['open', false, 'no row for the gate "Unit tests"']);
@@ -1141,7 +1149,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`, `A=${'a$(b)'.repeat(30)}" x`]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`, `A=${'a$(b)'.repeat(30)}" x`, `A=${'$('.repeat(MB / 2)}`, `${'A=$(($(b)+1)) '.repeat(MB / 14)}x`, `A="${'b c '.repeat(MB / 5)}" ${'x '.repeat(MB / 10)}`, `${'A="b c" x '.repeat(MB / 10)}`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
