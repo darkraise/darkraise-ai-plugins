@@ -75,7 +75,7 @@ const OVER = ['completed', 'failed', 'killed', 'idle'];
  * workflow's agents never are.
  */
 export function keepRunning(agents, list, askedAt) {
-  const status = new Map(list.map(one => [one.id, one.status]));
+  const status = new Map(list.map(one => [one?.id, one?.status]));
   return keep(agents, one => one.isWorkflow === true || one.startedAt >= askedAt || (status.has(one.id) && !OVER.includes(status.get(one.id))));
 }
 
