@@ -170,3 +170,12 @@ test("another session: a run's own sessions hear of no other, inside a phase and
   expect(await beside($, `Continue ${D1}`, 'plugin')).toEqual([])
   expect([w.logs, w.said().filter(text => text.includes('another session')), w.procs.filter(one => one.argv[0] === 'claude')]).toEqual([[], [], []])
 })
+
+// ---- What another program's list holds (D8a) ----
+
+test("limits: one odd entry among the host's usage limits costs only itself, and the run goes on (G3.200)", async ($, on) => {
+  const w = await started($, on)
+  w.limits = [null as any, 'soon' as any, ...w.limits]
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})

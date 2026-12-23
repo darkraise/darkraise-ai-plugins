@@ -56,6 +56,8 @@ test('the engine\'s list drops an agent that ended unheard, and none that starte
   assert.deepEqual(keepRunning(agents, list, 5000).running.map(one => one.id), ['new', 'run']);
   const same = spawn(NO_AGENTS, 'run');
   assert.equal(keepRunning(same, list, 5000), same);
+  // One that is no object costs only itself (G3.200).
+  assert.equal(keepRunning(same, [null, 7, ...list], 5000), same);
 });
 
 test('the kept count is checked as it is read back: the transcript can be edited', () => {

@@ -781,9 +781,10 @@ function withoutAside(runs: Record<string, unknown>, at: string, plan: string): 
   return withoutAside(others, at, plan)
 }
 
-/** The account's usage windows, from the session's figures. */
+/** The account's usage windows, from the session's figures; an odd entry costs only itself. */
 function limitsFrom(figures: any): CockpitUsage['limits'] {
-  return (figures?.rateLimits ?? []).map((one: any) => {
+  const listed: any[] = Array.isArray(figures?.rateLimits) ? figures.rateLimits : []
+  return listed.filter(one => one !== null && typeof one === 'object').map(one => {
     const resetsAt = typeof one.resetsAt === 'string' ? Date.parse(one.resetsAt) : NaN
     return { kind: one.kind, percent: one.percentUsed, resetsAt: Number.isFinite(resetsAt) ? resetsAt : null }
   })
