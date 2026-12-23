@@ -191,6 +191,15 @@ test('approvals: a run takes the answers at its start only when none were taken 
   expect([landingRecord(w).landsBy, usesOf(w)]).toEqual(['merge', [0, 0, 0]])
 })
 
+test("approvals: a file from before the asks were kept takes them as a run starts, and no other answer (C3.59)", async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: TO_BUILD } })
+  putLanding(w, { landsBy: 'keep' })
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  const { asks, landsBy, approvals } = landingRecord(w)
+  expect([asks, landsBy, approvals]).toEqual([expect.stringContaining('1. Export the filtered orders to CSV. 2. Keep the column order of the table.'), 'keep', []])
+})
+
 test('approvals: a plan that answers nothing has its file from the start of a run on, so what the run adds is no answer (D7)', async ($, on) => {
   const w = await started($, on, { shellAnswer: DONE, files: { [D1]: LANDS(null, UNMARKED) } })
   expect([landingRecord(w).landsBy, landingRecord(w).approvals]).toEqual([null, []])

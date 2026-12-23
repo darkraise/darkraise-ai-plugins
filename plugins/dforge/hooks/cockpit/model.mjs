@@ -1099,8 +1099,13 @@ function commitRead(said) {
   return read;
 }
 
-const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: (?:left|open|found|known|remains?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
-const isNoneLeft = said => NONE_LEFT.test(said.replace(/[`*_]/g, '')) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(said);
+const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: above low)?(?: (?:left|open|found|known|remains?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
+// "none of them is left" is none, "none of the two is fixed" is two.
+const isNoneOf = said => /^none of\b/i.test(said) && /\b(?:left|open|remains?)\b/i.test(said) && !/\bfixed\b/i.test(said);
+function isNoneLeft(said) {
+  const text = said.replace(/[`*_]/g, '');
+  return (NONE_LEFT.test(text) || isNoneOf(text)) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(text);
+}
 
 // `read`: the last commit that somebody other than the builder has read, null for none. `open`: the confirmed findings that are left, '' for none, null when the report does not say.
 function reviewOf(lines) {

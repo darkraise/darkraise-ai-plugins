@@ -616,8 +616,8 @@ test('the last commit that somebody else has read is the one before the last sea
 });
 
 test('a confirmed finding that is not fixed keeps the branch; the Lows have a line of their own and keep nothing (E3.03, E3.65)', () => {
-  for (const open of ['none', 'None.', '`none`', 'none: F1 and F2 are fixed in 344622c2', 'none (every High and Medium is fixed)', 'none left', 'nothing', 'no findings', '\n- none\n']) assert.equal(reviewed({ open }).kind, 'land', open);
-  for (const [open, words] of [['F3 [High] src/export.ts:12: loses the last row, two tries failed', undefined], ['none but F3 [Medium]', undefined], ['none of the two Highs is fixed', undefined], ['\n- F3 [High] src/export.ts:12\n- F4 [High] src/a.ts:1', 'F3 [High] src/export.ts:12']]) {
+  for (const open of ['none', 'None.', 'none of them is left', 'none above Low', 'nothing above Low: see below', '`none`', 'none: F1 and F2 are fixed in 344622c2', 'none (every High and Medium is fixed)', 'none left', 'nothing', 'no findings', '\n- none\n']) assert.equal(reviewed({ open }).kind, 'land', open);
+  for (const [open, words] of [['F3 [High] src/export.ts:12: loses the last row, two tries failed', undefined], ['none but F3 [Medium]', undefined], ['none of the two Highs is fixed', undefined], ['none of the two is fixed, both stay open', undefined], ['\n- F3 [High] src/export.ts:12\n- F4 [High] src/a.ts:1', 'F3 [High] src/export.ts:12']]) {
     assert.deepEqual([reviewed({ open }).kind, reviewed({ open }).why], ['kept', `a confirmed finding is not fixed: ${words ?? open}`], open);
   }
   for (const open of [null, '', '-', '<each Blocker, High or Medium, or none>']) assert.deepEqual([reviewed({ open }).kind, reviewed({ open }).why], ['kept', 'its report does not say what the review left open'], String(open));

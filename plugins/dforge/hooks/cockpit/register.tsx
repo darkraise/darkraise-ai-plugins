@@ -4581,7 +4581,9 @@ async function isRuns($: any): Promise<boolean> {
  * from its approval on, and never in a run's (D7). `was`: the plan before that
  * write, for only what the write changed is theirs. `isFirst`: only when none
  * were taken yet, as at a start of a plan that no such session has written; from
- * there on it has its file, so that a line the run adds is no first answer.
+ * there on it has its file, so that a line the run adds is no first answer. A
+ * file from before the asks were kept takes those then (plan
+ * 2026-12-22-2350-what-lands, D5).
  */
 async function takeAnswers($: any, at: string, path: string, { isFirst = false, was = null }: { isFirst?: boolean; was?: string | null } = {}): Promise<void> {
   if (await isRuns($)) return
@@ -4591,7 +4593,7 @@ async function takeAnswers($: any, at: string, path: string, { isFirst = false, 
   const mainRoot = await mainAt($, at)
   const facts = { root: await realOf($, mainRoot), piece: pieceName(path), path, title: plan.title }
   await changeLanding($, await landingFile($, mainRoot, facts.piece), before => {
-    if (before !== null) return isFirst ? undefined : answersTaken(before, text, facts, was)
+    if (before !== null) return isFirst && typeof before.asks === 'string' ? undefined : answersTaken(before, text, facts, isFirst ? text : was)
     // A plan that is over gets none, and one that answers nothing needs none before a run.
     if (plan.approved === null || plan.closed !== null || plan.landed !== null) return undefined
     const taken = answersTaken(null, text, facts)
