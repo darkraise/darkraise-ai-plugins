@@ -105,17 +105,32 @@ export function windowLabel(tokens) {
   return tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : kTokens(tokens);
 }
 
+const ownButton = (label, look = {}) => run(label, { ...look, button: label });
+// The arrows of the header lead to another plan, from a list to any.
+const hasArrows = ({ count, isList }) => count > (isList ? 0 : 1);
+
 /**
- * The header's left text: the shown plan's place among the open ones. The
- * arrows take four cells each, so a narrow pane has no room for "12 of 14"
- * between the version and the buttons.
+ * The header, one row at every width from 36 on: the chip, the version, the
+ * place of the plan on show among the open ones between its arrows, Settings
+ * and Refresh. When room runs out the version goes first, then the words of the
+ * place, last the place. `isList`: a list stands in the plans' place, and the
+ * arrows lead to them.
  */
-export function switcherText({ index, open, isNarrow = false, isList = false }) {
-  if (open === 0) return 'no plan';
-  // The list of handoffs stands in the plans' place: its arrows lead to them.
-  if (isList) return counted(open, 'plan');
-  if (open === 1) return 'plan 1 of 1';
-  return `${index + 1}${isNarrow ? '/' : ' of '}${open}`;
+export function headerRow({ version, index, count, isList }, width) {
+  const [place, short] = isList ? [counted(count, 'plan'), String(count)] : [`${index + 1} of ${count}`, `${index + 1}/${count}`];
+  const [previous, next] = ['◂', '▸'].map(label => ownButton(label, tone('magenta')));
+  const left = (after, words) => [run(' dforge ', { ...loud('ink'), on: 'magenta' }), after, ...(hasArrows({ count, isList }) ? [previous, run(words), next] : [])];
+  const right = [ownButton('Settings'), run('  '), ownButton('Refresh')];
+  const forms = [...(version === null ? [] : [left(dim(` v${version}  `), ` ${place} `)]), left(run('  '), ` ${place} `), left(run(' '), ` ${short} `), left(run(' '), ' ')];
+  return spread(forms.find(one => runsWidth(one) + 1 + runsWidth(right) <= width) ?? forms.at(-1), right, width);
+}
+
+/** The button that `key` presses in the dock, where none of the host's has it (plan 2026-12-23-0010-cockpit-layout, D13): one of the header over the cards, Back on a page; null for none. */
+export function headKey({ key, view, count, isList }) {
+  if (key === 'b') return view === 'cards' ? null : 'Back';
+  if (view !== 'cards') return null;
+  const label = { s: 'Settings', r: 'Refresh', '[': '◂', ']': '▸' }[key];
+  return ['◂', '▸'].includes(label) && !hasArrows({ count, isList }) ? null : label;
 }
 
 function panelPart(panel) {

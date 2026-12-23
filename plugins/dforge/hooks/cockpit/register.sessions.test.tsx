@@ -1108,7 +1108,7 @@ test('work: the Plans card reads a plan from its own folder, with its note and i
   const w = world(on, { files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT), [PIECE_NOTE]: NOTE_TEXT, [`${WORK}/${PIECE}/design.md`]: OTHER('A design is no plan'), [`${WORK}/2026-12-16-0900-idea/design.md`]: OTHER('Nor here') } })
   const pane = await opened($)
   expect((await rowText(pane, 'plans')).slice(0, 2)).toEqual(['Studio roadmap', PIECE])
-  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['plan 1 of 1', '2 of 4 phases · approved 2026-12-17'])
+  expect([await place(pane), await headline(pane, 'plans')]).toEqual(['', '2 of 4 phases · approved 2026-12-17'])
   expect((await rowText(pane, 'plans')).join('\n')).toContain('write the streaming writer test')
   put(w, PIECE_PLAN, STUDIO(BUILT(PLAN_TEXT)), NOW + 1)
   put(w, PIECE_REPORT, REPORT_TEXT, NOW + 1)
@@ -1131,7 +1131,7 @@ test('work: a plan of the older layout and one in a folder of its own stand side
   delete w.files[`/repo/${D1}`]
   w.dirs.delete(`/repo/${FOLDER}`)
   await w.clock.advance(1000)
-  expect([await place(pane), (await rowText(pane, 'plans'))[0]]).toEqual(['plan 1 of 1', 'Studio roadmap'])
+  expect([await place(pane), (await rowText(pane, 'plans'))[0]]).toEqual(['', 'Studio roadmap'])
 })
 
 test('work: a folder that can no longer be read keeps its plan, stale, and is tried again', async ($, on) => {
@@ -1612,7 +1612,7 @@ test('resume: the list: not by itself after a turn, with a run on record or one 
   delete w.files[`/repo/${D1}`]
   delete w.files[`/repo/${NOTE}`]
   await w.clock.advance(1000)
-  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff here', true, 'no plan', false])
+  expect([await first(), await hasKey(pane, 'resume'), await place(pane), await hasKey(pane, 'plan-next')]).toEqual(['1 handoff here', true, '', false])
   for (const n of [1, 2, 3, 4, 5]) put(w, `${WORK}/2026-12-0${n}-0900-piece-${n}/handoff.md`, NOTE_TEXT)
   await turnEnd($, TURN)
   await w.clock.advance(1000)
@@ -1719,7 +1719,7 @@ test('folder plan: a plan.md in a folder of plans/ shows, starts, hands off from
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane), w.snapshot.plans]).toEqual(['plan 1 of 1', 'Studio roadmap', [SUB_PLAN]])
+  expect([await place(pane), await shownTitle(pane), w.snapshot.plans]).toEqual(['', 'Studio roadmap', [SUB_PLAN]])
   expect(await answered($, 'run')).toBe('Cockpit opened.')
   await pane.press({ key: 'run-start' })
   await w.clock.advance(SETTLE)

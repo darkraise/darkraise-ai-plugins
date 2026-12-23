@@ -1465,7 +1465,7 @@ test('worktrees: after the list of Remove, after one that changed or could not b
   await pressKey(pane, w, 'reset-keep')
   // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own: nothing is heard there, not even the last, which is as old as the button.
   if (rings().length === 0) return
-  expect(rings()).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+  expect(rings()).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'settings-back', 'reset-keep', 'options-reset'])
 })
 
 test('worktrees: Remove pressed twice at once looks once, and removes once (D3, G3.46)', async ($, on) => {

@@ -13,7 +13,7 @@ import type { Run as RunRecord } from './run.mjs'
  * the cells of one `bar`, `share` of which is filled and which has its mark at `mark`, both on its first run; each part of a `stack`, with
  * its share; the `gap` between a row's two ends.
  */
-export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack'; share?: number; mark?: number }
+export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; kind?: 'gap' | 'bar' | 'stack'; share?: number; mark?: number }
 /** `titleColor` is the card's colour, or '' for a title of its own (Account's email), drawn in the ink. */
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
@@ -38,7 +38,8 @@ export const FOLDER_COUNTED: number
 export function wrap(text: string, width: number): string[]
 export function shortPath(path: string, width: number): string
 export function windowLabel(tokens: number): string
-export function switcherText(place: { index: number; open: number; isNarrow?: boolean; isList?: boolean }): string
+export function headerRow(input: { version: string | null; index: number; count: number; isList: boolean }, width: number): Run[]
+export function headKey(of: { key: string; view: string; count: number; isList: boolean }): string | null
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
 export function builtCard(key: string, build: () => Card | null, width: number, ic?: IconsOfSet): Card | null
 export function wrapParts(parts: Run[][], width: number, gap?: string): Run[][]

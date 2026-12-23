@@ -1287,7 +1287,7 @@ test('D2, UX-4: a closed plan stays on show while its run goes on in another ses
   // It ended there: the run goes, and its plan with it (plan 2026-12-20-1946-cockpit-bugs, D4).
   setRuns(w, { '/repo': { ...record(w), state: 'stopped', kind: 'owner' } })
   await w.clock.advance(2000)
-  expect([await shows(), record(w)]).toEqual([['plan 1 of 1', 'Other plan'], null])
+  expect([await shows(), record(w)]).toEqual([['', 'Other plan'], null])
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
