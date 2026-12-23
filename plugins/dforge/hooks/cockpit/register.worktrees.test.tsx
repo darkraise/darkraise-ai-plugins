@@ -825,6 +825,51 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
 })
 
+/** How often the list of sessions was asked for. */
+const agentsAsked = (w: World) => w.calls.filter(one => one.startsWith('process claude agents')).length
+
+test('worktrees: a list of sessions that cannot be read is no empty one: Plans says so, offers no start, and asks again once in 30 s (plan 2026-12-22-2352-removing-pressing-showing, D4, G3.21, G3.31)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = null as any
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  expect(await wtRows(pane)).toEqual(['  …/export-csv', '▲ its session cannot be looked up', '  claude agents could not be read'])
+  expect(await buttonsOf(pane)).toEqual([])
+  const before = agentsAsked(w)
+  await w.clock.advance(30_000)
+  expect(agentsAsked(w) - before).toBe(1)
+  w.agentsList = [BG_SESSION]
+  await w.clock.advance(30_000)
+  expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
+})
+
+test('worktrees: a list that is slow to come is waited for, and not asked for anew meanwhile (D4, G3.31)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = [BG_SESSION]
+  let answer = () => {}
+  w.holdProc = argv => (argv[1] === 'agents' ? new Promise(resolve => (answer = resolve)) : undefined)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(14_000)
+  expect(agentsAsked(w)).toBe(1)
+  answer()
+  await w.clock.advance(5000)
+  expect([agentsAsked(w), (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+})
+
+test('worktrees: a Background pick starts nothing while the list of sessions cannot be read, and gives the line (D4, G3.21)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'auto'
+  await picks($, w, 'Background (Recommended)', {}, 'Where', WHERE, BG_PLACES)
+  makesWorktree(w)
+  w.agentsList = null as any
+  expect(undriven(await stopsWith($, [], 'Made.')).split('\n')[0]).toBe(`${BG_FAILED('claude agents could not be read, and a session may stand there already')} this line, last and alone in backticks, and say the rest as background.md says.`)
+  expect(w.bgCalls).toEqual([])
+})
+
 test('worktrees: Run in background on a worktree whose making broke off before the plan was copied says how to finish it (A3.45)', async ($, on) => {
   const w = await runSession($, on)
   inWorktree(w)

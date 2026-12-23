@@ -1103,13 +1103,14 @@ const wtPlans = (width, over = {}) => plansCard({ plan: parsePlan(WT_TEXT), path
 const bgRun = (record, width) => wtPlans(width, { worktree: { kind: 'run', record: { sessions: [{}, {}], planned: 3, ...record }, id: BG, now: local(13, 0) } });
 const CHECKED = { kind: 'report', summary: { done: 6, total: 6, gatesPass: 4, gatesTotal: 4, finished: true } };
 
-test('WT1-WT1f: a plan a background session builds, seen from the main checkout', () => {
+test('WT1-WT1g: a plan a background session builds, seen from the main checkout', () => {
   assertState('WT1', width => ({ cards: [bgRun({ state: 'running' }, width)] }));
   assertState('WT1b', width => ({ cards: [bgRun({ state: 'waiting', waitingFor: 'permission prompt' }, width)] }));
   assertState('WT1f', width => ({ cards: [bgRun({ state: 'stopped', kind: 'session', reason: 'a request failed twice' }, width)] }));
   assertState('WT1c', width => ({ cards: [bgRun({ state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, resetsAt: local(14, 0) }, width)] }));
   assertState('WT1d', width => ({ cards: [wtPlans(width, { worktree: { kind: 'session', id: BG } })] }));
   assertState('WT1e', width => ({ cards: [wtPlans(width, { worktree: { kind: 'none' } })] }));
+  assertState('WT1g', width => ({ cards: [wtPlans(width, { worktree: { kind: 'unlisted' } })] }));
 });
 
 test('WT2, WT2e: a worktree plan with its report stays open in its own checkout, with Land it', () => {
