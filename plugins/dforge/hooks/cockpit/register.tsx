@@ -7163,16 +7163,17 @@ async function askForRun($: any): Promise<string> {
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 
-/** The turn in which the owner stopped the run of this session, by `turnsBegun`: their long command, typed in it as well and held back to its end, is that same word, and no Dismiss. */
-let stoppedIn: number | null = null
+/** Until when, once its turn is over, the stop of this session's run in that turn is their last word: their long command, typed there as well and held back to its end, is the same one, and no Dismiss. */
+let stoppedIn: { turn: number; till: number | null } | null = null
 /**
  * `/dforge:cockpit stop` (UX-4, UX-9): no further session starts, and a run
  * that is over is forgotten. A button does only what it says, `only`: the run
  * may have moved since it was drawn.
  */
 async function stopRun($: any, only?: 'stop' | 'dismiss', isLong = false): Promise<string> {
-  const isAgain = isLong && !isTurnLive && stoppedIn === turnsBegun
+  const last = isLong && !isTurnLive ? stoppedIn : null
   stoppedIn = null
+  const isAgain = last !== null && last.turn === turnsBegun && (last.till === null || (await $.clock.now()) < last.till)
   if (isAgain && held !== null && (await readRun($, held.root).catch(() => null))?.state === 'stopped') return 'The auto run is stopped already. Give the command once more to dismiss it.'
   const doingWhat = { isStop: only !== 'dismiss' }
   return stopOrDismiss($, only, doingWhat).catch((error: unknown) => `Not ${doingWhat.isStop ? 'stopped' : 'dismissed'}: ${whyNot(error)}`)
@@ -7278,7 +7279,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   waitTimer = null
   await showRun($, run)
   if (!isBusy()) await keepLeft($, at, run.owner).catch(() => undefined)
-  if (isTurnLive) stoppedIn = turnsBegun
+  if (isTurnLive) stoppedIn = { turn: turnsBegun, till: null }
   return andRun(isTurnLive ? `Auto run stopped. This session still finishes its turn.${dropped}` : `Auto run stopped.${dropped}`)
 }
 
@@ -8057,6 +8058,7 @@ export const register: Register = on => {
       isTurnLive = isFoundLive = false
       isRunsTurn = false
       denials = {}
+      if (stoppedIn !== null) stoppedIn.till = (await $.clock.now()) + SETTLE_MS
       // Between the turns of the cockpit's own landing the claim stays: it is given back once that has ended.
       const lands = landingTurn()
       if (lands === null) await giveMerge($).catch(() => undefined)
