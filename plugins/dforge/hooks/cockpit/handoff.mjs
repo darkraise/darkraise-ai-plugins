@@ -347,7 +347,9 @@ const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : ti
 export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
   const past = `dforge: the context is past the handoff budget ${pastWords(tokens, line)}.`;
   const finish = isVerify ? 'Finish the step of Verify in hand, commit its fixes' : 'Finish the phase in hand, commit it';
-  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop. ${NOTE_DUE}`;
+  // The report alone is cheaper written here than by a session that reads the diff and every result again.
+  const last = isVerify ? ' When only the report is left, write it now instead, and stop.' : '';
+  if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop.${last} ${NOTE_DUE}`;
   const plain = duePlain({ isTerminal, isAttended });
   if (others.length === 0) return `${past} ${plain[0].toUpperCase()}${plain.slice(1)}`;
   return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${plain}`;
