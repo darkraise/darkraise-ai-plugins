@@ -760,6 +760,9 @@ command reach it. Nothing is sent after that, and a merge or a push that its tur
 tries is refused; the branch is kept, and the buttons wait for you. A prompt of your own
 ends a landing that still waits. Typed while its turn runs it only keeps the cockpit
 from sending more: that turn may still merge or push, so stop it or press Escape first.
+From its prompt until it has ended a landing has the conversation: an auto run, a
+hand-off, `Resume` or `Plan them` asked for there is refused and names it. One that only
+waits gives way to a start.
 A landing that stands at a permission prompt says so in the card, and after a minute in
 a notification. A plan kept to follow the run starts when the landing has ended; when
 you ended it, `/dforge:cockpit run <plan>` starts that plan.
