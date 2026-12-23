@@ -65,6 +65,13 @@ export function refuseStart(planText, planPath, reportExists = false) {
 
 const NOTHING = run => ({ answer: null, run, owner: null, log: null });
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+
+/** A start that does not come about, and why: `run`, what the session's file holds then; `said`, more than that for the session alone. */
+export const notStarted = (run, why, said = why) => ({ answer: context('UserPromptSubmit', `Auto run not started: ${said}`), run, owner: null, log: `Auto run not started: ${why}` });
+
+/** The answer to the owner's words in a session whose own file, at `path`, cannot be read: nobody knows whether a run is on here, and the start line begins that file anew. */
+export const lostRun = path =>
+  context('UserPromptSubmit', `dforge's Codex hooks cannot read ${path}, where they keep this session's auto run, so they hold none here. If one was on, tell the owner so, and that the start line goes on with it: \`Auto run <the plan's path> (dforge:handoff).\``);
 // A phase left out for an item is settled: a run made progress with it (plan 2026-12-22-0422-runs-to-the-end, D3).
 const doneCount = plan => settledPhases(plan.phases).length;
 
@@ -115,8 +122,7 @@ function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
   if (why !== null) {
     // The owner wrote: the run this session has in hand waits for them, and is not sent on over their words.
     const waits = isOwn(input, run) && isOn(run);
-    const said = waits ? `${why} The auto run of ${run.plan} waits until the owner writes go on.` : why;
-    return { answer: context('UserPromptSubmit', `Auto run not started: ${said}`), run: waits ? { ...run, state: 'waiting' } : run, owner: null, log: `Auto run not started: ${why}` };
+    return waits ? notStarted({ ...run, state: 'waiting' }, why, `${why} The auto run of ${run.plan} waits until the owner writes go on.`) : notStarted(run, why);
   }
   const place = placeOfPlan(planPath);
   const bound = {
