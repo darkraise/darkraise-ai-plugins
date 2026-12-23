@@ -2791,6 +2791,8 @@ let stepStop: string | null = null
 /** How long a failed turn at a full context waits for its StopFailure before it is judged without one (D8). */
 const FAILURE_MS = 5000
 let isTurnLive = false
+/** That turn is taken for granted: the plugin was loaded anew while the host called the session busy, which it does for a command of its own too, and nothing of a turn was heard since. */
+let isFoundLive = false
 /** The turn in hand began as a live run's: a Stop ends the run, and not what the turn still does (plan 2026-12-22-0422-runs-to-the-end, D7). */
 let isRunsTurn = false
 /** The turn in hand waited on the owner: one that then ends with no words was declined by them. */
@@ -3462,6 +3464,13 @@ async function keepKnown($: any): Promise<void> {
 /** How long after its last stamp a live run is taken for one whose process died: its session stamps it each minute. */
 const RENEWED_MS = 1.5 * MINUTE_MS
 
+/** What the session does as the plugin is loaded, asked of the host: what is heard of it meanwhile is the newer word. */
+async function askDoing($: any): Promise<void> {
+  const before = doing
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if (state !== undefined && doing === before) doing = { ...state }
+}
+
 /**
  * The run whose record names this very session as its builder, at a start of
  * the session or of this plugin (plan 2026-12-22-2351-runs-and-sessions, D2).
@@ -3481,9 +3490,8 @@ async function followAgain($: any, tries = 3): Promise<void> {
   if (!run || run.owner !== id || held !== null) return
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
   if (!isKnown && run.auto !== true) return
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  await askDoing($)
   const now = await $.clock.now()
-  if (state !== undefined) doing = { ...state }
   // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
   follow($, at, id, run.plan, run.state === 'stopped' ? run : null)
   // A turn found at work is the run's, and so is one that a Stop came to, to its end.
@@ -5898,6 +5906,9 @@ function carryLanding($: any, own: OwnLanding, wait = SETTLE_MS): void {
   wakeLanding($, wait)
 }
 
+/** How long a landing taken up again waits for its next step: what its last turn said is judged at its own time. */
+const landingWait = (own: OwnLanding, now: number): number => Math.max(SETTLE_MS, (own.ended?.dueAt ?? 0) - now)
+
 /** Has the host hold the landing in hand as it stands, one at a prompt as it stood before that; or that its owner stopped it. */
 async function keepLanding($: any): Promise<void> {
   const session = await $.session.id()
@@ -5917,12 +5928,11 @@ async function keepLanding($: any): Promise<void> {
 async function landAgain($: any): Promise<void> {
   const [carried, id] = [await read($, carriedAtom), await $.session.id()]
   if (carried === null || carried.session !== id || ownLanding !== null) return
-  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  await askDoing($)
   const now = await $.clock.now()
-  if (state !== undefined) doing = { ...state }
   isHalted = carried.isHalted
-  // A turn found at work is one from here on: a command of it may come before its next step.
-  isTurnLive = doing.status !== 'idle'
+  // A turn found at work is one from here on, till the session is idle: a command of it may come before its next step. The landing's own is none once its end was heard.
+  isTurnLive = isFoundLive = doing.status !== 'idle' && (carried.landing?.ended ?? null) === null
   if (carried.landing === null) return
   const own: OwnLanding = { ...carried.landing, quiet: 0, prompted: null, stepSince: null }
   const { at, path, mainRoot, by, isSent } = own
@@ -5930,9 +5940,17 @@ async function landAgain($: any): Promise<void> {
   isRunsTurn = isTurnLive && isSent
   runFiles = { of: `${at}\n${path}`, files: new Set(carried.files) }
   if (isSent) closing = { mainRoot, main: `${mainRoot}/${path}`, at, path, landing: by === 'merge' ? 'merge' : 'pr', isTold: true }
-  carryLanding($, own, Math.max(SETTLE_MS, (own.ended?.dueAt ?? 0) - now))
+  carryLanding($, own, landingWait(own, now))
   await takeMerge($).catch(() => undefined)
   await heardAtPrompt($)
+}
+
+/** The session is idle, and no end was heard of the turn that a load took for granted: there was none, or it is over. The landing that waited for it goes on. */
+async function endFound($: any): Promise<void> {
+  if (!isFoundLive) return
+  isFoundLive = isTurnLive = isRunsTurn = false
+  const now = await $.clock.now()
+  if (ownLanding !== null) wakeLanding($, landingWait(ownLanding, now))
 }
 
 /** Tells the plan's file where the landing stands: every pane reads it there. `isFirst`: it begins now, whatever an earlier one was ended with. */
@@ -7754,7 +7772,7 @@ export const register: Register = on => {
     runFiles = { of: '', files: new Set() }
     letGo($)
     wish = null
-    isTurnLive = isRunsTurn = hasOwnerTyped = false
+    isTurnLive = isFoundLive = isRunsTurn = hasOwnerTyped = false
     doing = { status: 'idle' }
     forgetRepo()
     forgetWork()
@@ -7794,7 +7812,7 @@ export const register: Register = on => {
       if (!isListed && e.reason !== 'answer') left = [...atWork.values()].filter(one => one.kind !== 'subagent' && !staying.has(one.id))
       isListed = false
       openCalls.clear()
-      isTurnLive = false
+      isTurnLive = isFoundLive = false
       isRunsTurn = false
       denials = {}
       // Between the turns of the cockpit's own landing the claim stays: it is given back once that has ended.
@@ -7898,6 +7916,7 @@ export const register: Register = on => {
       }
       // A turn runs: the one before is past, and so is the retry it waited for.
       isTurnLive = true
+      isFoundLive = false
       const wasHeld = ended !== null && left.length > 0
       ended = null
       left = []
@@ -8052,6 +8071,7 @@ export const register: Register = on => {
   on('session.state', async ($, e, next) => {
     doing = { status: e.status, ...(e.waitingFor === undefined ? {} : { waitingFor: e.waitingFor }) }
     if (e.status === 'waiting') hasWaited = true
+    if (e.status === 'idle') await endFound($).catch(() => undefined)
     if (e.status === 'idle' && (wish !== null || ended !== null || writing?.isDue)) wake($)
     if (held !== null) later($, () => heardState($))
     if (ownLanding !== null) later($, () => heardAtPrompt($).catch(() => undefined))
