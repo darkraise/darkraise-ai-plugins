@@ -6,8 +6,8 @@ second knows what the file says, and no more. Both go by this page.
 
 ## Look first
 
-Run this at the root of the main checkout, with the idea's words and the files it
-touches; a plain search skips what Git ignores:
+Run this at the root of the main checkout, and of the worktree you stand in, with the
+idea's words and the files it touches; a plain search skips what Git ignores:
 
 `git grep --no-index -nE '<them>' -- 'docs/dforge/work/*/design.md' 'docs/dforge/work/*/verify.md' 'docs/dforge/work/*/deferred.md'`
 

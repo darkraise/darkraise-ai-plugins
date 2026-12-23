@@ -253,7 +253,7 @@ test('contract: its look prints what is open from before, in every shell, also w
   execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30_000 });
   for (const { lines, said } of inEachShell(look.replace('<them>', 'import|export'), dir)) assert.deepEqual(lines, open.map(name => `${name}:3:- src/export.js`), said);
   // Where the folder is not, as in a worktree of a project that ignores it, it prints nothing either.
-  assert.match(contract(), /Run this at the root of the main checkout/);
+  assert.match(contract(), /Run this at the root of the main checkout, and of the worktree you stand in/);
 });
 
 test('planning: what a plan has to say before the owner leaves it to a run', async () => {
