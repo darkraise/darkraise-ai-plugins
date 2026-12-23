@@ -197,6 +197,14 @@ test('C3n: past the budget a session on no plan is due a handoff', () => {
   assertState('C3n', width => ({ cards: [context(560_000, width, hand(due(null)))] }));
 });
 
+test('Hand off stands once: at the end of its row, under 48 columns at the end of the next, beside what a note lacks alone, and not at the budget itself', () => {
+  const rows = (tokens, outer, over) => context(tokens, outer - 4, { hand: { hasButton: true, ...over } }).rows.slice(1).map(text);
+  assert.deepEqual([47, 48].map(outer => rows(560_000, outer, { words: due(D1) }).length), [2, 1]);
+  // The mod gives the words of a session past its budget at the same time.
+  assert.deepEqual(rows(560_000, 56, { words: due(null), lacks: 'the right commit' }), [`▲ the note lacks: the right commit${' '.repeat(6)}[ Hand off ]`]);
+  assert.deepEqual(rows(500_000, 56, { words: due(D1) }), []);
+});
+
 test('C3w: a 200k window, the budget set above compaction is held under it', () => {
   const effective = effectiveBudget(90, 80);
   assert.equal(effective, 75);
@@ -349,6 +357,15 @@ test('B6: a limit whose reset has passed is not used up, and no forecast stands 
   for (let percent = 1; percent < 100; percent += 0.2) {
     for (const row of limitsAt(52, ['five_hour', percent, H]).rows) assert.doesNotMatch(text(row), /\s$/, `${percent}%: ${text(row)}`);
   }
+});
+
+test('the time under a limit: on pace to the minute, the time left alone while nobody can say, and the week only as it warns', () => {
+  const under = (...limit) => text(limitsAt(52, limit).rows[2] ?? []).trim();
+  // 80.1% after four of five hours runs out 22 seconds before the reset, 81% three minutes.
+  assert.deepEqual([80, 80.1, 81].map(percent => under('five_hour', percent, H)), ['1h0m left  on pace', '1h0m left  on pace', '1h0m left  runs out 3m early']);
+  assert.equal(under('five_hour', 3, 5 * H - 5 * MINUTE), '4h55m left');
+  assert.deepEqual([12, 100].map(percent => under('five_hour', percent, 30_000)), ['under a minute left  on pace', 'used up, back in under a minute']);
+  assert.deepEqual([under('seven_day', 89, 13 * H), under('seven_day', 92, 13 * H)], ['', '13h0m left  on pace']);
 });
 
 test('A2: each threshold on its two sides, by the rounded figure, for a limit and for the share of the budget', () => {
@@ -601,12 +618,15 @@ test('G3: every agent finished, open and folded', () => {
 
 test('the Agents card: a description left out, a name with control characters, one call, and what no agent used', () => {
   const evil = '\u001b[2J\u202E';
-  let count = addAgent(NO_AGENTS, { id: 'a', type: `Expl${evil}ore`, description: '', startedAt: NOW - 59_000 });
+  let count = addAgent(NO_AGENTS, { id: 'a', type: `Expl${evil}ore`, description: ` ${evil}`, startedAt: NOW - 59_000 });
   // The engine's own fork is no call: its tokens count, and the bar is of the calls.
   count = addUse(count, 'fork', { input: 900, cached: 0, output: 12 });
   const card = agents(agentTotals(count), 52);
   assert.deepEqual([text(card.headline), ...rowTexts(card)], ['1 running · 1 call', `● Explore${' '.repeat(38)}1m00s`, '█'.repeat(52), '■ Explore 1']);
   assert.equal(agentTotals(count).total.input, 900);
+  // A kind's name is cut once it is clean, and three that run are all there is.
+  assert.equal(text(agents(counted([[`${'a'.repeat(24)}${evil}bcdef`, 1]]), 52).rows[1]), `■ ${'a'.repeat(24)}b… 1`);
+  assert.equal(agents(counted(TYPES, ['a', 'b', 'c'].map(name => [name, 'Plan', 1])), 52).rows.length, 5);
   // No kind is lost beside one that was called a thousand times.
   const uneven = agents(counted([['general-purpose', 1000], ...'abcdefg'.split('').map(type => [type, 1])]), 36);
   assert.deepEqual(uneven.rows[0].map(one => [one.text.length, one.color]), [[31, 'blue'], [1, 'orange'], [1, 'green'], [1, 'magenta'], [1, 'cyan'], [1, 'gray']]);
@@ -1066,10 +1086,14 @@ test('at every width from 36 to 100, with each set of icons, a card has its head
   const spent = [{ kind: 'spend_limit', percent: 100, resetsAt: null }, ...LIMITS_2];
   for (const ic of SETS.map(set => iconsOf(set))) {
     for (let width = 36 - 4; width <= 100 - 4; width += 1) {
-      for (const isStale of [false, true]) assertFits(account(width, { account: { ...longest, isStale }, limits: spent }, ic), width, `Account${isStale ? ', stale' : ''}`);
+      for (const isStale of [false, true]) {
+        const card = account(width, { account: { ...longest, isStale }, limits: spent }, ic);
+        assertFits(card, width, `Account${isStale ? ', stale' : ''}`);
+        assert.ok(cellWidth(card.title) >= 10, `${card.title}@${width}`);
+      }
       assertFits(account(width, { account: accountFrom(null, 'D:/a/very/deep/folder/for/the/profile/of/an/api/key/.claude-api', HOME), limits: spent }, ic), width, 'Account with no login');
       const old = { context: { tokens: 1_990_000, window: 2 * M, compactAt: null, isStale: true }, effective: 90, ...hit(100) };
-      for (const [what, hand] of [['nothing to do', null], ['on no plan', { words: due(null), hasButton: true }], ['due', { words: due(D1, { isFar: true }), hasButton: true }], ['writing', { isWriting: true, hasButton: false }], ['lacks', { lacks: 'the right commit, plugins/dforge/hooks/cockpit/register.test.tsx, the plan, +2 more', hasButton: true }]]) {
+      for (const [what, hand] of [['nothing to do', null], ['on no plan', { words: due(null), hasButton: true }], ['due', { words: due(D1, { isFar: true }), hasButton: true }], ['writing', { words: due(null), isWriting: true, hasButton: false }], ['lacks', { words: due(null), lacks: 'the right commit, plugins/dforge/hooks/cockpit/register.test.tsx, the plan, +2 more', hasButton: true }]]) {
         const card = context(0, width, { ...old, hand }, ic);
         assertFits(card, width, `Context, ${what}`);
         assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
