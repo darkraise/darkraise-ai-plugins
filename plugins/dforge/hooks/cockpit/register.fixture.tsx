@@ -202,6 +202,9 @@ export type World = {
   /** The cockpit's own questions ($.ui.ask), and what the owner answers them: a label, null to dismiss, 'hold' to leave one open. */
   asks: { question: string; options: string[]; header?: string }[]
   cockpitSays: string | null
+  /** What the mod put on a clipboard and on which surface, and what the engine answers it. */
+  copies: { text: string; surface: string }[]
+  copyAnswer: unknown
   /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
   terms: string[]
@@ -502,6 +505,8 @@ export function world(on: any, given: Given = {}): World {
     engine: null,
     asks: [],
     cockpitSays: null,
+    copies: [],
+    copyAnswer: { value: { isCopied: true } },
     logs: [],
     terms: [],
     ...given,
@@ -888,6 +893,10 @@ export function world(on: any, given: Given = {}): World {
     w.calls.push(`open ${e.id}${e.focus ? ' focus' : ''}`)
     w.isPaneUp = true
     return { value: w.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: w.waitsFor } }
+  })
+  on('ui.copy', (_: unknown, e: any) => {
+    w.copies.push({ text: e.text, surface: e.surface })
+    return w.copyAnswer
   })
   on('ui.close', (_: unknown, e: any) => {
     w.calls.push(`close ${e.id}`)
