@@ -317,7 +317,7 @@ test('D8: a phase check is short, covers what changed, and is not run twice for 
 test('a check passes by its own exit code, a commit holds its own files alone, and what is not the build\'s stays (D3.45, D3.02, F3.57, D3.15)', () => {
   const rules = flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1];
   assert.match(rules, /pass by their own exit code, read before the phase is marked: `\| tail` hides it without `set -o pipefail`, and one that was cut off has not passed/);
-  assert.match(rules, /by name: `git add -- <files> && git commit -- <files>`\. The subject has 72 characters at most, the body the why in 3 lines\./);
+  assert.match(rules, /by name: `git add -- <files> && git commit -- <files>`\. At most 72 characters of subject, and 3 such lines of why\./);
   assert.match(rules, /never stash, reset or clean them away/);
   // The report's "Not in scope, noticed" takes these lines of the Log.
   assert.match(rules, /Log adjacent problems \(`Noticed: …`\), fix none/);

@@ -132,7 +132,7 @@ function signalKin(name) {
 function end(code, why) {
   if (isEnding) return;
   isEnding = true;
-  if (why) say(`${why}: ends, with all it started`);
+  if (why) say(`${why}: ends, with what it started`);
   if (!child?.pid) process.exit(code);
   signalKin('SIGTERM');
   const over = Date.now() + 5000;

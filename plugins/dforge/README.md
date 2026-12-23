@@ -17,7 +17,7 @@ from session to session on its own.
 | First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends with the numbered asks, in chat and in a short `design.md`, or with "not worth building": a `design.md` there is by then stays, marked dropped with the reason. |
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
 | UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. A picture you ask to see stands in the message itself, where the host can draw one. |
-| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log, and one commit a phase, of its own files, with a subject of 72 characters at most and the why in three lines. |
+| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log, and one commit a phase, of its own files, with a subject of 72 characters at most and the why in three lines at most. |
 | Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup, once more by an agent that drove none of them; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
@@ -228,8 +228,8 @@ is left, in any session, project or profile, of Claude Code or of Codex, and the
 it in the shell it was typed in, with its own output and exit code. No session asks
 another for quiet, and the wait is in the background. After 15 minutes a command runs
 beside the other and says so; a check that fails then is run once more, alone. After
-45 minutes of its own it is ended, with what it started, but for a program whose own
-parent has ended by then. The turns are small files in
+45 minutes of its own it is ended, with what it started; a program whose own
+parent has ended by then may go on. The turns are small files in
 `~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
 Node 18 or newer: without it a gate runs as it is.
 
