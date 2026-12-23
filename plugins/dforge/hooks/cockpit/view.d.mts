@@ -1,5 +1,5 @@
 import type { CockpitAsk, CockpitNote, CockpitWaiting } from '../../types'
-import type { Account, RemoteClient } from './account.mjs'
+import type { Account } from './account.mjs'
 import type { AgentTotals } from './agents.mjs'
 import type { TrackMark } from './meter.mjs'
 import type { Item } from './deferred.mjs'
@@ -13,7 +13,6 @@ export type Run = { text: string; color?: string; bold?: boolean; dim?: boolean;
 export type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 export type Limit = { kind: string; percent: number; resetsAt: number | null }
 export type Engine = { model: string | null; effort: string | number | null }
-export type Remote = { clients: readonly RemoteClient[]; setting: string | null }
 /** The session's tokens so far: `cached` is the part of `input` the prompt cache served. */
 export type TokenCounts = { input: number; cached: number; output: number }
 export type ContextReading = { tokens?: number; window: number; compactAt?: number | null; isStale?: boolean }
@@ -39,7 +38,7 @@ export function switcherText(place: { index: number; open: number; isNarrow?: bo
 export function phaseWindow(phases: Phase[], current: Current): { shown: Phase[]; before: number; after: number }
 export function wrapParts(parts: Run[][], width: number): Run[][]
 export function accountCard(
-  input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: Remote | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
+  input: { account: Account & { isStale?: boolean }; engine: Engine | null; remote: boolean | null; limits: Limit[]; hasReply: boolean; now: number; showLimits: boolean },
   width: number,
 ): Card
 export function heatOf(share: number): 'green' | 'yellow' | 'orange' | 'red'

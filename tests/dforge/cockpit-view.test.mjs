@@ -128,13 +128,12 @@ const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
 const ENGINE = { model: 'claude-opus-5-5[1m]', effort: 'high' };
-const REMOTE_ON = { clients: [], setting: 'true' };
 const LIMITS_2 = [
   { kind: 'seven_day', percent: 41, resetsAt: NOW + 421_200_000 },
   { kind: 'five_hour', percent: 22, resetsAt: NOW + 9_900_000 },
 ];
 const account = (width, over = {}) =>
-  accountCard({ account: ACCOUNT, engine: ENGINE, remote: REMOTE_ON, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
+  accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width);
 
 const M = 1_000_000;
 const SPENT = { input: 4_200_000, cached: 4_050_000, output: 58_000 };
@@ -235,9 +234,9 @@ test('C7: no claude.ai login with a spend limit; a phone and no limits; no accou
   const unread = accountFrom(null, '', HOME);
   assertState('C7', width => ({
     cards: [
-      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: { clients: [], setting: 'false' }, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
-      account(width, { account: team, engine: null, remote: { clients: [{ surface: 'mobile' }], setting: 'false' }, limits: [] }),
-      account(width, { account: unread, engine: null, remote: { clients: [], setting: null }, limits: [], hasReply: false }),
+      account(width, { account: noLogin, engine: { model: 'claude-sonnet-5-5', effort: 'medium' }, remote: false, limits: [{ kind: 'spend_limit', percent: 64, resetsAt: null }] }),
+      account(width, { account: team, engine: null, remote: true, limits: [] }),
+      account(width, { account: unread, engine: null, remote: null, limits: [], hasReply: false }),
     ],
   }));
 });
@@ -364,10 +363,9 @@ test('the headline of Account warns only for limits it shows, in its own words w
 // ---- Part D1: the effort at the start, remote on or off, the email as the title, ahead and behind ----
 
 const LONG_EMAIL = 'a.very.long.address.for.the.worst.case@example-company.com';
-const REMOTE_OFF = { clients: [], setting: 'false' };
 
 test('D1A: Account at the start: the effort the settings keep, the email as the title, remote off', () => {
-  assertState('D1A', width => ({ cards: [account(width, { remote: REMOTE_OFF, showLimits: false }), account(width)] }));
+  assertState('D1A', width => ({ cards: [account(width, { remote: false, showLimits: false }), account(width)] }));
 });
 
 test('D1B: no effort kept for the model, then the request\'s; an effort as a number', () => {
@@ -375,12 +373,11 @@ test('D1B: no effort kept for the model, then the request\'s; an effort as a num
   assertState('D1B', width => ({ cards: [account(width, haiku(null)), account(width, haiku('medium')), account(width, { engine: { ...ENGINE, effort: 42 }, hasReply: false })] }));
 });
 
-test('Account: remote on with a device attached or the setting on, off otherwise; no device is named', () => {
-  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /remote/.test(text(row))));
-  for (const remote of [REMOTE_ON, { clients: [{ surface: 'mobile' }], setting: 'false' }, { clients: [{ surface: 'desktop' }, { surface: 'vscode' }], setting: null }]) {
-    assert.match(remoteRow(remote), /^◉ remote on {2}⌂/, JSON.stringify(remote));
-  }
-  for (const remote of [REMOTE_OFF, { clients: [], setting: null }, null]) assert.match(remoteRow(remote), /^◎ remote off {2}⌂/, JSON.stringify(remote));
+test('Account: remote on, remote off, and no word of it before it was heard (D8; plan 2026-12-22-2352-removing-pressing-showing, D7, G3.13)', () => {
+  const remoteRow = remote => text(account(52, { remote }).rows.find(row => /⌂/.test(text(row))));
+  assert.match(remoteRow(true), /^◉ remote on {2}⌂/);
+  assert.match(remoteRow(false), /^◎ remote off {2}⌂/);
+  assert.match(remoteRow(null), /^⌂/);
   const on = account(52).rows.find(row => /remote/.test(text(row)));
   assert.deepEqual(on.slice(0, 2).map(classOf), ['green bold', 'green']);
 });
@@ -1051,7 +1048,7 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   const who = accountFrom({ oauthAccount: { emailAddress: `x${evil}@y.z`, planDisplayName: `Max${evil}` } }, '', HOME);
   assert.doesNotMatch(text(plans(D1, 52, { run: running({ state: 'stopped', kind: 'session', reason: `no${evil}` }), choices: [{ n: 1, name: `a${evil}` }], report: FAILED_GATE, reportPath: VERIFY_PATH })), bad);
   assert.doesNotMatch(text({ headline: [], rows: askRows({ ...GO_ON, title: `t${evil}`, branch: `b${evil}`, choices: [{ n: 1, name: `a${evil}` }] }, 56) }), bad);
-  assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: REMOTE_ON, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
+  assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: true, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
   const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
   assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
 });

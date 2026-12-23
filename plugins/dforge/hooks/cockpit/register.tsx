@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemote, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -105,7 +105,7 @@ const waitingAtom = atom({ plugin: 'dforge', key: 'waiting' } as const, null as 
 const watchingAtom = atom({ plugin: 'dforge', key: 'watching' } as const, null as string | null)
 const accountAtom = atom({ plugin: 'dforge', key: 'account' } as const, null as Account | null)
 const engineAtom = atom({ plugin: 'dforge', key: 'engine' } as const, null as CockpitEngine | null)
-const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, { clients: [], setting: null } as CockpitRemote)
+const remoteAtom = atom({ plugin: 'dforge', key: 'remote' } as const, null as boolean | null, { shape: 'remote-2' })
 // The theme `/config` names, for the palette.
 const themeAtom = atom({ plugin: 'dforge', key: 'theme' } as const, null as string | null)
 // This plugin's own version, for the header; null when its manifest cannot be read.
@@ -840,19 +840,18 @@ async function readEngine($: any): Promise<void> {
   if (!same(await read($, engineAtom), value)) await update($, engineAtom, () => value)
 }
 
-// The /config rows "Enable Remote Control for all sessions" and "Theme".
+// The /config row "Theme", and Remote Control: on with a device attached, or by the row "Enable Remote Control for all sessions".
 async function readRemote($: any): Promise<void> {
   try {
     const rows = await $.config.list()
-    const row = rows.find((one: any) => one.key === 'remoteControl')
-    const theme = rows.find((one: any) => one.key === 'theme')?.value
+    const valueOf = (key: string) => rows.find((one: any) => one.key === key)?.value
+    const theme = valueOf('theme')
     const named = typeof theme === 'string' ? theme : null
     if ((await read($, themeAtom)) !== named) await update($, themeAtom, () => named)
-    const remote = await read($, remoteAtom)
-    const value = { ...remote, setting: row === undefined ? null : String(row.value) }
-    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+    const isOn = String(valueOf('remoteControl')) === 'true' || (await $.session.surfaces()).some((one: string) => one !== 'terminal')
+    if ((await read($, remoteAtom)) !== isOn) await update($, remoteAtom, () => isOn)
   } catch {
-    // Attach and detach still keep the clients.
+    // The last answer stands; before the first one the card has no word of it.
   }
 }
 
@@ -7051,17 +7050,13 @@ export const register: Register = on => {
   // Remote Control clients joining and leaving; the terminal raises neither.
   on('session.attach', async ($, e, next) => {
     const joined = await next(e)
-    const remote = await read($, remoteAtom)
-    const value = { ...remote, clients: [...remote.clients.filter(one => one.id !== e.clientId), { id: e.clientId, surface: e.surface }] }
-    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+    await readRemote($)
     return joined
   }).catch(($, e, next) => next(e))
 
   on('session.detach', async ($, e, next) => {
     const left = await next(e)
-    const remote = await read($, remoteAtom)
-    const value = { ...remote, clients: remote.clients.filter(one => one.id !== e.clientId) }
-    if (!same(await read($, remoteAtom), value)) await update($, remoteAtom, () => value)
+    await readRemote($)
     return left
   }).catch(($, e, next) => next(e))
 

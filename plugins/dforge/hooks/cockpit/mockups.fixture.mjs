@@ -359,12 +359,12 @@ export default {
   "56": [
    {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["no claude.ai login", "d"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Sonnet 5.5", "cyan bold"], ["  ", ""], ["▲ ", "yellow"], ["medium effort", "yellow"]], [["◎ remote off", "d"], ["  ", ""], ["⌂ ", "blue"], ["D:/work/.claude-api", "blue"]], [["spend ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "yellow"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   64%", "yellow bold"]]]},
    {"kind": "card", "key": "account", "title": "a.very.long.address.for.the.worst.c…", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["Claude Team", "#ffaf5f bold"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["◉ ", "green bold"], ["remote on", "green"], ["  ", ""], ["⌂ ", "blue"], ["~/.claude", "blue"]], [["◷ no usage limits on this account", "d"]]]},
-   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["", "d"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["◎ remote off", "d"], ["  ", ""], ["⌂ ", "blue"], ["~/.claude", "blue"]]]}
+   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["", "d"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["⌂ ", "blue"], ["~/.claude", "blue"]]]}
   ],
   "40": [
    {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["no claude.ai login", "d"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Sonnet 5.5", "cyan bold"], ["  ", ""], ["▲ ", "yellow"], ["medium effort", "yellow"]], [["◎ remote off", "d"], ["  ", ""], ["⌂ ", "blue"], ["D:/work/.claude-api", "blue"]], [["spend ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "yellow"], ["▱▱▱▱▱▱▱▱▱", "d"], ["   64%", "yellow bold"]]]},
    {"kind": "card", "key": "account", "title": "a.very.long.address…", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["Claude Team", "#ffaf5f bold"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["◉ ", "green bold"], ["remote on", "green"], ["  ", ""], ["⌂ ", "blue"], ["~/.claude", "blue"]], [["◷ no usage limits on this account", "d"]]]},
-   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["", "d"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["◎ remote off", "d"], ["  ", ""], ["⌂ ", "blue"], ["~/.claude", "blue"]]]}
+   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["", "d"]], "collapsed": false, "rows": [[["λ model after the first request", "d"]], [["⌂ ", "blue"], ["~/.claude", "blue"]]]}
   ]
  },
  "C8": {

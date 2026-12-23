@@ -33,7 +33,10 @@ export type World = {
   env: Record<string, string>
   model: string | null
   settings: Record<string, unknown>
-  remoteControl?: string
+  remoteControl: string
+  /** The devices attached to the session; whether `$.config.list()` rejects. */
+  clients: { id: string; surface: string }[]
+  failConfig: boolean
   theme: string
   repo: unknown
   detect: unknown
@@ -388,6 +391,8 @@ export function world(on: any, given: Given = {}): World {
     model: 'claude-opus-5-5[1m]',
     settings: { effortLevel: 'high' },
     remoteControl: 'true',
+    clients: [],
+    failConfig: false,
     theme: 'dark',
     repo: SESSION_REPO,
     detect: detect(),
@@ -581,8 +586,16 @@ export function world(on: any, given: Given = {}): World {
     if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage, stopReason: e.agentId === undefined ? w.stopReason : null }
   })
-  on('session.attach', (_: unknown, e: any) => ({ clientId: e.clientId }))
-  on('session.detach', (_: unknown, e: any) => ({ clientId: e.clientId }))
+  // The roster has changed when the engine tells of it.
+  on('session.attach', (_: unknown, e: any) => {
+    w.clients = [...w.clients, { id: e.clientId, surface: e.surface }]
+    return { clientId: e.clientId }
+  })
+  on('session.detach', (_: unknown, e: any) => {
+    w.clients = w.clients.filter(one => one.id !== e.clientId)
+    return { clientId: e.clientId }
+  })
+  on('session.surfaces', () => ({ value: [...new Set(['terminal', ...w.clients.map(one => one.surface)])] }))
   on('session.root', () => ({ value: w.sessionRoot }))
   on('session.id', () => ({ value: w.sessionId }))
   on('session.model', () => {
@@ -590,7 +603,7 @@ export function world(on: any, given: Given = {}): World {
     return { value: w.model }
   })
   on('settings.read', () => ({ value: w.settings }))
-  on('config.list', () => ({ value: w.remoteControl === undefined ? [] : [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
+  on('config.list', () => (w.failConfig ? { deny: 'no settings to be had' } : { value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { kind: 'engine' }, isLocked: false }, { key: 'remoteControl', label: 'Remote Control', kind: 'choice', value: w.remoteControl, provider: { kind: 'engine' }, isLocked: false }] }))
   on('session.usage', (_: unknown, e: any) => {
     w.calls.push(e?.breakdown ? 'usage breakdown' : 'usage')
     if (w.failUsage) throw new Error('no usage')
