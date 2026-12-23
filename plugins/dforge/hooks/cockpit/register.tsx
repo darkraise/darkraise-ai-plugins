@@ -2523,6 +2523,8 @@ let seatNo = 0
 let askedStep = 0
 /** The line under the input as it would read now, for wherever no row of the cockpit says the same (D14). */
 let line: string | undefined
+/** What the card would say in its last row, of a run, a landing or a wait: without a frame it has no such row, and the line says it (D14). */
+let reason: string | undefined
 let isLineUp = true
 let arePlansHidden = false
 
@@ -2564,7 +2566,18 @@ function setLine($: any, text: string | undefined): void {
 /** The line stands while nothing of the cockpit does, and beside what has no row for its reason: a card without a frame, a pane without Plans. */
 function drawLine($: any): void {
   isLineUp = needsLine()
-  $.ui.status(isLineUp ? line : undefined)
+  // That a start waits for its mode the line alone says in whole.
+  const isCards = seat === 'card' && band !== null && !band.isCollapsed && modeWait === null
+  $.ui.status(isLineUp ? ((isCards ? reason : undefined) ?? line) : undefined)
+}
+
+/** Each drawing of the card: its reason goes to the line. What is only to be picked up, a note, a design or a deferred item, is none. */
+const REASONS = ['run', 'land', 'wait', 'need', 'bad']
+function heardReason($: any, below: { icon: string; words: string } | null): void {
+  const now = below !== null && REASONS.includes(below.icon) ? below.words : undefined
+  if (now === reason) return
+  reason = now
+  if (isLineUp) drawLine($)
 }
 const needsLine = (): boolean => (seat === 'pane' ? arePlansHidden : seat === 'closed' || band === null || band.isCollapsed || !isFramed(band))
 
@@ -9328,7 +9341,9 @@ export const register: Register = on => {
     const { Box } = elements
     const [{ facts, shelf }, theme, { icons }] = await Promise.all([glanceNow($), read($, themeAtom), read($, optionsAtom)])
     const table = { ...elements, isDesktop: false, isWhole: false, palette: paletteFor(theme), answers: answersSoon($) }
-    const rows = stripRows(glanceOrBroken(facts), { columns: e.props.bodyColumns, maxRows: e.props.maxRows }, iconsOf(icons))
+    const glance = glanceOrBroken(facts)
+    heardReason($, glance.below)
+    const rows = stripRows(glance, { columns: e.props.bodyColumns, maxRows: e.props.maxRows }, iconsOf(icons))
     return (
       <Box key="card" flexDirection="column">
         {rows.map((row, index) => drawRow(table, `card-${index}`, row, label => pressCard($, label, shelf.resumes.get(''))))}
