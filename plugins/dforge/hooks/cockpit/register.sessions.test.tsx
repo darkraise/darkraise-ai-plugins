@@ -1774,27 +1774,38 @@ test('check: after a Write or an Edit the model is told once what is not read of
 
 test('check: what a shell writes is told as what a Write does, in each file of the piece, after an error too, and once (C3.47)', async ($, on) => {
   const ANSWERED = STUDIO(PLAN_TEXT).replace('**Approved:** 2026-12-17', '**Approved:** 2026-12-17\n**Lands by:** keep')
-  const w = await runSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: ANSWERED } })
+  const LIST = `${WORK}/${PIECE}/deferred.md`
+  const w = await runSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: ANSWERED, [LIST]: '# Deferred\n\n### 1. An old one\n' } })
   const shells = async (path: string, text: string, over: Record<string, unknown> = {}) => ((await edits($, w, path, text, { tool: 'Bash', command: `cat > ${path} <<'EOF'`, timeout: 1000, ...over })).context ?? []).join('\n')
   const LABELLED = ANSWERED.replace('**Asked:**', '**Asked**:')
   const said = await shells(PIECE_PLAN, LABELLED)
   expect(said).toContain(`dforge: the cockpit does not read these lines of ${PIECE_PLAN} as they stand.`)
   expect(said).toContain('- line 3: a label in another form: write "**Asked:**" at the start of the line')
+  // What it left as it was is not looked at.
+  expect(said).not.toContain('deferred.md')
   // Told once, whichever tool the next change comes by; a command that only names the file changes nothing.
   expect(await shells(PIECE_PLAN, `${LABELLED}\n- one more line\n`, { tool: 'PowerShell', command: `Add-Content docs\\dforge\\work\\${PIECE}\\plan.md $line` })).toBe('')
   expect(((await edits($, w, PIECE_PLAN, LABELLED, { tool: 'Write', file_path: `/repo/${PIECE_PLAN}`, content: LABELLED })).context ?? []).length).toBe(0)
   w.onRun = () => {}
   expect((await shell($, { command: `cat ${PIECE_PLAN}`, timeout: 1000 })).context ?? []).toEqual([])
   // A mark in another form counts as none: a run would build the phase again (D3.12).
-  expect(await shells(PIECE_PLAN, ANSWERED.replace(' (done)', ' (Done)'), { command: `sed -i 's/(done)/(Done)/' ${PIECE_PLAN}` })).toContain('phase 1 counts as not begun')
+  expect(await shells(PIECE_PLAN, ANSWERED.replace(' (done)', ' (Done)'), { tool: 'PowerShell', command: `$plan -replace '\\(done\\)', '(Done)' | Set-Content ${PIECE_PLAN}` })).toContain('phase 1 counts as not begun')
   // From the piece's folder, by the name alone, and by a command that ends in an error.
   const faulty = FINISHED_REPORT.replace(/\| 6 \|.*\n/, '')
   w.shellAnswer = { ...DONE, isError: true }
   expect(await shells(PIECE_REPORT, faulty, { command: "cat > verify.md <<'EOF'" })).toContain('No row for ask 6')
   w.shellAnswer = DONE
-  expect(await shells(`${WORK}/${PIECE}/deferred.md`, '# Deferred\n\n### 3. Delete them\n', { command: "cat >> deferred.md <<'EOF'" })).toContain('- line 3: an item that is not read: write "## 3. <what>"')
+  expect(await shells(LIST, '# Deferred\n\n### 3. Delete them\n', { command: "cat >> deferred.md <<'EOF'" })).toContain('- line 3: an item that is not read: write "## 3. <what>"')
   // An agent's own files are its caller's to look at, as before.
   expect(await shells(PIECE_REPORT, faulty.replace('| 5 |', '| 55 |'), { agentId: 'a' })).toBe('')
+})
+
+test('check: a file is told of once, however its path is spelled (C3.47)', async ($, on) => {
+  const w = await runSession($, on, { shellAnswer: DONE, files: { [PIECE_PLAN]: STUDIO(PLAN_TEXT) }, sessionRoot: 'D:/repo', detect: SPELLED })
+  const LABELLED = STUDIO(PLAN_TEXT).replace('**Asked:**', '**Asked**:')
+  const said = async (call: Record<string, unknown>) => ((await edits($, w, PIECE_PLAN, LABELLED, call)).context ?? []).length
+  expect(await said({ tool: 'Write', file_path: `d:\\repo\\${PIECE_PLAN.replaceAll('/', '\\')}`, content: LABELLED })).toBe(1)
+  expect(await said({ tool: 'Bash', command: `cat > ${PIECE_PLAN} <<'EOF'`, timeout: 1000 })).toBe(0)
 })
 
 test('check: what a shell writes into a folder that it made is told too (C3.47)', async ($, on) => {

@@ -226,7 +226,7 @@ test('a run pushes, merges, releases and publishes nothing by habit: known in a 
 });
 
 test('a step is the same step in another spelling: spaces, quotes round a plain word, ./ before a path, and of rm its flags and the slash behind (F3.02)', () => {
-  const lines = ['1. `rm -rf data/exports/2024`: the exports; at most 2,310 files — rejected', '2. `npm run purge`: the cache; at most 1 GB — approved', '3. `./scripts/clear.sh`: the queue; at most 10 jobs — approved', '4. `rm -r -f "data/old files"`: the old ones; at most 10 files — approved', "5. `rm -rf 'tmp/*'`: one file of that name — approved", '6. `rsync -a --delete out/ site`: the site; at most 40 files — approved'].join('\n');
+  const lines = ['1. `rm -rf data/exports/2024`: the exports; at most 2,310 files — rejected', '2. `npm run purge`: the cache; at most 1 GB — approved', '3. `./scripts/clear.sh`: the queue; at most 10 jobs — approved', '4. `rm -r -f "data/old files"`: the old ones; at most 10 files — approved', "5. `rm -rf 'tmp/*'`: one file of that name — approved", '6. `rsync -a --delete out/ site`: the site; at most 40 files — approved', '7. `rm -rf e:`: the folder it stands in on that drive; at most 10 files — approved'].join('\n');
   let kept = answersTaken(null, planText(lines), FACTS);
   const ask = command => verdictOf(kept, planText(lines), shell(command));
   for (const command of ['rm  -rf   data/exports/2024', 'rm -rf ./data/exports/2024', 'rm -rf data/exports/2024/', 'rm -rf "data/exports/2024"', "rm -rf './data/exports/2024/'", 'rm -fr data/exports/2024', 'rm -r -f data/exports/2024', 'rm -f -R data/exports/2024', 'rm --recursive --force ./data/exports/2024/']) {
@@ -234,14 +234,14 @@ test('a step is the same step in another spelling: spaces, quotes round a plain 
     assert.match(ask(`cd /repo && ${command} && ls`)?.refuse ?? 'starts', /line 1 .*is run alone, exactly as it stands/, command);
   }
   // Another path, a wider one, another command, and a text.
-  for (const command of ['rm -rf data/exports/2025', 'rm -rf data/exports/2024b', 'rm -rf data/exports', 'rm -r data/exports/2024', 'rm -f data/exports/2024', 'rsync -a data/exports/2024/ old', 'echo "rm  -rf data/exports/2024"', 'npm run purged', 'npm run "purge it"']) assert.equal(ask(command), null, command);
+  for (const command of ['rm -rf data/exports/2025', 'rm -rf data/exports/2024b', 'rm -rf data/exports', 'rm -r data/exports/2024', 'rm --recursive data/exports/2024', 'rm -f data/exports/2024', 'rm --force data/exports/2024', 'rsync -a data/exports/2024/ old', 'echo "rm  -rf data/exports/2024"', 'npm run purged', 'npm run "purge it"']) assert.equal(ask(command), null, command);
   // The use of an approved one is that line's use, however it is written.
   assert.deepEqual(['npm  run "purge"', 'scripts/clear.sh', "rm -rf 'data/old files'", 'rm -fr "./data/old files/"'].map(ask), [{ use: 1 }, { use: 2 }, { use: 3 }, { use: 3 }]);
   kept = withUse(withUse(kept, 1), 2);
   for (const command of ['npm  run purge', "npm run 'purge'", 'scripts/clear.sh', './scripts/clear.sh']) assert.match(ask(command)?.refuse ?? 'starts', /is used up/, command);
   for (const command of ['cd app; ./scripts/clear.sh', 'cd app; scripts/clear.sh', 'bash -c "./scripts/clear.sh"']) assert.match(ask(command)?.refuse ?? 'starts', /line 3 .*is run alone/, command);
   // What a shell takes for something else is something else.
-  for (const command of ['rm -rf tmp/*', 'rm -rf "data/old  files"', 'rsync -a --delete out site', 'rsync -a --delete out/ site/']) assert.equal(ask(command), null, command);
+  for (const command of ['rm -rf e:/', 'rm -rf tmp/*', 'rm -rf "data/old  files"', 'rsync -a --delete out site', 'rsync -a --delete out/ site/']) assert.equal(ask(command), null, command);
   assert.match(sendWhy('cd /repo && git  "push" origin main') ?? 'starts', /no session of a run pushes/);
 });
 
