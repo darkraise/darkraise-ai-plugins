@@ -45,6 +45,8 @@ export type World = {
   holdRead: ((path: string) => Promise<void> | undefined) | null
   /** Holds what a folder holds, as `holdRead` a file's text. */
   holdList: ((path: string) => Promise<void> | undefined) | null
+  /** Told the key of each button that the mod puts the ring on, in that moment: what is drawn then can be looked at. */
+  atRing: ((key: string) => Promise<void>) | null
   storeGets: number
   failVcs: boolean
   /** What `git branch --list` prints for the branch; null: git fails (part D1, D2). */
@@ -434,6 +436,7 @@ export function world(on: any, given: Given = {}): World {
     untracked: null,
     holdRead: null,
     holdList: null,
+    atRing: null,
     storeGets: 0,
     stored: {},
     sessionId: 's1',
@@ -889,8 +892,10 @@ export function world(on: any, given: Given = {}): World {
     delete w.stored[e.key]
     return { value: undefined }
   })
-  on('ui.focus', { plugin: '*' }, (_: unknown, e: any) => {
-    w.calls.push(`focus ${e.key ?? e.element}`)
+  on('ui.focus', { plugin: '*' }, async (_: unknown, e: any) => {
+    const key = e.key ?? e.element
+    w.calls.push(`focus ${key}`)
+    await w.atRing?.(key)
     return { value: {} }
   })
   on('ui.open', (_: unknown, e: any) => {
