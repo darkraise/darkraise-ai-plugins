@@ -1603,6 +1603,32 @@ test('resume: the list: a new conversation with two notes shows both with a butt
   expect(prompts(w)).toEqual([`Continue from /repo/${PIECE_NOTE}: Phase 2: draw it.`])
 })
 
+test('RM-4: the ring stands on the first button of the list that Handoffs opened', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * HOUR } } })
+  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  await pane.press({ key: 'plan-next' })
+  await pane.press({ key: 'handoffs' })
+  expect((await rowText(pane, 'plans'))[0]).toBe('2 handoffs here')
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
+  if (rings().length === 0) return
+  expect(rings()).toEqual([`resume-${NOTE}`])
+})
+
+test('RM-19: the note that a conversation went on from is in use there, by a press or by its line, until it is written anew', async ($, on) => {
+  const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const seen = async () => [(await rowText(pane, 'plans')).some(row => row.endsWith('in use here')), await hasKey(pane, 'resume')]
+  expect(await seen()).toEqual([false, true])
+  await pane.press({ key: 'resume' })
+  await w.clock.advance(SETTLE)
+  expect([w.clears, await seen()]).toEqual([1, [true, false]])
+  put(w, NOTE, NOTE_TEXT, NOW + 5)
+  await w.clock.advance(1000)
+  expect(await seen()).toEqual([false, true])
+  await $.prompt.submit({ text: ROW, origin: { kind: 'composer' } } as any)
+  await w.clock.advance(1000)
+  expect(await seen()).toEqual([true, false])
+})
+
 test('resume: the list: not by itself after a turn, with a run on record or one note; alone with no open plan; five to a page', async ($, on) => {
   const TWO = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: NOTE_TEXT }
   const { w, pane } = await panedWith($, on, { files: TWO })

@@ -5,7 +5,7 @@ import type { World } from './register.fixture'
 import {
   CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, headline, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes, HOUR, always,
+  stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes, HOUR, always, buttonsOf, rowText, CLEAN,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -186,6 +186,25 @@ test('another session: one that is busy here is named while a phase is marked as
 test('another session: one that stands at a dialog in its hidden window holds the phase too (D3.37)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: [{ ...BUSY, status: 'waiting', waitingFor: 'permission prompt' }] })
   expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST(AT_WORK))
+})
+test('another session: Plans says which one builds the marked phase, offers no Resume beside it, and asks for the list of sessions in that case alone (RM-12, P2s)', async ($, on) => {
+  const w = world(on, { status: CLEAN, files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
+  let asked = 0
+  const lists = (status: string) => (w.agentsList = Object.assign([], { toJSON: () => ((asked += 1), [{ ...BUSY, id: 'bbbb2222', status }]) }))
+  lists('busy')
+  w.engine = $
+  await sessionStart($, START)
+  const pane = await paneOf($)
+  await passes(w, MINUTE)
+  expect([asked, (await buttonsOf(pane)).includes('Resume')]).toEqual([0, true])
+  put(w, D1, HALF_BUILT, NOW - 1)
+  await passes(w, 10_000)
+  expect((await rowText(pane, 'plans')).slice(1, 3).map(row => row.trim())).toEqual(['⏳ phase 3 is being built', 'session bbbb2222 works in this checkout'])
+  expect([asked, (await buttonsOf(pane)).includes('Resume')]).toEqual([1, false])
+  // It has ended its turn: what it left is told, and gone on with here.
+  lists('idle')
+  await passes(w, MINUTE)
+  expect([(await rowText(pane, 'plans'))[1]!.trim(), (await buttonsOf(pane)).includes('Resume')]).toEqual(['🔔 phase 3 was left half built', true])
 })
 const NOT_HERE: [string, unknown[]][] = [
   ['nobody', []],
