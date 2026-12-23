@@ -683,6 +683,10 @@ const ASK_FIRST = (...doubts: string[]) => `${RULES} The cockpit sees what the o
 const UP_FIRST = 'main has commits that the branch lacks: first bring the branch up to date as §2 of `…/verifying/landing.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why.'
 const AFTER = "its report does not cover the branch's last commit"
 
+/** What the plan's file keeps of a run that was begun beside a changed file of the owner's. */
+const BESIDE_THEIRS = { theirs: [{ since: 'aaa', files: ['config/key.ts'] }] }
+const SWEPT_NOTE = 'its commits hold config/key.ts, which the owner had changed and not committed'
+
 for (const [name, given, want] of [
   ['nothing is seen against it: the rules alone, by their whole path (E3.154, E3.164)', {}, RULES],
   ['code was committed after the report (E3.104)', { refs: { tip: 'cccc0000', changed: ['src/export.ts'], unread: ['cccc000'] } }, ASK_FIRST(AFTER)],
@@ -696,6 +700,9 @@ for (const [name, given, want] of [
   ['its branch was made from another one (E3.166)', { files: { [D1]: LANDS('merge').replace('**From:** main', '**From:** feat/base') } }, ASK_FIRST('its branch was made from feat/base, not from main')],
   ['another approved plan still needs the branch (E3.167)', { typed: CLOSE_HERE('merge'), files: { [SECOND]: ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')) } }, ASK_FIRST('"Other plan" is approved and still to be built on its branch')],
   ['a file that its report rests on is in no commit (E3.105)', { files: { [REPORT]: GREEN.replace('| done and checked | a |', '| done and checked | `tests/a.test.ts` passes |') }, act: (w: World) => (w.status = uncommitted('tests/a.test.ts', 'notes.md')) }, `${ASK_FIRST('tests/a.test.ts is not committed where it was built')} Not committed where it was built, and so not in the branch: notes.md. Name that in your message and leave it as it is; it holds nothing up.`],
+  ["its commits hold a file that was the owner's (B3.92, F3.56, D3.03)", { refs: { files: ['src/a.ts', 'config/key.ts'] }, act: (w: World) => putLanding(w, BESIDE_THEIRS) }, ASK_FIRST(SWEPT_NOTE)],
+  ['the card has told the owner of that file already', { refs: { files: ['src/a.ts', 'config/key.ts'] }, act: (w: World) => putLanding(w, { ...BESIDE_THEIRS, landing: { ...NOT_LANDED(SWEPT), at: w.clock.now() } }) }, RULES],
+  ["its commits hold none of the owner's files", { refs: { files: ['src/a.ts'] }, act: (w: World) => putLanding(w, BESIDE_THEIRS) }, RULES],
   ['it is a part of a design', { files: { [D1]: LANDS('merge').replace('**Approved:**', '**Design:** docs/dforge/work/orders/design.md · part 2 of 3\n**Approved:**') } }, `${RULES} It is a part of a design: when it is the last one to land, take "The last part to land" of \`…/planning/parts.md\` too.`],
   ['git does not answer', { act: (w: World) => (w.onProc = () => ({ exitCode: null, stdout: '', stderr: 'timed out' })) }, RULES],
 ] as [string, Parameters<typeof closesHere>[2], string][]) {
@@ -706,6 +713,20 @@ for (const [name, given, want] of [
     expect([w.saidAtRequest.at(-1), prompts(w).length]).toEqual([w.said().length, given?.typed ? 0 : 1])
   })
 }
+
+test("close: after a run that kept its branch for another reason, a press still tells of the owner's file in it (B3.92, F3.56, D3.03)", async ($, on) => {
+  const w = await endsRun($, on, { report: GAP_REPORT, status: uncommitted('config/key.ts'), refs: { files: ['src/a.ts', 'config/key.ts'] }, act: w => (w.status = CLEAN) })
+  expect(told(w)).toEqual({ state: 'kept', why: 'ask 2 is not done' })
+  // The cockpit drops the record of a run whose plan has its report.
+  setRuns(w, {})
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(w.said().filter(one => one.includes(SWEPT_NOTE)).length).toBe(1)
+})
 
 test('close: a plan whose files stand on its branch alone, another one being out, is read there (E3.104, E3.156)', async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { status: uncommitted('src/theirs.ts') })
