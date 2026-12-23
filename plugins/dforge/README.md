@@ -122,12 +122,12 @@ holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
 each minute, also while it waits at a permission prompt. One stamped over ten
 minutes ago is taken over: the session that takes it is told to look first for a
 landing half done, and one that loses its claim is told as well. In a linked
-worktree, Repo shows `⌂ worktree <name>  [ Leave ]`, which takes this session back
+worktree, Repo names it beside `[ Leave ]`, which takes this session back
 to the main checkout. Without the cockpit a session in a worktree never moves itself
 or merges from there: it gives the `cd '<the main checkout>'; claude 'Close …'` line
 the report ends with.
 
-In the main checkout, Repo lists each landed worktree under `⌂ landed, to
+In the main checkout, Repo lists each landed worktree under `landed, to
 remove:` with `[ Remove ]`. The first press shows what goes with it, and removes
 nothing: its untracked and changed files; dforge's own files there that the main
 checkout lacks or has in an older form; its ignored entries with their size, and
@@ -137,7 +137,7 @@ Git ignores more, up to ten `.env` files, then the rarest kinds, the others coun
 by folder.
 When Git does not answer, or a session you have open stands in the folder, the
 card says that in place of a list. The keys stand on `Keep it` then, which takes the
-press back. The second press, `Remove`, or `Force remove` when untracked or changed
+press back, as Escape does. The second press, `Remove`, or `Force remove` when untracked or changed
 files would go, reads it all again and removes nothing if anything changed. Then the
 cockpit runs `claude stop <id>` for each background session there, moves the folder aside and
 back with `git worktree move` to see that nothing holds it (on Windows only:
@@ -283,7 +283,7 @@ in `docs/dforge/plans`, and draws five cards in this order:
 | Context | The context window as a bar, after a compaction from the next reply on, with the handoff budget (┃) and, while auto-compaction is on, its point (◆); past the budget, the phase to hand off at, or that a handoff is due, with [Hand off](#hand-off); the session's tokens in, the share the prompt cache served, and out, subagents included. |
 | Agents | Not drawn until the conversation has an agent. The ones that run now, four at most, with their task, type, time and tokens; under a rule the tokens in and out by type with how many there were, then for all with the share the prompt cache served. A workflow's agents are in the totals alone; `other` is what Claude Code's own forks used, such as a compaction. In an auto run a last row adds the earlier sessions' agents. |
 | Plans | The plan in hand: its title, path, asks, panel and approval; under a rule, its phases as a bar, from the `(done)` the build adds to a finished phase's heading, with every phase marked `(building from …)` as a current one, and the session that holds them; under another rule, its handoff note with its [Resume](#resume) and how many other handoffs are here; its auto run, with the buttons to start, stop or go on with one; and once it is verified, the report: the asked items checked as a bar, what is not verified or missing, and the gates, one left to CI as neither passed nor failed. |
-| Repo | The repository's name, the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while the card is hidden. |
+| Repo | Titled with the repository's name: the branch and how far it stands from its upstream (ahead, behind, up to date, no upstream, gone), the checkout's folder with `[ Copy ]`, which puts its whole path on the clipboard, the changes by state, and when the last fetch was, from any session, worktree or terminal, or that it failed; in the main checkout also the landed worktrees to remove, and the `dforge/` branches that are in no default branch, neither the one here nor the remote's as last fetched, and of no open plan; read by the session in a trusted workspace only, and not at all while the card is hidden. |
 
 While the session waits, a row under the header says for what and for how long:
 for a shell, an agent or other work in the background once the turn is over, or
