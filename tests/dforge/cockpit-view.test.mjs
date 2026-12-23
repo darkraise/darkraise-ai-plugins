@@ -322,6 +322,21 @@ test('B5: the headline of a folded card warns', () => {
   assertState('B5', width => ({ cards: [...[380_000, 490_000, 560_000].map(tokens => context(tokens, width)), limitsAt(width, ...week(89)), limitsAt(width, ...week(92))] }));
 });
 
+test('B6: a limit whose reset has passed is not used up, and no forecast stands without its figure (G3.08, G3.14)', () => {
+  assertState('B6', width => ({
+    cards: [limitsAt(width, ['five_hour', 95, -3 * H], ['seven_day', 41, 4 * DAY]), limitsAt(width, ['five_hour', 99.6, H], ['seven_day', 41, 4 * DAY])],
+  }));
+  // On both sides of the reset; the next highest limit takes the headline.
+  const week = ['seven_day', 92, DAY];
+  const at = left => [text(limitsAt(52, ['five_hour', 95, left], week).headline), text(limitsAt(52, ['five_hour', 95, left], week).rows[1])];
+  assert.deepEqual(at(0), ['▲ 7d 92% · Claude Max', '5h  has reset since the last reply']);
+  assert.equal(at(1)[0], '▲ 5h 95% · Claude Max');
+  assert.match(at(1)[1], /▰/);
+  for (let percent = 1; percent < 100; percent += 0.2) {
+    for (const row of limitsAt(52, ['five_hour', percent, H]).rows) assert.doesNotMatch(text(row), /\s$/, `${percent}%: ${text(row)}`);
+  }
+});
+
 test('A2: each threshold on its two sides, by the rounded figure, for a limit and for the share of the budget', () => {
   const steps = [[0, 'green'], [49, 'green'], [49.4, 'green'], [49.6, 'yellow'], [50, 'yellow'], [74, 'yellow'], [75, 'orange'], [89, 'orange'], [89.4, 'orange'], [89.6, 'red'], [90, 'red'], [100, 'red'], [130, 'red']];
   for (const [percent, color] of steps) {

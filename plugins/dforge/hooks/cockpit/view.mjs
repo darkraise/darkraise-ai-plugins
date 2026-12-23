@@ -238,17 +238,20 @@ const buttonRows = (labels, width) => (labels.length === 0 ? [] : wrapParts(labe
 // ---- Account ----
 
 const WINDOWED = ['five_hour', 'seven_day'];
+// Its last figure is of the window before: the host tells the next one with the next reply.
+const hasReset = (limit, now) => typeof limit.resetsAt === 'number' && limit.resetsAt <= now;
 
 // One rate limit: its bar, warning as it nears 100%, with ┊ at the window's elapsed
 // share; then the time to its reset and the forecast.
 function limitRows(limit, now, width) {
+  if (hasReset(limit, now)) return [[run(`${limitLabel(limit.kind).padEnd(3)} `, loud('gray')), dim('has reset since the last reply')]];
   const elapsed = windowElapsed(limit.kind, limit.resetsAt, now);
   const meter = meterRow(limitLabel(limit.kind), limit.percent / 100, 'heat', width, elapsed === null ? [] : [{ at: elapsed, glyph: '┊', name: 'gray' }]);
   if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [meter];
   const reset = [dim(`    ◷ ${duration(limit.resetsAt - now) || 'under a minute'}`)];
   const forecast = limitForecast(limit.kind, limit.percent, limit.resetsAt, now);
   if (forecast === 'pace') reset.push(run('  on pace', tone('green')));
-  else if (typeof forecast === 'number') reset.push(run(`  out in ${duration(forecast)}`, tone('orange')));
+  else if (typeof forecast === 'number') reset.push(run(`  out in ${duration(forecast) || 'under a minute'}`, tone('orange')));
   return [meter, reset];
 }
 
@@ -289,7 +292,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
   const plan = account.plan ?? billingLabel(account.billing);
   const text = plan ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
   const look = plan === null ? { dim: true } : loud(color);
-  const nearest = isShowingLimits && hasReply ? ordered.reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
+  const nearest = isShowingLimits && hasReply ? ordered.filter(one => !hasReset(one, now)).reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
   if (nearest !== null && heatOf(nearest.percent / 100) === 'red') {
     const warning = `▲ ${limitLabel(nearest.kind)} ${Math.round(nearest.percent)}%`;
     if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color, undefined, title);

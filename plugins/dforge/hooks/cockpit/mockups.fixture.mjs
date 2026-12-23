@@ -63,6 +63,16 @@ export default {
    {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["▲ 7d 92%", "red bold"]], "collapsed": true, "rows": []}
   ]
  },
+ "B6": {
+  "56": [
+   {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["Claude Max", "#ffaf5f bold"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Opus 5.5", "cyan bold"]], [["5h  ", "gray bold"], ["has reset since the last reply", "d"]], [["7d  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "green"], ["▱", "d"], ["┊", "gray bold"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   41%", "green bold"]], [["    ◷ 4d0h", "d"], ["  on pace", "green"]]]},
+   {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["▲ 5h 100%", "red bold"], [" · ", "d"], ["Claude Max", "#ffaf5f bold"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Opus 5.5", "cyan bold"]], [["5h  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "red"], ["┊", "gray bold"], ["▰▰▰▰▰▰▰", "red"], ["▱", "d"], [" ▲100%", "red bold"]], [["    ◷ 1h0m", "d"], ["  out in under a minute", "orange"]], [["7d  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "green"], ["▱", "d"], ["┊", "gray bold"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   41%", "green bold"]], [["    ◷ 4d0h", "d"], ["  on pace", "green"]]]}
+  ],
+  "40": [
+   {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["Claude Max", "#ffaf5f bold"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Opus 5.5", "cyan bold"]], [["5h  ", "gray bold"], ["has reset since the last reply", "d"]], [["7d  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰", "green"], ["┊", "gray bold"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   41%", "green bold"]], [["    ◷ 4d0h", "d"], ["  on pace", "green"]]]},
+   {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["▲ 5h 100%", "red bold"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Opus 5.5", "cyan bold"]], [["5h  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "red"], ["┊", "gray bold"], ["▰▰▰▰", "red"], ["▱", "d"], [" ▲100%", "red bold"]], [["    ◷ 1h0m", "d"], ["  out in under a minute", "orange"]], [["7d  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰", "green"], ["┊", "gray bold"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   41%", "green bold"]], [["    ◷ 4d0h", "d"], ["  on pace", "green"]]]}
+  ]
+ },
  "W4": {
   "56": [
    {"kind": "header", "place": "1 of 2", "arrows": true},
