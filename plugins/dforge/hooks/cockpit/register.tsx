@@ -2208,20 +2208,32 @@ async function changeOption<K extends keyof CockpitOptions>($: any, key: K, chan
 const setOption = <K extends keyof CockpitOptions>($: any, key: K, value: CockpitOptions[K]): Promise<void> => changeOption($, key, () => value)
 
 /**
- * A press of the owner's on the settings: a file that cannot be read is written
- * anew from what this session knew of it (D5). With no home folder they are
- * kept here alone. One that the disk does not take changes nothing drawn, and
- * says so, wherever it was pressed.
+ * A press of the owner's on the settings: one that the disk does not take
+ * changes nothing drawn, and says so, wherever it was pressed.
  */
 async function changeSettings($: any, change: (value: Values) => Values | undefined): Promise<void> {
-  const path = await settingsPath($)
-  const held: Values = settings.value ?? (path === null ? await read($, optionsAtom) : {})
   try {
-    settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : (await changeKept($, path, change, BUSY_WAITS, () => held)).value }
+    await keepSettings($, change)
   } catch (error) {
     say($, `nothing was changed: ${(error as Error).message} Ask again.`)
     throw error
   }
+  await showOptions($)
+}
+
+/** Changes the settings in their file, and what is known of them here: one that cannot be read is written anew from that (D5), and with no home folder it is all there is. */
+async function keepSettings($: any, change: (value: Values) => Values | undefined): Promise<void> {
+  const path = await settingsPath($)
+  const held: Values = settings.value ?? (path === null ? await read($, optionsAtom) : {})
+  settings = { ...NOT_LOOKED, value: path === null ? (change(held) ?? held) : (await changeKept($, path, change, BUSY_WAITS, () => held)).value }
+}
+
+/** Unfolds Plans for what the owner asked to see there. That is no press on a setting: where the disk does not take it, it holds in this session alone, and nothing is said. */
+async function unfoldPlans($: any): Promise<void> {
+  const drawn = await read($, optionsAtom)
+  if (!drawn.collapsed.includes('plans')) return
+  const unfolded = (value: Values): Values => ({ ...value, collapsed: withCard(optionsFrom(value).collapsed as CardKey[], 'plans', false) })
+  await keepSettings($, unfolded).catch(() => void (settings = { ...settings, value: unfolded(settings.value ?? drawn) }))
   await showOptions($)
 }
 
@@ -5662,7 +5674,7 @@ const openPicks = (groups: readonly Group[], picks: readonly string[]): string[]
 
 /** Opens the Deferred list in the plan's place, its card unfolded, what it holds read anew; the first item takes the keys (UX-1, UX-2). */
 async function openDeferred($: any): Promise<void> {
-  if ((await read($, optionsAtom)).collapsed.includes('plans')) await toggleCollapsed($, 'plans')
+  await unfoldPlans($)
   await update($, pickingAtom, () => ({ page: 0, picks: [], said: null }))
   const [first] = await readDeferred($, 0, true).catch(() => read($, deferredAtom))
   await focus($, first === undefined ? BUTTONS['Close list']!.key : `${BUTTONS.Pick!.key}-${pickKey(first.piece, first.items[0]!.n)}`)
@@ -6482,7 +6494,7 @@ async function openList($: any): Promise<string> {
   const options = await read($, optionsAtom)
   if (options.hidden.includes('plans')) return 'Several handoff notes are here: show the Plans card in the settings to choose one.'
   await showList($, true)
-  if (options.collapsed.includes('plans')) await toggleCollapsed($, 'plans')
+  await unfoldPlans($)
   await showView($, 'cards')
   const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
@@ -6565,7 +6577,7 @@ async function turnList($: any): Promise<void> {
   const { isList } = await shelfNow($)
   const isUnder = (await read($, pickingAtom)) !== null
   await showList($, isFolded || isUnder || !isList)
-  if (isFolded) await toggleCollapsed($, 'plans')
+  await unfoldPlans($)
 }
 
 /** What the keys of the handoffs do where no button has them: `e` with Plans folded, `l` to open the list there and to close it (UX-1, UX-2); undefined for nothing. */

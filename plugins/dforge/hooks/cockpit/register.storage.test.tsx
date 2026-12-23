@@ -334,6 +334,21 @@ test('settings: a press that the disk does not take says so, and leaves what is 
   expect([optionsSet(w), w.logs.length]).toEqual([{ reset: true }, 8])
 })
 
+// No press on a setting: what was asked for is the list.
+for (const [name, args, stands] of [['the Deferred list', 'deferred', 'deferred'], ['the list of handoffs', 'resume', 'handoffs']] as const) {
+  test(`plans: ${name} opens in the folded card where the disk does not take that it is unfolded, and stays`, async ($, on) => {
+    const w = world(on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${FOLDER}/2026-12-01-other.handoff.md`]: NOTE_TEXT }, options: { collapsed: ['plans', 'repo'], budget: 35 } })
+    const pane = await opened($)
+    w.failWrite = SETTINGS
+    const said = answered($, args)
+    await waited(w, said)
+    // The settings are looked at each second meanwhile.
+    await w.clock.advance(5000)
+    expect([await said, await headline(pane, 'plans'), await label(pane, 'repo-title'), w.logs]).toEqual(['Cockpit opened.', stands, '▸ Repo', []])
+    expect(optionsSet(w)).toEqual({ collapsed: ['plans', 'repo'], budget: 35 })
+  })
+}
+
 test('plans: a pick that the disk does not take shows its plan at once all the same (G3.49)', async ($, on) => {
   const w = world(on, { files: TWO_PLANS })
   const pane = await opened($)
