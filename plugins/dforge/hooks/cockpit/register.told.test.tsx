@@ -237,6 +237,14 @@ for (const [what, agentsList, said] of [
     expect(await hears($, w, `Continue ${D1}`)).toEqual(said)
   })
 
+test('another session: a handoff that this session took itself is no reason to ask, though the others cannot be listed (A3.13)', async ($, on) => {
+  const w = await resumable($, on, { agentsList: 'no list' as any })
+  expect(await hears($, w, ROW)).toEqual(NOTHING)
+  await w.clock.advance(0)
+  expect(claims(w)).toEqual(['s1'])
+  expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+})
+
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT } })
   theirRun(w)
