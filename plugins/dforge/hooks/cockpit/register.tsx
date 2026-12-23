@@ -2973,8 +2973,8 @@ async function blockerAt($: any, at: string, plan: PlanAt): Promise<string | nul
 /** Where a plan is built, in the words of a refusal. */
 const placed = ({ path, stands, plan }: { path: string; stands: Stands; plan: Plan }) => ({ path, stands, worktree: plan.worktree, branch: plan.branch })
 
-/** Whether a checkout stands on its repository's default branch: with no remote nothing names one, and the names that git gives a first branch are taken for it. */
-const isOnDefault = (copy: any): boolean => typeof copy?.branch === 'string' && (copy.defaultBranch ? copy.branch === copy.defaultBranch : !copy.remote && ['main', 'master'].includes(copy.branch))
+/** Whether a checkout stands on its repository's default branch. The engine names none with no remote, nor for one that was added by hand: the names that git gives a first branch are taken for it then. */
+const isOnDefault = (copy: any): boolean => typeof copy?.branch === 'string' && (copy.defaultBranch ? [copy.defaultBranch] : ['main', 'master']).includes(copy.branch)
 
 /** The checkout's commit, or the one given when it cannot be read. */
 async function headAt($: any, at: string, last: string | null): Promise<string | null> {
