@@ -1134,6 +1134,7 @@ async function closesHere($: any, on: any, { by = 'merge', key = 'land-merge', t
   return { w, git, said: said[0]!.slice(closeWhereWords('/repo').length + 1).replace(/`[^`]*\/skills\//g, '`…/') }
 }
 const RULES = 'Read `…/planning/worktree.md`, "Close it", first, and look before each step: a Close that broke off may have done a part.'
+const PR_STEP = 'Its pull request is the step of that name in §3 of `…/verifying/landing.md`: push, open it, write its line into the plan.'
 const ASK_FIRST = (...doubts: string[]) => `${RULES} The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`
 const UP_FIRST = 'main has commits that the branch lacks: first bring the branch up to date as §2 of `…/verifying/landing.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why.'
 const AFTER = "its report does not cover the branch's last commit"
@@ -1150,9 +1151,9 @@ for (const [name, given, want] of [
   ['a typed Close, the same (E3.104)', { typed: CLOSE_HERE('merge'), refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
   ['the card has told the owner of it already', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] }, act: (w: World) => putLanding(w, { landing: { ...TO_MEND(AFTER), at: w.clock.now() } }) }, RULES],
   ['the default branch has moved (E3.156, D3.35)', { refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${UP_FIRST}`],
-  ["it has moved here alone, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/heads/main'] } }, RULES],
-  ["it has moved on the remote, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/remotes/origin/main'] } }, `${RULES} ${UP_FIRST}`],
-  ["its push would take commits of the owner's along, and no card said so (F3.302)", { by: 'pull request', key: 'land-pr', refs: { along: OWNERS } }, ASK_FIRST(ALONG)],
+  ["it has moved here alone, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${PR_STEP}`],
+  ["it has moved on the remote, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/remotes/origin/main'] } }, `${RULES} ${PR_STEP} ${UP_FIRST}`],
+  ["its push would take commits of the owner's along, and no card said so (F3.302)", { by: 'pull request', key: 'land-pr', refs: { along: OWNERS } }, ASK_FIRST(ALONG).replace(RULES, `${RULES} ${PR_STEP}`)],
   ['commits of the default branch are here alone, for a merge (F3.302)', { refs: { along: OWNERS } }, RULES],
   ['its branch was made from another one (E3.166)', { files: { [D1]: LANDS('merge').replace('**From:** main', '**From:** feat/base') } }, ASK_FIRST('its branch was made from feat/base, not from main')],
   ['another approved plan still needs the branch (E3.167)', { typed: CLOSE_HERE('merge'), files: { [SECOND]: ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')) } }, ASK_FIRST('"Other plan" is approved and still to be built on its branch')],
@@ -1489,6 +1490,18 @@ test('landing by itself: an opened pull request waits for It is merged (DF5, D12
   await lands($, w, 'Pull request: https://github.com/acme/orders/pull/7', () => put(w, D1, PR_OPEN(LANDS('pull request')), NOW + 2000))
   expect([told(w), closes(w).length]).toEqual([{ state: 'pull request' }, 1])
   expect(w.notices.at(-1)).toBe(`"${CSV}": its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`)
+})
+
+test('landing: a pressed Pull request that could not be opened: the card says what was done, and It is merged closes it (E3.138)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('pull request'), [REPORT]: FINISHED_REPORT })
+  putLanding(w, { landsBy: 'pull request' })
+  await pressKey(pane, w, 'land-pr')
+  put(w, D1, PR_OPEN(LANDS('pull request')).replace('/pull/7', `/pull/new/${HERE}`), NOW + 5)
+  await w.clock.advance(READ_AGAIN)
+  expect([await rowText(pane, 'plans'), await buttonsOf(pane)]).toEqual([expect.arrayContaining(['⇡ branch pushed: open its pull request']), ['It is merged']])
+  expect(told(w)).toEqual({ state: 'pull request', isUnopened: true })
+  await pressKey(pane, w, 'land-merged')
+  expect(prompts(w).at(-1)).toBe(CLOSE_HERE('pull request, merged'))
 })
 
 test('landing by itself: why it did not land is the row\'s, and the plan has its buttons again (DF6, D12)', async ($, on) => {

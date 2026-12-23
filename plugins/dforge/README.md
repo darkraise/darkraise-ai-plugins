@@ -116,10 +116,11 @@ that you type asks you about them. Otherwise a session in the worktree first goe
 back to the main checkout, and `Close <the plan in the worktree>: merge.` (or
 `pull request, before the push.`) goes into the conversation, cleared first only
 when its context is over 75% of the handoff budget. The pull request's Close
-pushes `dforge/<name>` with `-u`; you open the pull request. Once the branch is
-pushed, Plans shows `[ It is merged ]`, which sends `… pull request, merged.` after
-you merge it on the remote. One session at a time lands into a main checkout: it
-holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
+pushes the branch with `-u`, opens the pull request with `gh`, and writes its link into
+the plan. Where `gh` cannot, you get the link that the push printed, and Plans says
+`branch pushed: open its pull request`. Beside either stands `[ It is merged ]`, which
+sends `… pull request, merged.` after you merge it on the remote. One session at a
+time lands into a main checkout: it holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
 each minute, also while it waits at a permission prompt. One stamped over ten
 minutes ago is taken over: the session that takes it is told to look first for a
 landing half done, and one that loses its claim is told as well. In a linked
