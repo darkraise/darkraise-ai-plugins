@@ -1355,6 +1355,9 @@ async function heardPrompt($: any, text: string): Promise<void> {
   await setHandoff($, kept => ({ ...kept, piece, ...(hasPlan ? { plan: planIn(piece), ...(n === undefined ? {} : { phase: { n, from: null } }) } : {}) }))
 }
 
+/** By these words elseOn names the session that the handoff belongs to. */
+const TOOK = 'took this handoff'
+
 /**
  * Who else is on the piece of work that a prompt of the owner's starts here
  * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
@@ -1379,11 +1382,11 @@ async function elseOn($: any, text: string): Promise<string | null> {
   // The owner's prompt waits for this list: no longer than a hook of theirs may.
   const [list, own] = await Promise.all([within($, agentsListed($, 0), HOOK_LIST_MS), $.session.id()])
   const mark = `phase ${n} is marked as being built`
-  if (list === null) return `${taker === null ? mark : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
+  if (list === null) return `${taker === null ? mark : `session ${taker.slice(0, 8)} ${TOOK}`}, and whether another session works here could not be seen`
   const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
   const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
   if (other === undefined) return null
-  return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} took this handoff and works in this checkout`
+  return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} ${TOOK} and works in this checkout`
 }
 
 /**
@@ -6528,7 +6531,7 @@ async function claimOf($: any, path: string): Promise<{ file: string; own: strin
   return { file: `${home}/${CLAIMS_FOLDER}/${claimName(real, content)}`, own: claimText(session, now), now }
 }
 
-/** A handoff that its owner goes on with by its line is claimed as by a press, whoever had it: a Resume pressed in another session is told (plan 2026-12-22-2351-runs-and-sessions, D5). Who is at work here, elseOn says. */
+/** A handoff that its owner goes on with by its line is claimed as by a press, whoever had it: a Resume pressed in another session is told (plan 2026-12-22-2351-runs-and-sessions, D5). Whether the one that had it is still at work here, elseOn says first. */
 async function claimTyped($: any, text: string): Promise<void> {
   const at = await currentRoot($)
   const piece = /^`?Continue from /.test(text) ? promptWork(text, at) : null
@@ -7322,7 +7325,8 @@ export const register: Register = on => {
       say($, `${other}: this one asks you before it changes a file.`)
       beside.push(`dforge: ${other}. Say so and ask the owner before you change a file.`)
     }
-    if (isOwners) later($, () => claimTyped($, e.text))
+    // A session that was just named for the handoff keeps its claim: the owner has not answered yet, and a press elsewhere is told of that one.
+    if (isOwners && !other?.includes(TOOK)) later($, () => claimTyped($, e.text))
     await heardPrompt($, e.text).catch(() => undefined)
     await heardClose($, e.text).catch(() => undefined)
     return next(beside.length === 0 ? e : { ...e, context: [...(e.context ?? []), ...beside] })

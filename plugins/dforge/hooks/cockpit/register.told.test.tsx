@@ -172,6 +172,9 @@ const AT_WORK = 'session bbbb2222 works in this checkout, and phase 3 is marked 
 test('another session: one that is busy here is named while a phase is marked as being built (B3.50, D3.37, A3.13)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, agentsList: [{ ...BUSY, sessionId: 'aaaa1111-0000', status: 'idle' }, BUSY] })
   expect(await hears($, w, `Continue from /repo/${NOTE}: phase 3, streaming writer.`)).toEqual(ASKS_FIRST(AT_WORK))
+  // Named for the phase and not for the handoff: a press in a third session hears of this one by its claim alone.
+  await w.clock.advance(0)
+  expect(claims(w)).toEqual(['s1'])
 })
 test('another session: one that stands at a dialog in its hidden window holds the phase too (D3.37)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: [{ ...BUSY, status: 'waiting', waitingFor: 'permission prompt' }] })
@@ -228,10 +231,10 @@ for (const [what, agentsList, said] of [
     const claim = { text: claimText(BUSY.sessionId, NOW), mtimeMs: NOW }
     const w = await closedSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [`${CLAIMS}/${claimName(`/repo/${NOTE}`, NOTE_TEXT)}`]: claim }, agentsList })
     expect(await hears($, w, ROW)).toEqual(said)
-    // Whoever has it now, a press elsewhere is told of this session.
+    // One that was just named for it keeps it: a press elsewhere is told of that one, and so is the next line here. Else it is this session's.
     await w.clock.advance(0)
-    expect(claims(w)).toEqual(['s1'])
-    expect(await hears($, w, `Continue ${D1}`)).toEqual(NOTHING)
+    expect(claims(w)).toEqual([said === NOTHING ? 's1' : BUSY.sessionId])
+    expect(await hears($, w, `Continue ${D1}`)).toEqual(said)
   })
 
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
