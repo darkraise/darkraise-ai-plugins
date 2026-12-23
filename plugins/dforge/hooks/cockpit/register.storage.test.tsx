@@ -995,6 +995,20 @@ test('taking over: a disk that takes no file leaves the options in force in this
   expect(optionsSet(w)).toEqual({ budget: 35, openAtStart: 'never' })
 })
 
+test('taking over: with no home folder a profile\'s options hold in each of its sessions anew, and a press in that session alone', async ($, on) => {
+  const w = world(on, { env: {}, stored: { budget: 35, ...NEVER, givenAt: 5 } })
+  await sessionStart($, START)
+  await mainStep($)
+  expect([w.isPaneUp, w.said()[0]]).toEqual([false, noted(35, '350k')])
+  const pane = await inSettings($)
+  const budget = async () => (await pane.find({ key: 'budget-value' }))?.text.trim()
+  await pane.press({ key: 'budget-raise' })
+  expect(await budget()).toBe('40%')
+  await startsAs($, w, 's2', w.stored)
+  await pane.press({ key: 'pane-settings' })
+  expect([await budget(), w.stored, w.logs]).toEqual(['35%', { budget: 35, ...NEVER, givenAt: 5 }, []])
+})
+
 test('taking over: a session that nobody sees goes by its profile\'s options and leaves the giving to one that is seen', async ($, on) => {
   const w = world(on, { options: { budget: 60 } })
   await startsAs($, w, 'p1', { budget: 35, limits: false }, { ...START, surface: null, isInteractive: false })
