@@ -5712,7 +5712,8 @@ async function leaveLanding($: any, why: string): Promise<void> {
 async function goneOn($: any, text: string): Promise<void> {
   // The cockpit's own command is no word in it, and "go on" is the run's.
   if (text.trim().startsWith(`/${COMMAND}`)) return
-  if (!isTurnLive) isHalted = false
+  // In the turn that they stopped only a Close is a word to land.
+  if (!isTurnLive || closeOf(text) !== null) isHalted = false
   if (wish?.kind === 'start' && wish.follows === true) {
     const { plan } = wish
     wish = null
