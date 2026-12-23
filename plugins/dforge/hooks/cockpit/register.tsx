@@ -3500,7 +3500,11 @@ async function followAgain($: any, tries = 3): Promise<void> {
   const isKnown = known?.owner === id
   const at = isKnown ? known!.root : await currentRoot($)
   const run = await readRun($, at).catch(() => undefined)
-  if (run === undefined && tries > 1) return void $.clock.after(MINUTE_MS, () => void followAgain($, tries - 1).catch(() => undefined))
+  if (run === undefined && tries > 1) {
+    // The turn in hand stays the run's meanwhile: nothing in it is the owner's word. By the next look it may be another turn.
+    if (isKnown && tries === 3) isRunsTurn = known!.isRunsTurn
+    return void $.clock.after(MINUTE_MS, () => void followAgain($, tries - 1).catch(() => undefined))
+  }
   if (!run || run.owner !== id || held !== null) return
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
   if (!isKnown && run.auto !== true) return
