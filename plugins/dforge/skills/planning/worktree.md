@@ -46,8 +46,8 @@ The owner picks how. A session in the main checkout closes it, told `Close <the 
 absolute path in the worktree>: <landing>.`: `merge`; `pull request, before the
 push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull
 request, merged.` line); `pull request, merged` (the others, `git pull` in place of
-the merge); or `leave the branch` (step 1). Until it is merged the copy here keeps
-its lines. A session in the worktree never moves itself or merges: with the cockpit
+the merge); or `leave the branch` (step 1). Until the merge the copy here keeps its
+lines. A session in the worktree never moves itself or merges: with the cockpit
 the owner presses Merge, Pull request or Leave, else it gives the line. The prompt is
 their word: `**Closed:** <date> — landed on the owner's word`.
 
@@ -62,16 +62,16 @@ their word: `**Closed:** <date> — landed on the owner's word`.
    after its parent: stop while the parent has no `**Landed:**` line, else drop
    the parent's commits first (parts.md).
 3. In order:
-   - `diff -r` the plan's folder here with the worktree's: what changed here beside
-     the plan stays, as `<name>.main.md`. Name it.
+   - `git diff --no-index --name-status` the plan's folder here with the worktree's:
+     what changed here beside the plan stays, as `<name>.main.md`. Name it.
    - Move the plan's files here aside, those alone that the branch brings (`git diff
      --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`. On success
      delete them. When it does not succeed, `git merge --abort` if one is in
      progress, put the copies back, name what stood in its way and stop.
    - Copy over the plan's files that the branch did not bring: all when Git ignores
-     the folder. If the plan came from yet another checkout, its copy there too. Copy
-     each `docs/dforge/work/*/design.md` of the worktree whose `**Follows:**` names
-     this plan too, with its folder.
+     them. If the plan came from yet another checkout, its copy there too. Copy each
+     `docs/dforge/work/*/design.md` of the worktree whose `**Follows:**` names this
+     plan too, with its folder.
    - Write `**Landed:** <date> <the commit on the default branch>, from <the branch's
      last commit>` under `**Approved:**` in the plan here, committed where Git tracks
      it. Another plan with a report that names this branch gets it too.

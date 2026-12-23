@@ -169,6 +169,26 @@ test('a long build hands off between fresh sessions and resumes from the note', 
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
 const contract = () => flatText('skills/using-dforge/contract.md');
 
+// A folder with these files, gone with the test.
+function toy(t, files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-skills-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.join(dir, path.dirname(name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return dir;
+}
+
+// What a skill has a session type goes to the host's shell, whichever that is: the lines it prints in each one here.
+function inEachShell(command, cwd) {
+  const powershell = ['-NoProfile', '-NonInteractive', '-Command'];
+  return [[process.env.DR_TEST_BASH ?? 'bash', '-c'], ['sh', '-c'], ['pwsh', ...powershell], ['powershell', ...powershell]].flatMap(([shell, ...args]) => {
+    const { error, stdout, stderr } = spawnSync(shell, [...args, command], { cwd, encoding: 'utf8', timeout: 30_000 });
+    return error?.code === 'ENOENT' ? [] : [{ lines: stdout.split(/\r?\n/).filter(Boolean).sort(), said: `${shell}: ${stderr}` }];
+  });
+}
+
 // ---- Brainstorming ----
 
 test('D14: brainstorming is one short file of five steps that ends in chat, with the asks in one file', () => {
@@ -225,24 +245,13 @@ test('contract: what a design settles is not asked again, and each of its asks a
 });
 
 // Told to search, real planners wrote "nothing left" over an open finding they had not looked for: the command stands there, and prints it.
-// It is typed into the host's shell. `grep --include={…}` printed nothing in dash, which reads as "nothing left" too, and PowerShell stopped at the braces.
-test('contract: its look prints what is open from before, in every shell here, also where Git ignores the folder', t => {
+// `grep --include={…}` printed nothing in dash, which reads as "nothing left" too, and PowerShell stopped at the braces.
+test('contract: its look prints what is open from before, in every shell, also where Git ignores the folder', t => {
   const [, look] = /skips what Git ignores: `([^`]+)`/.exec(contract());
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-look-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30_000 });
-  fs.writeFileSync(path.join(dir, '.gitignore'), 'docs/dforge/\n');
   const open = ['one/deferred.md', 'one/design.md', 'two/verify.md'].map(name => `docs/dforge/work/${name}`);
-  for (const name of [...open, 'docs/dforge/work/two/plan.md']) {
-    fs.mkdirSync(path.join(dir, path.dirname(name)), { recursive: true });
-    fs.writeFileSync(path.join(dir, name), '# a\n\n- src/export.js\n');
-  }
-  const powershell = ['-NoProfile', '-NonInteractive', '-Command'];
-  for (const [shell, ...args] of [[process.env.DR_TEST_BASH ?? 'bash', '-c'], ['sh', '-c'], ['pwsh', ...powershell], ['powershell', ...powershell]]) {
-    const { error, stdout, stderr } = spawnSync(shell, [...args, look.replace('<them>', 'import|export')], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
-    if (error?.code === 'ENOENT') continue;
-    assert.deepEqual(stdout.split(/\r?\n/).filter(Boolean).sort(), open.map(name => `${name}:3:- src/export.js`), `${shell}: ${stderr}`);
-  }
+  const dir = toy(t, { '.gitignore': 'docs/dforge/\n', ...Object.fromEntries([...open, 'docs/dforge/work/two/plan.md'].map(name => [name, '# a\n\n- src/export.js\n'])) });
+  execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30_000 });
+  for (const { lines, said } of inEachShell(look.replace('<them>', 'import|export'), dir)) assert.deepEqual(lines, open.map(name => `${name}:3:- src/export.js`), said);
   // Where the folder is not, as in a worktree of a project that ignores it, it prints nothing either.
   assert.match(contract(), /Run this at the root of the main checkout/);
 });
@@ -526,7 +535,7 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   assert.match(closing, /The owner picks how/);
   // A design.md that was talked on here while its plan was built there: before anything is moved, deleted or copied over it.
   // One real session skipped it as the first sentence of a long step: it is the first of a list, and a command.
-  assert.match(closing, / 3\. In order: - `diff -r` the plan's folder here with the worktree's: what changed here beside the plan stays, as `<name>\.main\.md`\. Name it\. - Move the plan's files here aside/);
+  assert.match(closing, / 3\. In order: - `[^`]+` the plan's folder here with the worktree's: what changed here beside the plan stays, as `<name>\.main\.md`\. Name it\. - Move the plan's files here aside/);
   const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
@@ -537,6 +546,13 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   assert.match(closing, /When it does not succeed, `git merge --abort` if one is in progress, put the copies back/);
   assert.match(closing, /one by one: `git ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the install made/);
   assert.match(closing, /Never force a removal/);
+});
+
+// `diff` is another command in PowerShell: with `-r` it opened no file and said the same of equal folders as of others, and the worktree's files went over what was newer here.
+test('D16: before anything is copied over it, a file that changed here is told from one only here or only there, in every shell', t => {
+  const [, compare] = /In order: - `([^`]+)` the plan's folder here with the worktree's/.exec(flatText('skills/planning/worktree.md'));
+  const dir = toy(t, { 'here/plan.md': 'the same\n', 'here/design.md': 'talked on\n', 'here/feedback.md': 'new\n', 'there/plan.md': 'the same\n', 'there/design.md': 'as it was\n', 'there/evidence/gate.txt': 'green\n' });
+  for (const { lines, said } of inEachShell(`${compare} here there`, dir)) assert.deepEqual(lines, ['A\tthere/evidence/gate.txt', 'D\there/feedback.md', 'M\there/design.md'], said);
 });
 
 test('D16: the session itself lands an accepted worktree by the steps, and hands the owner no bare merge', () => {
