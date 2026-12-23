@@ -3809,7 +3809,7 @@ async function submit($: any, text: string): Promise<boolean> {
 
 /** Submits a prompt into the conversation just cleared for it. One that does not go in is not lost: it is put in the input, after what is typed there, else it is a line to copy (plan 2026-12-20-1505-resume-button, D5). */
 async function sendOrKeep($: any, text: string, isOver: () => boolean): Promise<void> {
-  isHalted = false
+  liftHalt($)
   if (!isOver() && (await submit($, text))) return
   const typed = (await $.prompt.read().catch(() => null))?.text ?? ''
   const filled = await $.prompt.fill({ text: `${typed === '' ? '' : '\n'}${text}`, mode: 'append' }).catch(() => null)
@@ -5243,6 +5243,13 @@ const NOT_COUNTED = "dforge: this use of an approved step could not be counted, 
 let isHalted = false
 const HALTED = 'dforge: the owner stopped this landing: land nothing. Put back what you moved aside, abort a merge in progress, say so in one line and end the turn.'
 
+/** That stop holds no longer, after a fresh load of the plugin neither. */
+function liftHalt($: any): void {
+  if (!isHalted) return
+  isHalted = false
+  later($, () => keepLanding($))
+}
+
 /** A call at its last step before it starts: a use of an approved step is counted; in a run what no line approves as it stands is refused, and in a landing that was stopped each step that lands. */
 async function counted($: any, e: any, next: (e: any) => Promise<any>): Promise<any> {
   if (isTurnLive && isLandingStep(e.command) && (isHalted || (ownLanding?.isSent === true && (await stoppedThere($, ownLanding).catch(() => false))))) return { deny: HALTED }
@@ -5521,17 +5528,21 @@ async function buildRefusal($: any, mainRoot: string): Promise<string | null> {
   return title === null ? null : `this checkout has a build in hand: "${title}".`
 }
 
-/** Sends a Close prompt into this session, which then carries it out; why not, null once it went. The cockpit's own, with `isOwn`, is never left in the input: nobody is there to send it. */
-async function sendClose($: any, text: string, isOwn = false): Promise<string | null> {
+/** Whether the owner stopped this landing, or went on in its conversation, while the cockpit was about to send its prompt. */
+const isTheirs = (own: OwnLanding): boolean => ownLanding !== own || own.isTaken
+
+/** Sends a Close prompt into this session, which then carries it out; why not, null once it went. The cockpit's own, of the landing `own`, is never left in the input: nobody is there to send it. */
+async function sendClose($: any, text: string, own: OwnLanding | null = null): Promise<string | null> {
   const copy = closeOf(text)?.landing === 'pr' ? await $.vcs.detect({ path: await currentRoot($) }).catch(() => null) : null
   if (copy !== null && !copy.remote) return `${NO_REMOTE}.`
-  const own = isOwn ? ownLanding : null
   const uncleared = await clearPastLine($)
   if (uncleared !== null) return uncleared
-  // Its owner may have stopped it, or typed, while the conversation was cleared for it.
-  if (own !== null && (ownLanding !== own || own.isTaken)) return WENT_ON
   await heardClose($, text)
-  if (isOwn) return (await submit($, text)) ? null : 'the prompt did not go in.'
+  if (own !== null) {
+    if (!isTheirs(own)) return (await submit($, text)) ? null : 'the prompt did not go in.'
+    closing = null
+    return WENT_ON
+  }
   await sendOrKeep($, text, () => false)
   return null
 }
@@ -5542,6 +5553,8 @@ async function clearPastLine($: any): Promise<string | null> {
   const session = await clearConversation($)
   if (session === null) return NOT_CLEARED
   ownSessions.add(session)
+  // A landing that this was done for is the new conversation's.
+  await keepLanding($).catch(() => undefined)
   await leaveRun($, 'cleared').catch(() => undefined)
   return null
 }
@@ -5844,7 +5857,9 @@ async function landAfter($: any, at: string, run: CockpitRun, end: typeof runEnd
   }
   const by = plan.landsBy as OwnLanding['by']
   const into = plan.from!.branch
-  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs, known: [...run.ownerFiles, ...theirs.flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
+  // What the set-up of its new worktree wrote is no owner's: one that a session changed since is looked for as any other of the work.
+  const known = [...run.ownerFiles.filter(path => !isPathIn(path, run.setUp ?? [])), ...theirs.flatMap(one => one.files)]
+  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs, known, loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
   ownLanding = own
   await showLanding($, own, own.view, true)
   carryLanding($, own)
@@ -6133,7 +6148,8 @@ async function sendLanding($: any, own: OwnLanding): Promise<void> {
   // From here on what the session does is the landing's: its turn may begin before the submit comes back.
   Object.assign(own, { isSent: true, isAsked: false, isBeaten: false, ended: null, quiet: 0 })
   await keepLanding($).catch(() => undefined)
-  const unsent = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', { rules: rulesOf($), isAfterRun: true, moved: isBehind ? own.into : null }), true)
+  if (isTheirs(own)) return endLanding($, own, notLanded(WENT_ON))
+  const unsent = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', { rules: rulesOf($), isAfterRun: true, moved: isBehind ? own.into : null }), own)
   if (unsent !== null) await endLanding($, own, notLanded(unsent))
 }
 
@@ -6240,10 +6256,7 @@ async function goneOn($: any, text: string): Promise<void> {
   // The cockpit's own command is no word in it, and "go on" is the run's.
   if (text.trim().startsWith(`/${COMMAND}`)) return
   // In the turn that they stopped only a Close is a word to land.
-  if (isHalted && (!isTurnLive || closeOf(text) !== null)) {
-    isHalted = false
-    later($, () => keepLanding($))
-  }
+  if (!isTurnLive || closeOf(text) !== null) liftHalt($)
   if (wish?.kind === 'start' && wish.follows === true) {
     const { plan } = wish
     wish = null
@@ -8026,6 +8039,7 @@ export const register: Register = on => {
     await giveMerge($).catch(() => undefined)
     const unbegun = isOwnClear ? null : dropStart('its conversation was left')
     if (unbegun !== null) say($, unbegun)
+    liftHalt($)
     forgetWork()
     forgetWritten()
     if (!isOwnClear) await leaveRun($, e.reason === 'clear' || e.reason === 'resume' ? 'cleared' : 'closed').catch(() => undefined)

@@ -9,7 +9,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  TIP, CLEAN, WHERE, BG_PLACES, makesWorktree, askText, inWorktree, recordAt, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
+  HOME, TIP, CLEAN, WHERE, BG_PLACES, makesWorktree, askText, inWorktree, recordAt, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
   PANE, WIDTHS, merged, words, rowText, headline, label, place, expectCard, opened, start, DAY, passes, spawns, ends, background, leaves, moved, past,
   noted, CSV, mainStep, working, opens, DONE, shell, ownerTypes, READY, record, prompts, SETTLE, runSession, says, turn, builds, picks, started, answered,
   asked, CI, changed, named, RUN, paneOf, WORKTREE, stands, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, put, buttonsOf, sends, next, changes,
@@ -835,6 +835,18 @@ for (const [name, given, why] of [
 
 /** A run that stopped in a process which is gone, its last session's files uncommitted, goes on here and reports; `left` is uncommitted then. */
 async function goesOnFromGone($: any, on: any, leftFiles: string[], left: string[], files: Record<string, string> = {}) {
+const LOCK = 'package-lock.json'
+for (const [name, wrote, view, notices] of [
+  ['is what the branch needs once a session of the run wrote it: nothing is sent', [LOCK], TO_MEND(`${LOCK} is not committed where it was built`), []],
+  ['is named, and holds nothing, while none did', [], LANDING_VIEW, [LIES(LOCK)]],
+] as [string, string[], object, string[]][]) {
+  test(`landing by itself: a file that the set-up of a new worktree left uncommitted ${name} (E3.105, D3.06)`, async ($, on: any) => {
+    on('vcs.status', { path: /./ }, (_: unknown, e: any) => (e.path.replace(/\\/g, '/').includes('/.claude/worktrees/') ? uncommitted(LOCK) : CLEAN))
+    const w = await reportsThere($, on, () => {}, { given: { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' } }, wrote })
+    expect([recordAt(w, WORKTREE).setUp, told(w), closes(w).length, w.logs.filter(one => one.includes('uncommitted'))]).toEqual([[LOCK], view, notices.length, notices])
+  })
+}
+
   const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), ...files }, status: uncommitted('config/key.ts', ...leftFiles) })
   setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['config/key.ts'], leftFiles: ['config/key.ts', ...leftFiles] } })
   putLanding(w)
