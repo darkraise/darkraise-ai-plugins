@@ -38,7 +38,7 @@ Everyone taking part is expected to follow the
 ### Commits
 
 Use `<type>(<scope>): <subject>`, where the type is one of `feat`, `fix`,
-`docs`, `style`, `refactor`, `test`, `chore` or `perf`. Keep the subject to 50
+`docs`, `style`, `refactor`, `test`, `chore` or `perf`. Keep the subject to 72
 characters, in the imperative, without a trailing period, and add a body
 (wrapped at 72 characters) for anything that needs the reasoning. Keep commits
 atomic: one concern each.
