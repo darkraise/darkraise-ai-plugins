@@ -4,8 +4,8 @@ import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, NOTE, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR,
-  LONG, passes, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked,
-  SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY,
+  LONG, passes, spawns, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered,
+  asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY,
   stopRowsOf, next, writesWhole, MEND, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
 } from './register.fixture'
 
@@ -579,4 +579,49 @@ test('asks: with a note that lacks something the session hears of both at once (
   // The note stays so: that stops the run, by what it lacks and not by the question.
   await turn($, w, handsOffWith('Keep the table?'))
   expect([record(w).state, record(w).kind, record(w).reason]).toEqual(['stopped', 'note', 'the Resume line'])
+})
+
+// ---- An agent that never ends (B3.31) ----
+
+/** A main turn of the run that ends on `tasks`, one of them an agent: the host says busy while it works. */
+const waitsForAgents = async ($: any, w: World, tasks: unknown[] = []) => {
+  await says($, w, 'busy')
+  await mainStep($)
+  await spawns($, w, 'a1', 'Review the diff')
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [{ id: 'a1', type: 'subagent', status: 'running', description: 'Review the diff' }, ...tasks] } as any)
+  await turnEnd($, { ...TURN, answer: 'The reviewer reads; I wait for it.' })
+}
+
+test('agents: a run whose session waits for one for over an hour tells its owner once, and goes on waiting (B3.31)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await waitsForAgents($, w)
+  await passes(w, 59 * MINUTE)
+  expect(w.notices).toEqual([])
+  await passes(w, 2 * MINUTE)
+  const said = 'dforge auto run has waited for 1 agent for over an hour'
+  expect([w.notices, record(w).state, w.prompts.length]).toEqual([[said], 'running', 1])
+  await passes(w, 180 * MINUTE)
+  expect([w.notices.length, record(w).state]).toEqual([1, 'running'])
+  // The next turn that waits so long is told of again, by all that it waits for.
+  await waitsForAgents($, w, [SHELL])
+  await passes(w, 61 * MINUTE)
+  expect(w.notices).toEqual([said, 'dforge auto run has waited for 1 agent, 1 shell for over an hour'])
+})
+
+test('agents: nothing is told of a run that waits for its owner, for its own command or for the API (B3.31)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await ownerTypes($, 'how far are you?')
+  await turn($, w, 'Half way.')
+  await passes(w, 70 * MINUTE)
+  expect([record(w).waitingFor, w.notices]).toEqual(['you', []])
+  // "a background shell alone is idle", as the host says it.
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  await passes(w, 49 * MINUTE)
+  await turnWith($, w, [SHELL], 'It still runs.')
+  await passes(w, 49 * MINUTE)
+  for (const minutes of [1, 5, 15, 30, 60]) {
+    await failsWith($, w, 'overloaded')
+    await passes(w, minutes * MINUTE)
+  }
+  expect([record(w).state, w.notices]).toEqual(['running', []])
 })
