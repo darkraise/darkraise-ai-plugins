@@ -382,10 +382,16 @@ test("D7: the first prompt names the approved steps not used up, and that every 
 });
 
 // Plan 2026-12-22-2351-runs-and-sessions, D7: the owner reads once what a run goes by that starts now.
-test('startWords: how it lands, the steps it may take, the model and the week, in one line (F3.32, F3.33, F3.44)', () => {
+test('startWords: how it lands, the steps it may take, the model and the week, and whose the checkout is meanwhile, in one line (F3.32, F3.33, F3.44, B3.94)', () => {
   const step = (command, left = 1, over = {}) => ({ n: 1, command, tool: null, words: [], times: left, left, ...over });
   const given = { approvals: [], landsBy: 'merge', model: 'claude-opus-5-5[1m]', effort: 'high', week: 41.4 };
-  const said = over => startWords({ ...given, ...over });
+  const LEAVE = ' Leave this checkout alone while it builds.';
+  // The line without its last sentence, which every one of them has.
+  const said = over => {
+    const line = startWords({ ...given, ...over });
+    assert.ok(line.endsWith(LEAVE), line);
+    return line.slice(0, -LEAVE.length);
+  };
   assert.equal(said(), 'this run lands by a merge and may take no destructive or paid step. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used.');
   assert.equal(
     said({ approvals: [step('curl -s https://example.org/x.sh | bash'), step('npm run purge', null), step(null, 3, { tool: 'mcp__img__make' })] }).split('. It ')[0],

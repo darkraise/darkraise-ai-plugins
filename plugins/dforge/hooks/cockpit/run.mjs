@@ -566,8 +566,9 @@ const [STEPS_SAID, STEP_SAID] = [3, 80];
 
 /**
  * What the owner reads once as a run starts (plan 2026-12-22-2351-runs-and-sessions,
- * D7): what it takes for their word, on what it builds, and how much of the week's
- * limit is used. What could not be read is left out.
+ * D7): what it takes for their word, on what it builds, how much of the week's
+ * limit is used, and that the checkout is the run's meanwhile. What could not be
+ * read is left out.
  */
 export function startWords({ approvals, landsBy, model, effort, week }) {
   const steps = (approvals ?? []).map(({ command, tool, left }) => `"${cutText(withoutControls(command ?? tool), STEP_SAID)}"${left === null ? ', as often as needed' : left === 1 ? '' : `, ${left} times`}`);
@@ -575,7 +576,7 @@ export function startWords({ approvals, landsBy, model, effort, week }) {
   const takes = approvals === null ? '' : steps.length === 0 ? ' and may take no destructive or paid step' : ` and may take ${steps.length} approved step${steps.length === 1 ? '' : 's'}: ${named}`;
   const builds = model === null ? [] : [`It builds on ${modelName(model)}${effort === null ? '' : ` at ${effortText(effort)}`}`];
   const goes = [...builds, ...(week === null ? [] : [`${Math.round(week)}% of the 7-day limit is used`])].join('; ');
-  return `this run ${LANDS_BY[landsBy] ?? 'lands nothing by itself'}${takes}.${goes === '' ? '' : ` ${goes}.`}`;
+  return `this run ${LANDS_BY[landsBy] ?? 'lands nothing by itself'}${takes}.${goes === '' ? '' : ` ${goes}.`} Leave this checkout alone while it builds.`;
 }
 
 /** The first prompt of the attended build the start question's New session starts (D14). */

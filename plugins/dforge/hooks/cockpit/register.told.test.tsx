@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
   D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MINUTE, NOTE, NOTE_TEXT, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, changes, closedSession,
-  closes, compacts, cutRun, cutTurn, described, edits, judges, landsHere, mainStep, makesWorktree, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, starts,
+  closes, compacts, cutRun, cutTurn, described, edits, judges, landsHere, mainStep, makesWorktree, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, startedThere, starts,
   stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords,
 } from './register.fixture'
 
@@ -262,7 +262,7 @@ for (const [where, given, isMoved, text, row] of [
 
 // ---- What the owner hears of a run (D7) ----
 
-const STARTS = 'this run lands by a merge and may take 2 approved steps: "rm -rf data/exports/2024"; "mcp__pay__charge", 2 times. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used.'
+const STARTS = 'this run lands by a merge and may take 2 approved steps: "rm -rf data/exports/2024"; "mcp__pay__charge", 2 times. It builds on Opus 5.5 at high effort; 41% of the 7-day limit is used. Leave this checkout alone while it builds.'
 const TERMS = { files: { [D1]: TO_BUILD }, model: 'claude-opus-5-5[1m]', settings: { effortLevel: 'high' }, limits: [{ kind: 'five_hour', percentUsed: 12 }, { kind: 'seven_day', percentUsed: 41.4 }] }
 
 test('start: its first session says once how a run lands, which steps it may take, on what it builds and what the week has left (F3.32, F3.33, F3.44)', async ($, on) => {
@@ -285,4 +285,16 @@ test('start: one that was stopped while the conversation was cleared says nothin
   await answered($, `run ${D1}`)
   await w.clock.advance(SETTLE)
   expect([w.clears, record(w).state, prompts(w), w.terms]).toEqual([1, 'stopped', [], []])
+})
+
+test('a notice is headed with the plan and the folder it speaks of: two runs in two worktrees are told apart (G3.65)', async ($, on) => {
+  const w = await startedThere($, on)
+  await turn($, w, 'Auto run stopped: the export needs a key')
+  expect([w.notices, w.heads]).toEqual([['dforge auto run stopped: the export needs a key · go on with /dforge:cockpit run'], ['dforge · Export orders to CSV · export-csv']])
+})
+
+test('a notice is headed with 60 characters of the title at most (G3.65)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: UNMARKED.replace('# Export orders to CSV', `# ${'Export orders '.repeat(9)}`) } })
+  await turn($, w, 'Auto run stopped: the export needs a key')
+  expect(w.heads).toEqual([`dforge · ${'Export orders '.repeat(9).slice(0, 59)}… · repo`])
 })

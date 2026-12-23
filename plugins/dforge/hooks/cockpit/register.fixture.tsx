@@ -130,6 +130,8 @@ export type World = {
   /** The line under the prompt as it stands, and the native notifications. */
   line: string | undefined
   notices: string[]
+  /** The head of each: the plan and the folder it speaks of. */
+  heads: string[]
   hasChannel: boolean
   versions: Record<string, number>
   /** The next conditional writes into a project's folder find that another session wrote first. */
@@ -450,6 +452,7 @@ export function world(on: any, given: Given = {}): World {
     dropPrompts: false,
     line: undefined,
     notices: [],
+    heads: [],
     hasChannel: true,
     versions: {},
     missedWrites: 0,
@@ -818,7 +821,11 @@ export function world(on: any, given: Given = {}): World {
     return { value: undefined }
   })
   on('ui.notify', (_: unknown, e: any) => {
-    if (w.hasChannel) w.notices.push(e.text)
+    if (!/^dforge · \S.* · \S+$/.test(e.title)) throw new Error(`a notice that names no plan and no folder: ${e.title}`)
+    if (w.hasChannel) {
+      w.notices.push(e.text)
+      w.heads.push(e.title)
+    }
     return { value: w.hasChannel ? { isSent: true, channel: 'kitty' } : { isSent: false, reason: 'no-channel' } }
   })
   // The cockpit's own question comes through here as the engine's dialog, which it does not hear itself.
