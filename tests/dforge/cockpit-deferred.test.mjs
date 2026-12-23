@@ -605,7 +605,7 @@ test('D10: each ending', () => {
   // An ask not done: the branch is kept.
   const gap = { rows: [DONE, '| 2 | b | gap | no export; item 1 |'], items: item(1, { kind: 'your check' }) };
   for (const by of ['merge', 'pull request', 'keep', null]) assert.deepEqual([outcome({ by, ...gap }).kind, outcome({ by, ...gap }).why], ['kept', 'ask 2 is not done'], `${by}: a gap always keeps it, whatever its item says`);
-  assert.equal(outcome({ rows: ['| 1 | a | gap | item 1 |', '| 2 | b | not verified | item 2 |'] }).why, 'asks 1, 2 are not done');
+  assert.equal(outcome({ rows: ['| 1 | a | gap | item 1 |', '| 2 | b | not verified | item 2 |'] }).why, 'asks 1 and 2 are not done');
   assert.deepEqual([outcome({ rows: [DONE] }).kind, outcome({ rows: [DONE] }).why], ['kept', 'no row for ask 2']);
   assert.equal(outcome({ rows: [DONE, '| 2 | b | half met | |'] }).kind, 'kept', 'a row that does not read');
   // A plan whose asks nobody can read never lands by itself: no row could be missing.
