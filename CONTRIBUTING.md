@@ -71,9 +71,10 @@ answers its default without reading `~/.dagents/config.json`. Installation and u
 disposable profiles, caches and Git repositories; they must never modify your
 installed plugins or call a paid model.
 
-CI runs at two scopes. Each push runs the Linux suites and one Windows job,
+CI runs at two scopes. Each push runs the Linux suites, one Windows job,
 `node scripts/test-all.mjs --slice`, which runs dforge's Node suites and the
-workflow guard's (`windowsSlice` in `scripts/test-shards.mjs`). The Linux suites
+workflow guard's (`windowsSlice` in `scripts/test-shards.mjs`), and one macOS
+job with dforge's Node suites and dagents' smoke suite. The Linux suites
 run as three jobs beside `validate`, and dagents' as two beside
 `validate-dagents`; every job runs on GitHub's hosted runners. The full run comes
 nightly at 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the
