@@ -143,6 +143,8 @@ const pageAtom = atom({ plugin: 'dforge', key: 'page' } as const, 0)
 const worktreeAtom = atom({ plugin: 'dforge', key: 'worktree' } as const, null as CockpitWorktree | null)
 // Repo in a linked worktree (WT3): its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5).
 const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { piece: string; refusal: string | null } | null)
+// What the last press of Copy came to (X8): the folder, and why it is not on the clipboard (plan 2026-12-23-0010-cockpit-layout, D16).
+const copiedAtom = atom({ plugin: 'dforge', key: 'copied' } as const, null as { path: string; refusal: string | null } | null)
 // The landed worktrees in the main checkout's Repo, and where each one's removal stands (D7, D8).
 const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[], { shape: 'removals-2' })
 const straysAtom = atom({ plugin: 'dforge', key: 'strays' } as const, null as CockpitStrays | null)
@@ -5428,6 +5430,26 @@ async function pressLeave($: any): Promise<void> {
   void readRepo($, true).catch(() => undefined)
 }
 
+const COPIED_MS = 2000
+const NO_CLIPBOARD = 'Not copied: no clipboard here.'
+const NOT_COPIED: Record<string, string> = { 'no-surface': NO_CLIPBOARD, 'no-clipboard': NO_CLIPBOARD, unanswered: 'Perhaps not copied: no answer came.', refused: 'Not copied: another plugin refused it.' }
+let copiedNo = 0
+
+/** Copy (X8, D16): the checkout's whole folder goes on the clipboard of the surface it was pressed on, and the button says so for two seconds; else Repo says why, until the next press. */
+async function pressCopy($: any, surface: string): Promise<void> {
+  const [repo, id] = await Promise.all([read($, repoAtom), $.session.id()])
+  const path = repo?.repo?.path
+  if (!path) return
+  const no = (copiedNo += 1)
+  const failed = (reason?: string) => NOT_COPIED[reason ?? ''] ?? `Not copied: ${whyNot(reason)}`
+  const refusal = await $.ui.copy({ text: path, surface }).then((answer: any) => (answer.isCopied ? null : failed(answer.reason)), () => failed())
+  // Another conversation shows nothing of this one's press (G3.34).
+  if ((await $.session.id()) !== id) return
+  await update($, copiedAtom, () => ({ path, refusal }))
+  // A later press has its own two seconds.
+  if (refusal === null) $.clock.after(COPIED_MS, () => void (no === copiedNo && update($, copiedAtom, () => null).catch(() => undefined)))
+}
+
 /** What refuses Resume refuses a Leave and a landing: a turn, an agent or a command, unsent text, a start or a note on its way, an auto run of this session or checkout (D4). */
 async function leaveRefusal($: any, here: string): Promise<string | null> {
   if (writing !== null) return WRITING
@@ -8291,7 +8313,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8318,6 +8340,7 @@ export const register: Register = on => {
       read($, handAtom),
       read($, worktreeAtom),
       read($, leaveAtom),
+      read($, copiedAtom),
       read($, removalsAtom),
       read($, straysAtom),
       read($, landingsAtom),
@@ -8395,7 +8418,7 @@ export const register: Register = on => {
                 },
                 width,
               ),
-      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays }, width)),
+      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays, copied }, width)),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))
       .map(key => builtCard(key, builders[key], width))
@@ -8430,7 +8453,7 @@ export const register: Register = on => {
         </Box>
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
-        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
+        {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' ? pressCopy($, e.surface) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
       </Box>
     )
   })

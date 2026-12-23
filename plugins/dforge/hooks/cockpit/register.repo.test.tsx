@@ -9,8 +9,9 @@ import {
   words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
-  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes,
+  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes, expectCard, buttonsOf, itemRowsOf, SESSION_REPO, clearedTo,
 } from './register.fixture'
+import { mockOf } from './mock.fixture.mjs'
 import type { KeptBranch } from './register.fixture'
 
 
@@ -682,4 +683,94 @@ test('Repo: git reads ahead and behind in the C locale, whatever language it spe
   w.git = 'origin/feat/export-csv\tgone\n'
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'repo'))[0]).toContain('upstream gone')
+})
+
+// ---- Plan 2026-12-23-0010-cockpit-layout, phase 2a: the folder with Copy (D16, A10) ----
+
+// The folder of X8's pictures by a name of as many cells that every system takes.
+const DEEP = '/w/work/customers/acme/projects/webshop/shop'
+const inDeep = (mock: any) => JSON.parse(JSON.stringify(mock).replaceAll('D:/work/', '/w/work/'))
+/** The words that Copy stands in. */
+const copyWords = async (pane: any) => (await itemRowsOf(pane, 'repo-row-')).flat().flatMap(one => (Array.isArray(one) || one.button !== 'Copy' ? [] : [one.runs === null ? '[ Copy ]' : one.runs.map(([text]) => text).join('')]))
+const ISNT = (reason: string) => ({ value: { isCopied: false, reason } })
+
+for (const surface of SURFACES) {
+  test(`X8 on ${surface}: Copy puts the whole folder on the clipboard of the surface it was pressed on, and Copied stands for two seconds; refused, Repo says why, with the folder whole, until the next press (D16)`, async ($, on) => {
+    const w = world(on, { repo: { ...SESSION_REPO, remote: 'https://github.com/acme/shop.git' }, detect: detect({ root: DEEP, branch: 'main' }), status: status({ modified: 3, untracked: 1 }, 2), git: 'origin/main\tahead 2, behind 5\n' })
+    moved(w, DEEP)
+    put(w, `${DEEP}/.git/FETCH_HEAD`, 'x\n', NOW - 2 * HOUR)
+    await start($, surface)
+    for (const columns of WIDTHS) {
+      const [copied, refused] = mockOf('X8', columns).map(inDeep)
+      const pane = await $.ui.mount({ ...PANE(columns), surface })
+      await pane.press({ key: 'copy' })
+      expect(w.copies.at(-1)).toEqual({ text: DEEP, surface })
+      await expectCard(pane, surface, copied, `X8@${columns} ${surface}, copied`)
+      await w.clock.advance(1999)
+      expect(await copyWords(pane)).toEqual(['Copied'])
+      await w.clock.advance(1)
+      expect(await copyWords(pane)).toEqual(['[ Copy ]'])
+      w.copyAnswer = ISNT('no-clipboard')
+      await pressKey(pane, w, 'copy')
+      await w.clock.advance(5000)
+      await expectCard(pane, surface, refused, `X8@${columns} ${surface}, refused`)
+      w.copyAnswer = { value: { isCopied: true } }
+      await pressKey(pane, w, 'copy')
+      expect([await copyWords(pane), (await cardText(pane, 'repo')).includes('copied:')]).toEqual([['Copied'], false])
+      await w.clock.advance(2000)
+      await pane.unmount()
+    }
+  })
+}
+
+test('Copy: a second press has its own two seconds, and one in another checkout shows nothing of the first (D16)', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  await pane.press({ key: 'copy' })
+  await w.clock.advance(1500)
+  await pane.press({ key: 'copy' })
+  await w.clock.advance(1500)
+  expect(await copyWords(pane)).toEqual(['Copied'])
+  await w.clock.advance(500)
+  expect(await copyWords(pane)).toEqual(['[ Copy ]'])
+  w.copyAnswer = ISNT('no-clipboard')
+  await pressKey(pane, w, 'copy')
+  expect(await cardText(pane, 'repo')).toContain('× Not copied: no clipboard here. The folder is /repo')
+  moved(w, '/other')
+  w.detect = detect({ root: '/other', branch: 'main' })
+  await w.clock.advance(5000)
+  expect([await buttonsOf(pane, 'repo-row-'), (await cardText(pane, 'repo')).includes('copied')]).toEqual([['Copy'], false])
+})
+
+test('Copy: each way that it does not go says its own words (D16)', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  for (const [answer, words] of [
+    [ISNT('no-surface'), 'Not copied: no clipboard here.'],
+    // The host was asked and did not answer: the text may be there.
+    [ISNT('unanswered'), 'Perhaps not copied: no answer came.'],
+    [ISNT('refused'), 'Not copied: another plugin refused it.'],
+    // A reason of a later Claude Code, and a call that broke.
+    [ISNT('busy'), 'Not copied: the cockpit could not carry it out. Ask again.'],
+    [{ deny: 'x' }, 'Not copied: the cockpit could not carry it out. Ask again.'],
+  ] as const) {
+    w.copyAnswer = answer
+    await pressKey(pane, w, 'copy')
+    expect(await cardText(pane, 'repo')).toContain(`× ${words} The folder is /repo`)
+  }
+})
+
+test('Copy: an answer that comes after a /clear says nothing in the new conversation (D16, G3.34)', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  for (const answer of [{ value: { isCopied: true } }, ISNT('unanswered')]) {
+    let answered = (_: unknown) => {}
+    w.copyAnswer = new Promise(resolve => (answered = resolve))
+    const press = pane.press({ key: 'copy' })
+    await w.clock.advance(100)
+    clearedTo(w, `after ${w.copies.length}`)
+    answered(answer)
+    await press
+    expect([w.copies.length > 0, await copyWords(pane), (await cardText(pane, 'repo')).includes('copied')]).toEqual([true, ['[ Copy ]'], false])
+  }
 })

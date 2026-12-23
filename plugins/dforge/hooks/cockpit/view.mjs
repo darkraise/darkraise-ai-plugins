@@ -1179,8 +1179,9 @@ function folderRows(path, copied, width, ic) {
   const folder = String(withoutControls(path));
   const refusal = copied?.path === path ? copied.refusal : undefined;
   const icon = run(`${ic('path')} `);
-  const copy = refusal === null ? { ...button('Copy'), text: 'Copied', ...tone('green') } : button('Copy');
-  const row = spread([icon, run(shortPath(folder, width - runsWidth([icon, copy]) - 1))], [copy], width);
+  const copy = button('Copy');
+  // The folder stands as it stood while the shorter Copied does.
+  const row = spread([icon, run(shortPath(folder, width - runsWidth([icon, copy]) - 1))], [refusal === null ? { ...copy, text: 'Copied', ...tone('green') } : copy], width);
   return refusal ? [row, ...saidRows('× ', loud('red'), `${refusal} The folder is ${folder}`, width)] : [row];
 }
 

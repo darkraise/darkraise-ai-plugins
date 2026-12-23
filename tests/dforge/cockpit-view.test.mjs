@@ -497,6 +497,11 @@ const SHOP = repoFrom({ ...SESSION_REPO, remote: 'https://github.com/acme/shop.g
 
 test('X8: the folder copied, and a copy that failed, which says why with the folder whole (plan 2026-12-23-0010-cockpit-layout, D16)', () => {
   assertState('X8', width => ({ cards: [repo(width, SHOP, { copied: { path: DEEP, refusal: null } }), repo(width, SHOP, { copied: { path: DEEP, refusal: 'Not copied: no clipboard here.' } })] }));
+  // The folder stands as it stood: no name of it comes and goes with the two cells that Copied leaves.
+  for (let width = 32; width <= 96; width += 1) {
+    const folder = over => text(repo(width, SHOP, over).rows.find(row => text(row).startsWith('📁'))).replace(/ +(?:\[ Copy \]|Copied)$/, '');
+    assert.equal(folder({ copied: { path: DEEP, refusal: null } }), folder({}), `${width}`);
+  }
   // The press on another checkout than the one on show says nothing of this one.
   assert.deepEqual(repo(52, SHOP, { copied: { path: ROOT, refusal: null } }), repo(52, SHOP));
 });

@@ -596,6 +596,8 @@ declare module 'claude-code' {
       picking: CockpitPicking | null
       /** Repo in a linked worktree: its name, and why the last Leave did not leave (plan 2026-12-21-2012-worktrees, D5). */
       leave: { piece: string; refusal: string | null } | null
+      /** The folder that Copy was pressed for: null as its refusal for the two seconds that it reads Copied, else why it is not on the clipboard (plan 2026-12-23-0010-cockpit-layout, D16). */
+      copied: { path: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
       removals: Shaped<CockpitRemoval[]>
       strays: CockpitStrays | null
