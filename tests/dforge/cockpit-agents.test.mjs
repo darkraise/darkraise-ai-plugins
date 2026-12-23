@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -133,6 +133,17 @@ test('idleStep: work is waited for with three wake-ups, then a question that sta
 test('asksOwner: a question mark at the end of a word, outside code', () => {
   for (const answer of ['Comma or semicolon?', 'Which one? I recommend the comma.', '1. **Where from?**\n2. Print it.', 'Is it (the file)?', 'Do you want "both"?', 'Really?!', 'Dùng dấu phẩy à?', '用逗号吗？', 'Keep `out.csv`?']) assert.equal(asksOwner(answer), true, answer);
   for (const answer of ['Done.', '', 'It is at https://example.com/a?b=1 now.', 'Run `grep -E "a?"` first.', 'Added:\n\n```js\nconst a = b ? c : d; // why?\n```\n', '~~~\nready?\n~~~', 'An open fence:\n```\nready?', 'The ? key opens help.']) assert.equal(asksOwner(answer), false, answer);
+});
+
+test('asksAbove: of a hand-off, what stands above its last line asks, and not what is only quoted there (B3.35, D3.83)', () => {
+  const line = '`Continue from docs/x/handoff.md: phase 3, answer "what now?" in the export?`';
+  const ends = [line, line.replaceAll('`', ''), `**${line.replaceAll('`', '')}**`, `\`\`\`\n${line.replaceAll('`', '')}\n\`\`\`\n`];
+  for (const end of ends) {
+    assert.equal(asksAbove(`Phase 2 is done. Should the old export table be dropped, or kept for a release?\n\n${end}`), true, end);
+    for (const above of ['Phase 2 is done.', 'The test "does it export?" passes.', 'Its title is “Which delimiter?” now.', "The step 'what now?' is the owner's.", '`a ? b : c` is gone, and so is\n\n```js\nwhy?\n```']) assert.equal(asksAbove(`${above}\n\n${end}`), false, `${above} / ${end}`);
+  }
+  assert.equal(asksAbove(line), false);
+  assert.equal(asksAbove(`Do you want "both"?\n\n${line}`), true, 'the mark is not in the quotes');
 });
 
 test('awayText: the minutes are the real ones, and a closed dialog says that it was closed', () => {

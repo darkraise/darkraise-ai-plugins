@@ -1959,7 +1959,7 @@ export const clearedTo = (w: World, id: string) => {
 export const uncommitted = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
 /** The note as the run's session leaves it, `change` taking something out of a whole one. */
 export const writesWhole = (w: World, change: (text: string) => string = text => text) => put(w, NOTE, change(wholeNote(w)), NOW + 30 * DAY + (builtNo += 1))
-export const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, and end your last message with the note's \`Continue from …\` line again.`
+export const MEND = (rows: string) => `The next session of this auto run has not started: the handoff note ${NOTE} lacks\n${rows}\nPut that in, change nothing else, commit nothing, and end your last message with the note's \`Continue from …\` line again.`
 export const NAMES_FILE = (path: string) => `- uncommitted files it does not name, by path or by folder (in a command does not count), with whose they are: ${path}`
 
 export const IN_THREE = PLAN_TEXT.replace('Streaming writer', 'Streaming writer (building from a1b2c3d)')
