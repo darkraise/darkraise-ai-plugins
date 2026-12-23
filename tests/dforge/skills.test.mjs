@@ -366,6 +366,9 @@ test('the judge of a review has an order of its own, and the skill names it', ()
   // Two of three kept orders were made up on the spot: one had the reviewer judge itself.
   assert.match(read('skills/verifying/reviewer.md'), /^## The judge$/m);
   assert.match(flatText('skills/verifying/SKILL.md'), /rules on the findings, by "The judge" there/);
+  // Only the fixes of findings went to the judge: a gate made green by asking less was read by nobody (E3.112).
+  assert.match(flatText('skills/verifying/SKILL.md'), /send the diff to the judge once, a red gate's fix with it/);
+  assert.match(flatText('skills/verifying/reviewer.md'), /of a red gate's fix, whether it mends the work or has the check ask less/);
 });
 
 test('each judge knows the file of its instructions itself, and who reads in the place of one that is refused', () => {

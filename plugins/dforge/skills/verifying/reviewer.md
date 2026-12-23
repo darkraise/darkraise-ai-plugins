@@ -55,7 +55,8 @@ each, read the lines it cites and try to refute it. Reply one line per finding, 
 - `beyond the asks`: it is true, but wants more than the asked items need, or is
   older than this work. It is told in the report, not fixed.
 
-Of a fix's diff say for each finding `gone` or `still there`; of an item of
+Of a fix's diff say for each finding `gone` or `still there`; of a red gate's fix,
+whether it mends the work or has the check ask less, which is a finding; of an item of
 `deferred.md`, whether its kind holds: `your check` only when nothing is left to build
 or to run here.
 
