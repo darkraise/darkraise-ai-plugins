@@ -1562,7 +1562,7 @@ test('asked 1: a Codex auto run', async () => {
     'one session that builds on through Codex\'s compaction to the verification report: no fresh session and no handoff budget',
     `The owner sends ${START}, in a new session or this one`,
     '`**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under `**Approved:**`, beside `**Branch:**`',
-    'A plan with no note yet is no stop: build from its first phase not done, and write the note at that phase\'s end',
+    'A plan with no note yet is no stop: build from its first phase that is neither done, deferred nor waiting, and write the note at that phase\'s end',
     'Do not end your turn while a phase or the report is left, but for a stop of auto-run.md\'s "What to stop for" or the owner\'s word',
     '"Phase done, shall I go on?" is no stop, and nothing is asked',
     // Asked 2: the drive's session read codex-run.md and never using-dforge, and built the group in order.
