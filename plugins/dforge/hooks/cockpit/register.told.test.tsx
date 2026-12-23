@@ -34,6 +34,27 @@ test("compaction: a run's session hears again its rules, the approvals left, who
   expect(w.said().at(-1)).toBe(read)
 })
 
+test('compaction: one that the owner asks for while the run waits for them leaves it waiting, and does not say that nobody is there (B3.46, B3.74)', async ($, on) => {
+  const w = await started($, on)
+  await ownerWrites($, 'how far are you?')
+  await turn($, w, 'Phase 1 is half done. The auto run waits until you write "go on".')
+  // The host says busy while it compacts, and no turn begins.
+  await says($, w, 'busy')
+  await compacts($)
+  await says($, w, 'idle')
+  expect(w.said().at(-1)!.split('\n')[1]).toMatch(new RegExp(`^This is an auto run of ${D1}\\. No session of a run pushes`))
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, record(w).waitingFor, w.notices]).toEqual(['waiting', 'you', []])
+  // With the turn of their word it is on again.
+  await ownerWrites($)
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(0)
+  expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
 const WAITS_FOR_YOU = 'dforge: the owner writes during the auto run: answer them. If your turn ends with the answer, say in it that the auto run waits until they write "go on".'
 test('the owner writes in a run: its session is told to say that the run waits for them (B3.74)', async ($, on) => {
   const w = await started($, on)

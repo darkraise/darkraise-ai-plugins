@@ -1393,7 +1393,7 @@ async function compactedNow($: any): Promise<void> {
   const text = plan === null ? '' : await $.fs.read(`${at}/${plan}`).catch(() => '')
   const design = /^\*\*Design:\*\*.*?(docs\/dforge\/work\/[\w.-]+\/design\.md)/m.exec(text)?.[1] ?? (piece.endsWith('.md') ? null : `${piece}/design.md`)
   const words = compactedWords({ plan, note: await isThere(placeOf(planIn(piece)).note), design: design === null ? null : await isThere(design) })
-  const rules = isLive(run) ? rulesAgain(run, { approvals: await approvedAt($, at, run.plan).catch(() => null), skills: skillsOf($), isAlone: !hasOwnerTyped }) : null
+  const rules = isLive(run) ? rulesAgain(run, { approvals: await approvedAt($, at, run.plan).catch(() => null), skills: skillsOf($), isAlone: !hasOwnerTyped && !isTalkedIn(run) }) : null
   if (words !== null || rules !== null) await tell($, [words ?? 'dforge: this conversation was compacted.', ...(rules === null ? [] : [rules])].join('\n'))
 }
 
@@ -3134,12 +3134,14 @@ async function keepLeft($: any, at: string, owner: string, limitMs = HOOK_LIST_M
   if (leftFiles !== null) await changeRun($, at, now => (isDue(now) ? { ...now, leftFiles } : undefined), waits)
 }
 
-/** A turn begins in a stopped run's session: the record says so, and the other sessions leave it to that turn (plan 2026-12-20-1946-cockpit-bugs, D4). */
+/** A turn begins in a stopped run's session: the record says so, and the other sessions leave it to that turn (plan 2026-12-20-1946-cockpit-bugs, D4). A run that waited for its owner's words goes on with it. */
 async function workAgain($: any): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
   const isOurs = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner
-  if (isOurs(await readRun($, at))) await changeRun($, at, (now, time) => (isOurs(now) ? { ...now, isTurnOn: true, stampedAt: time } : undefined))
+  const run = await readRun($, at)
+  if (isOurs(run)) await changeRun($, at, (now, time) => (isOurs(now) ? { ...now, isTurnOn: true, stampedAt: time } : undefined))
+  else if (isTalkedIn(run)) later($, () => heardState($))
 }
 
 /**
@@ -3397,12 +3399,15 @@ function turnOver(run: CockpitRun): CockpitRun {
   return rest
 }
 
+/** A run that waits for the owner who talks in its session: it goes on only by a turn or by their word (D6). */
+const isTalkedIn = (run: CockpitRun | null): run is LiveRun => run?.state === 'waiting' && run.waitingFor === 'you'
+
 /** The record with what the session does now, running or waiting on the owner; undefined when it says so already. */
 function asDoing(run: LiveRun, time: number): LiveRun | undefined {
   const { status, waitingFor } = doing
   const isWaiting = status === 'waiting'
-  // A run that waits for the owner who talks in its session goes on only by a turn or by their word (D6).
-  if (status === 'idle' && run.state === 'waiting' && run.waitingFor === 'you') return undefined
+  // The host says busy with no turn too: while it compacts, and for an agent that works on.
+  if (!isWaiting && !isTurnLive && isTalkedIn(run)) return undefined
   if (isWaiting ? run.state === 'waiting' && run.waitingFor === waitingFor : run.state === 'running') return undefined
   const { waitingFor: _, ...rest } = run
   return isWaiting ? { ...rest, state: 'waiting', stampedAt: time, ...(waitingFor === undefined ? {} : { waitingFor }) } : { ...rest, state: 'running', stampedAt: time }
@@ -3433,8 +3438,7 @@ async function stuckWhy($: any): Promise<string | null> {
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   // A run that waits for its owner is not stuck: they are at the prompt (D6).
   const kept = await readRun($, held.root).catch(() => null)
-  const isTalking = kept?.state === 'waiting' && kept.waitingFor === 'you'
-  if (isTalking || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
+  if (isTalkedIn(kept) || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
     quietSince = null
     return null
   }
@@ -6111,7 +6115,7 @@ async function askForRun($: any): Promise<string> {
   await dropOverAt($, at)
   const run = await readRun($, at)
   // A run that waits for the owner who talked in its session: Go on sends the nudge (D6).
-  if (isLive(run) && isHeld(run, at) && run.state === 'waiting' && run.waitingFor === 'you') {
+  if (isTalkedIn(run) && isHeld(run, at)) {
     wish = { kind: 'nudge', root: at, owner: run.owner }
     wake($)
     return 'The auto run goes on.'
