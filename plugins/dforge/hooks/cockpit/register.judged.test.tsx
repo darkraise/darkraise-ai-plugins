@@ -322,6 +322,13 @@ const loadsAnew = async ($: any, w: World) => {
   await sessionStart($, START)
   await w.clock.advance(SETTLE)
 }
+/** The same as its owner types it right behind a turn: the session is busy with the host's own command, and idle once that is over. */
+const reloads = async ($: any, w: World) => {
+  await says($, w, 'busy')
+  await loadsAnew($, w)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
 /** A turn of the run is under way, and what its first request had to do is done. */
 const inTurn = async ($: any, w: World) => {
   await says($, w, 'busy')
@@ -518,15 +525,55 @@ test('loaded anew: between the turn that lands and its judgement, what it said c
   expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
 })
 
-test('loaded anew: a landing that waits for another one goes out once that has ended, and is told of once (B3.118)', async ($, on) => {
-  const w = await endsRun($, on, { act: w => claimsIt(w) })
-  const { state } = told(w)
+test("loaded anew: by the host's own command right behind the turn that lands: that command is no turn, so what was said is judged, the claim given back and the plan kept to follow started (B3.118)", async ($, on) => {
+  const w = await inLanding($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: FOLLOWS }, act: w => setRuns(w, { '/repo': { ...record(w), then: SECOND } }) })
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  await says($, w, 'idle')
+  await reloads($, w)
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).slice(2)]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, [expect.stringContaining(`Build ${SECOND}`)]])
+})
+
+test('loaded anew: behind the turn that lands, while an agent of it works on: what was said is judged all the same (B3.118)', async ($, on) => {
+  const w = await inLanding($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  // The host calls the session busy as long as that agent runs.
   await loadsAnew($, w)
-  await w.clock.advance(MINUTE)
-  expect([state, told(w).state, closes(w)]).toEqual(['waiting', 'waiting', []])
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+for (const [how, loads] of [['', loadsAnew], [", also by the host's own command", reloads]] as [string, typeof loadsAnew][])
+  test(`loaded anew${how}: a landing that waits for another one goes out once that has ended, and is told of once (B3.118)`, async ($, on) => {
+    const w = await endsRun($, on, { act: w => claimsIt(w) })
+    const { state } = told(w)
+    await loads($, w)
+    await w.clock.advance(MINUTE)
+    expect([state, told(w).state, closes(w)]).toEqual(['waiting', 'waiting', []])
+    delete w.files[MERGE_CLAIM]
+    await w.clock.advance(MINUTE)
+    expect([closes(w), told(w), w.logs.filter(one => one.includes('waits to land')).length]).toEqual([[OWN_CLOSE()], LANDING_VIEW, 1])
+  })
+
+test('loaded anew: what is heard of the session while the host is still asked what it does is the newer word (B3.118)', async ($, on) => {
+  const w = await endsRun($, on, { act: w => claimsIt(w) })
+  await says($, w, 'busy')
+  w.onInfo = () => says($, w, 'idle')
+  await loadsAnew($, w)
   delete w.files[MERGE_CLAIM]
   await w.clock.advance(MINUTE)
-  expect([closes(w), told(w), w.logs.filter(one => one.includes('waits to land')).length]).toEqual([[OWN_CLOSE()], LANDING_VIEW, 1])
+  expect([w.onInfo, closes(w), told(w)]).toEqual([null, [OWN_CLOSE()], LANDING_VIEW])
+})
+
+test("loaded anew: by the host's own command, once the owner has stopped a landing: the auto run that they ask for next starts (B3.118)", async ($, on) => {
+  const w = await inLanding($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: FOLLOWS } })
+  await answered($, 'stop')
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await says($, w, 'idle')
+  await reloads($, w)
+  expect(await answered($, `run ${SECOND}`)).toBe(`Auto run starting: ${SECOND}.`)
+  await w.clock.advance(SETTLE)
+  expect([record(w).plan, record(w).state]).toEqual([SECOND, 'running'])
 })
 
 test("loaded anew: what the owner stopped lands nothing in the turn that still runs, before its next step nor after it (B3.118, F3.70)", async ($, on) => {

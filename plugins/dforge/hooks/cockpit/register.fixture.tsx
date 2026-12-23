@@ -119,8 +119,9 @@ export type World = {
   denyAppend: boolean
   /** A hook beneath skips every compaction. */
   skipCompact: boolean
-  /** What `session.info` says the session is doing, and its permission mode. */
+  /** What `session.info` says the session is doing, and its permission mode; `onInfo` runs once before that answer comes back, which is the older one then. */
   doing: { status: 'busy' | 'waiting' | 'idle'; waitingFor?: string }
+  onInfo: (() => Promise<unknown>) | null
   mode: string
   /** How many of the next `/clear` runs reject, and how many went through. */
   failClears: number
@@ -467,6 +468,7 @@ export function world(on: any, given: Given = {}): World {
     clears: 0,
     clearCalls: 0,
     onClear: null,
+    onInfo: null,
     prompts: [],
     dropPrompts: false,
     line: undefined,
@@ -833,7 +835,12 @@ export function world(on: any, given: Given = {}): World {
     w.onMode?.()
     return { value: { value: w.mode, version: 1 } }
   })
-  on('session.info', () => ({ value: { transcriptPath: w.transcript, state: w.doing } }))
+  on('session.info', async () => {
+    const [value, during] = [{ transcriptPath: w.transcript, state: w.doing }, w.onInfo]
+    w.onInfo = null
+    await during?.()
+    return { value }
+  })
   on('classic.Stop', () => ({}))
   on('classic.StopFailure', () => ({}))
   on('session.state', (_: unknown, e: any) => ({ status: e.status }))
