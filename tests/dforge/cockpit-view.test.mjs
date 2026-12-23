@@ -35,6 +35,8 @@ import {
   handKey,
   handoffPages,
   handoffsCard,
+  headerRow,
+  headKey,
   noPlansCard,
   plansCard,
   promptRows,
@@ -43,7 +45,6 @@ import {
   stopRows,
   repoCard,
   staysWords,
-  switcherText,
   waitingRows,
   watchingRow,
   wrap,
@@ -59,10 +60,35 @@ const D5 = fixture('not-approved.md');
 const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
 const text = runs => runs.map(one => one.text).join('');
 
-test('the switcher names the place among the open plans, shorter in a narrow pane', () => {
-  const at = (index, open, isNarrow) => switcherText({ index, open, isNarrow });
-  assert.deepEqual([at(0, 0), at(0, 1), at(1, 3), at(11, 14)], ['no plan', 'plan 1 of 1', '2 of 3', '12 of 14']);
-  assert.deepEqual([at(0, 0, true), at(0, 1, true), at(1, 3, true), at(11, 14, true)], ['no plan', 'plan 1 of 1', '2/3', '12/14']);
+test('the header is one row at every width from 36 to 100, with two plans, with twelve and with a list in their place: when room runs out the version goes first, then the words of the place, its buttons never (RM-2)', () => {
+  const plansOf = (index, count, isList = false) => ({ index, count, isList });
+  // From which width on it reads how, at its left end.
+  for (const [of, reads] of [
+    [plansOf(0, 2), { 36: ' dforge  ◂ 1/2 ▸', 38: ' dforge   ◂ 1 of 2 ▸', 46: ' dforge  v6.17.0  ◂ 1 of 2 ▸' }],
+    [plansOf(11, 12), { 36: ' dforge  ◂ 12/12 ▸', 40: ' dforge   ◂ 12 of 12 ▸', 48: ' dforge  v6.17.0  ◂ 12 of 12 ▸' }],
+    [plansOf(0, 2, true), { 36: ' dforge  ◂ 2 ▸', 39: ' dforge   ◂ 2 plans ▸', 47: ' dforge  v6.17.0  ◂ 2 plans ▸' }],
+    [plansOf(0, 12, true), { 36: ' dforge  ◂ 12 ▸', 40: ' dforge   ◂ 12 plans ▸', 48: ' dforge  v6.17.0  ◂ 12 plans ▸' }],
+    [plansOf(0, 1, true), { 36: ' dforge  ◂ 1 ▸', 38: ' dforge   ◂ 1 plan ▸', 46: ' dforge  v6.17.0  ◂ 1 plan ▸' }],
+    [plansOf(0, 1), { 36: ' dforge  v6.17.0' }],
+    [plansOf(0, 0), { 36: ' dforge  v6.17.0' }],
+    [plansOf(0, 0, true), { 36: ' dforge  v6.17.0' }],
+  ]) {
+    for (let width = 36; width <= 100; width += 1) {
+      const row = headerRow({ version: '6.17.0', ...of }, width);
+      const left = reads[Object.keys(reads).findLast(from => Number(from) <= width)];
+      assert.equal(text(row), `${left}${' '.repeat(width - cellWidth(`${left}Settings  Refresh`))}Settings  Refresh`, `${JSON.stringify(of)}@${width}`);
+      assert.deepEqual(row.filter(one => one.button).map(one => one.button), [...(left.includes('◂') ? ['◂', '▸'] : []), 'Settings', 'Refresh']);
+    }
+  }
+  const nameless = width => text(headerRow({ version: null, ...plansOf(0, 2) }, width));
+  assert.deepEqual([56, 36].map(nameless), [` dforge   ◂ 1 of 2 ▸${' '.repeat(19)}Settings  Refresh`, ' dforge  ◂ 1/2 ▸   Settings  Refresh'], 'before the version is known');
+});
+
+test('the keys of the dock: s and r on the cards, [ and ] where the arrows stand, b on a page (plan 2026-12-23-0010-cockpit-layout, D13)', () => {
+  const pressed = (view, count, isList = false) => ['s', 'r', '[', ']', 'b'].map(key => headKey({ key, view, count, isList }));
+  for (const [count, isList] of [[2, false], [1, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', '◂', '▸', null]);
+  for (const [count, isList] of [[1, false], [0, false], [0, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', null, null, null]);
+  for (const view of ['settings', 'reset', 'run']) assert.deepEqual(pressed(view, 2), [null, null, null, null, 'Back'], view);
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -74,8 +100,8 @@ test('wrap keeps whole words and never returns an empty row', () => {
 // ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
 
 const SIZES = [[56, 52], [40, 36]];
-// A run's look as the mockups name it: its colour or "d" for dim, "bold".
-const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : ''].filter(Boolean).join(' ');
+// A run's look as the mockups name it: its colour or "d" for dim, "bold", "on:" its ground.
+const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : '', run.on ? `on:${run.on}` : ''].filter(Boolean).join(' ');
 
 // Cells of one class joined into one run, so where a run splits does not count.
 // The ellipsis of a cut row compares by its glyph alone: the mockups draw it in
@@ -97,8 +123,9 @@ function merged(pairs) {
   }
   return out;
 }
-// An item of the Deferred list is a button with words of its own: they count.
-const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run.button === 'Pick' ? { button: run.button, runs: [[run.text, classOf(run)]] } : run)));
+const isPlain = run => run.text === `[ ${run.button} ]`;
+// An item of the Deferred list and the buttons of the header have words of their own: they count.
+const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : isPlain(run) ? run : { button: run.button, runs: [[run.text, classOf(run)]] })));
 
 function assertCard(card, mock, label) {
   assert.equal(card.key, mock.key, `${label}: key`);
@@ -111,7 +138,7 @@ function assertCard(card, mock, label) {
   for (const row of card.rows) assert.ok(cellWidth(row.map(run => run.text).join('')) <= Number(label.split('@')[1]) - 4, `${label}: a row too wide`);
 }
 
-/** Compares the cards (and the header's place) a state draws with its mockup at both widths. */
+/** Compares the cards (and the header) a state draws with its mockup at both widths. */
 function assertState(key, make) {
   for (const [outer, width] of SIZES) {
     const label = `${key}@${outer}`;
@@ -121,14 +148,15 @@ function assertState(key, make) {
     const mockHeader = mock.find(one => one.kind === 'header');
     assert.equal(cards.length, mockCards.length, `${label}: card count`);
     cards.forEach((card, i) => assertCard(card, mockCards[i], label));
-    if (mockHeader) assert.equal(header, mockHeader.place, `${label}: header`);
+    if (mockHeader) assert.deepEqual([drawn(header)], mockHeader.rows.map(merged), `${label}: header`);
   }
 }
 
 /** The same with each icon set: the pictures have `<state> nerd` and `<state> plain` beside it. */
 const inEverySet = (key, make) => SETS.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
 
-const place = (index, open, width = 52) => switcherText({ index, open, isNarrow: width < 44 });
+/** The header over cards of `width`, a frame narrower than the pane. */
+const header = (index, count, width, isList = false) => headerRow({ version: '6.17.0', index, count, isList }, width + 4);
 const HOME = 'C:/Users/dev';
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
@@ -163,20 +191,20 @@ const hand = (words, hasButton = false) => ({ hand: { words, hasButton } });
 
 test('C1: no plan, before the first reply', () => {
   assertState('C1', width => ({
-    header: place(0, 0, width),
+    header: header(0, 0, width),
     cards: [account(width, { limits: [], hasReply: false }), contextCard({ context: null, effective: 50 }, width), noPlansCard({ oldPlans: 0 }, width), repo(width, CLEAN)],
   }));
 });
 
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
-    header: place(0, 2, width),
+    header: header(0, 2, width),
     cards: [account(width), context(380_000, width, hit(96)), plans(D1, width, { note: NOTE }), repo(width)],
   }));
 });
 
 test('C2 with the other two sets of icons, the cards that have moved', () => {
-  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set))] }));
+  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ header: header(0, 2, width), cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set))] }));
 });
 
 test('C3: past a 40% budget, compaction at 65%', () => {
@@ -241,7 +269,7 @@ test('C5s: a Sessions section not read is a problem row, wrapped whole at the wi
 
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
-    header: place(0, 2, width),
+    header: header(0, 2, width),
     cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
   }));
 });
@@ -274,7 +302,7 @@ test('C8: clean, a detached head with a conflict, a failed read kept, reading, n
 });
 
 test('C9: collapsed cards keep their title and headline', () => {
-  assertState('C9', width => ({ header: place(1, 2, width), cards: [account(width), context(380_000, width, hit(96)), repo(width)] }));
+  assertState('C9', width => ({ header: header(1, 2, width), cards: [account(width), context(380_000, width, hit(96)), repo(width)] }));
 });
 
 const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
@@ -284,7 +312,7 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
-    header: place(1, 3, width),
+    header: header(1, 3, width),
     cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md', others: 1 }), repo(width, LONG_BRANCH)],
   }));
 });
@@ -495,7 +523,7 @@ const HALF = D1.replace('Streaming writer', 'Streaming writer (building from 1a2
 const ON_CI = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
 
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
-  assertState('P1', width => ({ header: place(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
+  assertState('P1', width => ({ header: header(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
   // Plan 2026-12-19-1336-parallel-bg-sessions, D8: the session of a group in parallel shows its phases, which are built in order.
   const rows = plans(PARALLEL, 80, {}).rows.map(text);
   assert.ok(rows.includes('◷ Session 2 of 4: phases 2-4'), rows.join('\n'));
@@ -575,7 +603,7 @@ test('P4, P4b: a closed plan says when and why, with its report and without one'
 });
 
 test('P5: every plan closed', () => {
-  assertState('P5', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
+  assertState('P5', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
 });
 
 test('V1: a gate left to CI is neither passed nor failed', () => {
@@ -730,9 +758,9 @@ const LISTED = [
 const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
 
 test('H2: the list, five to a page, each with its own Resume but the one the run uses', () => {
-  assertState('H2', width => ({ header: switcherText({ index: 0, open: 2, isNarrow: width < 44, isList: true }), cards: [list(width)] }));
-  assertState('H2b', width => ({ header: '2 plans', cards: [list(width, { page: 1 })] }));
-  assertState('H2c', width => ({ header: place(0, 0, width), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
+  assertState('H2', width => ({ header: header(0, 2, width, true), cards: [list(width)] }));
+  assertState('H2b', width => ({ header: header(0, 2, width, true), cards: [list(width, { page: 1 })] }));
+  assertState('H2c', width => ({ header: header(0, 0, width, true), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
   assert.deepEqual(buttonsOf(list(52)), [['Resume', 'q'], ['Resume', 'e'], ['Resume', 'n'], ['Resume', 's'], ['More', undefined]]);
   assert.deepEqual(buttonsOf(list(52, { notes: LISTED.slice(2, 3) })), [['Resume', undefined]], 'one alone is the one on show');
   assert.deepEqual(buttonsOf(list(52, { canResume: false })), [['More', undefined]], 'the desktop has none');
@@ -746,7 +774,7 @@ test('H2: the list, five to a page, each with its own Resume but the one the run
 
 test('H3: the step an answer ended with: its Resume, the open question, and no button for a line to copy', () => {
   assertState('H3', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH, next: { text: PLAN_NEXT, isAsking: true, canResume: true } })] }));
-  assertState('H3b', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
+  assertState('H3b', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
   const card = noPlansCard({ oldPlans: 0, others: 1, next: { text: 'x'.repeat(120), isAsking: false, canResume: true } }, 36);
   assert.ok(card.rows.every(row => cellWidth(text(row)) <= 36));
   assert.equal(card.rows.map(text).filter(row => /^(❯ | {2})x/.test(row)).map(row => row.slice(2)).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
@@ -1127,7 +1155,7 @@ test('two blanks at least stand between the title and the headline of Plans and 
     'the deferred items': [width => deferredList(width), /^deferred$/],
     'no plan': [width => noPlansCard({ oldPlans: 0 }, width), /^none$/],
     Repo: [width => repo(width), /dirty/],
-    'Repo, stale': [width => repo(width, DIRTY, true), /^stale/],
+    'Repo, stale': [width => repoCard({ ...DIRTY, failed: true, now: NOW }, width), /^stale/],
     'Repo, clean': [width => repo(width, CLEAN), /clean/],
   };
   for (const [what, [make, says]] of Object.entries(heads)) {

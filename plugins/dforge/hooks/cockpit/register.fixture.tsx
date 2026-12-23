@@ -498,7 +498,8 @@ export function world(on: any, given: Given = {}): World {
     isForgotten: false,
     writeAnswer: { result: {} },
     snapshot: null,
-    manifest: JSON.stringify({ name: 'dforge', version: '6.4.0' }),
+    // The version that the pictures show.
+    manifest: JSON.stringify({ name: 'dforge', version: '6.17.0' }),
     engine: null,
     asks: [],
     cockpitSays: null,
@@ -1044,7 +1045,9 @@ export const headline = async (pane: any, key: string) => {
   return found === undefined ? undefined : runsIn(found).map(([text]) => text).join('')
 }
 export const label = async (pane: any, key: string) => (await pane.find({ key }))?.props.label
-export const place = async (pane: any) => ((await pane.find({ key: 'header-switcher' }))?.text ?? '').trim()
+export const headerText = async (pane: any) => runsIn((await pane.find({ key: 'header' })) ?? {}).map(([text]) => text).join('')
+/** What stands between the header's arrows; '' with none. */
+export const place = async (pane: any) => /◂ (.+) ▸/.exec(await headerText(pane))?.[1] ?? ''
 
 // The new pictures are of a terminal with somebody at the prompt. On the desktop no run starts and no conversation is cleared:
 // a row there ends without the button, one that has nothing else goes.
@@ -1087,10 +1090,10 @@ export async function expectCard(pane: any, surface: Surface, mock: any, where: 
   expect({ where, card: mock.title, rows }).toEqual({ where, card: mock.title, rows: mock.collapsed ? [] : drawn.map((row: any[]) => mergedItems(row.map((item): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs?.map(([text, look]: Cell): Cell => [text, real(look)]) ?? null })))) })
 }
 
-/** The header against the mockup's: the place, and the arrows with more than one plan. */
+/** The header against the mockup's, whole: the chip, the version, the place between its arrows, Settings and Refresh, on one row. */
 export async function expectHeader(pane: any, mock: any, where: string) {
-  const arrows = (await pane.find({ key: 'plan-previous' })) !== undefined && (await pane.find({ key: 'plan-next' })) !== undefined
-  expect({ where, place: await place(pane), arrows }).toEqual({ where, place: mock.place, arrows: mock.arrows })
+  const row = mock.rows[0].map((item: any): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs.map(([text, look]: Cell): Cell => [text, real(look)]) }))
+  expect({ where, header: mergedItems(itemsIn((await pane.find({ key: 'header' })) ?? {})) }).toEqual({ where, header: mergedItems(row) })
 }
 
 /** No state draws a time (A5). */

@@ -29,7 +29,7 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEY
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -53,7 +53,7 @@ import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeVie
 // and at a hand-off, a stop or a report it asks once about the session's own
 // commands that still run, and stops those nobody names.
 
-type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; button?: string; at?: string }
+type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string }
 type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
@@ -2376,6 +2376,12 @@ async function showView($: any, view: CockpitView): Promise<void> {
 
 const focus = ($: any, key: string) => $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 
+/** The settings, the ring on Back: left to the host it stood on a switch, and a second Enter hid a card for every session (plan 2026-12-23-0010-cockpit-layout, RM-3). */
+async function openSettings($: any): Promise<void> {
+  await showView($, 'settings')
+  await focus($, 'settings-back')
+}
+
 /** Asks before the options are reset, the ring on the button that keeps them (plan 2026-12-22-2352-removing-pressing-showing, D3). */
 async function askReset($: any): Promise<void> {
   await showView($, 'reset')
@@ -2386,6 +2392,22 @@ async function askReset($: any): Promise<void> {
 async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
   await showView($, 'cards')
   await focus($, ESCAPE_FOCUS[from])
+}
+
+/** How many plans are open, and whether a list stands in their place: what the header's arrows go by. */
+async function headNow($: any): Promise<{ count: number; isList: boolean }> {
+  const [snapshot, picking, { isList }] = await Promise.all([read($, snapshotAtom), read($, pickingAtom), shelfNow($)])
+  return { count: shownAt(snapshot).list.length, isList: isList || picking !== null }
+}
+
+/** A press on a button of the header or on a page's Back, or on its key in the dock (plan 2026-12-23-0010-cockpit-layout, D13). */
+async function pressHead($: any, label: string): Promise<void> {
+  if (label === 'Settings') return openSettings($)
+  if (label === 'Refresh') return $.ui.toast(await refreshNow($))
+  if (label === 'Back') return backToCards($, (await read($, viewAtom)) === 'run' ? 'run' : 'settings')
+  // From a list the arrows lead to the plans.
+  if ((await headNow($)).isList) return showList($, false)
+  return stepPlan($, label === '◂' ? -1 : 1)
 }
 
 /** Hides or shows a card as it is drawn here; the others stay as the file has them. */
@@ -2454,7 +2476,7 @@ function compactPct(context: CockpitContext | null): number | null {
 function drawRuns(table: any, key: string, runs: Run[]) {
   const { Text } = table
   return runs.map((one, index) => (
-    <Text key={`${key}-${index}`} color={paint(table.palette, one.color)} bold={one.bold} dimColor={one.dim}>
+    <Text key={`${key}-${index}`} color={paint(table.palette, one.color)} backgroundColor={paint(table.palette, one.on)} bold={one.bold} dimColor={one.dim}>
       {one.text}
     </Text>
   ))
@@ -2470,8 +2492,12 @@ function drawChip(table: any, text: string) {
   )
 }
 
-// The buttons of Plans and of the auto run's question, by the label the view gives them.
+// The buttons of the header, of the cards and of the auto run's question, by the label the view gives them.
 const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
+  '◂': { key: 'plan-previous', hotkey: '[' },
+  '▸': { key: 'plan-next', hotkey: ']' },
+  Settings: { key: 'pane-settings', hotkey: 's' },
+  Refresh: { key: 'pane-refresh', hotkey: 'r' },
   'Auto run': { key: 'run-ask', hotkey: 'a' },
   'Go on': { key: 'run-ask', hotkey: 'a' },
   Stop: { key: 'run-stop', hotkey: 'x' },
@@ -2522,15 +2548,16 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
         const label = one.button
         if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
         const { key: name, hotkey } = BUTTONS[label]!
-        // An item of the Deferred list is its own words: no two of them share a label.
-        if (label === 'Pick') {
+        const own = one.at === undefined ? name : `${name}-${one.at}`
+        // One in words of its own: an item of the Deferred list, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
+        if (one.text !== `[ ${label} ]`) {
           return (
-            <Button key={`${name}-${one.at}`} label={label} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
-              <Text>{one.text}</Text>
+            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
+              {drawRuns(table, own, [one])}
             </Button>
           )
         }
-        return <Button key={one.at === undefined ? name : `${name}-${one.at}`} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
       })}
     </Box>
   )
@@ -2584,7 +2611,7 @@ async function drawSettings($: any, table: any, columns: number) {
     <Box key="settings-title" flexGrow={1}>
       {drawChip(table, 'dforge · settings')}
     </Box>,
-    <Button key="settings-back" label="Back" hotkey="b" plain onPress={() => backToCards($, 'settings')} />,
+    <Button key="settings-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />,
   ])
 
   if ((await read($, viewAtom)) === 'reset') {
@@ -2732,7 +2759,7 @@ async function drawSettings($: any, table: any, columns: number) {
     ])
   }
   blank()
-  row(<Button key="options-reset" label="Reset options" hotkey="o" plain onPress={() => askReset($)} />, { justifyContent: 'flex-end' })
+  row(<Button key="options-reset" label="Reset options" plain onPress={() => askReset($)} />, { justifyContent: 'flex-end' })
   return <Box flexDirection="column">{rows}</Box>
 }
 
@@ -7108,7 +7135,7 @@ async function drawAsk($: any, table: any, columns: number) {
     <Box flexDirection="column">
       <Box key="run-row-0" flexDirection="row" justifyContent="space-between">
         <Box key="run-title">{drawChip(table, ask.ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
-        <Button key="run-back" label="Back" hotkey="b" plain onPress={() => backToCards($, 'run')} />
+        <Button key="run-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />
       </Box>
       {askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label)))}
     </Box>
@@ -8167,8 +8194,8 @@ export const register: Register = on => {
     if (args === 'settings') {
       await showView($, 'settings')
       // A pane waiting for room is not open to the person: asking places it.
-      if (await isPlaced($)) return { text: OPENED }
-      const opened = await openPane($, true)
+      const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+      await focus($, 'settings-back')
       return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
     }
     if (args === 'handoff') {
@@ -8218,6 +8245,16 @@ export const register: Register = on => {
     // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
     await focus($, view === 'cards' ? BUTTONS.Deferred!.key : ESCAPE_FOCUS[view])
+    return {}
+  })
+
+  // The header's keys and Back's: named to the host, each would stand before its button's name, for which the dock's one row has no room (RM-2). With Ctrl or Alt they are the prompt's.
+  on('ui.key', { component: 'Pane', requestId: PANE, key: ['s', 'r', '[', ']', 'b'] }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
+    const [view, { count, isList }] = await Promise.all([read($, viewAtom), headNow($)])
+    const label = headKey({ key: e.key, view, count, isList })
+    if (label === null) return next(e)
+    later($, () => pressHead($, label))
     return {}
   })
 
@@ -8287,7 +8324,6 @@ export const register: Register = on => {
     const columns = e.props.bodyColumns
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
-    const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
     const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
@@ -8341,9 +8377,6 @@ export const register: Register = on => {
     // After a reload no press is at work, whatever the state still says.
     const sending = pressing.has('send') ? pressed : null
     const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
-    // From the list the arrows lead to the plans.
-    const hasArrows = count > (isList ? 0 : 1)
-    const turnTo = (by: 1 | -1) => (isList ? showList($, false) : stepPlan($, by))
 
     const totals = agentTotals(agents)
 
@@ -8401,31 +8434,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Box key="header" flexDirection="row" justifyContent="space-between">
-          <Box key="header-left" flexDirection="row">
-            <Box key="header-name">
-              {drawChip(table, 'dforge')}
-              {version !== null && <Text dimColor>{` v${version}${isNarrow ? '' : ' '}`}</Text>}
-            </Box>
-            {hasArrows && (
-              <Button key="plan-previous" label="◂" hotkey="[" plain onPress={() => turnTo(-1)}>
-                <Text color={paint(table.palette, ACCENT)}>◂</Text>
-              </Button>
-            )}
-            <Box key="header-switcher">
-              <Text>{` ${switcherText({ index, open: count, isNarrow, isList })}${hasArrows ? ' ' : ''}`}</Text>
-            </Box>
-            {hasArrows && (
-              <Button key="plan-next" label="▸" hotkey="]" plain onPress={() => turnTo(1)}>
-                <Text color={paint(table.palette, ACCENT)}>▸</Text>
-              </Button>
-            )}
-          </Box>
-          <Box key="header-right" flexDirection="row" columnGap={1}>
-            <Button key="pane-settings" label={isNarrow ? 's' : 'Settings'} hotkey="s" plain onPress={() => showView($, 'settings')} />
-            <Button key="pane-refresh" label={isNarrow ? 'r' : 'Refresh'} hotkey="r" plain onPress={async () => $.ui.toast(await refreshNow($))} />
-          </Box>
-        </Box>
+        {drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label))}
         {waitingRows(waiting, columns).map((row, index) => drawRow(table, `waiting-${index}`, row, () => undefined))}
         {watching !== null && drawRow(table, 'watching', watchingRow(watching, columns), () => undefined)}
         {cards.map(card => drawCard(table, card, options.collapsed.includes(card.key as CardKey), () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at)) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label))))}
