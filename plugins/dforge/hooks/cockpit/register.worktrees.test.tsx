@@ -1027,10 +1027,10 @@ test('worktrees: a Close is told once that it stands in the main checkout, whate
   placedAt(w, '/repo')
   await ownerTypes($, LAND('merge'))
   await turn($, w, 'Merged.')
-  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+  expect(w.said().filter((one: string) => one.startsWith(closeWhereWords('/repo'))).length).toBe(1)
   await ownerTypes($, 'go on')
   await turn($, w, 'Still here.')
-  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+  expect(w.said().filter((one: string) => one.startsWith(closeWhereWords('/repo'))).length).toBe(1)
 })
 
 test('worktrees: a clear ends the closing: no claim is taken after it (D6)', async ($, on) => {

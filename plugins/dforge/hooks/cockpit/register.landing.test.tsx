@@ -593,6 +593,109 @@ test('landing by itself: with nothing uncommitted nothing is said, and what cann
   expect([closes(w).length, told(w)]).toEqual([1, NOT_LANDED('what is uncommitted where it was built cannot be read')])
 })
 
+// ---- What every Close is told of its branch (plan 2026-12-22-2350-what-lands, D7) ----
+
+/** What a session is told at the first step of its Close: pressed in the pane by `key`, or typed. */
+async function closesHere($: any, on: any, { by = 'merge', key = 'land-merge', typed = null, files = {}, refs = {}, act = () => {} }: { by?: string; key?: string; typed?: string | null; files?: Record<string, string>; refs?: Partial<Branch>; act?: (w: World) => void } = {}) {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS(by), [REPORT]: GREEN, ...files }, { status: CLEAN })
+  putLanding(w)
+  const git = branchIs(w, refs)
+  act(w)
+  await w.clock.advance(READ_AGAIN)
+  if (typed === null) await pressKey(pane, w, key)
+  else await ownerTypes($, typed)
+  await says($, w, 'busy')
+  await mainStep($)
+  const said = w.said().filter(one => one.startsWith(closeWhereWords('/repo')))
+  expect(said.length).toBe(1)
+  return { w, git, said: said[0]!.slice(closeWhereWords('/repo').length + 1).replace(/`[^`]*\/skills\//g, '`…/') }
+}
+const RULES = 'Read `…/planning/worktree.md`, "Close it", first, and look before each step: a Close that broke off may have done a part.'
+const ASK_FIRST = (...doubts: string[]) => `${RULES} The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`
+const UP_FIRST = 'main has commits that the branch lacks: first bring the branch up to date as §2 of `…/verifying/landing.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why.'
+const AFTER = "its report does not cover the branch's last commit"
+
+for (const [name, given, want] of [
+  ['nothing is seen against it: the rules alone, by their whole path (E3.154, E3.164)', {}, RULES],
+  ['code was committed after the report (E3.104)', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
+  ["only the plan's own folder was (E3.104)", { refs: { tip: 'cccc0000', changed: [REPORT] } }, RULES],
+  ['a typed Close, the same (E3.104)', { typed: CLOSE_HERE('merge'), refs: { tip: 'cccc0000', changed: ['src/export.ts'] } }, ASK_FIRST(AFTER)],
+  ['the card has told the owner of it already', { refs: { tip: 'cccc0000', changed: ['src/export.ts'] }, act: (w: World) => putLanding(w, { landing: { ...TO_MEND(AFTER), at: w.clock.now() } }) }, RULES],
+  ['the default branch has moved (E3.156, D3.35)', { refs: { lacks: ['refs/heads/main'] } }, `${RULES} ${UP_FIRST}`],
+  ["it has moved here alone, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/heads/main'] } }, RULES],
+  ["it has moved on the remote, for a pull request (D3.35)", { by: 'pull request', key: 'land-pr', refs: { lacks: ['refs/remotes/origin/main'] } }, `${RULES} ${UP_FIRST}`],
+  ['its branch was made from another one (E3.166)', { files: { [D1]: LANDS('merge').replace('**From:** main', '**From:** feat/base') } }, ASK_FIRST('its branch was made from feat/base, not from main')],
+  ['another approved plan still needs the branch (E3.167)', { typed: CLOSE_HERE('merge'), files: { [SECOND]: ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')) } }, ASK_FIRST('"Other plan" is approved and still to be built on its branch')],
+  ['a file that its report rests on is in no commit (E3.105)', { files: { [REPORT]: GREEN.replace('| done and checked | a |', '| done and checked | `tests/a.test.ts` passes |') }, act: (w: World) => (w.status = uncommitted('tests/a.test.ts', 'notes.md')) }, `${ASK_FIRST('tests/a.test.ts is not committed where it was built')} Not committed where it was built, and so not in the branch: notes.md. Name that in your message and leave it as it is; it holds nothing up.`],
+  ['it is a part of a design', { files: { [D1]: LANDS('merge').replace('**Approved:**', '**Design:** docs/dforge/work/orders/design.md · part 2 of 3\n**Approved:**') } }, `${RULES} It is a part of a design: when it is the last one to land, take "The last part to land" of \`…/planning/parts.md\` too.`],
+  ['git does not answer', { act: (w: World) => (w.onProc = () => ({ exitCode: null, stdout: '', stderr: 'timed out' })) }, RULES],
+] as [string, Parameters<typeof closesHere>[2], string][]) {
+  test(`close: what a session is told when ${name}`, async ($, on) => {
+    const { w, said } = await closesHere($, on, given)
+    expect(said).toBe(want)
+    // The words are there as the first request goes out, and the prompt is as it was.
+    expect([w.saidAtRequest.at(-1), prompts(w).length]).toEqual([w.said().length, given?.typed ? 0 : 1])
+  })
+}
+
+test('close: a plan whose files stand on its branch alone, another one being out, is read there (E3.104, E3.156)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { status: uncommitted('src/theirs.ts') })
+  putLanding(w)
+  await w.clock.advance(READ_AGAIN)
+  putLanding(w, { landing: { state: 'kept', why: 'ask 2 is not done', at: w.clock.now() } })
+  // Git took the plan's folder along as the checkout went back to main.
+  for (const path of [D1, REPORT]) delete w.files[`/repo/${path}`]
+  w.detect = MAIN_COPY
+  const git = branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  const inner = w.onProc!
+  const files: Record<string, string> = { [D1]: LANDS('merge'), [REPORT]: GREEN }
+  w.onProc = argv => (argv[1] === 'show' ? ((text => (text === undefined ? { exitCode: 128, stdout: '', stderr: '' } : { exitCode: 0, stdout: text, stderr: '' }))(files[argv[2]!.replace(`refs/heads/${HERE}:`, '')])) : inner(argv))
+  await w.clock.advance(READ_AGAIN)
+  await pressKey(pane, w, `land-merge-${CSV_PIECE}`)
+  expect(prompts(w)).toEqual([`${CLOSE_HERE('merge')}\n${GO_THERE(HERE)}`])
+  await says($, w, 'busy')
+  await mainStep($)
+  const said = w.said().find(one => one.startsWith(closeWhereWords('/repo')))!.replace(/`[^`]*\/skills\//g, '`…/')
+  // What lies uncommitted here is not where it was built.
+  expect(said).toBe(`${closeWhereWords('/repo')} ${ASK_FIRST(AFTER)} ${UP_FIRST}`)
+  expect(git.asked).toEqual(['refs/heads/main', 'refs/remotes/origin/main'])
+})
+
+test('close: Pull request without a remote is refused under the buttons, and Merge goes in (A3.210)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { detect: detect({ mainRoot: '/repo', remote: null, defaultBranch: null }), tokens: 400_000 })
+  await pressKey(pane, w, 'land-pr')
+  expect([await cardText(pane, 'plans'), prompts(w), w.clears]).toEqual([expect.stringContaining('× Not landed: there is no remote to push its branch to.'), [], 0])
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([CLOSE_HERE('merge')])
+})
+
+test('close: "It is merged" is held against the remote before the plan reads as landed (E3.168)', async ($, on) => {
+  const { said, git } = await closesHere($, on, { by: 'pull request', key: 'land-merged', files: { [D1]: PR_OPEN(LANDS('pull request')) }, refs: { lacks: ['refs/heads/main'], tip: 'cccc0000', changed: ['src/a.ts'] } })
+  expect(said).toBe(`${RULES} Write its Landed line only when, after the pull, \`git merge-base --is-ancestor ${HERE} main\` or \`gh pr view ${HERE}\` says that it is merged; else write nothing and say so.`)
+  expect([git.asked, git.logs]).toEqual([[], []])
+})
+
+test("close: a worktree's plan is looked at where it was built (E3.104, D3.35)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const lined = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
+  for (const at of ['/repo', WORKTREE]) put(w, `${at}/${D1}`, lined(WT_MAIN(BUILT(PLAN_TEXT))), NOW + 20)
+  put(w, `${WORKTREE}/${REPORT}`, GREEN, NOW + 20)
+  branchIs(w, { tip: 'cccc0000', changed: ['src/export.ts'], lacks: ['refs/heads/main'] })
+  await w.clock.advance(2 * READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  await says($, w, 'busy')
+  await mainStep($)
+  const said = w.said().find(one => one.startsWith(closeWhereWords('/repo')))!.replace(/`[^`]*\/skills\//g, '`…/')
+  expect(said).toBe(`${closeWhereWords('/repo')} ${ASK_FIRST(AFTER)} ${UP_FIRST}`)
+})
+
+test("close: the landing after a run has asked all this itself, and is told only what lies uncommitted (D7, D3.18)", async ($, on) => {
+  const w = await endsRun($, on, { refs: { lacks: ['refs/heads/main'] }, act: w => (w.status = uncommitted('notes.md')) })
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(w.said().filter(one => one.startsWith(closeWhereWords('/repo')))).toEqual([`${closeWhereWords('/repo')} Not committed where it was built, and so not in the branch: notes.md. Name that in your message and leave it as it is; it holds nothing up.`])
+})
+
 test("landing by itself: a stop of the owner's holds it, though the last turn still brought the report (D8)", async ($, on) => {
   const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
   branchIs(w)

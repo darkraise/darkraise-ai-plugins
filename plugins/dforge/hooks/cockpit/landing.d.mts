@@ -29,8 +29,12 @@ export function cutTo(text: string, most: number): string
 export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]
 type Copy = { defaultBranch?: string | null; remote?: string | null }
 export function isOnOwners(plan: Plan, copy: Copy | null, on: string | null): boolean
+export const NO_REMOTE: string
 export function baseWhy(plan: Plan, copy: Copy | null, on: string | null): string | null
 export function neverLands(plan: Plan): string | null
+/** What the cockpit sees of a branch as a Close begins. */
+export type CloseLooks = { branch?: string | null; into?: string | null; doubts?: readonly string[]; hasMoved?: boolean; others?: readonly string[]; isPart?: boolean; isAfterRun?: boolean }
+export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | 'pr-merged'; skills: string }): string
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null

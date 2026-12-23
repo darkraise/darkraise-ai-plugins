@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { closeLookWords } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
 import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { committedArgs, committedFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -121,6 +122,27 @@ test('landingPrompt and closeOf: the three landings, and look-alikes', () => {
   assert.equal(closeOf(landingAsk(path, rules)), null);
   assert.equal(closeOf(''), null);
   assert.equal(closeOf(undefined), null);
+});
+
+test('a Close is told the rules it lands by and what the cockpit sees of its branch: one question to the owner for all that speaks against it (E3.104, E3.156, E3.166, E3.154, E3.164, E3.167, E3.168)', () => {
+  const said = over => closeLookWords({ landing: 'merge', skills: 'D:/p/skills', branch: 'dforge/csv', into: 'main', ...over });
+  const RULES = 'Read `D:/p/skills/planning/worktree.md`, "Close it", first, and look before each step: a Close that broke off may have done a part.';
+  assert.equal(said({}), RULES);
+  assert.equal(
+    said({ doubts: ["its report does not cover the branch's last commit", 'its branch was made from feat/base, not from main'] }),
+    `${RULES} The cockpit sees what the owner may not know: its report does not cover the branch's last commit; its branch was made from feat/base, not from main. Say so and ask them before you land anything.`,
+  );
+  assert.match(said({ hasMoved: true }), /main has commits that the branch lacks: first bring the branch up to date as §2 of `D:\/p\/skills\/verifying\/landing\.md` says, its gates too; once they pass land it in this same turn, else land nothing and say why\.$/);
+  assert.match(said({ landing: 'pr-merged' }), /Write its Landed line only when, after the pull, `git merge-base --is-ancestor dforge\/csv main` or `gh pr view dforge\/csv` says that it is merged; else write nothing and say so\.$/);
+  // With a branch that the plan names no more, the request alone says it.
+  assert.match(said({ landing: 'pr-merged', branch: null }), /only when, after the pull, `gh pr view` says that it is merged;/);
+  assert.match(said({ others: ['notes.md', 'a.ts'] }), /Not committed where it was built, and so not in the branch: notes\.md, a\.ts\. Name that in your message and leave it as it is; it holds nothing up\.$/);
+  assert.match(said({ others: Array.from({ length: 300 }, (_, i) => `out/${i}.txt`) }), /out\/19\.txt, and 280 more\. Name/);
+  assert.match(said({ isPart: true }), /It is a part of a design: when it is the last one to land, take "The last part to land" of `D:\/p\/skills\/planning\/parts\.md` too\.$/);
+  // The landing after a run has rules of its own, named in its prompt.
+  assert.equal(said({ isAfterRun: true }), '');
+  assert.match(said({ isAfterRun: true, others: ['notes.md'] }), /^Not committed where it was built/);
+  assert.doesNotMatch(said({ doubts: ['x\u001b[2J'], others: ['y\u001b[2J'] }), /\u001b/);
 });
 
 test('backgroundArgv: the call the cockpit makes, the same as the line it gives', () => {

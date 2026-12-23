@@ -363,11 +363,13 @@ export function isOnOwners(plan, copy, on) {
   return built !== null && built !== defaultOf(plan, copy, on) && !built.startsWith('dforge/');
 }
 
+export const NO_REMOTE = 'there is no remote to push its branch to';
+
 /** Why a plan's branch does not land by itself for what it was made from, or will be; null for nothing (plan 2026-12-22-2350-what-lands, D11a). */
 export function baseWhy(plan, copy, on) {
   const wanted = defaultOf(plan, copy, on);
   if (!wanted) return 'the default branch is not known here';
-  if (plan.landsBy === 'pull request' && !copy.remote) return 'there is no remote to push its branch to';
+  if (plan.landsBy === 'pull request' && !copy.remote) return NO_REMOTE;
   if (plan.from !== null) return plan.from.branch === wanted ? null : `its branch was made from ${withoutControls(plan.from.branch)}, not from ${withoutControls(wanted)}`;
   if (isOnOwners(plan, copy, on)) return `it is built on ${withoutControls(plan.branch ?? on)}, a branch of yours`;
   return plan.branch === null || plan.branch === wanted ? null : 'its plan has no "From" line';
@@ -400,6 +402,34 @@ export function endOfLanding(answer) {
   const last = String(answer ?? '').trimEnd().split(/\r?\n/).at(-1);
   const found = END.exec(last.replace(/^\s*[-*]\s+/, '').replace(/[`*]/g, '').trim());
   return found === null ? null : { said: ENDS[found[1].toLowerCase()], what: withoutControls(found[2]).trim().replace(/\.$/, '').slice(0, WHY) };
+}
+
+/** How many files a note names. */
+const FILES = 20;
+
+/**
+ * What a closing session is told beside where it stands (plan
+ * 2026-12-22-2350-what-lands, D7), empty for nothing: the rules it lands by,
+ * under `skills`, for a session that was cleared for one line has read none;
+ * what speaks against the landing and the owner has not read on the card,
+ * `doubts`; that the default branch, `into`, `hasMoved`; the `others` that lie
+ * uncommitted where the plan was built. The landing after a run has asked all
+ * but the last itself, and its prompt names its own rules.
+ */
+export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false }) {
+  const loose = others.length === 0 ? [] : [`Not committed where it was built, and so not in the branch: ${others.slice(0, FILES).join(', ')}${others.length > FILES ? `, and ${others.length - FILES} more` : ''}. Name that in your message and leave it as it is; it holds nothing up.`];
+  const isIn = branch === null || into === null ? '' : `\`git merge-base --is-ancestor ${branch} ${into}\` or `;
+  const rows = isAfterRun
+    ? loose
+    : [
+        `Read \`${skills}/planning/worktree.md\`, "Close it", first, and look before each step: a Close that broke off may have done a part.`,
+        ...(landing === 'pr-merged' ? [`Write its Landed line only when, after the pull, ${isIn}\`gh pr view${branch === null ? '' : ` ${branch}`}\` says that it is merged; else write nothing and say so.`] : []),
+        ...(doubts.length === 0 ? [] : [`The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`]),
+        ...(hasMoved ? [`${into} has commits that the branch lacks: first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`] : []),
+        ...loose,
+        ...(isPart ? [`It is a part of a design: when it is the last one to land, take "The last part to land" of \`${skills}/planning/parts.md\` too.`] : []),
+      ];
+  return withoutControls(rows.join(' '));
 }
 
 // ---- Where a landing stands (D11) ----
