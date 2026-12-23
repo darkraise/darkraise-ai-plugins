@@ -1818,3 +1818,92 @@ test('the README and the command tell of the Deferred list and of the landing af
   assert.match(readme, /A run never pushes, merges or releases, and in Codex nothing lands its branch afterwards either/);
   assert.match(read('commands/cockpit.md'), /description: .*list what runs left to you/);
 });
+
+// ---- What lands is what was checked (plan 2026-12-22-2350-what-lands): the report, filled in at the end of long work ----
+
+const template = () => read('skills/verifying/report-template.md');
+
+test("the report's template is short: 5,000 bytes", () => {
+  const size = Buffer.byteLength(template());
+  assert.ok(size <= 5000, `${size} bytes`);
+});
+
+// The template filled in as its hints say, one ask, one gate and one screen; `over` changes a line of it.
+function filledReport(over = text => text) {
+  const example = /`(\*\*Reviewed:\*\* 1a2b3c4 by [^`]+)`/.exec(template())[1];
+  const text = template().split('\n').filter(line => !/^<.*>$/.test(line) && !/^\| [23] \|/.test(line)).join('\n')
+    .replace(/\*\*Head:\*\* <[^>]*>/, '**Head:** 1a2b3c4')
+    .replace(/\*\*Reviewed:\*\* <.*/, example)
+    .replace(/\*\*(Confirmed and not fixed|Not confirmed by the review):\*\* <.*/g, '**$1:** none')
+    .replace(/(\| <name> \| `<command>` \|)[^|]+\|/, '$1 pass (212 tests, 0 fail) |')
+    .replace(/(\| A2, UX-1 to UX-3 \|[^|]+\|[^|]+\|)[^|]+\|/, '$1 yes |');
+  return over(text);
+}
+const PLAN_FOR_IT = '# T\n\n**Asked:** 1. a\n**Approved:** 2026-05-02\n**Branch:** dforge/x\n**From:** main at abc1234\n**Lands by:** merge\n\n## Phases\n\n### Phase 1: a (done)\n\n## Acceptance\n\n- A2 UI (asked 1): the list\n\n## Gates\n\n- <name>: `npm test`\n';
+
+test('a report filled in as the template says lets its branch land, and its session is told nothing (D2, D4, D12)', async () => {
+  const { parsePlan, parseReport } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const { outcomeOf } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
+  const plan = parsePlan(PLAN_FOR_IT);
+  const read = text => ({ end: outcomeOf(plan, parseReport(text), []), told: problemsOf('verify', text, { plan, items: [] }).map(one => one.words) });
+  assert.deepEqual(read(filledReport()), { end: { kind: 'land', by: 'merge', isOnCi: false, why: null }, told: [] });
+  // Left as it is, nothing of it counts as said.
+  assert.equal(read(template()).end.kind, 'kept');
+  const [, nobody] = /`(\*\*Reviewed:\*\* nobody, <why>)`/.exec(template());
+  assert.equal(read(filledReport(text => text.replace(/\*\*Reviewed:\*\* .*/, nobody))).end.why, 'no review on record');
+});
+
+test('each result the template offers for a gate is read as it is meant, and none is told to be taken back (E3.107, E3.116, E3.117, E3.119, E3.137)', async () => {
+  const { parsePlan, parseReport } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const { outcomeOf } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
+  const plan = parsePlan(PLAN_FOR_IT);
+  const [, cell] = /\| <name> \| `<command>` \| ([^|]+) \|/.exec(template());
+  const fill = form => form.replace('<test>', 'exports a big file').replace('<why>', 'no docker here').replace('<id>', '51019646113').replace('<sha7>', '1a2b3c4');
+  const ends = cell.split(' / ').map(form => {
+    const text = filledReport(report => report.replace('pass (212 tests, 0 fail)', fill(form)));
+    assert.deepEqual(problemsOf('verify', text, { plan, items: [] }), [], form);
+    return [form.split(/[ :,(]/)[0], outcomeOf(plan, parseReport(text), []).kind];
+  });
+  // What the plan runs here may not be left to CI.
+  assert.deepEqual(ends, [['pass', 'land'], ['pass', 'kept'], ['pass', 'land'], ['fail', 'kept'], ['not', 'kept'], ['on', 'open'], ['pass', 'land']]);
+});
+
+test('the template asks for what was lost: each line that a hole of the study named', () => {
+  const text = flatText('skills/verifying/report-template.md');
+  const gates = text.split('## Gates')[1].split('## UI')[0];
+  const ui = text.split('## UI')[1].split('## Review')[0];
+  const review = text.split('## Review')[1].split('## Not in scope')[0];
+  const noticed = text.split('## Not in scope, noticed')[1].split('## For the project')[0];
+  for (const [id, part, words] of [
+    ['E3.102', gates, /A gate passes by its own exit code, never by a pipe's/],
+    ['E3.105', gates, /`git status` first: what the work needs is committed before a gate runs/],
+    ['E3.107', gates, /a run of no tests has failed/],
+    ['E3.116', gates, /one that was cut off is `not run`/],
+    ['E3.126', gates, /the file in `evidence\/` with the output of a gate that did not simply pass/],
+    ['E3.134', gates, /\| Time of budget \|[^#]*\| <time> of <budget> \|/],
+    ['E3.137', gates, /on CI, until its run is read/],
+    ['G3.119', ui, /\| A2, UX-1 to UX-3 \|/],
+    ['G3.126', ui, /<flow, state, size, theme, data>/],
+    ['G3.124, E3.113', ui, /<path, taken since the last change to what it shows>/],
+    ['G3.123', ui, /tests only: <why>[^#]*`tests only` stands in the item's evidence too/],
+    ['G3.120', ui, /After a `no` its asked item is a gap until the screen is fixed, or not verified when only the owner's yes is missing/],
+    ['E3.55', ui, /the last column has the word of the agent that compared the screenshots with the mockups/],
+    ['G3.130, C3.84', ui, /one that no test holds either, or that they leave for later, is an item `your check` in the plan's `deferred\.md` too/],
+    ['E3.68, E3.110', text, /An ask that a reviewer could not confirm needs evidence that answers it, or it is `not verified`/],
+    ['E3.04', review, /A fix made after the review goes to the judge, and the line then names that fix's commit/],
+    ['E3.72', review, /; <n> confirmed, <m> refuted/],
+    ['E3.112', review, /any fix that changed a test or a gate/],
+    ['E3.202', review, /what the reviewers did not check/],
+    ['D3.15', noticed, /the Log's `Noticed:` lines/],
+    ['C3.92', noticed, /what of the note's Gotchas the next plan here will meet/],
+    ['C3.82', noticed, /One that somebody should mend is an item `later` of `deferred\.md`, unless `## Next` has it/],
+    ['A3.80', text, /## For the project's rules <what the owner ruled here that every later plan has to keep, as it would stand in `CLAUDE\.md`; mostly there is none, and then no such section>/],
+    ['F3.07', text, /\*\*Approved steps:\*\* <only for a plan with Approvals: each line, how often it ran and on what, by the Log, or "not run">/],
+    ['G3.143', text, /\*\*Took:\*\* <hours[^>]*> · <n> sessions · </],
+  ]) assert.match(part, words, id);
+  // Two driven Verifies copied a landing from the example into their next steps.
+  assert.doesNotMatch(template().split('\n## Next\n')[1], /git push|git merge/);
+  assert.match(text, /How the branch lands is no step/);
+});
