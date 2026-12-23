@@ -1275,6 +1275,25 @@ test('a Panel line that says that nobody has read the plan is no panel, and the 
   }
 });
 
+// The landing goes by the asked rows: a difference that stands in the UI table alone went to main under "done and checked" (G3.121).
+test('check: a screen that is not as approved is held against its ask, and a plan with UI lines needs a UI row', () => {
+  const plan = parsePlan('# T\n\n**Asked:** 1. Retry. 2. Sort. 3. Print.\n\n## Acceptance\n\n- A1 UI (asked 1): the error state has a Retry button — driven\n- A2 (asked 2): test `sorts`\n- A3 UI (asked 1, 3): the empty state\n- A10 UI (UX-4 focus): Escape\n');
+  assert.deepEqual(plan.uiLines, [{ name: 'A1', asks: [1] }, { name: 'A3', asks: [1, 3] }, { name: 'A10', asks: [] }]);
+  assert.equal(parsePlan(D1).uiLines, undefined, 'only a plan that has some');
+  const says = (rows, ask1 = 'done and checked') => told('verify', `${reportOf([`| 1 | Retry | ${ask1} | a |`, TWO, '| 3 | Print | done and checked | c |'])}${rows === null ? '' : `\n## UI\n\n| Line | Flow and state | Screenshot | Matches the mockup |\n|---|---|---|---|\n${rows.join('\n')}\n`}`, { plan });
+  assert.deepEqual(says(['| A1 | the load fails | evidence/a.png | yes |', '| A3 | empty | - | tests only: no such width |']), []);
+  const [one, ...others] = says(['| A1, UX-1 to UX-3 | the load fails | evidence/a.png | no: the Retry button is missing |', '| A3 | empty | evidence/b.png | yes |']);
+  assert.match(one, /^21: "no" for A1, UX-1 to UX-3, and its ask reads "done and checked": fix the screen, or write "gap" there, or "not verified" when only the owner's yes is missing/);
+  assert.deepEqual(others, []);
+  // The ask says it already, whichever of the two words it has.
+  for (const result of ['gap', 'not verified']) assert.deepEqual(says(['| A1 | x | - | **no**: the button is missing |'], result), [], result);
+  assert.equal(says(['| A10 | focus | - | No: Escape leaves it |']).length, 1, 'a line that names no ask is held against all');
+  assert.deepEqual(says(['| A10 | focus | - | no: Escape leaves it |'], 'gap'), []);
+  assert.deepEqual(says(['| A1 | x | a.png | nothing differs |']), [], 'another word that begins so');
+  for (const none of [null, []]) assert.match(says(none)[0], /No row under "## UI", and the plan marks A1, A3, A10 as UI: one row each, with its screenshot, or "tests only: <why>"/);
+  assert.deepEqual(told('verify', reportOf([ONE, TWO]), { plan: askedPlan(1, 2) }), [], 'a plan with no screen');
+});
+
 test('check: the words the model is given, and none when all is read', () => {
   assert.equal(checkWords('docs/dforge/work/x/plan.md', []), null);
   const words = checkWords('docs/dforge/work/x/plan.md', [{ line: 3, words: 'One' }, { line: 9, words: 'Two' }]);

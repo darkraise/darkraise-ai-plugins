@@ -40,6 +40,8 @@ export type Plan = {
   gates: Gate[]
   /** The lines of its Gates that name none; left out when there is none. */
   gatesUnread?: string[]
+  /** The lines of its Acceptance marked UI, with the asks each answers; left out when there is none. */
+  uiLines?: { name: string; asks: number[] }[]
   phases: Phase[] | null
   marked: boolean
   sessions: Session[]
@@ -108,7 +110,7 @@ export function sessionOf(sessions: Session[], current: Current): (Session & { o
 export function parseHandoff(text: string): Handoff | null
 export function findReport(planName: string, entries: string[], heads: Record<string, string>): string | null
 export function parseReport(text: string): Report
-export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number; headAt: number; reviewAt: number; reviewLines: ReadonlyMap<string, { at: number | null; said: string | null }> }
+export function readReport(text: string): { report: Report; at: number; items: { at: number; unread: 'number' | 'twice' | 'result' | null; said: string; row: ReportRow }[]; gatesAt: number; headAt: number; reviewAt: number; reviewLines: ReadonlyMap<string, { at: number | null; said: string | null }>; uiAt: number; ui: { at: number; line: string; said: string }[] }
 export const REVIEW_LINES: readonly string[]
 export function namesSeat(text: string): boolean
 export function isReadByNobody(said: string): boolean

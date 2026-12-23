@@ -476,6 +476,7 @@ export function readPlan(text) {
     takes: parseWords(fieldOf('Takes')),
     gates: gatesOf(rows),
     ...withUnread(gatesUnreadIn(rows).map(one => one.said)),
+    ...uiLinesOf(rows),
     phases,
     marked: isMarked(phases),
     sessions,
@@ -921,6 +922,16 @@ const gatesOf = rows => gateLines(rows).filter(one => one.name !== null).map(({ 
 // Only a plan that has such lines carries them.
 const withUnread = said => (said.length === 0 ? {} : { gatesUnread: said });
 
+const UI_LINE = /^[-*]\s+\**([A-Z]+-?\d+[a-z]?)\**\s+UI\b(?:\s*\((?:asked\s+([^);]*))?)?/;
+/** The lines of a plan's Acceptance marked `UI`, each with the asks it answers; only a plan that has some carries them. */
+function uiLinesOf(rows) {
+  const uiLines = (section(rows, 'Acceptance') ?? []).flatMap(line => {
+    const [, name, asks = ''] = UI_LINE.exec(line) ?? [];
+    return name === undefined ? [] : [{ name, asks: numbersOf(asks) }];
+  });
+  return uiLines.length === 0 ? {} : { uiLines };
+}
+
 /** Each gate row of a report with the plan's gate it answers, null for one the plan does not name, and the plan's gates with no row. */
 export function gatesHeld(plan, report) {
   const rows = (report.gateRows ?? []).map(row => ({ ...row, gate: null }));
@@ -1096,9 +1107,15 @@ function reviewOf(lines) {
   return { read: reviewed === null ? null : commitRead(reviewed), open: open === null ? null : isNoneLeft(open) ? '' : open };
 }
 
-const NOT_READ = { items: [], gatesAt: 0, headAt: 0, reviewAt: 0, reviewLines: new Map() };
+// The rows of a report's `## UI`: the lines each answers, and what it says of the mockup.
+function uiRows(rows) {
+  const uiAt = Math.max(0, headingAt(rows, 'UI'));
+  return { uiAt, ui: tablesIn(section(rows, 'UI') ?? []).flat().map(({ at, cells }) => ({ at: uiAt + 1 + at, line: plain(cells[0]), said: plain(cells[3]) })) };
+}
 
-/** A report's reading with its asked rows and the lines of its review by line, for the cockpit's check (check.mjs). */
+const NOT_READ = { items: [], gatesAt: 0, headAt: 0, reviewAt: 0, reviewLines: new Map(), uiAt: 0, ui: [] };
+
+/** A report's reading with its asked rows, its UI rows and the lines of its review by line, for the cockpit's check (check.mjs). */
 export function readReport(text) {
   const rows = linesOf(text);
   const at = headingAt(rows, 'Asked items');
@@ -1113,7 +1130,7 @@ export function readReport(text) {
   const head = headOf(rows);
   const reviewLines = new Map(REVIEW_LINES.map(name => [name, saidBehind(rows, name)]));
   const report = { rows: items.map(one => one.row), unread: items.filter(one => one.unread !== null).map(one => one.row.label), gates, gateRows: gateRows.filter(one => one.result !== 'none'), head: head.commit, review: reviewOf(reviewLines) };
-  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at, reviewAt: Math.max(0, headingAt(rows, 'Review')), reviewLines };
+  return { report, at, items, gatesAt: Math.max(0, headingAt(rows, 'Gates')), headAt: head.at, reviewAt: Math.max(0, headingAt(rows, 'Review')), reviewLines, ...uiRows(rows) };
 }
 
 /** A report's reading: its asked rows by result, the labels of those that do not read, its gates by what came of them. */
