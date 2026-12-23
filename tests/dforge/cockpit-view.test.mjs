@@ -1285,6 +1285,12 @@ test('DF3-DF7: landing, waiting to land, brought up to date, a pull request open
   says('DF4', { state: 'moved', by: 'merge', into: 'main' });
   says('DF5', null, { report: DF_CI, land: { kind: 'pull request' } });
   says('DF5b', null, { report: DF_CI, land: { kind: 'pull request', isSending: true } });
+  // With no link of a request in the plan's line the card says what was done.
+  for (const text of [cardText(dfHere(52, { report: DF_CI, land: { kind: 'pull request', isUnopened: true } })), cardText(none(52, { landings: [landedRow({ landing: { state: 'pull request', isUnopened: true } })] }))]) {
+    assert.match(text, /branch pushed: open its pull request/);
+    assert.match(text, /It is merged/);
+    assert.doesNotMatch(text, /opened/);
+  }
   const conflict = { state: 'not landed', why: 'main has a conflict in src/export.ts', isMendable: true };
   says('DF6', conflict, { land: LAND, landings: [IMPORT] });
   says('DF6b', conflict, { land: { ...LAND, refusal: 'session 7c1d0e2a is landing a plan in this checkout, since 14:02. Press again to land all the same.' } });

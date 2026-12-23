@@ -106,8 +106,9 @@ With the cockpit you land it by a press. Under the report, in the worktree's own
 cockpit and in the main checkout's, Plans shows `Land it  [ Merge ]  [ Pull
 request ]`. A press is your word on the report as it stands. It is refused, with
 the reason under the buttons, while this session works, holds unsent text or runs
-an auto run; while the main checkout is not on its default branch, has a build in
-hand or has tracked changes; and while another session lands a plan into the same
+an auto run; while the main checkout is not on its default branch (where no remote
+names one, the branch the plan's was made from, else `main` or `master`), has a build
+in hand or has tracked changes; and while another session lands a plan into the same
 main checkout (press the same button again to land all the same). While a press is
 being sent its row says `sending…`, and no other lands anything. It is refused once, too, when
 you wrote into the main checkout's copy of the plan while the worktree built it:
@@ -116,10 +117,11 @@ that you type asks you about them. Otherwise a session in the worktree first goe
 back to the main checkout, and `Close <the plan in the worktree>: merge.` (or
 `pull request, before the push.`) goes into the conversation, cleared first only
 when its context is over 75% of the handoff budget. The pull request's Close
-pushes `dforge/<name>` with `-u`; you open the pull request. Once the branch is
-pushed, Plans shows `[ It is merged ]`, which sends `… pull request, merged.` after
-you merge it on the remote. One session at a time lands into a main checkout: it
-holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
+pushes the branch with `-u`, opens the pull request with `gh`, and writes its link into
+the plan. Where `gh` cannot, you get the link that the push printed, and Plans says
+`branch pushed: open its pull request`. Beside either stands `[ It is merged ]`, which
+sends `… pull request, merged.` after you merge it on the remote. One session at a
+time lands into a main checkout: it holds a claim under `~/.darkraise/dforge/claims/` during its turns only, stamped
 each minute, also while it waits at a permission prompt. One stamped over ten
 minutes ago is taken over: the session that takes it is told to look first for a
 landing half done, and one that loses its claim is told as well. In a linked
@@ -148,7 +150,8 @@ session lets go), then `git worktree remove <folder>`, with `--force` only for
 Force remove. The branch goes as well, by `git branch -D dforge/<name>`, when Git
 says that your default branch, here or on the remote as last fetched, has its
 commits. Else it stays, and so it does after a squash: the list says it
-beforehand, and that command is yours to run.
+beforehand, and that command is yours to run. Where Git gives up halfway, as over a
+file that a program still runs, the card names the folder for you to delete by hand.
 
 With the cockpit, `Where` in your main checkout offers `Background` as well, put
 first for a design's part, with uncommitted changes, or when another plan is
@@ -734,6 +737,9 @@ nobody there, when nothing speaks against it:
   to be built on it.
 - Its commits hold no change of yours that was uncommitted as the run began, and
   nothing that the run made is left uncommitted.
+- For a pull request, the default branch it was made from had no commits that the
+  remote lacks, since the push would take them along. The card names them, the
+  question before the run does too, and `Pull request`, pressed, sends them as well.
 
 The checkout has to be free: the cockpit waits up to 45 minutes for
 another session's landing or for text you have not sent. When the default branch has

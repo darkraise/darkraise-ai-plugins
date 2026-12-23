@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isOpened, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -5221,7 +5221,7 @@ async function landOf($: any, mainRoot: string, main: Plan | null, live: Live, b
   }
   const kept = before?.path === path && before.land?.kind === kind ? before.land!.refusal : null
   // An open pull request is told by its button's own row.
-  return { land: kind === null ? null : { kind, refusal: kept }, landing: view?.state === 'pull request' ? null : view }
+  return { land: kind === null ? null : { kind, ...(kind === 'pull request' && !isOpened(plan.pullRequest) ? { isUnopened: true } : {}), refusal: kept }, landing: view?.state === 'pull request' ? null : view }
 }
 
 /** A worktree's view as Plans draws it: the minute for a run's countdown. */
@@ -5550,7 +5550,8 @@ async function pressOther($: any, landing: 'merge' | 'pr' | 'pr-merged', piece: 
 /** Lands a plan that a worktree built, from the main checkout. */
 async function landWorktrees($: any, mainRoot: string, worktree: string, path: string, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
   const folder = worktreeFolder({ worktree }, mainRoot)
-  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const plan = await planText($, `${mainRoot}/${path}`)
+  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot, plan)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   return why ?? sendClose($, landingPrompt(`${folder}/${path}`, landing))
 }
 
@@ -5571,7 +5572,7 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   if (!isInside && plan.worktree === null) return landHere($, mainRoot, path, plan.branch, landing)
   if (!(isInside && stands === 'here') && plan.worktree === null) return null
   const folder = isInside && stands === 'here' ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
-  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot, plan)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   if (why !== null) return why
   if (isInside) {
     const left = await leaveWorktree($, mainRoot)
@@ -5662,11 +5663,19 @@ const LISTED = 3
 /** The first three of these names, and how many more there are. */
 const firstOf = (names: readonly string[]): string => String(withoutControls(`${names.slice(0, LISTED).join(', ')}${names.length > LISTED ? `, and ${names.length - LISTED} more` : ''}`))
 
-/** Close's step 2, read in the main checkout (WT2d): off its default branch, a build in hand there, tracked files changed; null when none. */
-async function closeRefusal($: any, mainRoot: string): Promise<string | null> {
+/** The default branch that a checkout is not on, null while it is; where the engine names none, as with no remote, the one the plan's was made from is it (a part's parent never is), else main or master. */
+function offDefault(copy: any, plan: Plan | null): string | null {
+  if (!copy) return null
+  const wanted = copy.defaultBranch || (plan?.from?.branch.startsWith('dforge/') ? null : plan?.from?.branch)
+  if (wanted) return copy.branch === wanted ? null : wanted
+  return isOnDefault(copy) ? null : 'main or master'
+}
+
+/** Close's step 2 for `plan`, read in the main checkout (WT2d): off its default branch, a build in hand there, tracked files changed; null when none. */
+async function closeRefusal($: any, mainRoot: string, plan: Plan | null): Promise<string | null> {
   const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
-  const wanted = typeof copy?.defaultBranch === 'string' && copy.defaultBranch !== '' ? copy.defaultBranch : null
-  if (wanted !== null && copy?.branch !== wanted) return `the main checkout is on ${withoutControls(copy?.branch ?? 'a detached head')}, not ${withoutControls(wanted)}.`
+  const wanted = offDefault(copy, plan)
+  if (wanted !== null) return `the main checkout is on ${withoutControls(copy?.branch ?? 'a detached head')}, not ${withoutControls(wanted)}.`
   const run = await readRun($, mainRoot)
   const building = run !== null && isLive(run) ? await thenTitle($, mainRoot, run.plan) : await buildAt($, mainRoot)
   if (building !== null) return `the main checkout has a build in hand: "${building}".`
@@ -5843,6 +5852,7 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
     report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
+    landing === 'pr' && plan.from !== null ? await alongWhy($, mainRoot, plan, copy) : null,
     loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
     swept === null || swept.length === 0 || told === sweptWords(swept) ? null : `its commits hold ${firstOf(swept)}, which the owner had changed and not committed`,
   ].filter((one): one is string => one !== null && one !== told)
@@ -6193,14 +6203,23 @@ async function landWait($: any, mainRoot: string): Promise<string | null> {
   return claim === null ? null : landingHereWords(claim)
 }
 
-/** What stands in the way of a plan's landing whatever its report says (plan 2026-12-22-2350-what-lands, D11a): what its branch was made from, or will be, the main checkout of a worktree's, and another plan that is still to be built on that branch; null for nothing. The landing goes by it, and what is announced before a run. `on`: the branch out at `at`, for a plan with none yet. */
+/** What stands in the way of a plan's landing whatever its report says (plan 2026-12-22-2350-what-lands, D11a): what its branch was made from, or will be, what a push would take along, the main checkout of a worktree's, and another plan that is still to be built on that branch; null for nothing. The landing goes by it, and what is announced before a run. `on`: the branch out at `at`, for a plan with none yet. */
 async function inItsWay($: any, { at, path, mainRoot }: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>, plan: Plan, copy: any, on: string | null = null): Promise<string | null> {
   const base = baseWhy(plan, copy, on)
   if (base !== null) return base
-  const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot)
+  const along = plan.landsBy === 'pull request' ? await alongWhy($, mainRoot, plan, copy) : null
+  if (along !== null) return along
+  const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot, plan)
   if (main !== null) return reasonOf(main)
   const waits = plan.branch === null ? null : await builtNext($, at, path, plan.branch)
   return waits === null ? null : waitsWords(waits)
+}
+
+/** What a push of the plan's branch would take out beside it (F3.302): the commits of the default branch that the remote lacks, up to the one the branch was made from, or will be. Null for none. */
+async function alongWhy($: any, mainRoot: string, plan: Plan, copy: any): Promise<string | null> {
+  const into = copy?.defaultBranch || plan.from?.branch
+  const ran = await gitAt($, mainRoot, ['log', '--format=%h %s', `refs/remotes/origin/${into}..${plan.from?.commit ?? `refs/heads/${into}`}`, '--'])
+  return alongWords(into, ran.exitCode === 0 ? String(ran.stdout).split(/\r?\n/).filter(Boolean) : null)
 }
 
 /** The title of another plan, approved and not begun, whose Branch line names `branch` in the checkout at `at`; null for none. One in hand there is a build, which keeps the checkout by itself. */
@@ -6912,6 +6931,10 @@ async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; sessi
   const ran = await gitAt($, folder, [...LOOSE_FILES])
   if (ran.exitCode !== 0) throw unread(gitWords(ran))
   if (ran.isStdoutTruncated) throw unread('git lists more than the cockpit reads')
+  // A worktree without its .git file is a plain folder of the main checkout, and what git has just said is that one's.
+  const inside = await gitAt($, folder, ['rev-parse', '--show-prefix'])
+  if (inside.exitCode !== 0) throw unread(gitWords(inside))
+  if (String(inside.stdout).trim() !== '') throw new Error(`a removal of it broke off, and Git no longer knows the folder. Delete it by hand: ${folder}. Then: git worktree prune, and git branch -d ${branch}.`)
   const { status, ignored: names } = statusFrom(ran.stdout)
   const { made, named, more } = ignoredIn(names)
   const sized = async (list: readonly string[]): Promise<CockpitSeenEntry[]> => {
@@ -6977,6 +7000,12 @@ async function dropSpot($: any, at: string, { main, name }: Spot): Promise<void>
   ).catch(() => undefined)
 }
 
+/** Whether git lists a worktree no more, though its removal failed: then half of its files are gone, and git removes the rest for nobody. */
+async function isForgotten($: any, main: string, folder: string): Promise<boolean> {
+  const ran = await gitAt($, main, ['worktree', 'list', '--porcelain'])
+  return ran.exitCode === 0 && !worktreesFrom(ran.stdout).some(one => folderKey(one.folder) === folderKey(folder))
+}
+
 /** The second press (D7, D8; D1, D2): look again, stop the background sessions there, check the hold, remove the folder, and its branch where a default branch holds its commits. */
 async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise<void> {
   const { piece, folder, branch } = one
@@ -7013,14 +7042,17 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
     await $.clock.sleep(HOLD_PAUSE_MS)
   }
   if ((await gitAt($, main, ['worktree', 'move', aside, folder])).exitCode !== 0) return void (await step({ kind: 'failed', words: `the folder is now at ${aside}, and nothing else ran.` }))
-  const removed = await gitAt($, main, [...SEES_ALL, 'worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
-  if (removed.exitCode === null || removed.exitCode === undefined) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
-  if (removed.exitCode !== 0) return void (await step({ kind: 'failed', words: gitWords(removed) }))
+  // Windows' own limit of 260 characters is met first under a worktree's node_modules: git stops there with half of it gone.
+  const removed = await gitAt($, main, [...SEES_ALL, '-c', 'core.longpaths=true', 'worktree', 'remove', ...(isForce ? ['--force'] : []), folder], REMOVE_MS)
+  const isLeft = removed.exitCode !== 0 && (await isForgotten($, main, folder))
+  if (!isLeft && (removed.exitCode === null || removed.exitCode === undefined)) return void (await step({ kind: 'failed', words: `it ran past ten minutes: ${folder} may be half removed.` }))
+  if (!isLeft && removed.exitCode !== 0) return void (await step({ kind: 'failed', words: gitWords(removed) }))
   if (spot !== null) await dropSpot($, main, spot)
   // Asked anew, for a session that was stopped may have committed since the look; then by -D, for -d asks the branch's upstream or what is out here, and no default branch.
   const stays = await branchStays($, one)
   const gone = stays === null ? await gitAt($, main, ['branch', '-D', branch]) : null
-  if (gone?.exitCode !== 0) return void (await step({ kind: 'kept', why: stays ?? gitWords(gone) }))
+  const why = gone?.exitCode === 0 ? null : (stays ?? gitWords(gone))
+  if (why !== null || isLeft) return void (await step({ kind: 'kept', why, ...(isLeft ? { left: `${gitWords(removed).replace(/\.$/, '')}. Delete the rest by hand: ${folder}` } : {}) }))
   await setRemoval($, piece, () => null)
   await $.ui.toast(`Removed ${piece} and its branch.`).catch(() => undefined)
 }

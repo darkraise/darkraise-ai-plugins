@@ -494,7 +494,8 @@ export type CockpitRemoval = {
     | { kind: 'seen'; seen: CockpitSeen; changed: string | null }
     | { kind: 'held'; session: string | null }
     | { kind: 'failed'; words: string }
-    | { kind: 'kept'; why: string }
+    /** The worktree is gone: `why` its branch is not, null once it is; `left`: git's words where half of the folder stayed, and what to do. */
+    | { kind: 'kept'; why: string | null; left?: string }
   shown: CockpitSeen | null
 }
 
@@ -512,7 +513,9 @@ export type CockpitLandingView =
   | { state: 'waiting' | 'kept' | 'open'; why: string }
   /** `isMendable`: a session can mend what kept it from landing (plan 2026-12-22-2350-what-lands, D10). */
   | { state: 'not landed'; why: string; isMendable?: true }
-  | { state: 'pull request' | 'left' }
+  /** `isUnopened`: the branch is pushed, and no request is open yet. */
+  | { state: 'pull request'; isUnopened?: true }
+  | { state: 'left' }
 
 /** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */
 export type CockpitLanding = { piece: string; title: string; landing: CockpitLandingView; items?: number; refusal?: string | null }
@@ -530,7 +533,7 @@ export type CockpitWorktree = {
     | null
   said: string | null
   /** Land it (Merge, Pull request) or a pull request open (It is merged), and why the last press landed nothing (plan 2026-12-21-2012-worktrees, D3, D4). */
-  land?: { kind: 'land' | 'pull request'; refusal: string | null } | null
+  land?: { kind: 'land' | 'pull request'; isUnopened?: boolean; refusal: string | null } | null
   /** Where that landing stands (plan 2026-12-22-0422-runs-to-the-end, D10). */
   landing?: CockpitLandingView | null
 }
