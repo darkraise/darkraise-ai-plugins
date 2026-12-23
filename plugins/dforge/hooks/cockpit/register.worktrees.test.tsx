@@ -6,7 +6,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  norm, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, CLOSED, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, HOME, detect, status, CLEAN,
+  lineAlone, norm, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, CLOSED, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, HOME, detect, status, CLEAN,
   actsOf, world, START, TURN, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, merged, words, itemRowsOf, rowText, headline, label, place, opened,
   expectState, start, DAY, passes, ends, background, leaves, moved, shownTitle, past, remind, remindPlain, CSV, mainStep, crossesAgain, MINUTE, shell,
   ownerTypes, FIRST_PROMPT, NEXT_PROMPT, READY, LABELS, QUESTION, record, prompts, SETTLE, runSession, says, turn, builtNo, builds, wholeNote, picks,
@@ -349,7 +349,7 @@ test('background: Where and run <plan> — the command refuses as the pick does,
   expect(w.bgCalls.length).toBe(1)
   w.agentsList = []
   expect(await answered($, `run ${FOLDER}/2026-12-11-nothing.md`)).toBe(`Auto run not started: ${FOLDER}/2026-12-11-nothing.md cannot be read.`)
-  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
+  expect(await answered($, 'run notes.md')).toBe('Usage: /dforge:cockpit [full | settings | run [<plan>] | stop | resume | handoff | deferred]')
   await w.clock.advance(SETTLE)
   expect([w.clears, runsOf(w)]).toEqual([0, {}])
 })
@@ -391,7 +391,7 @@ test("D16: a run finished here does not hold back one in a worktree, and each ch
   await turn($, w, 'The cockpit starts it.')
   expect([record(w).state, record(w).owner]).toEqual(['finished', 'n1'])
   expect(recordAt(w, WORKTREE)).toMatchObject({ state: 'running', owner: 'n2' })
-  expect(w.line).toBe('dforge auto run · session 1 of 3')
+  expect(await lineAlone($, w)).toBe('dforge auto run · session 1 of 3')
 })
 
 test("D16: a session that left the run's checkout stops the run; only a fresh session, from that checkout, goes on", async ($, on) => {
