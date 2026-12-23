@@ -6099,6 +6099,7 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   const list = await read($, removalsAtom)
   const busy = list.find(one => one.step.kind === 'reading' || one.step.kind === 'removing')
   if (busy !== undefined) return
+  if (label === 'OK' && at !== undefined) return void (await setRemoval($, at, () => null))
   if (label === 'Remove' && at !== undefined) {
     const one = list.find(row => row.piece === at)
     if (one === undefined) return
@@ -6109,10 +6110,10 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
     await setRemoval($, at, row => ({ ...row, step, shown: step.kind === 'seen' ? step.seen : null }))
     return ringOnKeep($, at)
   }
-  const active = list.find(one => one.step.kind !== 'listed')
+  // The other buttons are of the one that is asked about: one whose branch was kept has its OK alone, and may stand before it.
+  const active = list.find(one => one.step.kind !== 'listed' && one.step.kind !== 'kept')
   if (active === undefined) return
   if (label === 'Keep it') return void (await setRemoval($, active.piece, row => ({ ...row, step: { kind: 'listed' }, shown: null })))
-  if (label === 'OK') return void (await setRemoval($, active.piece, () => null))
   const isForce = label === 'Force remove' || (label === 'Retry' && active.shown !== null && active.shown.status.length > 0)
   await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: seeFailed(error) })))
   await ringOnKeep($, active.piece)
