@@ -122,6 +122,22 @@ export const stepKey = one => JSON.stringify([one.command, one.tool, one.words, 
 // The lines that name a command or a tool.
 const stepsOf = text => approvalsOf(text).filter(one => one.command !== null || one.tool !== null);
 const isAmong = (one, others) => others.some(other => isSame(one, other));
+const isOf = one => other => keyOf(other) === keyOf(one);
+
+// The kept lines after a write of the owner's that made `now` of `old`: one that stands in both stays as it was kept, and one that the write brought has the highest use among those of its command that went with it.
+function linesAfter(kept, old, now) {
+  const came = now.filter(one => !isAmong(one, old) && !isAmong(one, kept));
+  const goes = one => {
+    if (isAmong(one, now) || isAmong(one, old)) return !isAmong(one, now);
+    // A run had changed its line: it goes with that one, the nearest of its command that is not kept, or as the write brings the command back.
+    const its = old.filter(isOf(one));
+    const [line] = its.filter(other => !isAmong(other, kept)).sort((a, b) => Math.abs(a.n - one.n) - Math.abs(b.n - one.n));
+    return line === undefined ? its.length === 0 && came.some(isOf(one)) : !isAmong(line, now);
+  };
+  const went = kept.filter(goes);
+  const brought = came.map(({ at: _, ...one }) => ({ ...one, used: Math.max(0, ...went.filter(isOf(one)).map(other => other.used)) }));
+  return [...kept.filter(one => !went.includes(one)), ...brought].sort((a, b) => a.n - b.n);
+}
 
 /**
  * The plan's file with the answers its text gives now, which the mod takes in
@@ -134,19 +150,13 @@ const isAmong = (one, others) => others.some(other => isSame(one, other));
  * were kept takes them as they stand.
  */
 export function answersTaken(before, text, { root, piece, path, title }, was = null) {
-  const kept = before?.approvals ?? [];
-  const used = new Map(kept.map(one => [keyOf(one), one.used]));
   const now = stepsOf(text);
   const { landsBy } = parsePlan(text);
   const asks = askWordsOf(text);
-  const taken = now.map(({ at: _, ...one }) => ({ ...one, used: used.get(keyOf(one)) ?? 0 }));
   const facts = { ...before, root, piece, path, title };
-  if (before === null) return { ...facts, landsBy, asks, approvals: taken };
-  if (was === null) return { ...facts, landsBy: before.landsBy, approvals: kept };
-  const old = stepsOf(was);
-  const changed = new Set([...now.filter(one => !isAmong(one, old)), ...old.filter(one => !isAmong(one, now))].map(keyOf));
-  const isChanged = one => changed.has(keyOf(one));
-  const approvals = changed.size === 0 ? kept : [...kept.filter(one => !isChanged(one)), ...taken.filter(isChanged)].sort((a, b) => a.n - b.n);
+  if (before === null) return { ...facts, landsBy, asks, approvals: linesAfter([], [], now) };
+  if (was === null) return { ...facts, landsBy: before.landsBy, approvals: before.approvals };
+  const approvals = linesAfter(before.approvals, stepsOf(was), now);
   return { ...facts, landsBy: parsePlan(was).landsBy === landsBy ? before.landsBy : landsBy, asks: isText(before.asks) && askWordsOf(was) === asks ? before.asks : asks, approvals };
 }
 
@@ -158,9 +168,11 @@ export function answersTaken(before, text, { root, piece, path, title }, was = n
  * being the text before it, cannot have run yet: a new line, or a higher count.
  */
 export function answersLost(text, facts, was = null) {
-  const before = was === null ? null : new Map(stepsOf(was).filter(one => one.answer === 'approved').map(one => [keyOf(one), one.times]));
-  const usedUp = one => (before === null ? one.times : before.has(keyOf(one)) ? (before.get(keyOf(one)) ?? one.times) : 0) ?? 0;
   const taken = answersTaken(null, text, facts);
+  const before = was === null ? taken.approvals : stepsOf(was).filter(one => one.answer === 'approved');
+  // One that stood there before counts by itself, one that this write made of others by the most of theirs.
+  const were = one => (isAmong(one, before) ? [one] : before.filter(other => isOf(one)(other) && !isAmong(other, taken.approvals)));
+  const usedUp = one => Math.max(0, ...were(one).map(other => other.times ?? one.times ?? 0));
   return { ...taken, approvals: taken.approvals.map(one => ({ ...one, used: usedUp(one) })) };
 }
 
