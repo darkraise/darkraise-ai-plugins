@@ -27,6 +27,12 @@ export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
 export function sendWhy(line: unknown): string | null
+/** `open`: those not done, a row with no number by its label in quotes; `missing`: those the report has no row for. */
+export type AsksLeft = { open: (number | string)[]; missing: number[] }
+export function asksLeft(plan: Plan, report: GoodReport, isMet?: (row: GoodReport['rows'][number], report: GoodReport) => boolean): AsksLeft
+export function asksLeftWords(left: Partial<AsksLeft>): string
+export function gateWhy(plan: Plan, report: GoodReport): string | null
+export function gateDoubt(plan: Plan, report: GoodReport, isLanding: boolean): string | null
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
 export function cutTo(text: string, most: number): string
 export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]
