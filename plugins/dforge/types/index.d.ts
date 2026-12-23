@@ -305,6 +305,8 @@ export type CockpitRun = {
   leftFiles?: string[]
   /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
   ownerFiles: string[]
+  /** The same, never made shorter, each group with the commit from which on none of it may stand in what the run commits (plan 2026-12-22-2350-what-lands, D6); absent in an older record. */
+  theirs?: { since: string | null; files: string[] }[]
   retries: number
   nudged: boolean
   /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */

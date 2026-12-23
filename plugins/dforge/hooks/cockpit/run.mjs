@@ -33,6 +33,12 @@ export function plannedSessions(plan) {
   return at === null ? sessions.length : sessions.length - sessions.findIndex(one => one.k === at.k);
 }
 
+// What the owner had uncommitted, group by group: from the commit `since` on none of it may stand in a commit of the run (plan 2026-12-22-2350-what-lands, D6). `ownerFiles` is today's list, and forgets a file that a commit took.
+const withTheirs = (groups, since, files) => (files.length === 0 ? groups : [...groups, { since, files }]);
+
+/** The same of a record: one from before those were kept has today's list alone. */
+export const theirFiles = run => run.theirs ?? withTheirs([], null, run.ownerFiles);
+
 /** The record of a run that starts now, in the session `owner`. */
 export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles }) {
   return {
@@ -46,6 +52,7 @@ export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles
     phasesDone,
     head,
     ownerFiles,
+    theirs: withTheirs([], head, ownerFiles),
     retries: 0,
     nudged: false,
   };
@@ -332,13 +339,16 @@ function filesText(files) {
   return `everything uncommitted under ${folders.slice(0, FILES).join(', ')}${more > 0 ? ` and ${more} more folders` : ''}`;
 }
 
+// Without a file's name behind it `git commit` takes the whole index along, and each of the others puts back or takes away what lies uncommitted (plan 2026-12-22-2350-what-lands, D6).
+const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here.";
+
 // `left` is what the stopped session left: where the owner's files are named by their folders, its own in there are named apart.
 function ownersLine(files, left = []) {
   const theirs = new Set(files);
   const folders = files.length > FILES ? [...new Set(files.map(folderOf))] : [];
   const own = left.filter(file => !theirs.has(file) && folders.some(folder => isIn(file, folder)));
   const but = own.length === 0 ? '' : ` Not among them: ${own.slice(0, FILES).map(withoutControls).join(', ')}${own.length > FILES ? ` and ${own.length - FILES} more` : ''}, which the last session of this run left.`;
-  return `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.${but}`;
+  return `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. ${BESIDE_THEM}${but}`;
 }
 
 const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
@@ -359,13 +369,16 @@ export function unknownFiles(run, now) {
  * session stopped is the owner's as well (D13). A file that session left half
  * done stays its own, and so does all of it when no list was kept. A file of
  * the owner's with nothing uncommitted any more is free for the run to change.
+ * `head`: the checkout's commit, from which on what is theirs now is held
+ * against the run's commits.
  */
-export function withOwnerEdits(run, now) {
+export function withOwnerEdits(run, now, head = null) {
   // A folder too big to list is named for the files in it: either way it is the same change.
   const isHeld = path => now.some(one => one === path || isIn(path, one) || isIn(one, path));
   const still = run.ownerFiles.filter(isHeld);
   if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
-  return { ...run, ownerFiles: [...still, ...unknownFiles(run, now)] };
+  const edited = unknownFiles(run, now);
+  return { ...run, ownerFiles: [...still, ...edited], theirs: withTheirs(theirFiles(run), head, edited) };
 }
 
 /** The commit a note was written at: the last part of its `**Where:**` line; null outside Git, or with no such line. */

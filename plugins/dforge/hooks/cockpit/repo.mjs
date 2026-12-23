@@ -83,6 +83,11 @@ const beyond = into => ['--ignore-missing', '--not', `refs/heads/${into}`, `refs
  */
 export const unreadArgs = (read, tip, into) => ['log', '--no-merges', '--format=%h', `${read}..${tip}`, ...beyond(into), '--', '.', ':(exclude)docs/dforge'];
 
+/** What git is asked for the files in the branch's own commits up to `tip`, those from `since` back left out (the same plan, D6): no merge's, for the default branch may hold the same file. */
+export const committedArgs = (tip, into, since) => ['log', '--no-merges', '--no-renames', '--name-only', '--format=', '-z', tip, ...beyond(into), ...(since === null ? [] : [since])];
+/** Those files, each once. */
+export const committedFrom = stdout => [...new Set(String(stdout).split('\0').filter(Boolean))];
+
 // A path with forward slashes, its `.` and `..` parts resolved.
 function normal(path) {
   const parts = [];

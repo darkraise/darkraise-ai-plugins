@@ -1388,7 +1388,8 @@ export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; df
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
 export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}`
 export const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
-export const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
+const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here."
+export const OWNERS = `These files have uncommitted changes of the owner's, made outside the run: src/a.ts. ${BESIDE_THEM}`
 export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
 export const LABELS = ['Auto run', 'This session', 'New session']
 export const QUESTION = `How should ${D1} be built?`
@@ -1512,7 +1513,7 @@ export async function failsWith($: any, w: World, error: string | null, agentId?
 export const WAIT_LINE = /^dforge auto run waits for the 5-hour limit · goes on by itself in \dm$/
 
 export const changed = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
-export const owners = (...paths: string[]) => `These files have uncommitted changes of the owner's, made outside the run: ${paths.join(', ')}. List them in the plan's Log and leave them alone.`
+export const owners = (...paths: string[]) => `These files have uncommitted changes of the owner's, made outside the run: ${paths.join(', ')}. ${BESIDE_THEM}`
 
 // ---- D7: a stopped run whose session left no list of its files ----
 
@@ -2206,17 +2207,18 @@ export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
   `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
 export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
-/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, and the code committed after its review, null where git does not know the commit that read. */
-export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; logs: string[] }
+/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, the code committed after its review, null where git does not know the commit that read, and the files in its own commits, null where git does not say. */
+export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; files: string[] | null; logs: string[] }
 export function branchIs(w: World, over: Partial<Branch> = {}): Branch {
-  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], logs: [], ...over }
+  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], files: [], logs: [], ...over }
   w.onProc = argv => {
     const [cmd, ...rest] = argv.slice(1)
     if (cmd === 'rev-parse') return { exitCode: git.tip === '' ? 1 : 0, stdout: `${git.tip}\n`, stderr: '' }
     if (cmd === 'diff') return { exitCode: 0, stdout: git.changed.map(path => `${path}\0`).join(''), stderr: '' }
     if (cmd === 'log') {
       git.logs.push(rest.join(' '))
-      return git.unread === null ? { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } : { exitCode: 0, stdout: git.unread.map(one => `${one}\n`).join(''), stderr: '' }
+      const [found, end] = rest.includes('--name-only') ? [git.files, '\0'] : [git.unread, '\n']
+      return found === null ? { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } : { exitCode: 0, stdout: found.map(one => `${one}${end}`).join(''), stderr: '' }
     }
     if (cmd !== 'merge-base') return undefined
     git.asked.push(rest[1]!)
