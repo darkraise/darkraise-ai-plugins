@@ -1222,16 +1222,16 @@ test('check: an ask of a design that no part of its roadmap takes is told', () =
   const design = (roadmap, asked = '1. a\n2. b\n3. c\n4. d') => `# T\n**Status:** partly planned — 1 of 2 parts\n\n## Asked\n\n${asked}\n\n## Roadmap\n\n${roadmap}\n\n## Next\n\nPart 9.\n`;
   const table = (...cells) => `| Part | Asks | Areas it changes | Depends on | Folder |\n|---|---|---|---|---|\n${cells.map((asks, i) => `| ${i + 1} | ${asks} | src/ | - | - |`).join('\n')}`;
   const [one, ...others] = told('design', design(table('1, 2', '4')));
-  assert.match(one, /^11: ask 3 is in no part of the roadmap: give it to one, or strike it out under "## Asked" with the reason/);
+  assert.match(one, /^11: no part of the roadmap takes ask 3: give each to one, or strike it out under "## Asked" with the reason/);
   assert.deepEqual(others, []);
-  assert.match(told('design', design(table('2')))[0], /^11: asks 1, 3, 4 are in no part/);
+  assert.match(told('design', design(table('2')))[0], /^11: no part of the roadmap takes ask 1, 3, 4/);
   // The forms that real roadmaps have.
   for (const cells of [['1, 2', '3, 4'], ['1-3', '4'], ['1 to 4'], ['1 and 2', '3', "4's button"], ['1 (Codex), 2', 'from 3 (A2) the skill files', '9 (4)'], ['1', 'all the others'], ['1, 2; one merge at a time (3)', '4']]) assert.deepEqual(told('design', design(table(...cells))), [], cells.join(' | '));
   assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n~~3. c~~ — dropped: not wanted\n4. d')), [], 'one that is struck out');
   assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n3. ~~c~~ dropped: not wanted\n4. d')), [], 'or behind its number');
   assert.deepEqual(told('design', design('One plan; no parts.')), []);
   assert.deepEqual(told('design', design(table('<the asks it takes>'))), [], "a row of the template's that nobody has filled");
-  assert.match(told('design', design(table('1, 2, 4', '-')))[0], /ask 3 is in no part/, 'a part that takes none');
+  assert.match(told('design', design(table('1, 2, 4', '-')))[0], /takes ask 3/, 'a part that takes none');
   assert.deepEqual(told('design', design('| Part | What |\n|---|---|\n| 1 | the reader |')), [], 'a table with no asks');
   assert.deepEqual(told('design', design(table('1')).replace('## Roadmap', '## Ways')), [], 'and one that is no roadmap');
 });
