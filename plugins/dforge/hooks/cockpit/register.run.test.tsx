@@ -926,6 +926,35 @@ test('run: U2 and U3 count down to the next try, until a prompt the owner types 
   expect(w.prompts.length).toBe(before)
 })
 
+// A second place would be one more to keep right, and one more to read past.
+test('run: whatever state it is in, that stands once in the pane, in Plans, and once under the prompt (G3.82)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await answered($, '')
+  const pane = await paneOf($)
+  const said = (text: string) => text.match(/\bauto run\b/gi)?.length ?? 0
+  const everywhere = async () => {
+    await w.clock.advance(1000)
+    const plans = [await headline(pane, 'plans'), ...(await rowText(pane, 'plans'))].join('\n')
+    return [record(w).state, said(runsIn(await pane.drawn()).map(([text]) => text).join('\n')), said(plans), said(w.line ?? '')]
+  }
+  const folded = async () => {
+    await pane.press({ key: 'plans-title' })
+    const places = await everywhere()
+    await pane.press({ key: 'plans-title' })
+    return places
+  }
+  expect([await everywhere(), await folded()]).toEqual([['running', 1, 1, 1], ['running', 1, 1, 1]])
+  await turn($, w, '', 'error')
+  expect([w.line, await everywhere()]).toEqual(['dforge auto run · API error, tries again in 1m', ['running', 1, 1, 1]])
+  await says($, w, 'busy')
+  await mainStep($)
+  await says($, w, 'waiting', 'permission prompt')
+  expect([await everywhere(), await folded()]).toEqual([['waiting', 1, 1, 1], ['waiting', 1, 1, 1]])
+  await says($, w, 'busy')
+  await turn($, w, 'Auto run stopped: Phase 3 needs the key.')
+  expect([await everywhere(), await folded()]).toEqual([['stopped', 1, 1, 1], ['stopped', 1, 1, 1]])
+})
+
 test('run: a stop during the minute before a retry sends none', async ($, on) => {
   const w = await started($, on)
   await turn($, w, '', 'error')
