@@ -15,7 +15,7 @@ import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNext
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
-import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
+import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
@@ -252,9 +252,9 @@ async function showOptions($: any): Promise<CockpitOptions> {
  */
 async function takeOver($: any): Promise<void> {
   const path = await settingsPath($)
-  if (path !== null && (settings.value === null || (await $.store.get('givenAt')) !== undefined)) return
+  if (path !== null && (settings.value === null || (await olderValue($, 'givenAt')) !== undefined)) return
   const stored: Values = {}
-  for (const key of OPTION_KEYS) stored[key] = await $.store.get(key)
+  for (const key of OPTION_KEYS) stored[key] = await olderValue($, key)
   const given = givenOptions(stored)
   if (Object.keys(given).length === 0) return
   settings = { ...settings, value: withGiven(settings.value ?? {}, given).value }
@@ -302,12 +302,33 @@ async function spotOf($: any, at: string): Promise<Spot> {
   return spot
 }
 
-/** What the owner was told of the project's files, by its words, or by the file that cannot be read until it can be again. */
+/** What the owner was told of the project's files, by its words, or by the file that cannot be read until it can be again; of this profile's own store by OLDER_STORE, once for good. */
 const toldOfFiles = new Set<string>()
+const OLDER_STORE = "this profile's own store"
+/** Says it once; what is told while a step is in hand waits for its end, for a clear takes along what is said before it. */
 function tellOnce($: any, words: string, key = words): void {
   if (!isInteractive || toldOfFiles.has(key)) return
   toldOfFiles.add(key)
-  say($, words)
+  if (acting === null) say($, words)
+  else saidAfter.push(words)
+}
+
+/**
+ * What this profile's own store holds under `key`, where every dforge up to
+ * 6.16 kept what it kept (D12); undefined for an empty store, and for none. One
+ * that cannot be read rejects every call until its file is mended or gone, and
+ * the owner is told once: what it holds does not go over meanwhile (A3).
+ */
+async function olderValue($: any, key: string): Promise<unknown> {
+  try {
+    return await $.store.get(key)
+  } catch (error) {
+    if (!toldOfFiles.has(OLDER_STORE)) {
+      const folder = slash((await profileOf($)) ?? `${(await homeOf($)) || '~'}/.claude`)
+      tellOnce($, olderUnreadWords(error, `${folder}/plugins/store/`), OLDER_STORE)
+    }
+    throw error
+  }
 }
 
 type Older = NonNullable<ReturnType<typeof olderCockpit>>
@@ -318,7 +339,7 @@ const olders = new Map<string, Older | null>()
 async function olderOf($: any, at: string, spot: Spot): Promise<Older | null> {
   const known = olders.get(at)
   if (known !== undefined) return known
-  const [plans, sizes, fetched] = await Promise.all(['plans', 'sizes', 'fetched'].map(key => $.store.get(key).then(recordsFrom, () => ({}))))
+  const [plans, sizes, fetched] = await Promise.all(['plans', 'sizes', 'fetched'].map(key => olderValue($, key).then(recordsFrom, () => ({}))))
   const older = olderCockpit({ plans: plans!, sizes: sizes!, fetched: fetched! }, { ...spot, at })
   olders.set(at, older)
   if (older !== null) later($, () => changeCockpit($, at, value => value, PATIENT_WAITS))
@@ -2923,7 +2944,7 @@ const olderId = (key: string, record: any): string => `${key} ${record?.owner} $
 const untaken = (stored: Runs): Runs => Object.fromEntries(Object.entries(stored).filter(([key, record]) => !olderTaken.has(olderId(key, record))))
 
 /** The auto runs that a session of an older dforge keeps in this profile's store; none where it does not answer. */
-const olderRuns = async ($: any): Promise<Runs> => untaken(recordsFrom(await $.store.get('runs').catch(() => null)))
+const olderRuns = async ($: any): Promise<Runs> => untaken(recordsFrom(await olderValue($, 'runs').catch(() => null)))
 
 /** Takes out of the store what was taken over; what it does not give up now it is asked for again. */
 async function dropTaken($: any): Promise<void> {
@@ -3877,7 +3898,7 @@ async function act($: any): Promise<void> {
       wish = null
       const isPressed = due === pressedWish
       pressedWish = null
-      refusedNow = saidAfter = null
+      refusedNow = null
       await grant($, due, step).catch((error: unknown) => {
         if (step.isOver) return
         const why = whyNot(error)
@@ -3886,7 +3907,6 @@ async function act($: any): Promise<void> {
         else if (due.kind === 'new') say($, `New session not started: ${why}`)
         else notStarted($, why)
       })
-      if (saidAfter !== null) say($, saidAfter)
       if (isPressed && refusedNow !== null && !step.isOver) await showRefused($, refusedNow)
     } else if (isNoteDue) {
       await goOnFromNote($, step).catch((error: unknown) => step.isOver || dropPress($, whyNot(error)))
@@ -3902,6 +3922,7 @@ async function act($: any): Promise<void> {
       if (due.isJudged && !isAutoWish() && !isOn) await showPrompt($, due.answer, true).catch(() => undefined)
     }
   } finally {
+    for (const words of saidAfter.splice(0)) say($, words)
     if (!step.isOver) {
       acting = null
       // What came in meanwhile is due now.
@@ -4192,8 +4213,8 @@ const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once tha
 const say = ($: any, text: string): void => $.ui.log(text)
 /** Why the grant in hand started nothing: a press in the pane's question shows it there too. */
 let refusedNow: string | null = null
-/** What the owner is told once the grant in hand is over: a clear takes along what is said before it. */
-let saidAfter: string | null = null
+/** What the owner is told once the step in hand is over: a clear takes along what is said before it. */
+const saidAfter: string[] = []
 function notStarted($: any, why: string): void {
   refusedNow = why
   say($, `Auto run not started: ${why}`)
@@ -4497,7 +4518,8 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
   const [head, ownerFiles, current] = await Promise.all([headAt($, at, null), ownerFilesAt($, at, path), $.session.id()])
   if (isOver()) return
   if (ownerFiles === null) return void notStarted($, NO_CHANGES)
-  saidAfter = await takeAnswers($, at, path, { isFirst: true }).catch(() => null)
+  const lost = await takeAnswers($, at, path, { isFirst: true }).catch(() => null)
+  if (lost !== null) saidAfter.push(lost)
   const planned = plannedSessions(plan.plan)
   const isNew = await isNewWorktree($, at, path, plan.plan)
   if (isOver()) return

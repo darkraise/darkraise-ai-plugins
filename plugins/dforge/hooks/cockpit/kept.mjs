@@ -234,5 +234,11 @@ export const goneWords = path => `${path} had gone, as \`git clean -fdx\` takes 
 export const lostWords = (run, now) =>
   `two auto runs of ${run.plan} were on record for this checkout. The later one counts; the other, last at work at ${timeWords(run.stampedAt, now)} in its session ${run.sessions.length}, is gone.`;
 
+/** What the owner is told of a profile's own store that cannot be read, which every dforge up to 6.16 wrote (D12): of its file, where the host's `error` names it, else of the `folder` it stands in. */
+export function olderUnreadWords(error, folder) {
+  const file = /\bstore file (.+?) is (?:malformed|unreadable)\b/.exec(error?.message)?.[1].replace(/\\/g, '/');
+  return `${file ?? `dforge's file in ${folder}`} cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.`;
+}
+
 /** What the owner is told of a project's file that cannot be read. */
 export const cockpitUnreadWords = path => `${path} cannot be read. Until it can be, or you step to another plan, the cockpit keeps no pick, no size of a phase and no fetch time there.`;
