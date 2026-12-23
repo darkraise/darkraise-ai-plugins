@@ -58,6 +58,12 @@ test('landing: each press for a plan of the main checkout sends its Close, and a
   await pressKey(pane, w, 'land-merged')
   expect(prompts(w).at(-1)).toBe(CLOSE_HERE('pull request, merged'))
   expect(w.clears).toBe(0)
+  // Closed on the remote without a merge: with its line taken out the plan is where its report left it (E3.140).
+  put(w, D1, LANDS('pull request'), NOW + 6)
+  await w.clock.advance(READ_AGAIN)
+  expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
+  put(w, D1, PR_OPEN(LANDS('pull request')), NOW + 7)
+  await w.clock.advance(READ_AGAIN)
   put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
   await w.clock.advance(2 * READ_AGAIN)
   expect((await rowText(pane, 'plans')).map(row => row.trimEnd())).toEqual(['No plan.', '✓ Export orders to C… · merged into main'])

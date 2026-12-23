@@ -833,7 +833,7 @@ const SAY_REST = "dforge: nothing starts in this session. Unless a part this pla
 test('background: Where and run <plan> — a main checkout\'s Where offers Background in its words, or goes back with them', () => {
   assert.equal(
     BACKGROUND_WHY,
-    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.",
+    "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion.",
   );
   assert.equal(checkQuestion(whereAlone(), FACTS), null);
   assert.equal(checkQuestion(whereAlone(['Background (Recommended)', 'This checkout', 'New worktree']), FACTS), null, 'the order is the model\'s, from §5');

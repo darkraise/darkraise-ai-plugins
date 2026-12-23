@@ -1367,7 +1367,7 @@ export function askRows(ask, width) {
   }
   const warnings = [
     ...(ask.lands ? [`As things stand its branch will not land by itself: ${withoutControls(ask.lands)}.`] : []),
-    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a push or a deletion: only its rules do.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
+    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a deletion: only its rules do.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
   ];
   if (warnings.length > 0) rows.push([]);
   for (const one of warnings) add(`▲ ${one}`, tone('yellow'));

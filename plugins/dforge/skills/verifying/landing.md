@@ -9,8 +9,8 @@ no other. Nobody is at the prompt: ask nothing. Where dforge:planning's
 
 In no case: never push the default branch, merge no pull request, force nothing,
 stash or commit nothing of the owner's, and delete a branch by `git branch -d`
-alone, never `-D`. Commit by path, `git commit -- <files>`: without it Git takes
-along all that is staged.
+alone, never `-D`. Commit by path, `git commit -- <files>`: else all that is staged
+goes along.
 
 A landing that broke off may have done a part of this: look before each step, and
 do what is left.
@@ -35,10 +35,10 @@ end: `Not landed: src/export.ts has an uncommitted change in the way`.
 ## 2. Has the default branch moved
 
 With a remote `git fetch` first, with `GIT_TERMINAL_PROMPT=0` and
-`GCM_INTERACTIVE=never` set, here and at the push: nobody is there to sign in. One
-that fails ends the landing. Then ask `git merge-base --is-ancestor <one> <branch>`,
-in a call of its own, of each that the landing goes by. Exit code 1, with nothing
-printed, says that `<branch>` lacks it:
+`GCM_INTERACTIVE=never` set, here and at the push; one that fails ends the landing.
+Then ask `git merge-base --is-ancestor <one> <branch>`, in a call of its own, of each
+that the landing goes by. Exit code 1, with nothing printed, says that `<branch>`
+lacks it:
 
 - `merge`: `<default>`, and `origin/<default>` where there is a remote.
 - `pull request`: `origin/<default>` alone, so that nothing merged only on this
@@ -84,7 +84,7 @@ differences:
   does not go, `git switch` back to `<branch>`. When `git branch -d` refuses, the
   plan has landed all the same: say that the branch is still there.
 - **`pull request, before the push`:** first look through what the branch adds under
-  `docs/dforge` for keys and tokens; one found ends the landing: `Not landed: a key in
+  `docs/dforge` for keys and tokens; one ends the landing: `Not landed: a key in
   <file>`. What `git log --oneline origin/<default>..<sha7>`, by the plan's
   `**From:**` line, prints goes along: name it in the request and in the last message.
   After `git push -u origin <branch>` open it: `gh pr create --base <default> --head
@@ -94,8 +94,9 @@ differences:
   that is open already is taken. Where `gh` cannot, the link is the one the push
   printed. Write `**Pull request:** <link>` under `**Approved:**` in the plan, and in
   the main checkout's copy of a worktree's; where Git tracks the folder commit it on
-  `<branch>` and push that too. Closed without a merge: take that line out; the plan
-  is then where its report left it.
+  `<branch>` and push that too. Closed without a merge: take that line out, and give
+  a worktree's copy its `**Worktree:**` line back; the plan is then where its report
+  left it.
 
 ## 4. The last line
 

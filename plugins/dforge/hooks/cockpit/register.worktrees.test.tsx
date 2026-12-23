@@ -1071,6 +1071,23 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
   }
 })
 
+test("worktrees: a pull request closed without a merge: both buttons are back once the worktree's copy has its Worktree line again, and not by the request's line alone (E3.140)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const PR = '**Pull request:** https://github.com/acme/orders/pull/7\n'
+  const [main, theirs] = [w.files[`/repo/${D1}`]!.text, WT_MAIN().replace(`**Branch:** dforge/export-csv\n**Worktree:** ${BUILT_IN}\n`, '')]
+  const opened = (text: string) => text.replace(/(\*\*Approved:\*\* [^\n]*\n)/, `$1${PR}`)
+  const lies = async (here: string, there: string, at: number) => {
+    put(w, D1, here, NOW + at)
+    w.files[`${WORKTREE}/${D1}`] = { text: there, mtimeMs: NOW + at }
+    await w.clock.advance(5000)
+    return buttonsOf(pane)
+  }
+  w.git = 'origin/dforge/export-csv\t\n'
+  expect(await lies(opened(main), opened(theirs), 60)).toEqual(['It is merged'])
+  expect(await lies(main, theirs, 61)).toEqual(['It is merged'])
+  expect(await lies(main, WT_MAIN(), 62)).toEqual(['Merge', 'Pull request'])
+})
+
 test('worktrees: Repo lists a landed worktree; the first press reads and shows what goes, and removes nothing; Keep it brings the row back (WT4, WT4b, UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)
   expect(await rowText(pane, 'repo')).toContain('⌂ landed, to remove:')

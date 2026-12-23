@@ -156,7 +156,7 @@ test('backgroundArgv: the call the cockpit makes, the same as the line it gives'
 });
 
 test("BACKGROUND_WHY: it runs in this session's mode", () => {
-  assert.match(BACKGROUND_WHY, /It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion\.$/);
+  assert.match(BACKGROUND_WHY, /It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion\.$/);
   assert.doesNotMatch(BACKGROUND_WHY, /its line names/);
 });
 
