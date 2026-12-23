@@ -84,6 +84,11 @@ export type World = {
   /** Why a pane that is not placed waits. */
   waitsFor: string
   isPaneUp: boolean
+  /** The pane was last opened over the whole window: the host has room for that in any terminal, unless it draws nothing yet. */
+  isPaneWhole: boolean
+  hasKeys: boolean
+  /** The band has the keys, and lets the pane have them only at its second asking. */
+  keepsKeys: boolean
   calls: string[]
   /** The folder each `vcs.detect` asked of. */
   vcsPaths: string[]
@@ -458,6 +463,9 @@ export function world(on: any, given: Given = {}): World {
     isPlaced: true,
     waitsFor: 'the terminal is too narrow',
     isPaneUp: false,
+    isPaneWhole: false,
+    hasKeys: false,
+    keepsKeys: false,
     calls: [],
     vcsPaths: [],
     toasts: [],
@@ -938,9 +946,9 @@ export function world(on: any, given: Given = {}): World {
     return { value: {} }
   })
   on('ui.open', (_: unknown, e: any) => {
-    w.calls.push(`open ${e.id}${e.focus ? ' focus' : ''}`)
-    w.isPaneUp = true
-    return { value: w.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: w.waitsFor } }
+    w.calls.push(`open ${e.id}${e.focus ? ' focus' : ''}${e.placement === 'full' ? ' full' : ''}${e.closeOnEscape ? ' escape' : ''}`)
+    Object.assign(w, { isPaneUp: true, isPaneWhole: e.placement === 'full', hasKeys: e.focus === true && !w.keepsKeys, keepsKeys: false })
+    return { value: w.isPlaced || w.isPaneWhole ? { isPlaced: true } : { isPlaced: false, reason: w.waitsFor } }
   })
   on('ui.copy', (_: unknown, e: any) => {
     w.copies.push({ text: e.text, surface: e.surface })
@@ -951,7 +959,7 @@ export function world(on: any, given: Given = {}): World {
     w.isPaneUp = false
     return { value: undefined }
   })
-  on('ui.panes', () => ({ value: w.isPaneUp ? [{ id: 'dforge-cockpit', title: 'dforge', isShown: true, isFocused: false, isPlaced: w.isPlaced }] : [] }))
+  on('ui.panes', () => ({ value: w.isPaneUp ? [{ id: 'dforge-cockpit', title: 'dforge', isShown: true, isFocused: w.hasKeys, isPlaced: w.isPlaced || w.isPaneWhole }] : [] }))
   on('ui.toast', (_: unknown, e: any) => {
     const text = typeof e === 'string' ? e : e.text
   // What the owner must read of a pick, a start, a Go on, a Stop or a Dismiss is a line in the transcript, never a toast (D4).
@@ -974,8 +982,20 @@ export async function stepTurn($: any, input: Record<string, unknown>) {
 // The hooks start their readings from a timer and do not wait (D7): the clock lets them run.
 export let clock: World['clock']
 let latest: World
+/** The band above the input as the engine asks for its drawing, in a terminal of `columns`: the first one says how the terminal stands. */
+export const BAND = (columns = 160, isFullscreen = true, props: Record<string, unknown> = {}) =>
+  ({
+    plugin: 'dforge',
+    component: 'AbovePrompt',
+    requestId: 'above-prompt',
+    surface: 'terminal',
+    viewport: { columns, rows: 40, isFullscreen },
+    props: { hasSurvey: false, isCollapsed: false, isFocused: false, isWorking: false, maxRows: 15, bodyColumns: columns - 5, scroll: { offset: 0, bodyRows: 14 }, view: {}, ...props },
+  }) as any
+/** A start in a fullscreen terminal of 160 columns, where the pane docks by itself; register.seats.test.tsx has the others. */
 export async function sessionStart($: any, input: Record<string, unknown>) {
   await $.session.start(input)
+  if (input.surface === 'terminal') await $.ui.render(BAND())
   await clock.advance(0)
 }
 export async function turnEnd($: any, input: Record<string, unknown>) {
@@ -1675,6 +1695,14 @@ export async function started($: any, on: any, given: Given = {}) {
 export const answered = async ($: any, args: string, isShort = latest.isInTurn) => {
   const { text } = (await $.command.run({ ...run(args), ...(isShort ? { command: 'cockpit' } : {}) })) as any
   return text === 'Answered above, as it was typed.' ? latest.logs.at(-1) : text
+}
+/** The line under the input, which stands where the pane does not: with the open pane closed for a moment. */
+export async function lineAlone($: any, w: World) {
+  expect([w.line, await answered($, '')]).toEqual([undefined, 'Cockpit closed.'])
+  const { line } = w
+  expect(await answered($, '')).toBe('Cockpit opened.')
+  await w.clock.advance(0)
+  return line
 }
 export async function asked($: any, w: World) {
   await answered($, 'run')

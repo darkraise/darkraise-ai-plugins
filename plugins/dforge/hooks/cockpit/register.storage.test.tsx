@@ -1499,26 +1499,6 @@ test('start: Never keeps the pane closed, with a plan there too, until the comma
   expect(w.isPaneUp).toBe(true)
 })
 
-const WAITS = 'The cockpit waits for a wider terminal. /dforge:cockpit opens it now.'
-const NO_SURFACE = 'no-surface: nothing draws in this session yet'
-const NARROW: [string, Partial<World> & { options?: Record<string, unknown> }, Record<string, unknown>, string[]][] = [
-  ['Always', {}, START, [WAITS]],
-  ['With a plan, and one is there', { options: { openAtStart: 'with-plan' } }, START, [WAITS]],
-  ['Never', { options: { openAtStart: 'never' } }, START, []],
-  ['no surface yet', { waitsFor: NO_SURFACE }, START, []],
-  ['a session that nobody sees', {}, { ...START, surface: null, isInteractive: false }, []],
-  ['the desktop', {}, { ...START, surface: 'desktop' }, []],
-]
-for (const [name, given, input, said] of NARROW) {
-  test(`start: a terminal too narrow for the pane is told of once: ${name}: ${said.length > 0 ? 'told' : 'nothing'} (D10)`, async ($, on) => {
-    const w = world(on, { ...given, isPlaced: false } as any)
-    await sessionStart($, input)
-    await w.clock.advance(MINUTE)
-    await mainStep($)
-    expect(w.logs).toEqual(said)
-  })
-}
-
 test('start: With a plan and none there, the pane is not opened and nothing is said of its room (D10)', async ($, on) => {
   const w = world(on, { files: {}, isPlaced: false, options: { openAtStart: 'with-plan' } })
   await sessionStart($, START)

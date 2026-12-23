@@ -6,7 +6,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { File, World, Given } from './register.fixture'
 import {
-  NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, BUILT, CLOSED, UNMARKED, OTHER, OLDER, D1, NOTE, REPORT, SECOND, HOME, detect, status,
+  lineAlone, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, BUILT, CLOSED, UNMARKED, OTHER, OLDER, D1, NOTE, REPORT, SECOND, HOME, detect, status,
   CLEAN, world, START, TURN, STEP, stepTurn, clock, sessionStart, turnEnd, run, PANE, real, runsIn, words, itemRowsOf, rowsOf, rowText, headline, label, place,
   opened, expectState, start, HOUR, DAY, LONG, passes, spawns, ends, background, described, leaves, moved, shownTitle, inSettings, DUE, OFFER, past,
   remind, remindPlain, NOTE_DUE, remindOwn, stopInside, noted, HALF, CSV, stepNo, mainStep, crossesAgain, closedSession, shellText, taskEnds, MINUTE,
@@ -1102,7 +1102,7 @@ test('/dforge:cockpit run says why it cannot, and plan mode shows no Start', asy
   await sessionStart($, { ...START, surface: 'desktop' })
   expect(await answered($, 'run')).toBe('Only in the terminal.')
   expect(await answered($, 'stop')).toBe('No auto run and no landing is on here.')
-  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]')
+  expect(await answered($, 'nonsense')).toBe('Usage: /dforge:cockpit [full | settings | run [<plan>] | stop | resume | handoff | deferred]')
 })
 
 test('the time to a limit\'s reset is drawn again each minute in the row', async ($, on) => {
@@ -1921,7 +1921,7 @@ test('finding: Stop drops a start that waits for plan mode, and leaves the stopp
   await w.clock.advance(1000)
   await pane.press({ key: 'run-dismiss' })
   await w.clock.advance(0)
-  expect([runsOf(w), w.line]).toEqual([{}, 'dforge auto run starts once plan mode is off · type to cancel'])
+  expect([runsOf(w), await lineAlone($, w)]).toEqual([{}, 'dforge auto run starts once plan mode is off · type to cancel'])
   w.mode = 'default'
   await w.clock.advance(5000 + SETTLE)
   expect([w.clears, record(w)?.plan, record(w)?.state]).toEqual([1, D1, 'running'])

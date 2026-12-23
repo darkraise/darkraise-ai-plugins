@@ -75,7 +75,7 @@ test('folded, Plans says the status in its short words', () => {
 });
 
 // No plan is on show in these: the card says it (cockpit-strip.test.mjs), or a list stands in the plan's place.
-const WITHOUT_PLAN = ['M5', 'M6', 'M7', 'X5', 'X5b', 'X17', 'X17b', 'P5', 'C1', 'C11', 'H2', 'H2b', 'H2c', 'H3b', 'DF1', 'DF1b', 'DF8', 'DF10', 'DF10b', 'DF11', 'DF11b', 'DF11c', 'DF12', 'DF12b', 'F1'];
+const WITHOUT_PLAN = ['M5', 'M6', 'M7', 'X5', 'X5b', 'X17', 'X17b', 'P5', 'C1', 'C11', 'H2', 'H2b', 'H2c', 'H3b', 'DF1', 'DF1b', 'DF8', 'DF10', 'DF10b', 'DF11', 'DF11b', 'DF11c', 'DF12', 'DF12b', 'F1', 'F1b'];
 // The same plan as in the state without the letter, its checkout another one.
 const AS_ANOTHER = ['M1w', 'M8w'];
 

@@ -126,13 +126,27 @@ const hasArrows = ({ count, isList }) => count > (isList ? 0 : 1);
  * place, last the place. `isList`: a list stands in the plans' place, and the
  * arrows lead to them.
  */
-export function headerRow({ version, index, count, isList }, width) {
+export function headerRow(input, width) {
+  const { forms, right } = headerParts(input);
+  return spread(forms.find(one => runsWidth(one) + 1 + runsWidth(right) <= width) ?? forms.at(-1), right, width);
+}
+
+/** The same in the whole view, where the host writes a key before each button (`s: Settings`, three cells each): too narrow for that, the two at the right take a row of their own (plan 2026-12-23-0010-cockpit-layout, F1). */
+export function wholeHeaderRows(input, width) {
+  const { forms, right } = headerParts(input);
+  const [atLeft, atRight] = [hasArrows(input) ? 6 : 0, 6];
+  const left = forms.find(one => runsWidth(one) + atLeft + 1 + runsWidth(right) + atRight <= width);
+  return left === undefined ? [forms.at(-3), spread([], right, width - atRight)] : [spread(left, right, width - atLeft - atRight)];
+}
+
+/** The two ends of the header, the left one in its forms, the one that gives way least first. */
+function headerParts({ version, index, count, isList }) {
   const [place, short] = isList ? [counted(count, 'plan'), String(count)] : [`${index + 1} of ${count}`, `${index + 1}/${count}`];
   const [previous, next] = ['◂', '▸'].map(label => ownButton(label, tone('magenta')));
   const left = (after, words) => [run(' dforge ', { ...loud('ink'), on: 'magenta' }), after, ...(hasArrows({ count, isList }) ? [previous, run(words), next] : [])];
   const right = [ownButton('Settings'), run('  '), ownButton('Refresh')];
   const forms = [...(version === null ? [] : [left(dim(` v${version}  `), ` ${place} `)]), left(run('  '), ` ${place} `), left(run(' '), ` ${short} `), left(run(' '), ' ')];
-  return spread(forms.find(one => runsWidth(one) + 1 + runsWidth(right) <= width) ?? forms.at(-1), right, width);
+  return { forms, right };
 }
 
 /** The button that `key` presses in the dock, where none of the host's has it (plan 2026-12-23-0010-cockpit-layout, D13): one of the header over the cards, Back on a page; null for none. */
@@ -962,7 +976,7 @@ function wtDetail(parts, width, joiner = SEPARATOR) {
 }
 
 // A mark or an icon, then words wrapped under it, indented by what it takes.
-const saidRows = (mark, look, text, width) => wrapWhole(text, width - cellWidth(mark)).map((one, index) => [index === 0 ? run(mark, look) : run(' '.repeat(cellWidth(mark))), run(one)]);
+export const saidRows = (mark, look, text, width) => wrapWhole(text, width - cellWidth(mark)).map((one, index) => [index === 0 ? run(mark, look) : run(' '.repeat(cellWidth(mark))), run(one)]);
 
 // "lead: what" on one row when it fits, else the words under the lead.
 function wtLead(lead, look, what, width) {
@@ -1272,7 +1286,7 @@ const AS_TODAY = [
   ({ stands }) => stands !== 'here',
 ];
 
-const NOTHING_KNOWN = { isNoteStale: false, report: null, reportPath: null, run: null, choices: [], now: 0, isCollapsed: false, isLeft: false, stands: 'here', noteEnd: null, others: 0, next: null, worktree: null, land: null, landing: null, landings: [], deferred: null, designs: [] };
+const NOTHING_KNOWN = { isNoteStale: false, report: null, reportPath: null, run: null, choices: [], now: 0, isCollapsed: false, isWhole: false, isLeft: false, stands: 'here', noteEnd: null, others: 0, next: null, worktree: null, land: null, landing: null, landings: [], deferred: null, designs: [] };
 
 /**
  * The Plans card: the plan's name and how it stands (statusOf), its phases, its
@@ -1295,7 +1309,9 @@ export function plansCard(input, width, ic = iconsOf()) {
   const { path, note, error, last, report, choices, noteEnd, others, next, landings, deferred, designs } = facts;
   const status = statusOf(facts);
   const shown = error ? last : facts.plan;
-  const rows = [[run(shown?.title || endOf(pieceName(path), width), { bold: true })], ...statusRows(status, width, ic)];
+  const name = shown?.title || endOf(pieceName(path), width);
+  // The whole view has room for all of a long name (RM-23).
+  const rows = [...(facts.isWhole ? wrapWhole(name, width) : [name]).map(text => [run(text, { bold: true })]), ...statusRows(status, width, ic)];
   if (report !== null && choices.length > 0) rows.push(...saidRows('▲ ', loud('yellow'), `${choiceWords(choices.length)} made for you, in the report`, width).map(([mark, words]) => [mark, run(words.text, tone('yellow'))]));
   if (shown !== null) rows.push(...problemRows(shown.problems, width), ...phaseRows(shown, note, isRead(report), width, ic));
   if (note || others > 0) rows.push(rule('blue', width));
