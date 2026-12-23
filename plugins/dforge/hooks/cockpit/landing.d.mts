@@ -17,6 +17,7 @@ export const LANDINGS_FOLDER: string
 export function landingName(mainRoot: string, piece: string): string
 export function landingFrom(kept: string | Record<string, unknown>): Landing | null
 /** `at` is counted from 0. */
+export function approvalLines(text: string): { at: number; n: number; text: string }[]
 export function approvalsOf(text: string): (Approval & { at: number })[]
 export function stepKey(one: Approval): string
 export function answersTaken<T extends Landing>(before: T | null, text: string, facts: { root: string; piece: string; path: string; title: string }, was?: string | null): T
@@ -41,7 +42,7 @@ export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | '
 export function isLandingStep(line: unknown): boolean
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
-export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
+export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null, answered?: LandsBy | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
 export const YOU_STOPPED: string
 export function isStopped(record: Landing | null | undefined): boolean

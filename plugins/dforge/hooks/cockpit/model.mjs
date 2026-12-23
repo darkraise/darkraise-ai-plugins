@@ -249,7 +249,7 @@ function parseLandsBy(value) {
 
 // What dforge made the plan's branch from: `<branch> at <commit>`; null for a build on a branch of the owner's (D8).
 function parseFrom(value) {
-  const [branch, at, commit, ...rest] = (value ?? '').replace(/`/g, '').trim().split(/\s+/, 5);
+  const [branch, at, commit, ...rest] = (value ?? '').replace(/`/g, '').trim().replace(/[.,;]$/, '').split(/\s+/, 5);
   return at === 'at' && rest.length === 0 && /^[0-9a-f]{7,40}$/.test(commit ?? '') ? { branch, commit } : null;
 }
 
@@ -917,13 +917,15 @@ export const itemsIn = text => union(...[...text.matchAll(ITEMS)].map(match => n
 // A gate's name as a plan and its report are compared by it.
 const gateKey = name => name.replace(/[`*_"']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const ON_CI = /^[`*_]*on CI\b/i;
+// The same behind the gate's command, with nothing said of it but what a mark of punctuation begins: `on CI too` runs here as well.
+const THEN_ON_CI = /\s[—–-]+\s+[`*_]*on CI[`*_]*(?:\s+only)?\s*(?:$|[,.;:(])/i;
 
 const NO_GATE = /^[`*_]*(?:known|none|n\/a)\b/i;
 const NONE_ON_CI = /^[`*_]*on CI\b[\s:*,—–-]*(?:none|nothing|n\/a)\b[`*_]*\s*(?:$|[,.;:(—–-])/i;
 
 /**
- * The gates a plan names, `isCi` for one it leaves to CI: `- <name>: …` or
- * `- <name> — …`, and `On CI` for `- On CI, …`. The known failures and `none`
+ * The gates a plan names, `isCi` for one it leaves to CI, before its command or
+ * behind it: `- <name>: …` or `- <name> — …`, and `On CI` for `- On CI, …`. The known failures and `none`
  * are no gates, nor is what stands under one. Any other item, a table and a
  * line with a command have `name` null: a gate may stand there that no report
  * would be asked for (D8). `at` is counted from the section's heading.
@@ -944,7 +946,8 @@ function gateLines(rows) {
     const colon = [...text.matchAll(/:(?=\*{0,2}(?:\s|$))/g)].find(({ index }) => !spans.some(span => span.from < index && index < span.to))?.index ?? -1;
     const end = colon >= 0 ? colon : text.indexOf(' — ');
     const name = text.slice(0, Math.max(0, end)).replace(/\*\*/g, '').trim();
-    return [name === '' ? { at, name: null, said: line.trim() } : { at, name, isCi: ON_CI.test(text.slice(end + 1).replace(/^[\s*—–-]+/, '')) }];
+    const rest = text.slice(end + 1);
+    return [name === '' ? { at, name: null, said: line.trim() } : { at, name, isCi: ON_CI.test(rest.replace(/^[\s*—–-]+/, '')) || THEN_ON_CI.test(rest) }];
   });
 }
 
@@ -974,8 +977,12 @@ export function gatesHeld(plan, report) {
     return row !== undefined;
   };
   const byName = plan.gates.map(gate => take(gate, row => gateKey(row.name) === gateKey(gate.name)));
-  // What the push runs may have any name in the report: the row left to CI, else the one that speaks of it.
-  const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, row => row.result === 'ci') || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
+  // What the push runs may have any name in the report: a row left to CI, or one that a run of it has answered, else the one that speaks of it.
+  const isCis = row => row.result === 'ci' || row.commit !== undefined;
+  const missing = plan.gates.filter((gate, i) => !byName[i] && !(gate.name === 'On CI' && (take(gate, isCis) || take(gate, row => /\bci\b/.test(gateKey(row.name))))));
+  // One line of the plan stands for all that runs there, and the report may have a row for each.
+  const onCi = plan.gates.find(gate => gate.name === 'On CI');
+  if (onCi !== undefined) for (const row of rows) if (row.gate === null && isCis(row)) row.gate = onCi;
   return { rows, missing };
 }
 

@@ -21,7 +21,8 @@ send, alone in backticks, and end the turn: only their prompt starts a run.
 On the line, write `**Run:** auto run in Codex since <YYYY-MM-DD HH:MM>` under
 `**Approved:**`, beside `**Branch:**`; take the note if there is one, as
 dforge:handoff's "Resume" says, and build. A plan with no note yet is no stop:
-build from its first phase not done, and write the note at that phase's end.
+build from its first phase that is neither done, deferred nor waiting, and write
+the note at that phase's end.
 
 ## The turn
 
