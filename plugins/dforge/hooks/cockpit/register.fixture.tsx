@@ -6,7 +6,7 @@ import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFi
 import { ICONS } from './icons.mjs'
 import { landingName } from './landing.mjs'
 // The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
-import { MOVED, mockOf } from './mock.fixture.mjs'
+import { mockOf } from './mock.fixture.mjs'
 import { cellWidth } from './meter.mjs'
 import { APP, PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
@@ -1198,7 +1198,6 @@ function expectBar(row: any, mock: any[], where: string) {
 /** A card of the desktop against its picture: the app's frame and elements, and the picture's words row by row. */
 async function expectAppCard(pane: any, box: any, mock: any, where: string, leave?: RegExp) {
   const key = mock.key as string
-  const isNew = MOVED.has(key)
   const at = { where, card: mock.title }
   expect({ ...at, frame: box.props.borderStyle, color: box.props.borderColor, fill: box.props.backgroundColor }).toEqual({ ...at, frame: 'round', color: paint(APP, mock.color), fill: FILL })
   const headed = await pane.find({ key: `${key}-headline` })
@@ -1206,8 +1205,6 @@ async function expectAppCard(pane: any, box: any, mock: any, where: string, leav
   const wanted: any[][] = mock.collapsed ? [] : onDesktop(inRepo(mock.rows))
   const rows = (await appRowsOf(pane, `${key}-row-`)).filter(row => leave === undefined || !leave.test(row.join(' ')))
   expect({ ...at, rows }).toEqual({ ...at, rows: wanted.map(plainWords) })
-  // A card that is still to move to the new layout says of no run what it is.
-  if (!isNew) return
   expectAppsOwn(box, where, [mock.color])
   for (const [index, row] of wanted.entries()) expectBar(await pane.find({ key: `${key}-row-${index}` }), row, where)
 }
@@ -2483,7 +2480,7 @@ export const NOT_LANDED = (why: string) => ({ state: 'not landed', why })
 export const TO_MEND = (why: string) => ({ ...NOT_LANDED(why), isMendable: true })
 /** What the owner is told of a branch that was not landed, and how it goes on: by a prompt, or by the press alone. */
 export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
-  `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
+  isMendable ? `"${CSV}" is not landed, its branch is kept. To go on, say: Continue ${path}: ${why}` : `"${CSV}" is not landed: ${why}. Its branch is kept. To land it press Merge or Pull request in the cockpit.`
 export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
 /** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, the code committed after its review, null where git does not know the commit that read, and the files in its own commits, null where git does not say, and the commits of the default branch that would be pushed along, null where git does not know the remote's. */

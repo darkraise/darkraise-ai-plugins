@@ -663,7 +663,9 @@ export function landingWords(title, view, path) {
   if (view.isUnopened) return `${name}: its branch is pushed, and its pull request is yours to open. Press "It is merged" in the cockpit once it is.`;
   if (view.state === 'pull request') return `${name}: its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`;
   const prompt = goOnPrompt(view, path);
-  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept. ${prompt === null ? 'To land it press Merge or Pull request in the cockpit.' : `To go on, say: ${prompt}`}`;
+  // The prompt ends with the reason: it is told once.
+  if (prompt !== null) return `${name} is not landed, its branch is kept. To go on, say: ${prompt}`;
+  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept. To land it press Merge or Pull request in the cockpit.`;
 }
 
 /** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */

@@ -1139,6 +1139,26 @@ export default {
    {"kind":"strip","columns":44,"width":39,"rows":[[["📋 ",""],["Export CSV","bold"],["  4 of 4       ",""],["🔀","cyan bold"],[" ",""],{"button":"Open","runs":null}],[["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
   ]
  },
+ "DF5c": {
+  "56": [
+   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"📋","color":"magenta","head":[["6 of 6 asks","green bold"]],"collapsed":false,"rows":[[["Export CSV","bold"]],[["🔀 branch pushed","cyan bold"]],[["   open its pull request",""]],[["Merged on the remote?               ",""],{"button":"It is merged","runs":null}],[["────────────────────────────────────────────────────","green-rule"]],[["6/6 ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","green"],["   100%","green bold"]],[["🚦 gates ",""],["● ●","green"],[" ○  2 of 3 pass, 1 on CI","d"]],[["────────────────────────────────────────────────────","magenta-rule"]],[["🔀 ","cyan"],["Prices · branch pushed: open its pull request",""]],[["                       ",""],{"button":"It is merged","runs":null},["  ",""],{"button":"Dismiss","runs":null}]]}
+  ],
+  "40": [
+   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"📋","color":"magenta","head":[["6 of 6 asks","green bold"]],"collapsed":false,"rows":[[["Export CSV","bold"]],[["🔀 branch pushed","cyan bold"]],[["   open its pull request",""]],[["Merged on the remote?",""]],[["                    ",""],{"button":"It is merged","runs":null}],[["────────────────────────────────────","green-rule"]],[["6/6 ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","green"],["   100%","green bold"]],[["🚦 gates ",""],["● ●","green"],[" ○  2 of 3 pass, 1 on CI","d"]],[["────────────────────────────────────","magenta-rule"]],[["🔀 ","cyan"],["Prices · branch pushed: open its",""]],[["   ","cyan"],["pull request",""]],[["       ",""],{"button":"It is merged","runs":null},["  ",""],{"button":"Dismiss","runs":null}]]}
+  ],
+  "card 110": [
+   {"kind":"strip","columns":110,"width":105,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ──────────────────────────────────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export CSV","bold"],["   ",""],["▰▰▰▰▰▰▰","blue"],[" 4 of 4                                             ",""],["🔀 branch pushed","cyan bold"],["  ",""],{"button":"Open","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],["⚡ high","yellow"],["   ",""],["🌿 ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"],["                            ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],["🔀 ",""],["open its pull request","cyan"],[" ───────────────────────────────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
+  ],
+  "card 80": [
+   {"kind":"strip","columns":80,"width":75,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export CSV","bold"],["   ",""],["▰▰▰▰▰▰▰","blue"],[" 4 of 4               ",""],["🔀 branch pushed","cyan bold"],["  ",""],{"button":"Open","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],["⚡ high","yellow"],["              ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],["🔀 ",""],["open its pull request","cyan"],[" ─────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
+  ],
+  "card 60": [
+   {"kind":"strip","columns":60,"width":55,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export CSV","bold"],["  4 of 4    ",""],["🔀 branch pushed","cyan bold"],["  ",""],{"button":"Open","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["             ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],["🔀 ",""],["open its pull request","cyan"],[" ─── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
+  ],
+  "card 44": [
+   {"kind":"strip","columns":44,"width":39,"rows":[[["📋 ",""],["Export CSV","bold"],["  4 of 4       ",""],["🔀","cyan bold"],[" ",""],{"button":"Open","runs":null}],[["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
+  ]
+ },
  "DF6": {
   "56": [
    {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"📋","color":"magenta","head":[["not landed","yellow bold"]],"collapsed":false,"rows":[[["Export CSV","bold"]],[["🔔 not landed","yellow bold"]],[["   ",""],["Continue docs/dforge/work/2026-12-22-0930-export-","cyan"]],[["   ",""],["csv/plan.md: main has a conflict in src/export.ts","cyan"]],[["Land it                  ",""],{"button":"Merge","runs":null},["  ",""],{"button":"Pull request","runs":null}],[["────────────────────────────────────────────────────","green-rule"]],[["6/6 ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","green"],["   100%","green bold"]],[["🚦 gates ",""],["● ● ●","green"],["  3 of 3 pass","d"]],[["────────────────────────────────────────────────────","magenta-rule"]],[["🔔 ","yellow"],["Import · not landed: a conflict in src/read.ts",""]],[["            ",""],{"button":"Merge","runs":null},["  ",""],{"button":"Pull request","runs":null},["  ",""],{"button":"Dismiss","runs":null}]]}
@@ -1770,42 +1790,6 @@ export default {
   ],
   "40": [
    {"kind":"card","key":"agents","title":"Agents","titleColor":"green","icon":"","color":"green","head":[["9 running","green bold"],[" · ","d"],["41 calls",""]],"collapsed":false,"rows":[[["● ","green"],["Compare every state of the … ",""],["1h12m","d"]],[["● ","green"],["Build phase 9                ",""],["9m00s","d"]],[["● ","green"],["Build phase 8                ",""],["8m00s","d"]],[["  +6 more","d"]],[["███████████████████","blue"],["█████","orange"],["████","green"],["███","magenta"],["██","cyan"],["███","gray"]],[["■ ","blue"],["general-purpose ",""],["22","bold"]],[["■ ","orange"],["a-very-long-agent-type-na… ",""],["6","bold"]],[["■ ","green"],["judge-opus ",""],["4","bold"],["   ",""],["■ ","magenta"],["Explore ",""],["3","bold"]],[["■ ","cyan"],["judge-fable ",""],["2","bold"],["   ",""],["■ ","gray"],["others ",""],["4","bold"]]]}
-  ]
- },
- "X5 nerd": {
-  "56": [
-   {"kind":"header","place":"","arrows":false,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],["                     ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
-   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"","color":"magenta","head":[["none","d"]],"collapsed":false,"rows":[[["Say what you want to build.","d"]],[["────────────────────────────────────────────────────","magenta-rule"]],[[" ","cyan"],["Nursery characters",""],[" · not planned","d"],["          ",""],{"button":"Plan","runs":null}],[[" ","cyan"],["dforge: the programme from 202…",""],[" · 3 parts","d"],[" ",""],{"button":"Plan","runs":null}],[[" ","cyan"],["Hints and modes for the hidden object ga… ",""],{"button":"Plan","runs":null}],[["  +2 more","d"],["                                   ",""],{"button":"Show","runs":null}]]}
-  ],
-  "40": [
-   {"kind":"header","place":"","arrows":false,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],["     ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
-   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"","color":"magenta","head":[["none","d"]],"collapsed":false,"rows":[[["Say what you want to build.","d"]],[["────────────────────────────────────","magenta-rule"]],[[" ","cyan"],["Nursery characters        ",""],{"button":"Plan","runs":null}],[[" ","cyan"],["dforge: the pr…",""],[" · 3 parts","d"],[" ",""],{"button":"Plan","runs":null}],[[" ","cyan"],["Hints and modes for the … ",""],{"button":"Plan","runs":null}],[["  +2 more","d"],["                   ",""],{"button":"Show","runs":null}]]}
-  ],
-  "card 110": [
-   {"kind":"strip","columns":110,"width":105,"rows":[[["╭─ ","#ffaf5f"],[" ",""],["dev@example.com","bold"],[" ───────────────────────────────────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["No open plan. Say what you want to build.","d"],["                                                          ",""],[" │","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["▱▱▱▱▱▱","d"],[" ",""],["41k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],[" high","yellow"],["   ",""],[" ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"],["                                ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],[" ",""],["5 designs to plan","cyan"],[" ────────────────────────────────────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 80": [
-   {"kind":"strip","columns":80,"width":75,"rows":[[["╭─ ","#ffaf5f"],[" ",""],["dev@example.com","bold"],[" ─────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["No open plan. Say what you want to build.","d"],["                            ",""],[" │","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["▱▱▱▱▱▱","d"],[" ",""],["41k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],[" high","yellow"],["   ",""],[" ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"],["  ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],[" ",""],["5 designs to plan","cyan"],[" ──────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 60": [
-   {"kind":"strip","columns":60,"width":55,"rows":[[["╭─ ","#ffaf5f"],[" ",""],["dev@example.com","bold"],[" ─────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["No open plan. Say what you want to build.","d"],["        ",""],[" │","#ffaf5f"]],[["│ ","#ffaf5f"],[" ",""],["▱▱▱▱▱▱","d"],[" ",""],["41k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["               ",""],[" │","#ffaf5f"]],[["╰─ ","#ffaf5f"],[" ",""],["5 designs to plan","cyan"],[" ──────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 44": [
-   {"kind":"strip","columns":44,"width":39,"rows":[[[" ",""],["No open plan.","d"]],[[" ",""],["▱▱▱▱▱▱","d"],[" ",""],["41k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
-  ]
- },
- "X11 nerd": {
-  "card 110": [
-   {"kind":"strip","columns":110,"width":105,"rows":[[[" ",""],["Export orders to CSV","bold"],["   2 of 4   ",""],["▸ 3 Streaming writer","yellow"],["                                         ",""],["","green bold"],[" ",""],{"button":"Stop","runs":null}],[[" ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],[" high","yellow"],["   ",""],[" ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"]]]}
-  ],
-  "card 80": [
-   {"kind":"strip","columns":80,"width":75,"rows":[[[" ",""],["Export orders to CSV","bold"],["   2 of 4   ",""],["▸ 3 Streaming writer","yellow"],["           ",""],["","green bold"],[" ",""],{"button":"Stop","runs":null}],[[" ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],[" high","yellow"],["   ",""],[" ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"]]]}
-  ],
-  "card 60": [
-   {"kind":"strip","columns":60,"width":55,"rows":[[[" ",""],["Export orders to CSV","bold"],["  2 of 4               ",""],["","green bold"],[" ",""],{"button":"Stop","runs":null}],[[" ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],[" high","yellow"]]]}
-  ],
-  "card 44": [
-   {"kind":"strip","columns":44,"width":39,"rows":[[[" ",""],["Export orders to…","bold"],["  2 of 4  ",""],["","green bold"],[" ",""],{"button":"Stop","runs":null}],[[" ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
   ]
  }
 };
