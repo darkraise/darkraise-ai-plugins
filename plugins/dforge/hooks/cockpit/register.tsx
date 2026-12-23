@@ -2701,10 +2701,14 @@ async function keepCopy($: any, path: string): Promise<void> {
   if (runTimer === null) startBeat($)
 }
 
-/** What stood in the file of runs at `path` when this process last read or wrote it, where the run in it is the one held here. */
+/** The run that this session has claimed and joins once its conversation is cleared, by its checkout and the session that claimed it. */
+let joining: { root: string; owner: string } | null = null
+
+/** What stood in the file of runs at `path` when this process last read or wrote it, where the run in it is the one held here, or about to be. */
 function ownKept(path: string, at: string): Values | null {
   const last = lastKept(path)
-  return last !== null && isHeld(runFrom(last.run, 0), at) ? last : null
+  const run = last === null ? null : runFrom(last.run, 0)
+  return isHeld(run, at) || (joining !== null && joining.root === at && joining.owner === run?.owner) ? last : null
 }
 
 /** The file of a run that is on here has gone: it is made anew from what stood in it, the runs set aside among it, and the owner is told once (D7). A checkout that is gone itself took its run along. */
@@ -3819,9 +3823,12 @@ async function branchToMake($: any, at: string, run: CockpitRun): Promise<string
 async function nextSession($: any, isOver: () => boolean, { at, from, note, join, undone, putBack, words, isClean = false }: Next): Promise<boolean> {
   const left = await $.session.id()
   isRunsClear = held?.root === at && held.plan === from.plan
+  joining = { root: at, owner: left }
   const session = await clearConversation($).finally(() => (isRunsClear = false))
-  if (isOver()) return true
-  if (session === null) return false
+  if (isOver() || session === null) {
+    joining = null
+    return isOver()
+  }
   // Stopped or dismissed while the conversation was cleared, the run stays so and nothing starts in this one.
   let run: CockpitRun | null
   try {
@@ -3843,6 +3850,8 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
     if (undone === undefined && putBack(from, since) !== null) await listOwed($, at, left, from.plan)
     await showRunRow($).catch(() => undefined)
     return true
+  } finally {
+    joining = null
   }
   if (!isLive(run) || run.owner !== session) {
     await keepLeft($, at, left, LIST_MS, PATIENT_WAITS).catch(() => undefined)
