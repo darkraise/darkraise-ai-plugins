@@ -1435,7 +1435,7 @@ test('worktrees: of a build among the sources the one .env is named, the rest co
   await pressKey(pane, w, LOOK)
   const text = await goes(pane)
   expect(text).toContain('ignored: packages/api/v1/.env 40 B, lib/a.o')
-  expect(text).toContain(', and 1,982 more in src/ ▸')
+  expect(text).toContain(', and 1,998 more in src/ ▸')
   expect(looked.filter(path => path.startsWith(`${RM_FOLDER}/`)).length).toBeLessThan(21)
 })
 

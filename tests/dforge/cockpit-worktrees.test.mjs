@@ -238,19 +238,20 @@ test('ignoredIn: what a build makes again stands by itself, everything else is n
   assert.deepEqual(ignoredIn(['data/.cache/', 'dist', 'packages/a/build/']), { made: [], named: ['dist', 'data/.cache/', 'packages/a/build/'], more: [] });
 });
 
-test('ignoredIn: twenty names, the rarest kinds first, the rest counted by the first folder they stand in (F3.59, R2)', () => {
+test('ignoredIn: twenty names, the rarest kinds first, of a kind that has no room three, the rest counted by the first folder they stand in (F3.59, R2)', () => {
   const objects = Array.from({ length: 2000 }, (_, i) => `src/${i % 40}/f${String(i).padStart(4, '0')}.o`);
   const built = ignoredIn([...objects, 'tests/a.o', 'a.o', 'packages/api/v1/.env', 'zz/secrets.json', 'local.db']);
-  assert.deepEqual(built.named.slice(0, 4), ['local.db', 'zz/secrets.json', 'packages/api/v1/.env', 'a.o']);
-  assert.equal(built.named.length, 20);
-  assert.deepEqual(built.more, [{ folder: 'src/', count: 1985 }]);
+  assert.deepEqual(built, { made: [], named: ['local.db', 'zz/secrets.json', 'packages/api/v1/.env', 'a.o', 'tests/a.o', 'src/0/f0000.o'], more: [{ folder: 'src/', count: 1999 }] });
   // A workspace of thirty packages: what each install and build made does not stand before the one file nobody can bring back.
   const packages = Array.from({ length: 30 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
   const wide = ignoredIn(packages.flatMap(one => [`${one}/dist/`, `${one}/node_modules/`]).concat('packages/p07/.env', 'apps/web/node_modules/'));
-  assert.equal(wide.named[0], 'packages/p07/.env');
-  assert.deepEqual(wide.more, [{ folder: 'packages/', count: 41 }, { folder: 'apps/', count: 1 }]);
-  // Those at the top stand in no folder.
-  assert.deepEqual(ignoredIn(Array.from({ length: 23 }, (_, i) => `f${String(i).padStart(2, '0')}.o`)).more, [{ folder: '', count: 3 }]);
+  assert.deepEqual(wide.named, ['packages/p07/.env', 'packages/p00/dist/', 'packages/p01/dist/', 'packages/p02/dist/', 'apps/web/node_modules/', 'packages/p00/node_modules/', 'packages/p01/node_modules/']);
+  assert.deepEqual(wide.more, [{ folder: 'packages/', count: 55 }]);
+  // As many as git's answer holds before the host cuts it.
+  assert.deepEqual(ignoredIn(Array.from({ length: 40_000 }, (_, i) => `src/${i % 97}/file${i}.o`)).more, [{ folder: 'src/', count: 39_997 }]);
+  // Twenty-three kinds of one file each: twenty have a name. Those at the top stand in no folder.
+  const kinds = ignoredIn(Array.from({ length: 23 }, (_, i) => `f.${String(i).padStart(2, '0')}`));
+  assert.deepEqual([kinds.named.length, kinds.more], [20, [{ folder: '', count: 3 }]]);
 });
 
 test("Remove's two questions, put to a real git: every name as it is, and no untracked file goes unasked, whatever the owner's setting (A2, A3.15, F3.58)", () => {
