@@ -489,6 +489,29 @@ test('project: once Git has cleaned the folder away it is made anew, hidden as b
   expect([inState(w), pickedOf(w)]).toEqual([[`${STATE}/.gitignore`, COCKPIT], { '/repo': SECOND }])
 })
 
+const IGNORE = `${STATE}/.gitignore`
+for (const [name, text, after] of [['zeros', '\0\0', '*\n'], ['nothing', '', '*\n'], ['the owner\'s own patterns', 'runs/\n', 'runs/\n']] as const) {
+  test(`project: its .gitignore holds ${name}: ${after === text ? 'it stays' : 'that hides nothing, as a power cut leaves it, and it is written anew'} (D2)`, async ($, on) => {
+    const w = world(on, { files: TWO_PLANS })
+    put(w, IGNORE, text)
+    const pane = await opened($)
+    await pane.press({ key: 'plan-next' })
+    expect([w.files[IGNORE]!.text, pickedOf(w)]).toEqual([after, { '/repo': SECOND }])
+  })
+}
+
+test('project: a .gitignore that a full disk left empty is written with the next change of the same session (D2)', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS })
+  w.failWrite = IGNORE
+  const pane = await opened($)
+  expect(inState(w)).toEqual([COCKPIT])
+  // The refused write had made the file.
+  put(w, IGNORE, '')
+  w.failWrite = false
+  await pane.press({ key: 'plan-next' })
+  expect([w.files[IGNORE]!.text, pickedOf(w)]).toEqual(['*\n', { '/repo': SECOND }])
+})
+
 // ---- A checkout's auto runs stand with the project too (D2, D3, D5 to D7b) ----
 
 const RUNS = `${STATE}/runs/main.json`

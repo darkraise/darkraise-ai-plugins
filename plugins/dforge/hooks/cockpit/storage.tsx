@@ -100,6 +100,18 @@ export const lastKept = (path: string): Values | null => stood.get(path) ?? null
 const ready = new Set<string>()
 
 /**
+ * Has the .gitignore at `path` hide its folder from Git; whether it does. A
+ * blank one, as a power cut or a full disk leaves it, hides nothing and counts
+ * as none; with any other text it is the owner's.
+ */
+async function hide($: any, path: string): Promise<boolean> {
+  const { version } = await statOf($, path)
+  const text: string | null = version === 0 ? '' : await $.fs.read(path).catch(() => null)
+  if (version === null || text === null) return false
+  return /[^\0\s]/.test(text) || $.fs.write(path, '*\n', { ifVersion: version }).then((one: any) => one.isSet, () => false)
+}
+
+/**
  * Makes the folder of a project's data ready for a write: no link stands on the
  * way to it (D7a), for a repository can ship one, and Git sees nothing of what
  * is in it (D2). Made ready anew once it was taken away, as `git clean -fdx`
@@ -107,7 +119,8 @@ const ready = new Set<string>()
  */
 export async function readyState($: any, main: string): Promise<void> {
   const state = `${main}/${STATE_FOLDER}`
-  if (ready.has(main) && (await $.fs.exists(`${state}/.gitignore`).catch(() => false))) return
+  const ignore = `${state}/.gitignore`
+  if (ready.has(main) && (await $.fs.exists(ignore).catch(() => false))) return
   for (const folder of [state, `${state}/runs`]) {
     const real = await $.fs.stat(folder, { resolve: true }).then(
       (one: any) => one.realPath,
@@ -116,8 +129,7 @@ export async function readyState($: any, main: string): Promise<void> {
     if (typeof real !== 'string') throw new Refused(`${folder} cannot be looked at.`)
     if (folderKey(slash(real)) !== folderKey(folder)) throw new Refused(`${folder} is a link, and the cockpit keeps nothing behind one.`)
   }
-  await $.fs.write(`${state}/.gitignore`, '*\n', { ifVersion: 0 }).catch(() => undefined)
-  ready.add(main)
+  if (await hide($, ignore)) ready.add(main)
 }
 
 /** How a write ended: `refused`, why the disk did not take it, absent when another session was only first; `isCut`, that it left the file changed all the same. */
