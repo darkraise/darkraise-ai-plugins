@@ -35,10 +35,14 @@ export function neverLands(plan: Plan): string | null
 /** What the cockpit sees of a branch as a Close begins. */
 export type CloseLooks = { branch?: string | null; into?: string | null; doubts?: readonly string[]; hasMoved?: boolean; others?: readonly string[]; isPart?: boolean; isAfterRun?: boolean }
 export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | 'pr-merged'; skills: string }): string
+export function isLandingStep(line: unknown): boolean
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null
+export const YOU_STOPPED: string
+export function isStopped(record: Landing | null | undefined): boolean
+export function isLandingOn(view: LandingView | null): boolean
 export function toldIn(record: Landing | null | undefined, now: number): LandingView | null
 export function stamped<T extends Landing>(record: T, view: LandingView, now: number): T
 export function goOnPrompt(view: LandingView | null, path: string): string | null
