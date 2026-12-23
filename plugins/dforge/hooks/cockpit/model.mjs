@@ -966,7 +966,7 @@ const ALL_WELL = [
   /^(?:each |both )?exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^(?:at|on|for) [0-9a-f]{7,40}$/,
   /^both(?: runs)?$|^before$|^(?:again )?after (?:the |both |all )?fix(?:es)?$/,
   // The file that has its output.
-  /^(?:[\w.-]+\/)*[\w.-]+\.(?:txt|log|md|json)$/,
+  /^(?:[\w.-]+\/)*evidence\/[\w./-]+$/,
   // A run of CI by its number: sessions name its commit with `on`, `at` or `for` (plan 2026-12-22-2350-what-lands, D4).
   /^run #?\d+(?: of (?:pr|pull request) #\d+)?(?: (?:on|at|for) [0-9a-f]{7,40})?$|^(?:pr|pull request) #\d+$/,
   // What a landing writes that brought the branch up to date (D9).
@@ -1000,7 +1000,7 @@ function isPassed(said) {
 
 // What is neither a pass nor a failure of the work (plan 2026-12-22-2350-what-lands, D4): the gate did not run or was cut off, the base is red too, a test passed on its second run.
 const NO_VERDICT = /^(?:(?:could|did)(?: not|n't)|not (?:run|started|finished|applicable)|skipped|cut|timed out|hung|killed)\b/i;
-const AT_BASE = /\b(?:also (?:\w+ )?at (?:the )?base|at (?:the )?base(?: \w+)? too)\b(?:\W*(no\b))?/gi;
+const AT_BASE = /\b(?:also (?:\w+ )?at (?:the )?base|at (?:the )?base(?: \w+)? too|at (?:the )?base(?=\W*yes\b))\b(?:\W*(no\b))?/gi;
 const isAtBase = said => {
   const found = [...said.matchAll(AT_BASE)];
   return found.length > 0 && found.every(match => match[1] === undefined);
@@ -1078,8 +1078,12 @@ export const namesSeat = text => SEAT.test(text) && !NOBODY.test(text) && !text.
 /** How much of the line is looked at: it names a commit and who read it. */
 const REVIEWED_READ = 500;
 const reviewedWords = said => said.slice(0, REVIEWED_READ).replace(/[`*_]/g, '');
-// Each `by` of the line: where it stands, and whom it names.
-const readersIn = text => [...text.matchAll(/\bby\b/gi)].map(({ index }) => ({ at: index, who: text.slice(index + 2).split(/[,;(]|\bby\b/i, 1)[0] }));
+// Each `by` of the line: where it stands, whom it names, and what else is said of them.
+const readersIn = text => [...text.matchAll(/\bby\b/gi)].map(({ index }) => {
+  const said = text.slice(index + 2).split(/;|\bby\b/i, 1)[0];
+  return { at: index, who: said.split(/[,(]/, 1)[0], said };
+});
+const GAVE_UP = /\b(?:error|limit|failed|died|crash\w*|no answer|timed out|cut off)\b/i;
 
 /** Whether a Reviewed line says that nobody but the builder has read the change. */
 export function isReadByNobody(said) {
@@ -1092,19 +1096,21 @@ function commitRead(said) {
   const text = reviewedWords(said);
   if (NOBODY.test(text)) return null;
   let read = null;
-  for (const { at, who } of readersIn(text)) {
+  for (const { at, who, said: more } of readersIn(text)) {
     const commit = [...text.slice(0, at).matchAll(/(?<![\w-])[0-9a-f]{7,40}(?![\w-])/g)].at(-1);
-    if (commit !== undefined && namesSeat(who) && !/\b(?:not|never|nobody|unread)\b/i.test(text.slice(commit.index, at))) read = commit[0];
+    if (commit !== undefined && namesSeat(who) && !GAVE_UP.test(more) && !/\b(?:not|never|nobody|unread)\b/i.test(text.slice(commit.index, at))) read = commit[0];
   }
   return read;
 }
 
-const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: above low)?(?: (?:left|open|found|known|remains?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
-// "none of them is left" is none, "none of the two is fixed" is two.
+const NONE_LEFT = /^(?:none|nothing|no|n\/a|0)(?: (?:finding|one)s?)?(?: above low)?(?: (?:left|open|found|known|remain(?:s|ing)?|(?:is|are|was|were) (?:left|open|found)))?\s*(?:$|[.,:;(—–]|-\s)/i;
+// Other words for none: "none of them is left", where "none of the two is fixed" is two; "all of them are fixed"; "no Blocker, High or Medium", and no word more.
 const isNoneOf = said => /^none of\b/i.test(said) && /\b(?:left|open|remains?)\b/i.test(said) && !/\bfixed\b/i.test(said);
+const isAllFixed = said => /^all\b(?: \w+){0,4} fixed\b/i.test(said);
+const isNoGrade = said => /^no\b/i.test(said) && said.replace(/\b(?:no|nor|or|and|blockers?|highs?|mediums?|findings?)\b|[\s,.]/gi, '') === '';
 function isNoneLeft(said) {
   const text = said.replace(/[`*_]/g, '');
-  return (NONE_LEFT.test(text) || isNoneOf(text)) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(text);
+  return [text => NONE_LEFT.test(text), isNoneOf, isAllFixed, isNoGrade].some(isIt => isIt(text)) && !/\b(?:but|except|apart from|other than|save for)\b/i.test(text);
 }
 
 // `read`: the last commit that somebody other than the builder has read, null for none. `open`: the confirmed findings that are left, '' for none, null when the report does not say.
