@@ -29,7 +29,7 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEY
 import type { CardKey } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, staysWords, stopRows, switcherText, waitingRows, watchingRow, windowLabel, wrap } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -6800,7 +6800,10 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   const list = await read($, removalsAtom)
   const busy = list.find(one => one.step.kind === 'reading' || one.step.kind === 'removing')
   if (busy !== undefined) return
-  if (label === 'OK' && at !== undefined) return void (await setRemoval($, at, () => null))
+  if (label === 'OK' && at !== undefined) {
+    await setRemoval($, at, () => null)
+    return ringOnRepo($, at)
+  }
   if (label === 'Remove' && at !== undefined) {
     const one = list.find(row => row.piece === at)
     if (one === undefined) return
@@ -6809,21 +6812,35 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
     await setRemoval($, at, row => ({ ...row, step: { kind: 'reading' } }))
     const step = await seeIn($, one).catch(seeFailed)
     await setRemoval($, at, row => ({ ...row, step, shown: step.kind === 'seen' ? step.seen : null }))
-    return ringOnKeep($, at)
+    return ringOnRepo($, at)
   }
   // The other buttons are of the one that is asked about: one whose branch was kept has its OK alone, and may stand before it.
   const active = list.find(one => one.step.kind !== 'listed' && one.step.kind !== 'kept')
   if (active === undefined) return
-  if (label === 'Keep it') return void (await setRemoval($, active.piece, row => ({ ...row, step: { kind: 'listed' }, shown: null })))
+  if (label === 'Keep it') {
+    await setRemoval($, active.piece, keptAsItWas)
+    return ringOnRepo($, active.piece)
+  }
   const isForce = label === 'Force remove' || (label === 'Retry' && active.shown !== null && active.shown.status.length > 0)
   await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: seeFailed(error) })))
-  await ringOnKeep($, active.piece)
+  await ringOnRepo($, active.piece)
 }
 
-/** A press that leads to a question about a folder leaves the ring on the button that destroys nothing: by itself it stays where the pressed one was (plan 2026-12-22-2352-removing-pressing-showing, D3). */
-async function ringOnKeep($: any, piece: string): Promise<void> {
+/** What Keep it makes of a worktree's question. */
+const keptAsItWas = (row: CockpitRemoval): CockpitRemoval => ({ ...row, step: { kind: 'listed' }, shown: null })
+
+/**
+ * After a press of Remove, and after each answer to it, the ring stands on the
+ * button that destroys nothing, or on the card's title once the worktree's row
+ * is gone: by itself it stays where the pressed one was, or goes with it, and
+ * the next Tab starts at the pane's top (plan
+ * 2026-12-22-2352-removing-pressing-showing, D3; plan
+ * 2026-12-23-0010-cockpit-layout, RM-5).
+ */
+async function ringOnRepo($: any, piece: string): Promise<void> {
   const step = (await read($, removalsAtom)).find(one => one.piece === piece)?.step.kind
-  if (step === 'seen' || step === 'held' || step === 'failed') await focus($, BUTTONS['Keep it']!.key)
+  const key = step === undefined ? 'repo-title' : step === 'listed' ? `${BUTTONS.Remove!.key}-${piece}` : step === 'kept' ? `${BUTTONS.OK!.key}-${piece}` : BUTTONS['Keep it']!.key
+  await focus($, key)
 }
 
 /** What is kept of a checkout that is gone goes after it, by its `spot`: its auto runs, their copy first, and its pick (plan 2026-12-22-2340-where-data-lives, A3.86). `at`: the main checkout. */
@@ -8229,19 +8246,21 @@ export const register: Register = on => {
   on('ui.key', { component: 'Pane', requestId: PANE }, ($, e, next) => (stir(), next(e)))
   on('ui.press', { plugin: 'dforge' }, ($, e, next) => (stir(), next(e)))
 
-  // Escape steps back: out of the Reset question, the settings, the auto run's question, the Deferred list.
+  // Escape steps back: out of the Reset question, the settings, the auto run's question, Remove's, the Deferred list.
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    const view = await read($, viewAtom)
+    const [view, { hidden, collapsed }, removals, picking] = await Promise.all([read($, viewAtom), read($, optionsAtom), read($, removalsAtom), read($, pickingAtom)])
     const back = escapeStep(view)
+    const asked = view === 'cards' ? escapeKeeps({ hidden, collapsed, removals }) : null
+    if (asked !== null) await setRemoval($, asked, keptAsItWas)
     // The Deferred list gives the plan its place again.
-    const isList = view === 'cards' && (await read($, pickingAtom)) !== null
-    if (isList) await update($, pickingAtom, () => null)
+    else if (view === 'cards' && picking !== null) await update($, pickingAtom, () => null)
     else if (view === 'cards' || back === null) return next(e)
     else await showView($, back)
     // Escape hands the keys back to the prompt even when taken: an open asked
     // from this hook takes them again, then the ring lands where the step left (UX-4, UX-8).
     await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, focus: true }).catch(() => undefined)
-    await focus($, view === 'cards' ? BUTTONS.Deferred!.key : ESCAPE_FOCUS[view])
+    if (asked !== null) await ringOnRepo($, asked)
+    else await focus($, view === 'cards' ? BUTTONS.Deferred!.key : ESCAPE_FOCUS[view])
     return {}
   })
 
