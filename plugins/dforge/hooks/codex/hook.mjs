@@ -1,15 +1,16 @@
 // dforge's Codex hook: `node hook.mjs <event>`, the event's input on stdin, its
 // answer on stdout. It reads the session's file, the plan's owner record, the
-// plan, the note, the deferred items and the report, by absolute path, and
+// plan, the note, the deferred items and the report, and at a start line what
+// the cockpit keeps of the auto run in that checkout, by absolute path, and
 // starts no process. Each decision of a bound session is a line in
 // ${PLUGIN_DATA}/runs.log, and an error of its own is a line there too. A turn
 // that gets no answer ends, and the run with it: a file that is held for a
 // moment is asked for again, and one that cannot be written takes no answer
 // away. It always exits 0.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 
-import { parseKept } from '../cockpit/kept.mjs';
+import { checkoutName, parseKept, runsFile } from '../cockpit/kept.mjs';
 import { parseReport } from '../cockpit/model.mjs';
 import { decideInterrupt, decidePrompt, decideStart, decideStop, itemsOfPlan, lostRun, notStarted, ownerKey, parseStart, placeOfPlan, resolveStart } from './run.mjs';
 
@@ -33,8 +34,17 @@ function tried(act, waits) {
   return act();
 }
 
+/** What is no JSON: a power cut leaves a file so, and for a moment a write that is not one step. */
+class CutShort extends Error {}
+
 // Null for what is not there, and for a folder: a start line may name one.
-const readText = path => tried(() => (statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, 'utf8') : null), READ_WAITS);
+const readAs = (path, read) => tried(() => (statSync(path, { throwIfNoEntry: false })?.isFile() ? read(readFileSync(path, 'utf8')) : null), READ_WAITS);
+const readText = path => readAs(path, text => text);
+const readJson = path => readAs(path, text => {
+  const value = parseKept(text);
+  if (value === null) throw new CutShort('it is cut short');
+  return value;
+});
 
 function log(line) {
   const who = typeof input.session_id === 'string' ? input.session_id : '-';
@@ -47,18 +57,59 @@ function log(line) {
   }
 }
 
-/** One of its own files: `value` null for none, and for one that cannot be read, which the log tells; `isBroken` where that is for good, as a power cut leaves it. */
+/** One of its own files: `value` null for none, and for one that cannot be read, which the log tells; `isBroken` where that is for good. */
 function readOwn(path) {
-  const unread = (why, isBroken) => {
-    log(`error: ${path} cannot be read and counts as none: ${why}`);
-    return { value: null, isBroken };
-  };
   try {
-    const text = readText(path);
-    const value = text === null ? null : parseKept(text);
-    return text === null || value !== null ? { value, isBroken: false } : unread('it is cut short', true);
+    return { value: readJson(path), isBroken: false };
   } catch (error) {
-    return unread(error.message, false);
+    log(`error: ${path} cannot be read and counts as none: ${error.message}`);
+    return { value: null, isBroken: error instanceof CutShort };
+  }
+}
+
+/**
+ * The checkout that a plan stands in, by its main checkout and the name it goes by there, as the engine tells the cockpit
+ * (plan 2026-12-22-2340-where-data-lives, D2): the nearest folder at or above the one with docs/dforge that holds .git. In a
+ * linked worktree that is a file, which leads to the git folder that all of them share: the main checkout's, or a bare
+ * repository.
+ */
+function checkoutOf(planPath) {
+  const at = planPath.lastIndexOf('docs/dforge/');
+  const start = resolve(at < 0 ? dirname(planPath) : planPath.slice(0, at));
+  const hasGit = folder => existsSync(join(folder, '.git'));
+  let root = start;
+  while (!hasGit(root) && dirname(root) !== root) root = dirname(root);
+  if (!hasGit(root)) root = start;
+  let main = root;
+  const link = readText(join(root, '.git'));
+  if (link !== null) {
+    const own = resolve(root, /^gitdir:\s*(\S.*?)\s*$/m.exec(link)[1]);
+    const shared = readText(join(own, 'commondir'));
+    // A submodule has none, nor a repository whose git folder is kept elsewhere: each is its own main checkout.
+    const common = shared === null ? null : resolve(own, shared.trim());
+    if (common !== null) main = basename(common) === '.git' ? dirname(common) : common;
+  }
+  const [mainRoot, own] = [main, root].map(folder => realpathSync.native(folder).replace(/\\/g, '/'));
+  return { main: mainRoot, name: checkoutName(mainRoot, own) };
+}
+
+/** What the cockpit keeps of the auto run in the checkout of a plan, as refuseBeside takes it. */
+function besideAt(planPath) {
+  let path;
+  try {
+    const { main, name } = checkoutOf(planPath);
+    path = runsFile(main, name);
+  } catch (error) {
+    // The cockpit starts no run either where Git's own files lead nowhere.
+    log(`error: which checkout ${planPath} stands in is not known: ${error.message}`);
+    return {};
+  }
+  let writtenAt = Date.now();
+  try {
+    writtenAt = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? writtenAt;
+    return { record: readJson(path)?.run ?? null };
+  } catch {
+    return { path, writtenAt };
   }
 }
 
@@ -108,7 +159,7 @@ function main() {
   let out = decide({
     input, run, owner: readOwn(ownerPath).value, plan: readText(planPath), note: readText(place.note), items: readText(itemsOfPlan(planPath)),
     reportExists: report !== null, reportError: report === null ? null : (parseReport(report).error ?? null),
-    now: new Date().toISOString(), planPath: started === null ? null : planPath,
+    now: new Date().toISOString(), ...(started === null ? {} : { planPath, beside: besideAt(planPath) }),
   });
   // A run is held once it is written down, and only then is the session told so. Any other answer goes out first: a record that cannot be written costs a record, and not the answer that keeps the run going.
   if (out.owner !== null) out = keep(ownerPath, out.owner) && keep(runPath, out.run) ? { ...out, run } : notStarted(run, 'its record could not be written. Send the line again.');

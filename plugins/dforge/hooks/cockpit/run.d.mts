@@ -55,6 +55,7 @@ export const NUDGE: string
 export function plannedSessions(plan: Plan): number
 export function newRun(input: { plan: string; owner: string; now: number; planned: number; phasesDone: number; head: string | null; ownerFiles: string[] }): Run
 export function runFrom(value: unknown, now: number): Run | null
+export function isUnderWay(run: Run | null): boolean
 export function isTurnElsewhere(run: Run, now: number): boolean
 export function fullLimit(limits: readonly { kind: string; percent: number; resetsAt: number | null }[], now?: number): { kind: string; resetsAt: number | null } | null
 export function decide(run: Run, seen: Seen): Step
