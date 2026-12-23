@@ -296,8 +296,9 @@ test('a command in the background has an end, in every session, and commands.md 
 // Plan 2026-12-22-2345-the-words, D9: the program reaches a session by words alone, the mark in the plan, the clause in Verify, the lines in commands.md.
 test('a heavy gate waits its turn: the plan marks it, Verify sends there, and commands.md has the lines and what the program says', async () => {
   const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
-  assert.match(read('skills/planning/plan-template.md'), /^- <name>: `<command>` — budget <seconds> s<, `heavy` when it fills the machine or measures time/m);
-  assert.deepEqual(parsePlan('# a\n\n## Gates\n\n- Browser flows: `npm run e2e` — budget 900 s, `heavy`\n').gates, [{ name: 'Browser flows', isCi: false }], 'the mark is no part of the name that the report repeats');
+  // The plan carries the way with the mark: a session that closes the last part of a design runs its Gates and reads no Verify.
+  const mark = /^- <name>: `<command>` — budget <seconds> s<, (`heavy` \(dforge:using-dforge's commands\.md\)) when it fills the machine or measures time>$/m.exec(read('skills/planning/plan-template.md'))[1];
+  assert.deepEqual(parsePlan(`# a\n\n## Gates\n\n- Browser flows: \`npm run e2e\` — budget 900 s, ${mark}\n`).gates, [{ name: 'Browser flows', isCi: false }], 'the mark is no part of the name that the report repeats');
   assert.match(flatText('skills/verifying/SKILL.md'), /One marked `heavy` waits its turn among all sessions here: run it by \[commands\.md\]\(\.\.\/using-dforge\/commands\.md\)'s "A heavy one"/);
   const part = flatText('skills/using-dforge/commands.md').split('## A heavy one')[1].split(' ## ')[0];
   const lines = [...part.matchAll(/- (\w+): `node '<this folder>\/([^']+)' '<command>' ([^`]+)`/g)];
