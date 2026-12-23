@@ -73,6 +73,18 @@ export default {
    {"kind": "card", "key": "account", "title": "dev@example.com", "titleColor": "", "icon": "◉", "color": "#ffaf5f", "head": [["▲ 5h 100%", "red bold"]], "collapsed": false, "rows": [[["λ ", "cyan"], ["Opus 5.5", "cyan bold"]], [["5h  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰", "red"], ["┊", "gray bold"], ["▰▰▰▰", "red"], ["▱", "d"], [" ▲100%", "red bold"]], [["    ◷ 1h0m", "d"], ["  out in under a minute", "orange"]], [["7d  ", "gray bold"], ["▰▰▰▰▰▰▰▰▰▰▰", "green"], ["┊", "gray bold"], ["▱▱▱▱▱▱▱▱▱▱▱▱▱▱", "d"], ["   41%", "green bold"]], [["    ◷ 4d0h", "d"], ["  on pace", "green"]]]}
   ]
  },
+ "B7": {
+  "56": [
+   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["could not be drawn", "red bold"]], "collapsed": false, "rows": [[["Cannot read properties of undefined (reading", "d"]], [["'replace')", "d"]]]},
+   {"kind": "card", "key": "context", "title": "Context", "titleColor": "cyan", "icon": "○", "color": "cyan", "head": [["could not be drawn", "red bold"]], "collapsed": false, "rows": [[["Cannot read properties of undefined (reading", "d"]], [["'replace')", "d"]]]},
+   {"kind": "card", "key": "repo", "title": "Repo", "titleColor": "blue", "icon": "⬢", "color": "blue", "head": [["✓ clean", "green bold"]], "collapsed": false, "rows": [[["⬢ ", "blue"], ["acme/orders", "bold"]], [["▸ ", "green"], ["main", "cyan"], ["  ", ""], ["✓ ", "green"], ["up to date", ""]], [["✓ no changes", "green"], ["  ", ""], ["◷ ", "d"], ["fetched 4m ago", "d"]]]}
+  ],
+  "40": [
+   {"kind": "card", "key": "account", "title": "Account", "titleColor": "gray", "icon": "◉", "color": "gray", "head": [["could not be drawn", "red bold"]], "collapsed": false, "rows": [[["Cannot read properties of undefined", "d"]], [["(reading 'replace')", "d"]]]},
+   {"kind": "card", "key": "context", "title": "Context", "titleColor": "cyan", "icon": "○", "color": "cyan", "head": [["could not be drawn", "red bold"]], "collapsed": false, "rows": [[["Cannot read properties of undefined", "d"]], [["(reading 'replace')", "d"]]]},
+   {"kind": "card", "key": "repo", "title": "Repo", "titleColor": "blue", "icon": "⬢", "color": "blue", "head": [["✓ clean", "green bold"]], "collapsed": false, "rows": [[["⬢ ", "blue"], ["acme/orders", "bold"]], [["▸ ", "green"], ["main", "cyan"], ["  ", ""], ["✓ ", "green"], ["up to date", ""]], [["✓ no changes", "green"], ["  ", ""], ["◷ ", "d"], ["fetched 4m ago", "d"]]]}
+  ]
+ },
  "W4": {
   "56": [
    {"kind": "header", "place": "1 of 2", "arrows": true},

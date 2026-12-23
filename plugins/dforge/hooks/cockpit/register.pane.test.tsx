@@ -742,6 +742,19 @@ test('UX-9: a second repository read waits for the one in flight', async ($, on)
   expect(count('vcs.detect')).toBe(detects + 1)
 })
 
+test('a value of the host that one card cannot take leaves the other cards, their buttons and the settings (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.37)', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const cards = async () => [await headline(pane, 'account'), (await rowText(pane, 'plans')).length, await buttonsOf(pane)]
+  const [, rows, buttons] = await cards()
+  w.limits = [{ percentUsed: 12 } as any]
+  await turnEnd($, TURN)
+  expect(await cards()).toEqual(['could not be drawn', rows, buttons])
+  w.limits = []
+  await turnEnd($, TURN)
+  expect(await cards()).toEqual(['Claude Max', rows, buttons])
+})
+
 test('UX-9: while placed, the folder each second, the repository every 5 s and at a turn end, the account once', async ($, on) => {
   const w = world(on)
   await opened($)

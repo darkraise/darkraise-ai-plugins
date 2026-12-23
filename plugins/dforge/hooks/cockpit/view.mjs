@@ -158,6 +158,17 @@ function card(key, headline, rows, width, color = COLORS[key], icon = ICONS[key]
   };
 }
 
+const BROKEN_ROWS = 3;
+/** The card that `build` makes. One that throws, for the host may send a value it cannot take, has its name and the reason: it takes no other card down (plan 2026-12-22-2352-removing-pressing-showing, D7). */
+export function builtCard(key, build, width) {
+  try {
+    return build();
+  } catch (error) {
+    const why = wrapWhole(String(error?.message ?? error), width).slice(0, BROKEN_ROWS);
+    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], ICONS[key][0]);
+  }
+}
+
 /** Parts laid on rows, as many on a row as fit `width`, two spaces between. */
 export function wrapParts(parts, width) {
   const rows = [];
