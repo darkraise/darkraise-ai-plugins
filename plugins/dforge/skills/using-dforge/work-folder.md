@@ -49,7 +49,8 @@ there is no line, and what follows does not apply.
 
 A line to paste that starts `claude` sets this session's profile where it has one of
 its own, or another account answers: `CLAUDE_CONFIG_DIR='<it>' command claude '…'`,
-in PowerShell `$env:CLAUDE_CONFIG_DIR='<it>'; claude.exe '…'`.
+in PowerShell `$env:CLAUDE_CONFIG_DIR='<it>'; claude.exe '…'`, with no
+quote of any kind in `…`.
 
 ## Before you build
 

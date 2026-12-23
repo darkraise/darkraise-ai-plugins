@@ -125,11 +125,12 @@ export function handoffPrompt(note, step) {
   return words === '' ? `Continue from ${path}` : `Continue from ${path}: ${words.replace(/\.$/, '')}.`;
 }
 
-// In single quotes a line is the same in bash and in PowerShell; a quote inside cannot be.
-const quotedPath = path => (path.includes("'") ? `"${path}"` : `'${path}'`);
+// PowerShell takes each of these for a quote. Its single ones end a text in single quotes, and Windows PowerShell 5.1 hands a program a text with a plain double one in two.
+const SINGLE_QUOTES = /['\u2018\u2019\u201a\u201b]/g;
+const DOUBLE_QUOTES = /["\u201c\u201d\u201e]/g;
 // No backslash for a quote inside: the answer of a command is drawn as Markdown, which eats it.
 const bashQuoted = text => `'${text.replace(/'/g, `'"'"'`)}'`;
-const psQuoted = text => `'${text.replace(/'/g, "''")}'`;
+const psQuoted = text => `'${text.replace(SINGLE_QUOTES, '$&$&')}'`;
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 
 /**
@@ -140,7 +141,8 @@ const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
  * 2026-12-22-2351-runs-and-sessions, D7a).
  */
 export function claudeLines(folder, args, profile) {
-  if (!profile && !folder.includes("'")) return [`cd '${folder}'; claude ${args(bashQuoted)}`];
+  const isSame = bashQuoted(folder) === psQuoted(folder) && args(bashQuoted) === args(psQuoted);
+  if (!profile && isSame) return [`cd '${folder}'; claude ${args(bashQuoted)}`];
   const dir = profile ? slashed(profile) : null;
   return [
     `cd ${bashQuoted(folder)} && ${dir === null ? '' : `CLAUDE_CONFIG_DIR=${bashQuoted(dir)} command `}claude ${args(bashQuoted)}`,
@@ -153,26 +155,25 @@ export const endingWith = lines => (lines.length === 1 ? 'this line, last and al
 
 /** What a session with a profile of its own is told as it loads a skill whose lines to paste start a plain claude (the same D7a). */
 export const profileWords = profile =>
-  ['This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell:', ...claudeLines('<folder>', () => "'<prompt>'", profile)].join('\n');
+  ['This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell, with no quote mark of any kind inside the prompt:', ...claudeLines('<folder>', () => "'<prompt>'", profile)].join('\n');
 
-/** The line to paste in the note's own `folder` (plan 2026-12-20-1505-resume-button, D3), the same in both shells. */
-export function pasteLine(folder, note, step) {
-  const path = note.replace(/\\/g, '/');
-  // A model reads the step: a typographic quote serves it. A path must stay as it is, and goes alone.
-  const claude = path.includes("'") ? `claude "Continue from ${path}"` : `claude '${handoffPrompt(path, step).replace(/'/g, '’')}'`;
-  return `cd ${quotedPath(folder)}; ${claude}`;
+/**
+ * The line to paste in the note's own `folder` (plan 2026-12-20-1505-resume-button,
+ * D3), said in one row, for a line in the transcript draws no break: one for both
+ * shells, or one for each as claudeLines has it. A model reads the step: letters
+ * that no shell takes for a quote serve it. A path stays as it is.
+ */
+export function pasteLine(folder, note, step, profile = null) {
+  const plain = (step ?? '').replace(SINGLE_QUOTES, '\u02bc').replace(DOUBLE_QUOTES, '\u02ba');
+  const [bash, ps] = claudeLines(folder, quote => quote(handoffPrompt(note, plain)), profile);
+  return ps === undefined ? `Paste this: ${bash}` : `Paste this in bash: ${bash} · in PowerShell: ${ps}`;
 }
 
 const branchWords = branch => (branch === null ? 'a detached head' : withoutControls(branch));
 
 /** Why a note is not for this checkout (D3), `stands` being noteStands' answer; null when it is. `profile`: this session's own, which the line to paste starts. */
 export function standsRefusal(stands, note, step, profile = null) {
-  if (stands.kind === 'folder') {
-    if (!profile) return `it belongs to another folder. Paste this: ${pasteLine(stands.folder, note, step)}`;
-    const [bash, ps] = claudeLines(stands.folder, quote => quote(handoffPrompt(note, step)), profile);
-    // One row: a line in the transcript draws no break.
-    return `it belongs to another folder. Paste this in bash: ${bash} · in PowerShell: ${ps}`;
-  }
+  if (stands.kind === 'folder') return `it belongs to another folder. ${pasteLine(stands.folder, note, step, profile)}`;
   if (stands.kind === 'branch') return `it belongs to ${stands.branch === null ? '' : 'branch '}${branchWords(stands.branch)}; this is ${branchWords(stands.now)}.`;
   return stands.kind === 'unknown' ? 'the note does not say which worktree it belongs to.' : null;
 }
