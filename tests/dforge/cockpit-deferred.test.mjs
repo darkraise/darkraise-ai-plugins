@@ -177,6 +177,10 @@ test('Approvals: the exact command or tool, how often, its limit and the answer'
   assert.equal(only('1. `x`: deletes it 3 times over; at most 1 file — approved').times, 1, 'how often stands before the colon');
   assert.equal(only('1. `x`, 3 times: y — approved').times, 3);
   assert.equal(only('1. `x`, three times: y — approved').times, 3);
+  for (const [said, times] of [['two times', 2], ['Two times', 2], ['one time', 1], ['1 time', 1], ['eleven times', 11], ['twelve times', 12], ['2x', 2], ['3 x', 3], ['4×', 4], ['12X, one a day', 12]]) {
+    for (const line of [`1. \`x\`, ${said}: y — approved`, `1. \`x\` (${said}): y — approved`, `1. \`x\` ${said} — approved`, `1. the tool \`mcp__pay__charge\` with \`invoice 7\`, ${said}: y — approved`]) assert.equal(only(line).times, times, line);
+  }
+  for (const line of ['`x`, a picture at 2x: y', '`x`, 2x4 cm: y', '`x`, 2 x 100 files: y', '`x`: y, 2x — approved']) assert.equal(only(`1. ${line} — approved`).times, 1, `${line}: a size, or behind the colon`);
   assert.equal(only('1. `x`: y — approved, I think').answer, null);
   assert.equal(only('1. `x`: y — **approved**.').answer, 'approved');
   assert.equal(only('1. ``echo `date` ``: y — approved').command, 'echo `date`');
