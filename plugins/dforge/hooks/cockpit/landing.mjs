@@ -354,6 +354,15 @@ export function coversTip(head, tip, files, folder) {
   return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
 }
 
+const EVIDENCE = ['Asked items', 'Gates', 'UI'];
+/** Whether the report's evidence, its rows on the asks, the gates and the screens, names the file or folder at `path` by its whole path (plan 2026-12-22-2350-what-lands, D6). What it only noticed is no evidence. */
+export function isEvidence(report, path) {
+  const rows = linesOf(report);
+  const plain = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const named = new RegExp(`(?<![\\w/.-])(?:\\./)?${plain}${path.endsWith('/') ? '' : '(?![\\w/-]|\\.\\w)'}`);
+  return EVIDENCE.some(heading => (section(rows, heading) ?? []).some(row => named.test(row)));
+}
+
 // The four last lines of a landing's message (dforge:verifying's landing.md §4).
 const ENDS = { landed: 'landed', 'pull request': 'pull request', 'brought up to date': 'moved', 'not landed': 'not landed' };
 /** How much of why it did not land is kept: a row says a few words. */

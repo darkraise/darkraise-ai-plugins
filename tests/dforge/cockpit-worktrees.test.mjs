@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
 import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
-import { trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
+import { committedArgs, committedFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
 
@@ -238,16 +238,17 @@ test('changedSince: nothing, a file that came, and other changes', () => {
 
 // ---- What git is asked before a branch lands, of a repository there is (plan 2026-12-22-2350-what-lands, phase 2) ----
 
-/** A repository with a plan's branch out, made from `main`; `commit` writes files and answers the commit's short name. */
+/** A repository with a plan's branch out, made from `main`; `write` changes a file, `commit` writes files and answers their commit's short name. */
 function repository(t) {
   const at = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-lands-'));
   t.after(() => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5 }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Toy', '-c', 'user.email=toy@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { cwd: at, encoding: 'utf8', timeout: 20_000 }).trim();
+  const write = file => {
+    fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true });
+    fs.appendFileSync(path.join(at, file), `${file}\n`);
+  };
   const commit = (subject, ...files) => {
-    for (const file of files) {
-      fs.mkdirSync(path.dirname(path.join(at, file)), { recursive: true });
-      fs.appendFileSync(path.join(at, file), `${subject}\n`);
-    }
+    files.forEach(write);
     git('add', '--', ...files);
     git('commit', '-q', '-m', subject);
     return git('rev-parse', '--short', 'HEAD');
@@ -260,7 +261,7 @@ function repository(t) {
     const { status, stdout } = spawnSync('git', args, { cwd: at, encoding: 'utf8', timeout: 20_000 });
     return { status, stdout };
   };
-  return { git, commit, asks };
+  return { git, commit, asks, write };
 }
 
 test('git names the code that came after the review: not the plan\'s own files, not the default branch merged in (E3.04)', t => {
@@ -290,4 +291,34 @@ test('git names the code that came after the review: not the plan\'s own files, 
   const drive = commit('what the drive found', 'tests/export.test.ts');
   assert.deepEqual(unread(), { status: 0, stdout: `${drive}\n${gate}\n` });
   assert.notEqual(unread('1234567').status, 0, 'a commit there is not says nothing, and lands nothing');
+});
+
+test("git names the files that a branch's own commits hold, from a commit on: a staged file of the owner's goes along with a bare commit, never with one by name (B3.92, F3.56, D3.02)", t => {
+  const { git, commit, asks, write } = repository(t);
+  const begun = commit('phase 1, with the owner there', 'src/export.ts');
+  const files = (since = begun) => {
+    const { status, stdout } = asks(committedArgs(git('rev-parse', 'HEAD'), 'main', since));
+    return status === 0 ? committedFrom(stdout).sort() : status;
+  };
+  assert.deepEqual([files(), files(null)], [[], ['src/export.ts']], 'what was there as the run began is no fault of its own');
+  // The owner's half change is staged, and another file of theirs new, its name not ASCII.
+  write('config/key.ts');
+  write('Dữ liệu.md');
+  git('add', '--', 'config/key.ts');
+  write('src/csv.ts');
+  git('add', '--', 'src/csv.ts');
+  git('commit', '-q', '-m', 'phase 2, by name', '--', 'src/csv.ts');
+  assert.deepEqual([files(), git('diff', '--cached', '--name-only')], [['src/csv.ts'], 'config/key.ts'], 'as the prompt of a run says');
+  write('src/csv.ts');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'phase 3, all of it');
+  assert.deepEqual(files(), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts']);
+  // The default branch merged in brings files that are no commit of the run's.
+  git('switch', '-q', 'main');
+  commit('another plan', 'src/other.ts');
+  git('switch', '-q', 'dforge/csv');
+  git('merge', '-q', '--no-edit', 'main');
+  assert.deepEqual(files(), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts']);
+  assert.notEqual(asks(committedArgs('1234567', 'main', null)).status, 0);
+  assert.deepEqual(files('1234567'), ['Dữ liệu.md', 'config/key.ts', 'src/csv.ts', 'src/export.ts'], 'with no such commit every one of the branch counts');
 });

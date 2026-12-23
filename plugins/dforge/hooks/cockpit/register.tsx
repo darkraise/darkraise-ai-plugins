@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isEvidence, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -21,9 +21,9 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -1479,10 +1479,13 @@ async function judgeHolds($: any, file: string): Promise<string | null> {
 /** The files that a Write or an Edit of this conversation changed, a subagent's too, by their whole path (plan 2026-12-20-2304-handoff-in-time, D8). */
 const changedFiles = new Set<string>()
 
+/** The same of every session of the run that this process builds, `of` its checkout and plan: a clear forgets the others (plan 2026-12-22-2350-what-lands, D6). */
+let runFiles: { of: string; files: Set<string> } = { of: '', files: new Set() }
+
 /** Those of them in the checkout `at`, by their path from its root. */
-function changedIn(at: string): string[] {
+function changedIn(at: string, files: ReadonlySet<string> = changedFiles): string[] {
   const base = `${folderKey(at)}/`
-  return [...changedFiles].filter(path => folderKey(path).startsWith(base)).map(path => path.slice(base.length))
+  return [...files].filter(path => folderKey(path).startsWith(base)).map(path => path.slice(base.length))
 }
 
 const wholePath = async ($: any, file: string): Promise<string> => plainPath(/^(?:[A-Za-z]:)?[\\/]/.test(file) ? file : `${slash(await $.session.root())}/${file}`)
@@ -1492,7 +1495,7 @@ async function changeFile($: any, file: string, e: { agentId?: string }, write: 
   const held = e.agentId === undefined ? await judgeHolds($, file).catch(() => null) : null
   if (held !== null) return { deny: held }
   const called = await write()
-  if (called.deny === undefined && !called.isError) await wholePath($, file).then(path => changedFiles.add(path), () => undefined)
+  if (called.deny === undefined && !called.isError) await wholePath($, file).then(path => void (changedFiles.add(path), isRunOn && runFiles.files.add(path)), () => undefined)
   return called
 }
 
@@ -3088,11 +3091,11 @@ async function takeEdits($: any): Promise<void> {
   const isDue = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner && run.leftFiles !== undefined
   const run = await readRun($, at)
   if (!isDue(run)) return
-  const changes = await ownerFilesAt($, at, run.plan, run.leftFiles)
+  const [changes, head] = await Promise.all([ownerFilesAt($, at, run.plan, run.leftFiles), headAt($, at, null)])
   if (changes === null) return
   await changeRun($, at, now => {
     if (!isDue(now)) return undefined
-    const { leftFiles: _, ...rest } = withOwnerEdits(now, changes)
+    const { leftFiles: _, ...rest } = withOwnerEdits(now, changes, head)
     return rest
   })
   leftList = null
@@ -3237,6 +3240,8 @@ function letGo($: any): void {
 
 function follow($: any, at: string, owner: string, plan: string): void {
   held = { root: at, owner, plan }
+  const of = `${at}\n${plan}`
+  if (runFiles.of !== of) runFiles = { of, files: new Set() }
   ended = null
   hasOwnerTyped = false
   isResetTold = false
@@ -3981,7 +3986,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const isAnswered = due.left !== null
   if (before.leftFiles === undefined && !isAnswered && !isHeld(before, at)) return refuse('its files are no longer as you were asked. Ask again.')
   const answered = isAnswered ? { ...before, leftFiles: due.left! } : before
-  const edited = withOwnerEdits(answered, changes)
+  const edited = withOwnerEdits(answered, changes, await headAt($, at, null))
   // The plan kept to follow the run stays the owner's to it, uncommitted or not (D2).
   const going = edited.then === undefined ? edited : withThen(edited, edited.then)
   // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
@@ -5184,6 +5189,10 @@ type OwnLanding = {
   /** The run's session, and the plan kept to follow that run, which starts once the landing has ended (D13). */
   owner: string
   then: string | null
+  /** What the owner had uncommitted as that run began or went on, and all that its record calls theirs; what else lay uncommitted where it was built at the last look (plan 2026-12-22-2350-what-lands, D6). */
+  theirs: ReturnType<typeof theirFiles>
+  known: readonly string[]
+  loose: readonly string[]
   by: 'merge' | 'pull request'
   /** The default branch, which the plan's was made from. */
   into: string
@@ -5258,7 +5267,7 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   if (record === null) return { isOn: false, kept: landingWords(plan.title, notLanded(answersChanged(null, live.text)!), namedPath(place)) }
   const by = plan.landsBy as OwnLanding['by']
   const into = plan.from!.branch
-  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
+  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs: theirFiles(run), known: [...run.ownerFiles, ...theirFiles(run).flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
   ownLanding = own
   await showLanding($, own, own.view)
   landBeat?.cancel()
@@ -5342,6 +5351,34 @@ async function unreviewed($: any, own: OwnLanding, { review }: GoodReport, tip: 
   return commits.length === 0 ? null : `its review did not read ${firstOf(commits)}`
 }
 
+/** Why the owner's files keep the branch (plan 2026-12-22-2350-what-lands, D6): one that they had not committed stands in what the run committed since; null for none. */
+async function sweptUp($: any, own: OwnLanding, tip: string): Promise<string | null> {
+  for (const { since, files } of own.theirs) {
+    const ran = await gitAt($, own.mainRoot, committedArgs(tip, own.into, since))
+    if (ran.exitCode !== 0) return 'git cannot list the files of its commits'
+    const swept = committedFrom(ran.stdout).filter(path => isPathIn(path, files))
+    if (swept.length > 0) return `its commits hold ${firstOf(swept)}, which had uncommitted changes of yours`
+  }
+  return null
+}
+
+/**
+ * What lies uncommitted where the plan was built, its own files and the owner's
+ * left out (plan 2026-12-22-2350-what-lands, D6): `missing`, what the branch
+ * needs, since a session of the run wrote it or the report rests on it;
+ * `others`, for the owner may work beside a run. Null when it cannot be read.
+ */
+async function looseAt($: any, own: OwnLanding): Promise<{ missing: string[]; others: string[] } | null> {
+  const wrote = [...changedIn(own.at), ...changedIn(own.at, runFiles.files)]
+  const files = await ownerFilesAt($, own.at, own.path, [...own.known, ...wrote])
+  if (files === null) return null
+  const report = await $.fs.read(`${own.at}/${placeOf(own.path).report}`).catch(() => '')
+  // No code stands in dforge's own folder.
+  const isNeeded = (path: string) => !path.startsWith('docs/dforge/') && (wrote.some(one => isPathIn(one, [path])) || isEvidence(report, path))
+  const loose = files.filter(path => !isPathIn(path, own.known))
+  return { missing: loose.filter(isNeeded), others: loose.filter(path => !isNeeded(path)) }
+}
+
 /** What only time takes away (D8): the session is not free, or another one lands here. A claim is only read: taking one over is a second press of the owner's. */
 async function landWait($: any, mainRoot: string): Promise<string | null> {
   if (writing !== null) return WRITING
@@ -5372,6 +5409,12 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (tip === null || !(await isCovered($, own, live, tip))) return toMend("its report does not cover the branch's last commit")
   const unread = await unreviewed($, own, report as GoodReport, tip)
   if (unread !== null) return toMend(unread)
+  const swept = await sweptUp($, own, tip)
+  if (swept !== null) return notLanded(swept)
+  const loose = await looseAt($, own)
+  if (loose === null) return notLanded('what is uncommitted where it was built cannot be read')
+  if (loose.missing.length > 0) return toMend(`${firstOf(loose.missing)} ${loose.missing.length === 1 ? 'is' : 'are'} not committed where it was built`)
+  own.loose = loose.others
   const inUse = (await runRefusal($, await currentRoot($))) ?? (await checkoutRefusal($, own, plan))
   return inUse === null ? null : notLanded(inUse)
 }
@@ -5399,6 +5442,7 @@ async function sendLanding($: any, own: OwnLanding): Promise<void> {
   const live = await landingPlan($, own)
   // Another session, or the owner, landed or closed it meanwhile.
   if (live !== null && (live.plan.landed ?? live.plan.closed ?? live.plan.pullRequest) !== null) return endLanding($, own, null)
+  const told = own.loose
   const refused = await landRefusal($, own, live)
   if (ownLanding !== own) return
   if (refused !== null) return endLanding($, own, refused)
@@ -5410,6 +5454,7 @@ async function sendLanding($: any, own: OwnLanding): Promise<void> {
   const isBehind = await hasMoved($, own, live!.plan)
   await showLanding($, own, { state: isBehind ? 'moved' : 'landing', by: own.by, into: own.into })
   if (ownLanding !== own || isTurnLive) return
+  if (own.loose.some(path => !told.includes(path))) say($, `"${own.title}" lands without what lies uncommitted where it was built: ${firstOf(own.loose)}.`)
   // From here on what the session does is the landing's: its turn may begin before the submit comes back.
   Object.assign(own, { isSent: true, isAsked: false, isBeaten: false, ended: null, quiet: 0 })
   const unsent = await sendClose($, landingPrompt(`${own.at}/${own.path}`, own.by === 'merge' ? 'merge' : 'pr', { rules: rulesOf($), isAfterRun: true, moved: isBehind ? own.into : null }), true)

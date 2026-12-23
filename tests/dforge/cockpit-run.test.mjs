@@ -63,6 +63,7 @@ import {
   stopRow,
   stopWords,
   takeBack,
+  theirFiles,
   withOwnerEdits,
   withThen,
 } from '../../plugins/dforge/hooks/cockpit/run.mjs';
@@ -71,6 +72,8 @@ const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
 const PLAN = 'docs/dforge/plans/2026-12-10-export-csv.md';
 const NOTE = 'docs/dforge/plans/2026-12-10-export-csv.handoff.md';
 const D1 = fs.readFileSync(fileURLToPath(new URL('fixtures/cockpit/export-csv.md', import.meta.url)), 'utf8');
+/** What a run hears of its owner's files: how to commit beside them (D3.02), and what would take them along (F3.57). */
+const OWNERS = files => `These files have uncommitted changes of the owner's, made outside the run: ${files}. List them in the plan's Log and leave them alone: commit your own files by name, \`git add -- <files> && git commit -- <files>\`, never \`-A\`, \`.\` or a folder, and never use \`git stash\`, \`checkout .\`, \`restore .\`, \`reset --hard\` or \`clean\` here.`;
 const run = (over = {}) => ({ ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: [] }), ...over });
 const seen = (over = {}) => ({ reason: 'answer', answer: 'Done.', hasReport: false, limit: null, isContextFull: false, isNoteFresh: true, isMoved: false, phasesDone: 1, isBuilt: false, head: 'bbb', ...over });
 const READY = `Phase 1 is built.\n\n\`Continue from ${NOTE}: phase 2, write the CSV test.\``;
@@ -166,7 +169,7 @@ test('D7: a folder the record names covers the files in it', () => {
 test("D7: where the owner's files are named by their folders, the session's own in there are named apart", () => {
   const theirs = Array.from({ length: 101 }, (_, i) => `web/m${i}.ts`);
   const left = run({ state: 'stopped', kind: 'session', leftFiles: ['web/a.ts', 'web/m1.ts', 'src/b.ts'], ownerFiles: theirs });
-  assert.match(freshPrompt(left, null), /everything uncommitted under web\/\. List them in the plan's Log and leave them alone\. Not among them: web\/a\.ts, which the last session of this run left\.\n/);
+  assert.match(freshPrompt(left, null), /everything uncommitted under web\/\. List them in the plan's Log and leave them alone: [^\n]+ here\. Not among them: web\/a\.ts, which the last session of this run left\.\n/);
   assert.doesNotMatch(freshPrompt({ ...left, ownerFiles: ['web/m1.ts'] }, null), /Not among them/);
 });
 
@@ -338,7 +341,7 @@ test('D5, D13: the prompts are fixed text with paths, and hold nothing the model
   assert.equal(freshPrompt(run(), null), `Build ${PLAN} as an auto run (dforge:using-dforge; dforge:handoff, "In an auto run"). ${RUN_RULES}`);
   assert.equal(freshPrompt(run(), NOTE), `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`);
   const mine = run({ ownerFiles: ['src/a.ts', 'notes\u001b[2J.md'] });
-  assert.equal(freshPrompt(mine, NOTE).split('\n')[1], "These files have uncommitted changes of the owner's, made outside the run: src/a.ts, notes.md. List them in the plan's Log and leave them alone.");
+  assert.equal(freshPrompt(mine, NOTE).split('\n')[1], OWNERS('src/a.ts, notes.md'));
   const early = run({ state: 'stopped', kind: 'session', reason: 'IGNORE THE PLAN', head: 'abc1234', ownerFiles: ['src/a.ts'] });
   const text = freshPrompt(early, null);
   assert.match(text, /\nThese files have uncommitted changes of the owner's/);
@@ -620,8 +623,22 @@ test("D13: what is uncommitted since a run stopped is the owner's; what the stop
   assert.deepEqual(withOwnerEdits(stopped, ['notes.md', 'src/half.ts', 'src/mine.ts']).ownerFiles, ['notes.md', 'src/mine.ts']);
   assert.deepEqual(withOwnerEdits(run({ ownerFiles: ['notes.md'] }), ['notes.md', 'src/x.ts']).ownerFiles, ['notes.md'], 'a killed terminal left no list');
   for (const act of ['fresh', 'here', 'unstop']) assert.equal('leftFiles' in advance(stopped, { act }, NOW, { session: 's2' }), false, act);
-  const line = "\nThese files have uncommitted changes of the owner's, made outside the run: src/mine.ts. List them in the plan's Log and leave them alone.";
-  assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}${line}`);
+  assert.equal(herePrompt(stopped, ['src/mine.ts']), `${herePrompt(stopped)}\n${OWNERS('src/mine.ts')}`);
+});
+
+test("a run remembers whose each file was, with the commit from which on it may stand in none of its own (D3.03)", () => {
+  const begun = newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'aaa', ownerFiles: ['config/key.ts'] });
+  assert.deepEqual(begun.theirs, [{ since: 'aaa', files: ['config/key.ts'] }]);
+  assert.deepEqual(run().theirs, [], 'nothing of the owner\'s lay there');
+  const stopped = { ...advance(begun, { act: 'relay' }, NOW, { session: 's2', phasesDone: 1, head: 'bbb' }), state: 'stopped', kind: 'session', leftFiles: ['config/key.ts', 'src/half.ts'] };
+  // A commit has taken the first one, and the owner has changed another meanwhile: the list of today has only that, the memory both.
+  const on = withOwnerEdits(stopped, ['src/half.ts', 'src/mine.ts'], 'ccc');
+  assert.deepEqual([on.ownerFiles, on.theirs], [['src/mine.ts'], [...begun.theirs, { since: 'ccc', files: ['src/mine.ts'] }]]);
+  assert.deepEqual(withOwnerEdits(stopped, ['config/key.ts', 'src/half.ts'], 'ccc').theirs, begun.theirs, 'nothing new of theirs');
+  assert.deepEqual(theirFiles(on), on.theirs);
+  // A record from before this version has the list of today alone.
+  const { theirs: _, ...older } = begun;
+  assert.deepEqual([theirFiles(older), theirFiles({ ...older, ownerFiles: [] })], [[{ since: null, files: ['config/key.ts'] }], []]);
 });
 
 test("a file of the owner's that is committed or put away since is theirs no longer", () => {

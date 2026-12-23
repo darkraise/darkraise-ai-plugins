@@ -14,6 +14,7 @@ import {
   coversTip,
   endOfLanding,
   goOnPrompt,
+  isEvidence,
   isSpent,
   landingFrom,
   landingName,
@@ -728,6 +729,13 @@ test('check: a Needs that names no phase, a Takes that names no item, a report w
 });
 
 // A real report said "see the last commit of the branch", and the branch that had to land was kept.
+test('a report rests on a file that its evidence names, by its whole path, and on none that it only noticed (E3.105)', () => {
+  const report = `# V\n\n## Asked items\n\n| # | Asked | Result | Evidence |\n|---|---|---|---|\n| 1 | a | done and checked | test \`zips\` in \`tests/export.test.ts\` passes; src/zip.ts:12 |\n\n## Gates\n\n| Gate | Command | Result | Time |\n|---|---|---|---|\n| Unit | \`node ./tools/run.mjs\`, output in out/ | pass | 1 s |\n\n## UI\n\n| A2 | list | shots/list.png | yes |\n\n## Not in scope, noticed\n\n- notes.md is the owner's and lies uncommitted.\n`;
+  for (const path of ['tests/export.test.ts', 'src/zip.ts', 'tools/run.mjs', 'shots/list.png', 'out/']) assert.equal(isEvidence(report, path), true, path);
+  for (const path of ['notes.md', 'export.test.ts', 'zip.ts', 'src/zip', 'rc/zip.ts', 'src/zip.tsx', 'list.png', 'shots', 'src/other.ts', 't/']) assert.equal(isEvidence(report, path), false, path);
+  assert.equal(isEvidence('', 'src/zip.ts'), false);
+});
+
 test('check: a report that names no commit, for a plan that lands', () => {
   const plan = by => parsePlan(planOf({ top: `**From:** main at a817a595\n**Lands by:** ${by}\n`, gates: '- Unit tests: `x`\n' }));
   const report = head => `# Verification: x\n\n**Plan:** p · **Branch:** b${head} · **Date:** d\n\n## Asked items\n\n| # | A | R | E |\n|---|---|---|---|\n| 1 | a | done and checked | |\n| 2 | b | done and checked | |\n\n## Gates\n\n| G | C | R | T |\n|---|---|---|---|\n| Unit tests | x | pass | |\n\n${REVIEWED()}\n`;

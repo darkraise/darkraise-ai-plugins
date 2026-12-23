@@ -9,7 +9,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  TIP, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
+  TIP, CLEAN, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
   PANE, WIDTHS, merged, words, rowText, headline, label, place, expectCard, opened, start, DAY, passes, spawns, ends, background, leaves, moved, past,
   noted, CSV, mainStep, working, opens, DONE, shell, ownerTypes, READY, record, prompts, SETTLE, runSession, says, turn, builds, picks, started, answered,
   asked, CI, changed, named, RUN, paneOf, WORKTREE, stands, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, put, buttonsOf, sends, next, changes,
@@ -411,6 +411,101 @@ test('landing by itself: git is asked for the code after the review up to the la
 test("landing by itself: commits after the report that touch only the plan's folder do not hold it (D8)", async ($, on) => {
   const w = await endsRun($, on, { refs: { tip: 'cccc0000', changed: [`${FOLDER}/2026-12-10-export-csv.verify.md`] } })
   expect(closes(w)).toEqual([OWN_CLOSE()])
+})
+
+/** A run begun beside a changed file of the owner's; its last turn leaves `left` uncommitted. */
+const besideTheirs = async ($: any, on: any, refs: Partial<Branch> = {}, left: string[] = [], act: (w: World) => void = () => {}) =>
+  endsRun($, on, { refs, status: uncommitted('config/key.ts'), act: w => (act(w), (w.status = left.length === 0 ? CLEAN : uncommitted(...left))) })
+const SWEPT = 'its commits hold config/key.ts, which had uncommitted changes of yours'
+
+for (const [name, refs, why] of [
+  ["a commit of its holds the owner's file", { files: ['src/a.ts', 'config/key.ts'] }, SWEPT],
+  ['git does not say what its commits hold', { files: null }, 'git cannot list the files of its commits'],
+  ["no commit of its holds the owner's file", { files: ['src/a.ts', 'config/keys.ts'] }, null],
+] as [string, Partial<Branch>, string | null][]) {
+  test(`landing by itself: beside a file that was the owner's as the run began, ${name}: ${why === null ? 'it lands' : 'nothing is sent, and the row says why'} (B3.92, F3.56, D3.03)`, async ($, on) => {
+    const w = await besideTheirs($, on, refs)
+    expect([closes(w), told(w)]).toEqual(why === null ? [[OWN_CLOSE()], LANDING_VIEW] : [[], NOT_LANDED(why)])
+    // Asked from the commit on that the run began at: what the branch held before is not its own.
+    expect(w.branch.logs.at(-1)).toBe(`--no-merges --no-renames --name-only --format= -z ${TIP} --ignore-missing --not refs/heads/main refs/remotes/origin/main a1b2c3d4e5f60718`)
+  })
+}
+
+test("landing by itself: a commit's hold on the owner's file is remembered over a stop, and what they changed meanwhile counts from there on (D3.03)", async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000, status: uncommitted('config/key.ts') })
+  const git = branchIs(w)
+  await turn($, w, 'Auto run stopped: look at the export.', 'answer', () => (w.status = uncommitted('src/half.ts')))
+  // A commit of the run took the first file; the owner changes one that the run had made.
+  w.status = uncommitted('src/half.ts', 'src/export.ts')
+  w.detect = detect({ revision: 'c0c1c2c3' })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(record(w).theirs).toEqual([{ since: 'a1b2c3d4e5f60718', files: ['config/key.ts'] }, { since: 'c0c1c2c3', files: ['src/export.ts'] }])
+  const inner = w.onProc!
+  // What the branch holds of the owner's second file is from before their change.
+  w.onProc = argv => (argv.includes('--name-only') && argv.at(-1) === 'c0c1c2c3' ? { exitCode: 0, stdout: '', stderr: '' } : inner(argv))
+  git.files = ['src/export.ts', 'config/key.ts']
+  await turn($, w, 'Verified.', 'answer', () => {
+    w.status = CLEAN
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, GREEN, NOW + 1000)
+  })
+  await w.clock.advance(SETTLE)
+  expect([closes(w), told(w)]).toEqual([[], NOT_LANDED(SWEPT)])
+})
+
+/** A run whose sessions write files themselves: `earlier` in its first one, `last` in the one that reports; `left` is uncommitted as it ends. */
+async function writesFiles($: any, on: any, { earlier = [], last = [], left = [], report = GREEN, given = {} }: { earlier?: string[]; last?: string[]; left?: string[]; report?: string; given?: Given }) {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000, ...given })
+  branchIs(w)
+  const session = async (paths: string[], answer: string, act: () => void) => {
+    await says($, w, 'busy')
+    await mainStep($)
+    for (const path of paths) await edits($, w, path, 'x', { tool: 'Write', file_path: `/repo/${path}`, content: 'x' })
+    act()
+    await turnEnd($, { ...TURN, answer })
+    await says($, w, 'idle')
+    await w.clock.advance(SETTLE)
+  }
+  if (earlier.length > 0) await session(earlier, READY, () => builds(w, LANDS('merge', PLAN_TEXT)))
+  await session(last, 'Verified.', () => {
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, report, NOW + 1000)
+    w.status = uncommitted(...left)
+  })
+  await w.clock.advance(SETTLE)
+  return w
+}
+const ZIP = 'src/export/zip.ts'
+const LIES = (path: string) => `"${CSV}" lands without what lies uncommitted where it was built: ${path}.`
+
+for (const [name, given, why] of [
+  ['one that its last session wrote', { last: [ZIP], left: [ZIP, 'notes.md'] }, `${ZIP} is not committed where it was built`],
+  ['two that an earlier session and the last one wrote', { earlier: ['src/gen/api.ts'], last: [ZIP], left: [ZIP, 'src/gen/'] }, `${ZIP}, src/gen/api.ts are not committed where it was built`],
+  ["one that the report's evidence names", { left: ['tests/export.test.ts'], report: GREEN.replace('| done and checked | a |', '| done and checked | `tests/export.test.ts` passes |') }, 'tests/export.test.ts is not committed where it was built'],
+] as [string, Parameters<typeof writesFiles>[2], string][]) {
+  test(`landing by itself: a file of the work that no commit holds, ${name}: nothing is sent (E3.105)`, async ($, on) => {
+    const w = await writesFiles($, on, given)
+    expect([closes(w), told(w), w.notices.at(-1)]).toEqual([[], TO_MEND(why), KEPT_SAID(why)])
+  })
+}
+
+test('landing by itself: any other file that lies uncommitted is named and holds nothing; what was the owner\'s is not even named (D3.18)', async ($, on) => {
+  const report = GREEN.replace('## Review', '## Not in scope, noticed\n\n- src/gen/api.ts is new here.\n\n## Review')
+  const w = await writesFiles($, on, { last: [ZIP, 'docs/dforge/work/orders/design.md'], left: ['config/key.ts', 'src/gen/api.ts', 'docs/dforge/work/orders/design.md'], report, given: { status: uncommitted('config/key.ts') } })
+  expect([closes(w), told(w)]).toEqual([[OWN_CLOSE()], LANDING_VIEW])
+  expect(w.logs.filter(one => one.includes('uncommitted'))).toEqual([LIES('src/gen/api.ts, docs/dforge/work/orders/design.md')])
+  // Brought up to date, it says so no second time.
+  await lands($, w, UP)
+  expect([closes(w).length, w.logs.filter(one => one.includes('uncommitted')).length]).toEqual([2, 1])
+})
+
+test('landing by itself: with nothing uncommitted nothing is said, and what cannot be read lands nothing (E3.105)', async ($, on) => {
+  const w = await writesFiles($, on, { last: [ZIP] })
+  expect([closes(w), w.logs.filter(one => one.includes('uncommitted'))]).toEqual([[OWN_CLOSE()], []])
+  await lands($, w, UP, () => (w.status = { unknown: 'git failed' } as any))
+  expect([closes(w).length, told(w)]).toEqual([1, NOT_LANDED('what is uncommitted where it was built cannot be read')])
 })
 
 test("landing by itself: a stop of the owner's holds it, though the last turn still brought the report (D8)", async ($, on) => {

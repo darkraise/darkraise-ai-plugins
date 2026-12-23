@@ -79,7 +79,8 @@ export const EARLIER: string
 /** The rows a stop leaves in the transcript: why (empty where the session's own line says it) and the way on; null for none. */
 export function stopRow(run: Run, now: number, root: string): { why: string; way: string } | null
 export function herePrompt(run: Run, edits?: readonly string[]): string
-export function withOwnerEdits(run: Run, now: readonly string[]): Run
+export function withOwnerEdits(run: Run, now: readonly string[], head?: string | null): Run
+export function theirFiles(run: Run): { since: string | null; files: string[] }[]
 export function unknownFiles(run: Run, now: readonly string[]): string[]
 export function newSessionPrompt(plan: string): string
 export function startPick(input: unknown, result: unknown): { pick: 'auto' | 'new'; plan: string; isWorktree: boolean } | null
