@@ -1,7 +1,7 @@
 // The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
-import { billingLabel, modelName } from './account.mjs';
+import { billingLabel, effortText, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { goOnPrompt } from './landing.mjs';
@@ -259,9 +259,6 @@ function remotePart(clients, setting) {
   if (clients.length > 0 || setting === 'true') return [run('◉ ', loud('green')), run('remote on', tone('green'))];
   return [dim('◎ remote off')];
 }
-
-// An effort as a level's name ("high effort") or a number ("effort 42").
-const effortText = effort => (typeof effort === 'number' || /^\d+$/.test(effort) ? `effort ${effort}` : `${effort} effort`);
 
 /**
  * The Account card (C1, C2, C7, D1A): titled with the email when there is one,
@@ -748,6 +745,45 @@ function runState({ record, isTurnRunning, retryAt = null, isAside = false }, ch
   return { mark: '■', words: ['auto run stopped by you', ...chosen], color: 'gray', why: isTurnRunning ? 'this session still finishes its turn' : null };
 }
 
+// What the cockpit does with a run by itself, as the card of one that stopped tells it.
+const DEEDS = { retry: 'tried again', nudge: 'asked for its closing line', mend: 'sent back for its note', fresh: 'went on by itself' };
+const isOwners = ({ act, isAuto }) => ['fresh', 'here', 'unstop'].includes(act) && isAuto !== true;
+
+/**
+ * A stopped run's second line (plan 2026-12-22-2351-runs-and-sessions, D7), of
+ * what was done with it since its owner last acted on it: why it did not go on
+ * by itself, else the latest things that it did, as many as two rows hold. None
+ * for your own stop, and for a wait that ends by itself.
+ */
+function didRows(record, now, width) {
+  if (record.state !== 'stopped' || record.kind === 'owner' || isLimitWait(record) || !Array.isArray(record.did)) return [];
+  const own = record.did.slice(record.did.findLastIndex(isOwners) + 1);
+  const refused = own.findLast(one => one.act === 'refused');
+  // Its first sentence: how to go on stands on the button beside it.
+  if (refused !== undefined) return inThree(`did not go on by itself, ${agoText(now - refused.at)}: ${String(refused.why).replace(/\.(\s.*)?$/s, '')}`, width).map(one => [run(`  ${one}`)]);
+  // The same thing in a row is one, as old as its last time.
+  const said = [];
+  own.forEach(({ at, act }, i) => {
+    if (DEEDS[act] === undefined) return;
+    if (own[i - 1]?.act === act) Object.assign(said.at(-1), { at, times: said.at(-1).times + 1 });
+    else said.push({ act, at, times: 1 });
+  });
+  let text = '';
+  for (const { act, at, times } of said.reverse()) {
+    const words = `${DEEDS[act]}${times === 1 ? '' : ` ×${times}`}, ${agoText(now - at)}`;
+    const longer = text === '' ? words : `${words} · ${text}`;
+    if (text !== '' && wrap(longer, width).length > 2) break;
+    text = longer;
+  }
+  return text === '' ? [] : wrap(text, width).map(one => [dim(`  ${one}`)]);
+}
+
+// Text in three rows at most, the last one cut.
+function inThree(text, width) {
+  const rows = wrap(text, width);
+  return rows.length <= 3 ? rows : [...rows.slice(0, 2), cutText(`${rows[2]} …`, width)];
+}
+
 /** The run's buttons in Plans: none where another session has it. */
 export function runButtons(autoRun) {
   if (autoRun === 'offer') return ['Auto run'];
@@ -784,9 +820,7 @@ function runRows(autoRun, plan, choices, now, width) {
   const buttons = buttonRows(runButtons(autoRun), width);
 
   const joined = parts.flatMap((part, index) => (index === 0 ? part : [dim(SEPARATOR), ...part]));
-  const reasons = why === null ? [] : wrap(why, width - 2);
-  if (reasons.length > 3) reasons.splice(2, reasons.length, cutText(`${reasons[2]} …`, width - 2));
-  const reasonRows = reasons.map(text => [run(`  ${text}`)]);
+  const reasonRows = [...(why === null ? [] : inThree(why, width - 2).map(text => [run(`  ${text}`)])), ...(isOffer || autoRun.isAside ? [] : didRows(autoRun.record, now, width - 2))];
   const room = width - runsWidth(joined) - runsWidth(buttons[0]);
   if (buttons.length === 1 && room > 0) return [[...joined, run(' '.repeat(room)), ...buttons[0]], ...reasonRows];
 
@@ -1306,6 +1340,7 @@ function freshWords({ kind, why }) {
   if (kind === 'progress') return 'The last session handed off with nothing new built. A fresh one tries again from its note.';
   if (kind === 'stuck') return 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.';
   if (kind === 'cockpit') return 'The cockpit could not start its next step: only a fresh session can go on.';
+  if (kind === 'branch') return why === 'away' ? "The last session handed off on another branch than the plan's. A fresh one first looks where its commits went, then goes on from the note." : "What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.";
   return 'The stopped session is closed. A fresh one works from the note, the commits and the changes the last one left.';
 }
 

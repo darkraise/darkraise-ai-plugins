@@ -161,6 +161,9 @@ function start({ input, owner, plan, note, reportExists, now, planPath, beside, 
 }
 
 const MAX_COUNTED = 20;
+// How much of the note's next step the hook quotes: the whole of it stands in the note.
+const STEP_SAID = 300;
+const stepSaid = step => (step.length > STEP_SAID ? `${step.slice(0, STEP_SAID - 1)}…` : step);
 
 // A fence line alone: three backticks or three tildes, the opening one with an info string of no space or fence mark.
 const FENCE_OPEN = /^(?:```|~~~)[^\s`~]*$/;
@@ -243,7 +246,8 @@ export function decideStop({ input, run, owner, plan, note, items = null, report
   }
   const what = left.left === 0 ? `every phase built, the report not ${reportError === null ? 'written' : `read: ${reportError}`}` : `${left.left} phase${left.left === 1 ? '' : 's'} left`;
   const read = note === null ? `Read ${run.plan} again and go on (there is no note yet)` : `Read ${run.note} and ${run.plan} again and go on from the note's \`## Next\``;
-  const words = `dforge auto run of ${run.plan}: ${what}. ${read}: ${left.next}. End your turn only with the report written or with \`Auto run stopped: <reason>\`.`;
+  // The rule first: a host that cuts a long text takes the quote and not it (plan 2026-12-22-2351-runs-and-sessions, D8a).
+  const words = `dforge auto run of ${run.plan}: ${what}. End your turn only with the report written or with \`Auto run stopped: <reason>\`. ${read}: ${stepSaid(left.next)}.`;
   return { answer: { decision: 'block', reason: words }, run: { ...next, lastReason: null }, owner: null, log: `block: ${what} (counted ${counted})` };
 }
 

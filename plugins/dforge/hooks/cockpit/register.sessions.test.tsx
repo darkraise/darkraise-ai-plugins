@@ -625,9 +625,13 @@ test('away, dialog: stays open once the cache has expired, as on a machine that 
   expect(call.result).toBe(undefined)
 })
 
-test('away: nothing in an auto run of this session', LONG, async ($, on) => {
+test('away: nothing in an auto run of this session: its dialog is refused before it opens, and one in a turn of the owner\'s stays open', LONG, async ($, on) => {
   const w = await started($, on, { ttl: '1h' })
   await usesSkill($)
+  const refused = await opens($, w)
+  expect(refused.result.deny).toStartWith('dforge: this is an auto run and nobody is at the prompt')
+  await endsWith($, 'It takes the comma.')
+  await ownerTypes($, 'ask me')
   const call = await opens($, w)
   await passes(w, 3 * MINUTE)
   expect([call.result, record(w).state]).toEqual([undefined, 'waiting'])
@@ -1373,6 +1377,8 @@ test('resume: goes on from a note of a checkout in another spelling, of one work
   setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
   await leaves($, w, [WATCH])
   await w.clock.advance(MINUTE)
+  // The pane is closed: the session's start has said that the note waits (B3.58).
+  expect(w.logs.splice(0)).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
   expect([w.clears, w.logs, runsOf(w)]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
   // The command is answered while the engine says that the session is busy with it.
@@ -2717,7 +2723,7 @@ test('lines: Verify is told its own words', async ($, on) => {
     w.tokens = tokens
     await mainStep($)
   }
-  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. ${NOTE_DUE}`)
+  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. When only the report is left, write it now instead, and stop. ${NOTE_DUE}`)
   expect(w.said()[2]).toContain('Stop inside Verify now: commit its fixes, name in the note the gates and the findings')
 })
 
@@ -2955,6 +2961,7 @@ for (const [name, why, run] of [
   ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks })],
   ['no note', 'no note was written.', ($: any, w: World) => turn($, w, 'There is nothing to hand off.')],
   ['Git that cannot be read', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.status = { unknown: 'later' }) })],
+  ['a HEAD that another program holds', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.detect = detect({ branch: null, revision: null })) })],
 ] as [string, string, ($: any, w: World) => Promise<unknown>][]) {
   test(`hand off: ${name} clears nothing and says why`, async ($, on) => {
     const { w, pane } = await attended($, on)
@@ -2963,7 +2970,7 @@ for (const [name, why, run] of [
     await w.clock.advance(10_000)
     expect([w.clears, w.logs, prompts(w).length, await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['Hand off']])
     // Nothing of that press is left: the next one goes through.
-    w.status = CLEAN
+    Object.assign(w, { status: CLEAN, detect: detect() })
     expect(await presses($, w)).toBe(HAND_SAID)
     expect(prompts(w).at(-1)).toBe(PRESS(D1))
     await noteTurn($, w)

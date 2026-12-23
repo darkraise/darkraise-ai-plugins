@@ -1,5 +1,5 @@
 /** One thing a note lacks: `words` as the cockpit shows it, `detail` as the session is told it. `isSoft`: it alone stops no run. */
-export type NoteGap = { kind: 'where' | 'resume' | 'file' | 'plan' | 'next'; words: string; detail: string; isSoft?: true }
+export type NoteGap = { kind: 'where' | 'resume' | 'file' | 'plan' | 'next' | 'asked'; words: string; detail: string; isSoft?: true }
 export type NoteFacts = {
   root: string
   /** Null on a detached head, undefined outside Git. */
@@ -18,6 +18,7 @@ export type NoteFacts = {
 export function noteLacks(text: string, facts: NoteFacts): NoteGap[] | null
 export function lacksWords(gaps: readonly NoteGap[]): string
 export function lacksRows(gaps: readonly NoteGap[]): string
+export const ASKED_GAP: NoteGap
 export function runLacks(gaps: readonly NoteGap[] | null): { words: string; isSoft: boolean } | null
 export function mendPrompt(note: string, gaps: readonly NoteGap[]): string
 export function pressPrompt(of: { plan: string | null; transcript?: string; gaps?: readonly NoteGap[] }): string

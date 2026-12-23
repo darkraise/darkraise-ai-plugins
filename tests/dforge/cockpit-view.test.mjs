@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the mockups' data in
 // plugins/dforge/hooks/cockpit/mockups.fixture.mjs (the plugin test reads it too):
-// `python docs/dforge/work/2026-12-22-0422-runs-to-the-end/mockups/mockgen.py --fixture <it>`
+// `python docs/dforge/work/2026-12-22-2351-runs-and-sessions/mockups/mockgen.py --fixture <it>`
 // writes it from the generator of the approved mockups.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -711,6 +711,8 @@ const sessions = n => Array.from({ length: n }, (_, i) => ({ id: `s${i}` }));
 const RECORD = { plan: PATH, owner: 's1', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: sessions(2), phasesDone: 2, head: null, ownerFiles: [], retries: 0, nudged: false };
 const REASON = 'Phase 3 needs the staging S3 key, the queue address and the account that owns both, none of which is in this checkout or in the environment this session was started with, and the tests cannot stand in for them';
 const running = (over = {}, seen = {}) => ({ record: { ...RECORD, ...over }, isElsewhere: false, isTurnRunning: false, canGoOn: true, ...seen });
+const did = (act, minutesAgo, over = {}) => ({ at: NOW - minutesAgo * 60_000, act, ...over });
+const CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit.";
 const VERIFIED = { note: null, report: FAILED_GATE, reportPath: VERIFY_PATH };
 
 // Beside the note: its Resume, or that the run of its plan is on or goes on by itself.
@@ -729,6 +731,8 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
   ['R5a', 'stopped, the longest reason', running({ state: 'stopped', kind: 'session', reason: REASON }), 11],
   ['R5b', 'stopped at a usage limit', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000 })],
   ['R5e', 'waiting for a usage limit to reset', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 7_800_000, auto: true })],
+  ['R5f', 'stopped, with what it did by itself before', running({ state: 'stopped', kind: 'note', reason: 'the next step', did: [did('retry', 130), did('retry', 125), did('retry', 110), did('mend', 4), did('stop', 2, { kind: 'note', why: 'the next step' })] })],
+  ['R5g', 'stopped, its Go on by itself refused', running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW - 180 * 60_000, did: [did('nudge', 400), did('stop', 300, { kind: 'limit' }), did('refused', 180, { why: CHANGED })] })],
   ['R5c', 'stopped by the owner, the turn still running', running({ state: 'stopped', kind: 'owner' }, { isTurnRunning: true })],
   ['R5d', 'stopped, a plan kept to follow it', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.', then: 'docs/dforge/work/2026-12-18-0900-next/plan.md' })],
   ['R8', 'a run set aside', running({ state: 'stopped', kind: 'session', reason: 'Phase 3 needs the staging S3 key, which is not in this checkout.' }, { isAside: true })],
@@ -744,6 +748,32 @@ for (const [key, what, run, choices = 1, planText = D1, over = {}] of [
     if (status && key !== 'R5a') assert.equal(statusText(run.record, choices, NOW, null, run.record.then === undefined ? null : 'Next plan'), status.text);
   });
 }
+
+// Plan 2026-12-22-2351-runs-and-sessions, D7: what a run did of its own accord left a trace nowhere, and its owner asked the next day.
+test('a stopped run says what it did by itself since its owner last acted on it, the latest in two rows at most (B3.77, R4)', () => {
+  const second = (list, over = {}, seen = {}) => {
+    const rows = plans(D1, 52, { run: running({ state: 'stopped', kind: 'lines', did: list, ...over }, seen), choices: [], now: NOW }).rows.map(text);
+    const at = rows.findIndex(row => /■ (auto run stopped|run set aside)/.test(row));
+    return rows.slice(at + 1).map(row => row.trim()).filter(row => row !== 'a session ended without saying why');
+  };
+  assert.deepEqual(second([did('nudge', 3), did('stop', 1)]), ['asked for its closing line, 3m ago']);
+  assert.deepEqual(second([did('relay', 500), did('fresh', 90, { isAuto: true }), did('stop', 1)]), ['went on by itself, 1h ago'], 'a hand-off is no news');
+  // Two outages with a hand-off between them are two things; tries in a row are one, as old as the last.
+  assert.deepEqual(second([did('retry', 200), did('retry', 190), did('relay', 150), did('retry', 100), did('stop', 1)]), ['tried again ×2, 3h ago · tried again, 1h ago']);
+  // What came before the owner's own Go on they have seen.
+  for (const act of ['fresh', 'here', 'unstop']) assert.deepEqual(second([did('nudge', 300), did('refused', 200, { why: CHANGED }), did(act, 100), did('mend', 9), did('stop', 1)]), ['sent back for its note, 9m ago'], act);
+  const many = second([did('nudge', 900), did('relay', 800), did('nudge', 700), did('relay', 600), did('mend', 500), did('relay', 400), did('nudge', 5), did('stop', 1)]);
+  assert.deepEqual([many.length, many.join(' ')], [2, 'sent back for its note, 8h ago · asked for its closing line, 5m ago'], 'the oldest go first');
+  // The reason of a refused Go on, its first sentence: the button beside it says how to go on.
+  assert.deepEqual(second([did('stop', 200), did('refused', 0, { why: 'docs/plan.md cannot be read.' })]), ['did not go on by itself, just now: docs/plan.md', 'cannot be read']);
+  assert.equal(second([did('refused', 1, { why: 'x '.repeat(99) })]).length, 3);
+  for (const list of [undefined, [], [did('stop', 1)]]) assert.deepEqual(second(list), [], 'nothing, as in a record of an older dforge');
+  // Your own stop, a wait that goes on by itself, and a run set aside have no such line.
+  assert.deepEqual(second([did('nudge', 3)], { kind: 'owner' }), []);
+  assert.deepEqual(second([did('nudge', 3)], {}, { isAside: true }), []);
+  const waits = plans(D1, 52, { run: running({ state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 60_000, auto: true, did: [did('nudge', 3)] }), choices: [], now: NOW }).rows.map(text);
+  assert.equal(waits.some(row => row.includes('closing line')), false);
+});
 
 test('a collapsed Plans carries every state of the run, beside its title at any width', () => {
   const head = (over, seen, width = 36) => text(plans(D1, width, { run: running(over, seen), isCollapsed: true, choices: chosen(1) }).headline);
@@ -810,6 +840,8 @@ test('the question says why only a fresh session can go on', () => {
   assert.equal(say('progress', { why: 'cuts' }), 'That phase filled three sessions. A fresh one goes on inside it from the note.');
   assert.equal(say('note'), "The last session's handoff note lacks something. A fresh one works from what it says, the commits and the changes.");
   assert.equal(say('cockpit'), 'The cockpit could not start its next step: only a fresh session can go on.');
+  assert.equal(say('branch', { why: 'away' }), "The last session handed off on another branch than the plan's. A fresh one first looks where its commits went, then goes on from the note.");
+  assert.equal(say('branch', { why: 'default' }), "What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.");
   for (const kind of ['closed', 'cleared', 'owner']) assert.match(say(kind), /^The stopped session is closed\./);
 });
 

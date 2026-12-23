@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
 import { closeLookWords } from '../../plugins/dforge/hooks/cockpit/landing.mjs';
-import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { insideOf, isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { committedArgs, committedFrom, trackFrom, unreadArgs } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { changedSince, goesWith, sizeText } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -176,6 +176,16 @@ test('the merge claim: one file per main checkout, stale after ten minutes, word
   assert.deepEqual(staleClaims([{ name: mergeClaimName('C:/src/orders'), kind: 'file', mtimeMs: 0 }], at), [], 'not a note claim');
 });
 
+// Plan 2026-12-22-2351-runs-and-sessions, D8a.
+test('insideOf: a path is one of the innermost checkout around it, never of the main one a worktree lies in (A3.201)', () => {
+  assert.equal(insideOf('C:\\src\\Orders\\src\\Csv.ts', 'c:/src/orders/'), 'src/Csv.ts');
+  assert.equal(insideOf('/repo', '/repo'), '');
+  for (const path of ['/repo/.claude/worktrees/export-csv', '/repo/.claude/worktrees/export-csv/src/a.ts', '/repository/a.ts', '/other/a.ts']) assert.equal(insideOf(path, '/repo'), null, path);
+  assert.equal(insideOf('/repo/.claude/worktrees/export-csv/src/a.ts', '/repo/.claude/worktrees/export-csv'), 'src/a.ts');
+  assert.equal(insideOf('/repo/.claude/settings.json', '/repo'), '.claude/settings.json');
+  assert.equal(insideOf('D:/Repo/.Claude/Worktrees/x/a.ts', 'D:/Repo'), null, 'Windows spells a folder in more than one case');
+});
+
 test('sessionsIn: the sessions that stand in a folder, in both spellings', () => {
   const json = JSON.stringify([
     { pid: 1, cwd: 'C:\\src\\orders\\.claude\\worktrees\\export-csv', kind: 'background', sessionId: '5f3a9c1e-aaaa-bbbb-cccc-dddddddddddd', name: 'export-csv', status: 'busy' },
@@ -188,7 +198,8 @@ test('sessionsIn: the sessions that stand in a folder, in both spellings', () =>
   assert.deepEqual(found.map(one => [one.id, one.kind, one.status]), [['5f3a9c1e', 'background', 'busy'], ['1a2b3c4d', 'interactive', 'idle']]);
   assert.deepEqual(sessionsIn('not json', 'C:/x'), []);
   assert.deepEqual(sessionsIn('{}', 'C:/x'), []);
-  assert.deepEqual(sessionsIn(JSON.parse(json), 'C:/src/orders').length, 5 - 1, 'a parsed list too; one without a cwd is nowhere');
+  // A parsed list too; one without a cwd is nowhere, and one in a worktree is not in the main checkout around it (A3.201).
+  assert.deepEqual(sessionsIn(JSON.parse(json), 'C:/src/orders').map(one => one.id), ['99999999']);
 });
 
 test('sessionsIn: a background session goes by the short id claude agents gives it, which outlives its conversation (phase 5, bg drive)', () => {
