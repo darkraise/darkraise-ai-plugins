@@ -7980,8 +7980,19 @@ function landingDrawn(facts: StatusFacts | null): string | null {
   return run === null || run === undefined || run === 'offer' || run.record.state === 'finished' ? pieceName(facts.path) : null
 }
 
+/** When Stop was last pressed: Go on takes its place with the keys still on it, so a press right after it was a second one of Stop. */
+let stopPressedAt = -Infinity
+const SECOND_PRESS_MS = 1000
+
 /** A press on a button of Plans, or of the run's question. */
 async function pressRun($: any, label: string, inWhole = false): Promise<void> {
+  if (label === 'Stop' || label === 'Go on') {
+    const now = await $.clock.now()
+    const isSecond = label === 'Go on' && now - stopPressedAt < SECOND_PRESS_MS
+    // A key that is held goes on being one.
+    if (label === 'Stop' || isSecond) stopPressedAt = now
+    if (isSecond) return
+  }
   if (writing !== null && !['Stop', 'Dismiss', 'Cancel'].includes(label)) return notStarted($, WRITING)
   // The next press takes the last one's refusal away.
   const last = await read($, askAtom)
@@ -7989,7 +8000,9 @@ async function pressRun($: any, label: string, inWhole = false): Promise<void> {
   if (label === 'Dismiss' && (await dismissAside($))) return
   if (label === 'Stop' || label === 'Dismiss') {
     const landing = label === 'Stop' ? landingDrawn(await factsNow($)) : null
-    return say($, await stopRun($, label === 'Stop' && landing === null ? 'stop' : 'dismiss', false, landing))
+    const said = await stopRun($, label === 'Stop' && landing === null ? 'stop' : 'dismiss', false, landing)
+    if (label === 'Stop') stopPressedAt = await $.clock.now()
+    return say($, said)
   }
   if (label === 'Cancel') return stepBack($)
   if (label === 'Go on here' || label === 'Fresh session' || label === 'Start' || label === "The run's work" || label === 'Mine') {
