@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
+import { ASKED_GAP, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
 import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
@@ -183,6 +183,11 @@ test('note: what it lacks is cut to three for the owner, and told whole to the s
   const rows = lacksRows(gaps);
   assert.match(rows, /does not name, by path or by folder \(in a command does not count\), with whose they are: a\.ts, b\.ts, c\.ts\n- the plan's path: docs\/dforge\/work\/2026-05-02-0930-export\/plan\.md\n- the next step/);
   assert.match(mendPrompt(NOTE, gaps), /^The next session of this auto run has not started: the handoff note docs\/.*handoff\.md lacks\n- uncommitted files[\s\S]*end your last message with the note's `Continue from …` line again\.$/);
+  // A question of a run's last message goes into the note, once, and stops nothing (plan 2026-12-22-2351-runs-and-sessions, D4).
+  const asked = mendPrompt(NOTE, [...gaps.slice(0, 1), ASKED_GAP]);
+  assert.match(asked, /with whose they are: a\.ts\n- what your last message asks, which nobody reads: write it under the note's `## Open questions`, its options with the one you recommend first\nPut that in, change nothing else, commit nothing, and end /);
+  assert.deepEqual(runLacks([ASKED_GAP]), { words: 'the question of its last message', isSoft: true });
+  assert.deepEqual(runLacks([...gaps.slice(0, 1), ASKED_GAP]), { words: 'a.ts', isSoft: false });
   // The owner's press (D6): on its plan or on none, with what the note of the last press lacked and the transcript.
   const press = pressPrompt({ plan: PLAN, transcript: 'C:\\x\\s1.jsonl', gaps });
   assert.match(press, /^Hand off now, with dforge:handoff: [^\n]*\nIt is on the plan docs\/\S+plan\.md: commit what stands on its own/);

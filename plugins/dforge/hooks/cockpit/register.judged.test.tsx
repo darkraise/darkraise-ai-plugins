@@ -3,10 +3,10 @@ import { expect, test } from 'claude-code/testing'
 import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
-  NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR, LONG,
-  passes, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL,
-  turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf,
-  next, writesWhole, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
+  NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, NOTE, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR,
+  LONG, passes, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked,
+  SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY,
+  stopRowsOf, next, writesWhole, MEND, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -543,4 +543,40 @@ test('asks: in the landing after a run a dialog is refused with how a landing en
   await says($, w, 'busy')
   await mainStep($)
   expect((await asksDialog($, w)).deny).toBe('dforge: the cockpit sent this landing and nobody is at the prompt, so the question was not asked. When the branch cannot land without the answer, land nothing and end with `Not landed: <why>`.')
+})
+
+// ---- A question above the closing line (B3.35, D3.83) ----
+
+const ASKED_ROW = "- what your last message asks, which nobody reads: write it under the note's `## Open questions`, its options with the one you recommend first"
+const handsOffWith = (above: string) => `${above}\n\n\`Continue from ${NOTE}: phase 3, answer "what now?" in the export.\``
+
+test('asks: a question above the closing line is sent back once, for the note, and then the run goes on (B3.35, D3.83)', async ($, on) => {
+  const w = await started($, on)
+  const asking = handsOffWith('Phase 2 is done. Should the old export table be dropped, or kept for a release?')
+  await turn($, w, asking, 'answer', () => builds(w))
+  expect([record(w).sessions.length, w.clears, prompts(w).at(-1)]).toEqual([1, 1, MEND(ASKED_ROW)])
+  // Whatever it answers: one that asks again has been told.
+  await turn($, w, asking)
+  expect([record(w).state, record(w).sessions.length, prompts(w).at(-1), w.notices]).toEqual(['running', 2, NEXT_PROMPT, []])
+  // The next session is told again first.
+  await turn($, w, asking, 'answer', () => builds(w, BUILT(PLAN_TEXT)))
+  expect([record(w).sessions.length, prompts(w).at(-1)]).toEqual([2, MEND(ASKED_ROW)])
+})
+
+test('asks: a question that is only quoted, or stands in the next step, holds no hand-off up (B3.35)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, handsOffWith('Phase 2 is done: the test "does Excel open it?" passes, and `a ? b : c` is gone.'), 'answer', () => builds(w))
+  expect([record(w).sessions.length, w.clears, prompts(w).at(-1)]).toEqual([2, 2, NEXT_PROMPT])
+})
+
+test('asks: with a note that lacks something the session hears of both at once (B3.35)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, handsOffWith('Keep the table?'), 'answer', () => {
+    builds(w)
+    writesWhole(w, text => text.replace(/\*\*Resume:\*\*[^\n]*\n/, ''))
+  })
+  expect(prompts(w).at(-1)).toBe(MEND(`- its \`**Resume:**\` line, as dforge:handoff's note.md has it\n${ASKED_ROW}`))
+  // The note stays so: that stops the run, by what it lacks and not by the question.
+  await turn($, w, handsOffWith('Keep the table?'))
+  expect([record(w).state, record(w).kind, record(w).reason]).toEqual(['stopped', 'note', 'the Resume line'])
 })

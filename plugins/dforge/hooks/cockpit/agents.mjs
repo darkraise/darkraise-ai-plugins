@@ -391,8 +391,21 @@ const FENCED = /^ *(`{3,}|~{3,})[\s\S]*?(?:^ *\1[`~]* *$|$(?![\s\S]))/gm;
 const CODE = /(`+)[^`][\s\S]*?\1/g;
 const ASKS = /[^\s?？](?:？|\?+!*(?=$|[\s)\]"'*_”’».,:;…]))/u;
 
+const withoutCode = text => text.replace(FENCED, '').replace(CODE, 'x');
+
 /** An answer that asks its reader something: a question mark at the end of a word, outside code. */
-export const asksOwner = answer => ASKS.test(String(answer).replace(FENCED, '').replace(CODE, 'x'));
+export const asksOwner = answer => ASKS.test(withoutCode(String(answer)));
+
+// What an answer only quotes, in one line: a test's title, a step's words. An apostrophe opens nothing.
+const QUOTED = /"[^"\n]*"|[“„][^“”\n]*[“”]|«[^»\n]*»|(?<![\p{L}\p{N}])['‘][^'‘’\n]*['’](?![\p{L}\p{N}])/gu;
+
+/** Whether an answer that hands off asks something above its last line, the prompt of the next session: nobody reads it there (plan 2026-12-22-2351-runs-and-sessions, D4). */
+export function asksAbove(answer) {
+  const rows = String(answer).split(/\r?\n/);
+  let last = rows.length - 1;
+  while (last >= 0 && /^\s*(?:(?:```|~~~).*)?$/.test(rows[last])) last -= 1;
+  return ASKS.test(withoutCode(rows.filter((_, index) => index !== last).join('\n')).replace(QUOTED, 'x'));
+}
 
 /** What the model is told when its question has stood open for `idleMs`: in chat, or in a dialog that was closed for it. */
 export function awayText(idleMs, isDialog) {
