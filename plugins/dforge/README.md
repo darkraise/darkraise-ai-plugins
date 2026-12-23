@@ -164,7 +164,8 @@ session builds the plan as an auto run to its report, with no more questions, an
 then its branch [lands as the plan says](#after-a-runs-report);
 the main checkout's Plans shows its run, a session with no run yet, or `▲ no session
 builds it  [ Run in background ]`, which starts it again, as `/dforge:cockpit run <plan>` typed there
-does. While `claude agents` cannot be read it says `▲ its session cannot be looked
+does, with no question: what a session that died left uncommitted is sorted by the
+note. While `claude agents` cannot be read it says `▲ its session cannot be looked
 up`, and has no button. The mode is the permission mode of the session that planned
 it, or `manual` where that one cannot build (`default`, `plan`, `dontAsk`). In `manual` the run
 waits at each prompt until you answer it. When the session runs under a profile

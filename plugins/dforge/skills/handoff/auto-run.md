@@ -98,7 +98,7 @@ as `Owner's files: <paths>` and leave them alone. A file on an older such line t
 your prompt does not name and `git status` shows clean is theirs no longer: a phase
 may change it.
 
-When it says that you start inside a phase, it sorts the uncommitted files:
+When it says that you start inside a phase, or sorts the uncommitted files:
 
 - The owner's: as above.
 - The run's, left by the last session: take them up as
