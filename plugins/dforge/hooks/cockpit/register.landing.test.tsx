@@ -1667,6 +1667,20 @@ test("stop: pressed while the landing's turn runs, it lets that turn clean up an
   expect((await runs('git merge dforge/x')).deny).toBe(undefined)
 })
 
+test("stop: typed as /cockpit stop while the landing's turn runs, it is heard in that turn: nothing more is merged or pushed, and nothing is sent later (F3.70)", async ($, on) => {
+  const w = await endsRun($, on, { shellAnswer: DONE })
+  const denied = async (command: string) => (await shell($, { command, timeout: undefined })).deny
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await denied('git merge --ff-only dforge/x')).toBe(undefined)
+  expect(await answered($, 'stop', true)).toBe(`${STOPPED} This session still finishes its turn.`)
+  expect([told(w), claimOf(w)]).toEqual([NOT_LANDED('you stopped it'), null])
+  for (const command of ['git merge --ff-only dforge/x', 'git push -u origin dforge/x']) expect(await denied(command)).toContain('the owner stopped this landing')
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await says($, w, 'idle')
+  await isOver(w, 1, 'you stopped it')
+})
+
 test('stop: words typed into the turn that still runs are no leave to land, nor is the turn that begins with them; the next ones are (F3.70)', async ($, on) => {
   const w = await endsRun($, on, { shellAnswer: DONE })
   const merges = async () => (await shell($, { command: 'git merge --ff-only dforge/x', timeout: undefined })).deny

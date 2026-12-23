@@ -2257,7 +2257,8 @@ test('the README tells the owner what a run is refused, what lands by itself and
     'no other plan you approved is still to be built on it',
     'Its commits hold no change of yours',
     '`Continue <plan>: <why>`',
-    '`/dforge:cockpit stop`',
+    'with `/cockpit stop`, with Escape or with a no at its permission prompt',
+    '`/dforge:cockpit stop` and `/clear` end one that waits, but typed in its own terminal while its turn runs they are heard only once that turn is over',
     '`/dforge:cockpit run <plan>` starts that plan',
     "take the plan's `**Pull request:**` line out and give a worktree's copy its `**Worktree:**` line back",
   ]) assert.ok(landing.includes(words), words);

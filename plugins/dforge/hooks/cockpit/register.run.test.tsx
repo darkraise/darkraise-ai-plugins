@@ -660,6 +660,37 @@ test('run: its own session keeps the stamp of a stopped turn, and ends it with t
   expect(record(w).isTurnOn).toBe(undefined)
 })
 
+test("run: /dforge:cockpit stop, held back while a session's turn runs, is heard before the next session begins, however long the engine takes over it", async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  // As the engine goes on: idle for no time at all, then busy with the line that it held back.
+  await says($, w, 'idle')
+  await says($, w, 'busy')
+  await w.clock.advance(5 * SETTLE)
+  expect(await answered($, 'stop')).toStartWith('Auto run stopped.')
+  await says($, w, 'idle')
+  await passes(w, 3 * MINUTE)
+  expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'owner', 1, 1])
+})
+
+for (const [name, reason] of [['once that turn is over', 'answer'], ['also when you end that turn with Escape', 'aborted']] as const)
+  test(`run: /cockpit run <plan>, typed in the middle of a turn, starts that plan ${name}`, async ($, on) => {
+    const w = await runSession($, on)
+    await says($, w, 'busy')
+    await mainStep($)
+    const said = `The auto run of ${D1} starts once this turn ends.`
+    expect(await answered($, `run ${D1}`, true)).toBe(said)
+    await w.clock.advance(5 * SETTLE)
+    expect([w.clearCalls, record(w)]).toEqual([0, null])
+    await turnEnd($, { ...TURN, answer: 'Done.', reason, isAborted: reason === 'aborted' })
+    await says($, w, 'idle')
+    await w.clock.advance(SETTLE)
+    expect([record(w).plan, record(w).state, w.clears, prompts(w), w.logs]).toEqual([D1, 'running', 1, [FIRST_PROMPT], [said]])
+  })
+
 test('run: the retry of a run another session took up since sends nothing', async ($, on) => {
   const w = await started($, on)
   await turn($, w, '', 'error')
