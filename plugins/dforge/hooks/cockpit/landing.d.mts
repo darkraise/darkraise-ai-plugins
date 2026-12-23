@@ -15,7 +15,6 @@ export type Outcome = { kind: 'land' | 'closed' | 'kept' | 'open'; by: LandsBy |
 
 export const LANDINGS_FOLDER: string
 export function landingName(mainRoot: string, piece: string): string
-export function landingText(record: Landing): string
 export function landingFrom(kept: string | Record<string, unknown>): Landing | null
 /** `at` is counted from 0. */
 export function approvalsOf(text: string): (Approval & { at: number })[]
