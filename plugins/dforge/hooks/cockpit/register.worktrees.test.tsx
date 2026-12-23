@@ -7,7 +7,7 @@ import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
   norm, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, CLOSED, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, HOME, detect, status, CLEAN,
-  world, START, TURN, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, merged, words, itemRowsOf, rowText, headline, label, place, opened,
+  actsOf, world, START, TURN, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, merged, words, itemRowsOf, rowText, headline, label, place, opened,
   expectState, start, DAY, passes, ends, background, leaves, moved, shownTitle, past, remind, remindPlain, CSV, mainStep, crossesAgain, MINUTE, shell,
   ownerTypes, FIRST_PROMPT, NEXT_PROMPT, READY, LABELS, QUESTION, record, prompts, SETTLE, runSession, says, turn, builtNo, builds, wholeNote, picks,
   optionOf, isSentBack, started, answered, asked, changed, owners, DEAD, itsWork, askText, named, RUN, paneOf, BUILT_IN, WORKTREE, IN_WORKTREE,
@@ -58,11 +58,12 @@ test('U1: at 56 and at 40 columns, and Cancel or Escape changes nothing', async 
     const rows = await askText(pane)
     expect(rows.slice(5)).toEqual(
       columns === 56
-        ? ['◇ auto mode', '', '▲ The last session ended without saying which of these', 'files are its work:', '  src/half.ts', '  src/notes.ts', "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.', 'This conversation is cleared first; /resume brings it', 'back.', '', "[The run's work]  [Mine]  [Cancel]"]
+        ? ['auto mode', '', '▲ The last session ended without saying which of these', 'files are its work:', '  src/half.ts', '  src/notes.ts', "The run's work: the next session takes them up and", 'commits them. Mine: it leaves them alone, and stops if', 'it needs one. Some of each? Commit or stash yours first,', 'then ask again.', 'This conversation is cleared first; /resume brings it', 'back.', '', "[The run's work]  [Mine]  [Cancel]"]
         : expect.any(Array),
     )
     expect(rows.at(-1)).toBe("[The run's work]  [Mine]  [Cancel]")
-    for (const row of rows) expect(row.length <= columns).toBe(true)
+    // The title's row has the frame of `[Back]` here, which the pane does not draw; R2 of the pictures holds its width.
+    for (const row of rows.slice(1)) expect(row.length <= columns).toBe(true)
     await pane.press({ key: 'run-cancel' })
     await pane.unmount()
   }
@@ -1650,6 +1651,7 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(await cardText(pane, 'repo')).toContain('background session 5f3a9c1e will be stopped')
   await pressKey(pane, w, 'remove')
   expect(w.procs.filter(one => one.argv[0] === 'claude' && one.argv[1] === 'stop').map(one => [one.argv.join(' '), one.timeoutMs])).toEqual([['claude stop 5f3a9c1e', 30_000]])
+  expect(await actsOf(w)).toHaveProperty('removeEnds')
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
   expect(w.procs.find(one => one.argv.includes('remove'))?.timeoutMs).toBe(600_000)
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)

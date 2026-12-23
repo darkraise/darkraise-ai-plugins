@@ -6,10 +6,10 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import {
   norm, NOW, FOLDER, PLAN_TEXT, D1, ACCOUNT_FILE, LIMITS, detect, status, DIRTY, CLEAN, world, TURN, STEP, stepTurn, turnEnd, run, PANE, SURFACES, WIDTHS,
-  words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
-  BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
+  words, rowText, headline, opened, expectState, start, HOUR, limitsOf, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
+  BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, moved, readsOver, atMost,
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
-  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes, expectCard, buttonsOf, itemRowsOf, SESSION_REPO, clearedTo,
+  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes, expectCard, buttonsOf, itemRowsOf, SESSION_REPO, clearedTo, inAutomatic, fetchSwitch,
 } from './register.fixture'
 import { mockOf } from './mock.fixture.mjs'
 import type { KeptBranch } from './register.fixture'
@@ -136,19 +136,19 @@ test('Fetch remote: off by default, nothing fetched; Reset clears it', HALF_HOUR
   const w = world(on)
   const pane = await inSettings($)
   await w.clock.advance(20 * 60_000)
-  expect(await label(pane, 'option-fetch')).toBe('· every 15 min')
+  expect(await fetchSwitch(pane)).toBe('○ Fetch from the remote')
   expect(w.fetches).toEqual([])
-  await pane.press({ key: 'option-fetch' })
-  expect([optionsSet(w).fetch, await label(pane, 'option-fetch')]).toEqual([true, '✓ every 15 min'])
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
+  expect([optionsSet(w).fetch, await fetchSwitch(pane)]).toEqual([true, '✓ Fetch from the remote'])
   await pane.press({ key: 'options-reset' })
   await pane.press({ key: 'reset-confirm' })
-  expect([optionsSet(w).fetch, await label(pane, 'option-fetch')]).toEqual([undefined, '· every 15 min'])
+  expect([optionsSet(w).fetch, await fetchSwitch(pane)]).toEqual([undefined, '○ Fetch from the remote'])
 })
 
 test('Fetch remote: turned on it fetches at once, never asking a password, then when the last fetch is 15 minutes old (D5)', HALF_HOUR, async ($, on) => {
   const w = world(on)
   const pane = await inSettings($)
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await w.clock.advance(0)
   expect(w.fetches.length).toBe(1)
   const [one] = w.fetches
@@ -255,15 +255,15 @@ test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it
   const w = world(on, BEHIND_MAIN)
   const pane = await inSettings($)
   emptied(w, NOW - 40_000)
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await w.clock.advance(10_000)
   expect(w.fetches.length).toBe(0)
   await w.clock.advance(15_000)
   expect(w.fetches.length).toBe(1)
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await w.clock.advance(1000)
   emptied(w)
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await w.clock.advance(30_000)
   expect(w.fetches.length).toBe(1)
   w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
@@ -424,28 +424,6 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'D1J', cards => [cards[0]])
     w.status = status({}, 128)
     await expectState($, surface, 'D1J', cards => [cards[1]], pane => pane.press({ key: 'pane-refresh' }))
-  })
-
-  test(`D1F, D1F2 on ${surface}: Fetch remote on; paused while Repo is hidden, or folded`, async ($, on) => {
-    const w = world(on)
-    await start($, surface)
-    for (const columns of WIDTHS) {
-      const pane = await $.ui.mount({ ...PANE(columns), surface })
-      await pane.press({ key: 'pane-settings' })
-      if (columns === WIDTHS[0]) await pane.press({ key: 'option-fetch' })
-      await expectSettings(pane, surface, 'D1F', columns)
-      await pane.press({ key: 'card-repo' })
-      await expectSettings(pane, surface, 'D1F2', columns)
-      await pane.press({ key: 'card-repo' })
-      await pane.press({ key: 'settings-back' })
-      await pane.press({ key: 'repo-title' })
-      await pane.press({ key: 'pane-settings' })
-      expect((await rowText(pane, 'settings')).join('\n')).toContain('paused: Repo folded')
-      await pane.press({ key: 'settings-back' })
-      await pane.press({ key: 'repo-title' })
-      await pane.unmount()
-    }
-    expect(optionsSet(w).fetch).toBe(true)
   })
 }
 

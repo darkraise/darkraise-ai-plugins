@@ -17,17 +17,17 @@ export function appRun({ Text, palette }: any, key: string, one: Run) {
   const color = one.on ?? one.color ?? (one.dim ? 'gray' : undefined)
   return (
     <Text key={key} color={color === undefined ? undefined : palette[color]} weight={one.bold ? 'semibold' : undefined}>
-      {one.text}
+      {one.text.replace(/ {2,}$/, '')}
     </Text>
   )
 }
 
-/** The runs in the pieces that two blanks or more hold apart, those blanks left out; a button is a piece of its own. */
+/** The runs in the pieces that two blanks or more hold apart, those blanks left out; a button is a piece of its own, and what is padded to a column. */
 function piecesOf(runs: readonly Run[]): Run[][] {
   const pieces: Run[][] = [[]]
   const last = () => pieces[pieces.length - 1]!
   for (const one of runs) {
-    if (one.button !== undefined) {
+    if (one.button !== undefined || one.kind === 'column') {
       pieces.push([one], [])
       continue
     }
@@ -104,17 +104,29 @@ export function appRow(table: any, key: string, row: readonly Run[], drawButton:
   const [left, right] = gap < 0 ? [row, []] : [row.slice(0, gap), row.slice(gap + 1)]
   const indent = /^ */.exec(left.map(one => one.text).join(''))![0].length
   const side = (name: string, runs: readonly Run[], flexShrink: number, size?: string) =>
-    piecesOf(runs).map((piece, index) =>
-      piece[0]!.button !== undefined ? drawButton(piece[0]!) : (
-        <Box key={`${key}-${name}-${index}`} flexShrink={flexShrink}>
-          {words(`${key}-${name}-${index}`, piece, size)}
+    piecesOf(runs).map((piece, index) => {
+      const [one] = piece as [Run]
+      const part = `${key}-${name}-${index}`
+      // One of a column takes the cells that it has in the terminal.
+      const box = one.kind === 'column' ? { width: runsWidth([one]), flexShrink: 0 } : { flexShrink }
+      if (one.button !== undefined) return one.kind === 'column' ? <Box key={part} {...box}>{drawButton(one)}</Box> : drawButton(one)
+      return (
+        <Box key={part} {...box}>
+          {words(part, piece, size)}
         </Box>
-      ),
-    )
+      )
+    })
+  // What stands behind the name of its row begins where the rows under it do, at the end of the name's column.
+  const isNamed = left[0]?.kind === 'column' && left[0].button === undefined
   return (
     <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="sm" paddingLeft={indent === 0 ? undefined : indent}>
-      <Box key={`${key}-left`} flexDirection="row" alignItems="center" columnGap="sm" flexGrow={1} flexShrink={1}>
-        {side('left', left, 1)}
+      <Box key={`${key}-left`} flexDirection="row" alignItems="center" columnGap={isNamed ? undefined : 'sm'} flexGrow={1} flexShrink={1}>
+        {isNamed ? side('name', left.slice(0, 1), 0) : side('left', left, 1)}
+        {isNamed && (
+          <Box key={`${key}-named`} flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1}>
+            {side('left', left.slice(1), 1)}
+          </Box>
+        )}
       </Box>
       {right.length > 0 && (
         <Box key={`${key}-right`} flexDirection="row" alignItems="center" columnGap="sm" flexShrink={0}>

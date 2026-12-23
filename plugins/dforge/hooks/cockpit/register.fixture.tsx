@@ -368,6 +368,11 @@ export const KEEPS_FETCH = [`write ${STATE}/.gitignore`, `write ${STATE}/cockpit
 export const cockpitOf = (root = '/repo') => cockpitFile(mainOf(root))
 /** What stands in a file of the cockpit's; nothing for none. */
 export const keptIn = (w: World, path: string): Record<string, any> => JSON.parse(w.files[path]?.text ?? '{}')
+/** When each thing that dforge does by itself last came, as the project's file has it, once what is under way has settled (plan 2026-12-23-0010-cockpit-layout, D20). */
+export async function actsOf(w: World): Promise<Record<string, number>> {
+  await w.clock.advance(1000)
+  return keptIn(w, cockpitOf()).acted ?? {}
+}
 const alters = (w: World, path: string, value: Record<string, unknown>) => put(w, path, keptText({ ...keptIn(w, path), ...value }))
 /** Every such file in the world of this name, with its main checkout and what it holds. */
 const projects = (w: World, name: string): [string, Record<string, any>][] => Object.keys(w.files).flatMap(path => (path.endsWith(`/.dforge/${name}`) ? [[path.slice(0, -`/.dforge/${name}`.length), keptIn(w, path)]] : []))
@@ -1311,7 +1316,7 @@ export const fetchesNoRefs = (w: World) => () => {
 /** Fetch remote turned off or on from the cards, as the owner does it. */
 export async function toggleFetch(pane: any) {
   await pane.press({ key: 'pane-settings' })
-  await pane.press({ key: 'option-fetch' })
+  await inAutomatic(pane, () => pane.press({ key: 'option-fetch' }))
   await pane.press({ key: 'settings-back' })
 }
 
@@ -1373,18 +1378,20 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 // ---- T1, T3, T4: the settings view against the mockups ----
 
 /** A page of the desktop against its picture: the picture's words row by row, ◉ and ○ for the switches of a choice, in the app's elements. */
-async function expectAppPage(pane: any, mock: any[][], where: string, prefix: string) {
+async function expectAppPage(pane: any, mock: any[][], where: string, prefix: string, isTimed: boolean) {
   const glyphs = (words: string[]) => words.map(one => one.replace('(•)', '◉').replace('( )', '○'))
   expect({ where, rows: await appRowsOf(pane, prefix) }).toEqual({ where, rows: mock.filter(row => !isBlank(row)).map(plainWords).map(glyphs) })
   expectAppsOwn(await pane.find({ key: 'page' }), where)
   for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
-  await expectNoClock(pane, where)
+  if (!isTimed) await expectNoClock(pane, where)
 }
 
-/** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes. */
+/** The rows of a page of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
 export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
-  const mock = mockOf(key, columns).find((one: any) => one.kind === kind)
-  if (surface === 'desktop') return expectAppPage(pane, mock.rows, `${key}@${columns} ${surface}`, kind === 'settings' ? 'settings-row-' : 'run-row-')
+  const mock = mockOf(key, columns).find((one: any) => one.kind === 'page')
+  // When a thing last came is a time (plan 2026-12-23-0010-cockpit-layout, D20).
+  const isTimed = key === 'S1'
+  if (surface === 'desktop') return expectAppPage(pane, mock.rows, `${key}@${columns} ${surface}`, kind === 'settings' ? 'settings-row-' : 'run-row-', isTimed)
   const want = mock.rows.map((row: any[]) =>
     words(row.map((item: any): Item => (Array.isArray(item) ? [item[0], real(item[1])] : { button: item.button, runs: item.runs === null ? null : item.runs.map((one: Cell) => [one[0], real(one[1])]) }))),
   )
@@ -1392,7 +1399,7 @@ export async function expectSettings(pane: any, surface: Surface, key: string, c
   const where = `${key}@${columns} ${surface}`
   expect({ where, rows: got }).toEqual({ where, rows: want })
   for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
-  await expectNoClock(pane, where)
+  if (!isTimed) await expectNoClock(pane, where)
 }
 
 // ---- UX-9: the readings ----
@@ -1424,6 +1431,27 @@ export async function inSettings($: any, surface: Surface = 'terminal', columns 
   await pane.press({ key: 'pane-settings' })
   return pane
 }
+
+/** `work` on the page Automatic, from the settings and back to them. */
+export async function inAutomatic<T>(pane: any, work: () => Promise<T>): Promise<T> {
+  await pane.press({ key: 'settings-automatic' })
+  const done = await work()
+  await pane.press({ key: 'settings-back' })
+  return done
+}
+/** The switch of a fetch as the page Automatic draws it, from the settings. */
+export const fetchSwitch = (pane: any): Promise<string> => inAutomatic(pane, async () => (await pane.find({ key: 'option-fetch' })).text.trim())
+
+const pageText = async (pane: any) => (await itemRowsOf(pane, 'settings-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : one.button)).join('').trim())
+/** The title of the settings, or of the page behind them that stands. */
+export const pageTitle = async (pane: any) => (await pageText(pane))[0]?.replace(/ *Back$/, '')
+/** The budget as the settings draw it, and what stands under it. */
+export async function budgetRows(pane: any) {
+  const rows = await pageText(pane)
+  const at = rows.findIndex(row => row.includes('lower'))
+  return [/\d+%/.exec(rows[at] ?? '')?.[0], rows.slice(at + 1, rows.findIndex(row => row.startsWith('Open at start'))).join(' ')]
+}
+export const budgetOf = async (pane: any) => (await budgetRows(pane))[0]
 
 // ---- UX-10: the budget reaches the model ----
 
@@ -1730,7 +1758,7 @@ export const owners = (...paths: string[]) => `These files have uncommitted chan
 
 export const DEAD = { plan: D1, owner: 'gone', stampedAt: NOW - 600_000, planned: 3, cap: 6, sessions: [{ id: 'gone' }], phasesDone: 0, head: 'aaa', ownerFiles: ['src/a.ts'], retries: 0, nudged: false }
 export const itsWork = "The last session of this run ended early. Commits after aaa and every other uncommitted change are its work: take them up as dforge:handoff's reconcile.md says, then finish or redo the phase in hand."
-export const askText = async (pane: any) => (await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join('').trimEnd())
+export const askText = async (pane: any) => (await itemRowsOf(pane, 'run-row-')).map(row => row.map(one => (Array.isArray(one) ? one[0] : `[${one.button}]`)).join('').trimEnd().replace(/^ +\[/, '['))
 export const named = async (pane: any) => {
   const rows = await askText(pane)
   return rows.slice(rows.findIndex(one => one.startsWith('▲ The last')) + 1).filter(one => one.startsWith('  ')).map(one => one.trim())

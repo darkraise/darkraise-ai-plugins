@@ -342,35 +342,38 @@ const duePlain = ({ isTerminal, isAttended }) =>
     ? 'finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
     : 'finish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.';
 
+const NOT_OFFERED = 'go on, and say nothing of a handoff.';
+
 const TITLE_SAID = 120;
 const plansWords = titles => (titles.length > 2 ? `one of the ${titles.length} plans in flight here` : titles.map(title => `"${cutText(clean(title), TITLE_SAID)}"`).join(' or '));
 
 /**
  * What a session is told once past the budget (D3). `plan`: the title of the
  * one it is on, null for none; `others`: the titles of those in flight here
- * when it is on none; `isVerify`: every phase of its plan is built.
+ * when it is on none; `isVerify`: every phase of its plan is built;
+ * `isOffered`: a session on no plan is told as well. Null for nothing to tell.
  */
-export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
+export function budgetWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended, isOffered = true }) {
   const past = `dforge: the context is past the handoff budget ${pastWords(tokens, line)}.`;
   const finish = isVerify ? 'Finish the step of Verify in hand, commit its fixes' : 'Finish the phase in hand, commit it';
   // The report alone is cheaper written here than by a session that reads the diff and every result again.
   const last = isVerify ? ' When only the report is left, write it now instead, and stop.' : '';
   if (plan !== null) return `${past} ${finish}, run dforge:handoff and stop.${last} ${NOTE_DUE}`;
   const plain = duePlain({ isTerminal, isAttended });
-  if (others.length === 0) return `${past} ${plain[0].toUpperCase()}${plain.slice(1)}`;
-  return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${plain}`;
+  if (others.length === 0) return isOffered ? `${past} ${plain[0].toUpperCase()}${plain.slice(1)}` : null;
+  return `${past} If you are building or verifying ${plansWords(others)}, finish the phase in hand (or the Verify step), commit it, run dforge:handoff and stop. If not, ${isOffered ? plain : NOT_OFFERED}`;
 }
 
 /** What it is told at the budget plus 10% of the window (D4): a build stops inside its phase. */
-export function secondWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended }) {
+export function secondWords({ tokens, line, plan, isVerify = false, others = [], isTerminal, isAttended, isOffered = true }) {
   const past = `dforge: the context is far past the handoff budget ${pastWords(tokens, line)}.`;
   const stop = isVerify
     ? 'Stop inside Verify now: commit its fixes, name in the note the gates and the findings that are done and those that are left, run dforge:handoff and stop.'
     : 'Stop inside the phase now, do not finish it: commit what stands on its own, leave the phase marked `(building from …)`, name every other uncommitted file in the note and say whose it is, run dforge:handoff and stop.';
   if (plan !== null) return `${past} ${stop}`;
   const plain = duePlain({ isTerminal, isAttended });
-  if (others.length === 0) return `${past} Again: ${plain}`;
-  return `${past} If you are building or verifying ${plansWords(others)}: ${stop[0].toLowerCase()}${stop.slice(1)} If not, ${plain}`;
+  if (others.length === 0) return isOffered ? `${past} Again: ${plain}` : null;
+  return `${past} If you are building or verifying ${plansWords(others)}: ${stop[0].toLowerCase()}${stop.slice(1)} If not, ${isOffered ? plain : NOT_OFFERED}`;
 }
 
 /** Whether a phase like the largest one so far would not fit under the budget any more (D5). */

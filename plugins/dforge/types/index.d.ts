@@ -82,8 +82,8 @@ export type Report =
     }
   | { error: string }
 
-/** The cards, the settings, the settings' Reset question, or the auto run's question. */
-export type CockpitView = 'cards' | 'settings' | 'reset' | 'run'
+/** The cards, the settings, the pages behind them (the Reset question, the icons, what dforge does by itself), or the auto run's question. */
+export type CockpitView = 'cards' | 'settings' | 'reset' | 'icons' | 'automatic' | 'run'
 
 /** The auto run's question: start on a plan, or go on with a stopped run, or why neither can be. */
 export type CockpitAsk = {
@@ -140,6 +140,21 @@ export type CockpitOptions = {
   collapsed: CockpitCard[]
   /** The handoff budget, percent of the context window: 20–90 in steps of 5. */
   budget: number
+  /** Which signs the pane is drawn with: pictures, a Nerd Font's, or plain shapes. */
+  icons: 'picture' | 'nerd' | 'plain'
+  /** Whether a session is told to hand off once the budget is passed, a build inside its phase too, and where no plan is in hand (plan 2026-12-23-0010-cockpit-layout, D19). */
+  handOff: boolean
+  handOffInside: boolean
+  offerHandoff: boolean
+  /** Whether an idle session is woken before its prompt cache expires, and hands off where its question stays open. */
+  keepWarm: boolean
+  away: boolean
+  /** Whether a run goes on by itself after a limit, an error or a full context, defers what only its owner can do, and lands its branch. */
+  carryOn: boolean
+  defer: boolean
+  land: boolean
+  /** Whether a command of the main agent is held to two minutes in the foreground. */
+  holdShell: boolean
   /** Whether the cockpit fetches the branch's remote by itself, every 15 minutes (part D1, D5). */
   fetch: boolean
 }
@@ -254,11 +269,14 @@ export type CockpitRepo = {
 /**
  * What the model was told of the handoff budget (UX-10), kept with the
  * transcript: whether the reminder was told since the context was last at or
- * under the budget, and the budget last noted (null: none, read as half).
+ * under the budget, and the budget last noted (null: none, read as half;
+ * `off`: that the owner turned the handoff at the budget off).
  */
 export type CockpitHandoff = {
   told: boolean
-  noted: number | null
+  noted: number | 'off' | null
+  /** The run's session was told that the owner turned deferring off (plan 2026-12-23-0010-cockpit-layout, D19). */
+  defers?: false
   /** The second line was told: a build was to stop inside its phase (plan 2026-12-20-2304-handoff-in-time, D4). */
   cut?: true
   /** The plan this session is on, by its path from the checkout's root (D2). */
@@ -302,7 +320,7 @@ export type CockpitDeed = {
 }
 
 /** What the API errors were that stopped a run: a failure that no waiting mends, or a request it refuses, as the host names them; or an outage that outlasted every try (plan 2026-12-22-2351-runs-and-sessions, D2). */
-export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage'
+export type CockpitApiStop = 'authentication_failed' | 'oauth_org_not_allowed' | 'account_on_hold' | 'verification_required' | 'billing_error' | 'model_not_found' | 'invalid_request' | 'outage' | 'alone'
 
 /** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
@@ -581,6 +599,8 @@ declare module 'claude-code' {
   interface PluginState {
     dforge: {
       view: CockpitView
+      /** When each thing that dforge does by itself last came in the project, by its key. */
+      acted: Record<string, number>
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>

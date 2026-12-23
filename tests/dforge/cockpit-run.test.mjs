@@ -31,6 +31,7 @@ import {
   cannotRun,
   refusalWords,
   decide,
+  deferWords,
   dueThen,
   elsewhereWords,
   endingOf,
@@ -139,6 +140,23 @@ test("decide: a stop line that names the items the phases wait for is that same 
 test('D4: a full window is a limit only when the turn did not end in an answer', () => {
   const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
+});
+
+test('D19: with carrying on turned off, a limit, an error and a full context are stops that wait for the owner; the rest is as it was', () => {
+  const off = over => decide(run(), seen({ carriesOn: false, ...over }));
+  const limit = { kind: 'five_hour', resetsAt: NOW + 1 };
+  const cases = [
+    ['a limit whose reset is known', { reason: 'error', limit }, { act: 'stop', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 1 }],
+    ['a full context', { reason: 'error', stopReason: 'model_context_window_exceeded' }, { act: 'stop', kind: 'context' }],
+    ['a step that a full context cut', { stopReason: 'model_context_window_exceeded' }, { act: 'stop', kind: 'context' }],
+    ['an API error', { reason: 'error', failure: 'overloaded' }, { act: 'stop', kind: 'error', why: 'alone' }],
+    ['a request the API refuses', { reason: 'error', failure: 'invalid_request' }, { act: 'stop', kind: 'error', why: 'invalid_request' }],
+    ['one that no retry helps', { reason: 'error', failure: 'model_not_found' }, { act: 'stop', kind: 'error', why: 'model_not_found' }],
+    ['a hand-off', { answer: READY }, { act: 'relay' }],
+    ['neither line', {}, { act: 'nudge' }],
+  ];
+  for (const [name, over, want] of cases) assert.deepEqual(off(over), want, name);
+  assert.equal(stopWords(run({ state: 'stopped', kind: 'error', why: 'alone' }), NOW), 'an API error, and carrying on by itself is off in Settings');
 });
 
 test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, then once an hour, six times; an answer starts the count again (B3.69)', () => {
@@ -439,6 +457,18 @@ test('rulesAgain: after a compaction the session of a run hears its rules, the a
   assert.deepEqual(rulesAgain(run()).split('\n').length, 2, 'no file of the owner, no approval known');
   // The owner wrote into its turn: somebody is there.
   assert.match(rulesAgain(run(), { isAlone: false }), new RegExp(`^This is an auto run of ${PLAN}\\. No session of a run`));
+});
+
+// Plan 2026-12-23-0010-cockpit-layout, D19.
+test('D19: with deferring turned off no prompt of a run speaks of an item: it stops at the step and names it', () => {
+  const of = defers => [freshPrompt(run(), NOTE, false, [], null, null, null, defers), rulesAgain(run(), { approvals: [], defers })];
+  for (const prompt of of(true)) assert.match(prompt, /is deferred, as dforge:handoff's deferred\.md says\..*every destructive or paid step is deferred/s);
+  for (const prompt of of(false)) {
+    assert.doesNotMatch(prompt, /is deferred|deferred\.md/);
+    assert.match(prompt, /The owner turned deferring off, .* write the handoff note and end with `Auto run stopped: <what the owner has to do or settle>`\. Verify is dforge:verifying.*every destructive or paid step is the owner's/s);
+  }
+  assert.match(deferWords(false), /^dforge: The owner turned deferring off/);
+  assert.match(deferWords(true), /^dforge: the owner turned deferring on again\. What only the owner can settle is deferred/);
 });
 
 test('freshPrompt: what stood uncommitted in a new worktree as the run began is told apart from what the owner changed since (D3.06)', () => {

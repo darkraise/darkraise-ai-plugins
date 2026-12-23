@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { claimName, claimText } from './claims.mjs'
 import type { World } from './register.fixture'
 import {
-  CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
+  CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, actsOf, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, headline, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
   stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes, HOUR, always, IN_WORKTREE, buttonsOf, rowText, CLEAN,
 } from './register.fixture'
@@ -125,6 +125,7 @@ test('another session: its run of the plan that the owner goes on with is told, 
   expect(await hears($, w, goesOn)).toEqual(ASKS_FIRST(IS_ON))
   theirRun(w, { state: 'waiting' })
   expect(await hears($, w, `Continue ${D1}`, 'bridge')).toEqual(ASKS_FIRST(IS_ON))
+  expect(await actsOf(w)).toHaveProperty('secondBuild')
   // Its context is full: it goes on in a fresh session at once.
   theirRun(w, { state: 'stopped', kind: 'context', auto: true })
   expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST(IS_ON))
