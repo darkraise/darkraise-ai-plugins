@@ -217,8 +217,8 @@ function bare(line) {
   return words.replace(RM, bareRm);
 }
 
-// Whether a shell line runs `command`, in whichever spelling.
-const isWithin = (line, command, isSo) => beginsIn(line, command, isSo) || beginsIn(bare(line), bare(command), isSo);
+// Whether a shell line runs `command`, in whichever spelling. `plain`: the line's one form, made once for all that is asked of it.
+const isWithin = (line, plain, command, isSo) => beginsIn(line, command, isSo) || beginsIn(plain, bare(command), isSo);
 
 // Every text of a tool's input, whatever holds it.
 const textsIn = value => (typeof value === 'object' && value !== null ? Object.values(value).flatMap(textsIn) : [String(value)]);
@@ -254,7 +254,7 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   const plain = command === null ? null : bare(command);
   const isIt = line => (line.command !== null ? bare(line.command) === plain : isTool(line, tool) && line.words.length > 0 && line.words.every(word => isHeld(input, word)));
   const its = lines.filter(isIt);
-  if (its.length === 0) return besideLine(lines, command, tool);
+  if (its.length === 0) return besideLine(lines, command, plain, tool);
   const rejected = [...its, ...kept.filter(isIt)].find(one => one.answer === 'rejected');
   if (rejected !== undefined) return refused(rejected, 'was rejected.');
   const approved = its.flatMap(line => {
@@ -271,8 +271,8 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
 const TEXT_GOES = 'A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`.';
 
 // A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
-function besideLine(lines, command, tool) {
-  const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
+function besideLine(lines, command, plain, tool) {
+  const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, plain, line.command));
   if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. ${TEXT_GOES}`);
   const named = lines.find(line => isTool(line, tool));
   if (named === undefined) return null;
@@ -292,7 +292,8 @@ const BEHIND = 2000;
  * test has made needs.
  */
 export function sendWhy(line) {
-  const isSent = isText(line) && SENDS.some(one => isWithin(line, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
+  const plain = isText(line) ? bare(line) : null;
+  const isSent = plain !== null && SENDS.some(one => isWithin(line, plain, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
   return isSent ? `dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands. After the report the cockpit lands the branch. Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred.md says. ${TEXT_GOES}` : null;
 }
 
