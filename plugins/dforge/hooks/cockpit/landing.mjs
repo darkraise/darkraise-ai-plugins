@@ -181,8 +181,10 @@ export function approvalsLeft(record, text) {
   });
 }
 
+// A shell that is given a text to run: its name, the quote that ends its path, and its options, one with a word of its own too.
+const SHELL = String.raw`\b(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?(?: +(?:-[\w-]*|/{1,2}[\w:]+)(?: +\w+)?)+ +`;
 // What may stand before a command that begins there: the text's start, a separator or a shell's own word, then words that only start another.
-const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
+const BEGINS = new RegExp(String.raw`(?:^|[;&|({\n]|\b(?:then|do|else)\s|${SHELL}["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|if|elif|while|until|!|[A-Za-z_]\w*=\S*)\s+)*$`);
 const BEFORE = 200;
 
 // Whether `command` stands in a shell line as it is written, among others or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
@@ -280,8 +282,15 @@ function besideLine(lines, command, plain, tool) {
 }
 
 const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
-// What follows such a command, up to the next one, when it is only tried or asked about.
-const IS_TRIED = /^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s--(?:dry-run|help)(?![\w=-])/;
+// A text whose quotes stand where a word begins and where one ends: an apostrophe, or a quote inside a here-document, would hide the command behind it.
+const TEXT = /(?<=^|[\s=(,])(?:"(?:[^"\\]|\\[^])*"|'[^']*')(?=$|[\s),;|&>])/g;
+const IS_GIVEN = new RegExp(`${SHELL}$`);
+// Such a text names commands and runs none, so its last word alone stays, which may be a shell's own; but what a shell is given to run, or what holds a `$(`, stays whole.
+const withoutTexts = line => line.replace(TEXT, (text, at) => (text.includes('$(') || IS_GIVEN.test(line.slice(Math.max(0, at - BEFORE), at)) ? text : text.replace(/^(.)[^]*\s/, '$1')));
+// What follows such a command, up to the next one, when it is only tried or asked about: by one of these `flags`.
+const tried = flags => new RegExp(String.raw`^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s(?:${flags})(?![\w=-])`);
+const IS_TRIED = tried('--dry-run|--help');
+const IS_PUSH_TRIED = tried('--dry-run|--help|-n');
 const BEHIND = 2000;
 
 /**
@@ -292,8 +301,9 @@ const BEHIND = 2000;
  * test has made needs.
  */
 export function sendWhy(line) {
-  const plain = isText(line) ? bare(line) : null;
-  const isSent = plain !== null && SENDS.some(one => isWithin(line, plain, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
+  const said = isText(line) ? withoutTexts(line) : '';
+  const plain = bare(said);
+  const isSent = SENDS.some(one => isWithin(said, plain, one, rest => !(one === 'git push' ? IS_PUSH_TRIED : IS_TRIED).test(rest.slice(0, BEHIND))));
   return isSent ? `dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands. After the report the cockpit lands the branch. Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred.md says. ${TEXT_GOES}` : null;
 }
 

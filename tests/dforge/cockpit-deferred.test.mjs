@@ -217,12 +217,32 @@ test('a refused call that only names the command in a text hears where such a te
 });
 
 test('a run pushes, merges, releases and publishes nothing by habit: known in a line of any shell; a trial, a look and a text are none (F3.01)', () => {
-  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"']) {
+  for (const command of ['git push', 'git push --force origin main', 'cd /repo && git push -u origin feat/export-csv', 'git commit -m "feat: export"\ngit push', 'GIT_TERMINAL_PROMPT=0 git push', 'timeout 60 git push 2>&1 | tail -3', 'bash -c "git push"', 'git push; if ($?) { "pushed" }', 'gh pr create --fill', 'gh pr merge 12 --squash', 'gh release create v2.0.0 -n "first"', 'npm publish', 'npm publish --dry-run && npm publish', 'npm publish --dry-run=false', 'gh pr create --title "the --dry-run flag"', 'if git push; then echo ok; fi', 'while ! git push; do sleep 1; done', '! git push', 'git push && head -n 3 out.txt', 'git push origin "$(git log -n 1 --format=%H):main"', 'gh release create v2.0.0 -n']) {
     assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands\./, command);
   }
-  for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
+  for (const command of ['git push --dry-run', 'npm publish --dry-run', 'cd app && npm publish --access public --dry-run 2>&1 | tail -20', 'gh pr create --title "a; b" --dry-run', 'gh release create --help', 'git pull', 'git stash push', 'git status', 'git pushed', 'gh pr view 12', 'gh release list', 'npm run publish', 'grep -rn "git push" docs', "git commit -m 'docs: what git push does'", 'echo "- `git push -u origin x`" >> verify.md', 'git -C /tmp/toy push origin main', 'git push -n origin main', '', undefined]) assert.equal(sendWhy(command), null, String(command));
   // No step of the plan is told to be deferred for a push out of habit, and a text that names one hears where it goes.
   assert.match(sendWhy('git push'), /Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred\.md says\. A text that only names it goes into a file with the Write tool, a commit message with `git commit -F <file>`\.$/);
+});
+
+test('a quoted text of several words names a push and makes none, unless a shell is given it to run; no quote in a text hides the push behind it (F3.01)', () => {
+  for (const command of ['grep -rnE "gh pr create|git push" docs | head', "rg -n '(git push|npm publish)' docs", 'grep -rn "x\\|git push" README.md', 'rg "say \\"no\\"|git push" docs', `node --test --test-name-pattern="refuses a run's (git push|gh pr merge)" tests/`, 'git commit -m "docs: no run pushes\n\ngit push goes only in a landing"', '[regex]::Matches($text, "a landing (git push)")']) assert.equal(sendWhy(command), null, command);
+  const isRefused = command => assert.match(sendWhy(command) ?? 'starts', /^dforge: no session of a run pushes/, command);
+  for (const shell of ['bash -c', 'bash -euo pipefail -c', 'bash --login -c', '"C:/Program Files/Git/bin/bash.exe" -lc', 'pwsh -NoProfile -Command', 'powershell -ExecutionPolicy Bypass -Command', 'cmd /c', 'cmd //c']) for (const run of ['git push', 'cd app && git push']) isRefused(`${shell} "${run}"`);
+  for (const command of ['echo "$(cd app; git push)"', 'git push origin "my branch"', 'cd "my app" && git push', 'cd "C:\\My Files\\"; git push; echo "ok, done"', 'git commit -m"it is done." && git push && echo "ok, done"']) isRefused(command);
+  // The ways in which a session writes a commit's text, with an apostrophe, quotes, one quote alone, or a code span in it.
+  const commits = [
+    (text, then) => `git commit -m "$(cat <<'EOF'\n${text}\nEOF\n)" && ${then}`,
+    (text, then) => `git commit -F - <<'EOF'\n${text}\nEOF\n${then}`,
+    (text, then) => `git commit -m "${text.replace(/["`]/g, '\\$&')}" && ${then}`,
+    (text, then) => `git commit -m '${text.replaceAll("'", `'\\''`)}' && ${then}`,
+  ];
+  for (const text of ['feat: a file', "fix: the run's note.", 'fix: say "no" twice', 'fix: the "first', "fix: '90s dates", 'fix: `rm "a b"` goes']) {
+    for (const commit of commits) for (const last of ['echo "ok, done"', "echo 'ok, done'", 'git log -1 --format="%h %s"']) {
+      isRefused(commit(text, `git push && ${last}`));
+      assert.equal(sendWhy(commit(text, `git status && ${last}`)), null, commit(text, last));
+    }
+  }
 });
 
 test('a step is the same step in another spelling: spaces, quotes round a plain word, ./ before a path, and of rm its flags and the slash behind (F3.02)', () => {
@@ -914,7 +934,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
