@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -137,6 +137,7 @@ const worktreeAtom = atom({ plugin: 'dforge', key: 'worktree' } as const, null a
 const leaveAtom = atom({ plugin: 'dforge', key: 'leave' } as const, null as { piece: string; refusal: string | null } | null)
 // The landed worktrees in the main checkout's Repo, and where each one's removal stands (D7, D8).
 const removalsAtom = atom({ plugin: 'dforge', key: 'removals' } as const, [] as CockpitRemoval[], { shape: 'removals-2' })
+const straysAtom = atom({ plugin: 'dforge', key: 'strays' } as const, null as CockpitStrays | null)
 // How the branches of the other plans here landed, or why they did not (plan 2026-12-22-0422-runs-to-the-end, D11).
 const landingsAtom = atom({ plugin: 'dforge', key: 'landings' } as const, [] as OtherLanding[])
 // The plan whose landing a press is sending (plan 2026-12-22-2352-removing-pressing-showing, D3).
@@ -403,6 +404,7 @@ async function currentRoot($: any): Promise<string> {
     signature = ''
     lastRepoAt = 0
     deferredReadAt = 0
+    belowReadAt = 0
     texts.clear()
     listed.clear()
     await update($, snapshotAtom, () => null)
@@ -1085,7 +1087,7 @@ function readRepo($: any, isForced = false): Promise<void> {
       if (common !== null && fetch.goodAt !== null && fetch.goodAt !== kept) await keepFetch($, at, common, fetch.goodAt)
       if (common !== null && root === at) fetchShown = { common, fetch }
       await keep({ ...repoFrom(session, detect, status, track, fetch), failed: false })
-      if (root === at) await readRemovals($, at, detect, isForced).catch(() => undefined)
+      if (root === at) await readBelow($, at, detect, isForced).catch(() => undefined)
       if (track?.upstream && root === at && (await isFetchDue($, at, fetch, common))) {
         isFetchAsked = false
         fetchOwn = { ...fetchOwn, isRunning: true }
@@ -2165,7 +2167,7 @@ async function readings($: any): Promise<Record<CardKey, string>> {
     context: JSON.stringify(await read($, contextAtom)),
     agents: JSON.stringify(await read($, agentsAtom)),
     plans: JSON.stringify([snapshot?.plans, snapshot?.oldPlans, snapshot?.isStale, snapshot?.shown, snapshot?.notes]),
-    repo: JSON.stringify(await read($, repoAtom)),
+    repo: JSON.stringify([await read($, repoAtom), await read($, removalsAtom), await read($, straysAtom)]),
   }
 }
 
@@ -5641,27 +5643,32 @@ let unlanded: (Unlanded & { sign: string }) | null = null
 /** The plans of a branch that is checked out nowhere, as they stood at its last commit. */
 const branchPlans = new Map<string, { tip: string; found: Found[] }>()
 let deferredReadAt = 0
+/** Those of them that origin's default branch, as last fetched, holds, null for no such branch; `sign`: what tells that it may be otherwise. */
+let originHas: { sign: string; branches: string[] | null } | null = null
 /** The branches and what is on them are asked of git anew at the next look. */
 function forgetBranches(): void {
   unlanded = null
+  originHas = null
   branchPlans.clear()
   deferredReadAt = 0
 }
 
+/** When each of these files of git's was last written, null for one not there. */
+const timesOf = ($: any, common: string | null, paths: string[]): Promise<(number | null)[]> => Promise.all(paths.map(path => $.fs.stat(`${common}/${path}`).then((one: any) => Number(one.mtimeMs), () => null)))
+
 /** What tells, with no process, that the branches of dforge's may have changed: their files, the packed ones, and where the checkouts stand; null when there is none. */
 async function branchSign($: any, common: string): Promise<string | null> {
-  const timeOf = (path: string): Promise<number | null> => $.fs.stat(`${common}/${path}`).then((one: any) => Number(one.mtimeMs), () => null)
   const folder = `${common}/refs/heads/dforge`
   const isThere = await $.fs.exists(folder).catch(() => false)
   const loose = ((isThere ? await $.fs.list(folder).catch(() => []) : []) as { name: string; mtimeMs: number }[]).map(one => [one.name, one.mtimeMs])
-  const [packedAt, tables] = await Promise.all([timeOf('packed-refs'), timeOf('reftable/tables.list')])
+  const [packedAt = null, tables = null] = await timesOf($, common, ['packed-refs', 'reftable/tables.list'])
   const isPacked = packedAt !== null && (await textOf($, `${common}/packed-refs`, packedAt).catch(() => '')).includes(' refs/heads/dforge/')
   if (loose.length === 0 && !isPacked && tables === null) return null
-  return JSON.stringify([loose, isPacked && packedAt, tables, await Promise.all(['HEAD', 'logs/HEAD', 'worktrees'].map(timeOf))])
+  return JSON.stringify([loose, isPacked && packedAt, tables, await timesOf($, common, ['HEAD', 'logs/HEAD', 'worktrees'])])
 }
 
-/** Those branches, asked of git once they may have changed; as last listed when it fails, until they may have changed again. Against the default branch, else the one that `main`'s plans were made from. */
-async function unlandedAt($: any, mainRoot: string, main: readonly Found[], isForced: boolean): Promise<Unlanded> {
+/** Those branches, asked of git once they may have changed; as last listed when it fails, until they may have changed again. Against the default branch, else the one that the main checkout's plans were made from. */
+async function unlandedAt($: any, mainRoot: string, plans: () => Promise<readonly Found[]>, isForced: boolean): Promise<Unlanded> {
   const common = await commonOf($, mainRoot)
   const at = common === null ? null : await branchSign($, common)
   if (at === null) {
@@ -5671,7 +5678,7 @@ async function unlandedAt($: any, mainRoot: string, main: readonly Found[], isFo
   const sign = `${common} ${at}`
   if (!isForced && unlanded?.sign === sign) return unlanded
   const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
-  const name = copy?.defaultBranch || main.find(one => one.plan.from !== null)?.plan.from!.branch
+  const name = copy?.defaultBranch || (await plans()).find(one => one.plan.from !== null)?.plan.from!.branch
   for (const base of [...(name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`] : []), 'HEAD']) {
     const ran = await gitAt($, mainRoot, ['for-each-ref', `--no-merged=${base}`, `--format=${UNLANDED_FORMAT}`, 'refs/heads/dforge/'])
     if (ran.exitCode !== 0) continue
@@ -5733,15 +5740,17 @@ async function plansInTree($: any, at: string, branch: string, main: ReadonlyMap
   return (await plansIn($, at, [...listings.filter(one => one !== null), older])).found
 }
 
+/** Every plan of the checkout at `at`, open or closed: as the pane last read them, or with `isForced` anew. */
+const plansOf = async ($: any, at: string, isForced: boolean): Promise<Found[]> =>
+  !isForced && foundHere?.root === at ? foundHere.found : (await plansIn($, at, (await listPieces($, at, true)).listings)).found
+
 /** Every plan here once, the dforge/… branches that have not landed, and the old list: from the main checkout, its worktrees and git. With `isForced` nothing is taken as last read. */
 async function readItems($: any, isForced: boolean): Promise<{ mainRoot: string; plans: Found[]; places: Place<Found>[]; old: Item[] }> {
-  const here = await currentRoot($)
-  const mainRoot = await mainOf($, here)
-  const isMain = folderKey(mainRoot) === folderKey(here)
-  const main = isMain && !isForced && foundHere?.root === here ? foundHere.found : (await plansIn($, mainRoot, (await listPieces($, mainRoot, true)).listings)).found
+  const mainRoot = await mainOf($, await currentRoot($))
+  const main = await plansOf($, mainRoot, isForced)
   const oldFile = `${mainRoot}/${OLD_LIST}`
   const old = await $.fs.stat(oldFile).then((one: any) => textOf($, oldFile, one.mtimeMs)).then(parseItems).catch(() => [])
-  const { base, branches } = await unlandedAt($, mainRoot, main, isForced)
+  const { base, branches } = await unlandedAt($, mainRoot, async () => main, isForced)
   const byPiece = new Map(main.map(one => [pieceName(one.path), one]))
   const places = await Promise.all(
     branches.map(async (one): Promise<Place<Found>> => {
@@ -5864,7 +5873,7 @@ const IGNORED_FILES = 20_000
 /** A copy's time counts as its original's within this much: what a coarse file system rounds off. */
 const COARSE_MS = 2000
 const CHECK_SUFFIX = '.dforge-check'
-let removalsReadAt = 0
+let belowReadAt = 0
 
 const gitAt = ($: any, at: string, args: string[], timeoutMs = GIT_MS) =>
   $.process.run(['git', ...args], { cwd: at, timeoutMs, env: GIT_LOCALE }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
@@ -5880,18 +5889,61 @@ function worktreesFrom(stdout: string): { folder: string; branch: string | null 
 /** The plan of `piece` in the checkout at `at`, in either layout; null for none. */
 const pieceAt = async ($: any, at: string, piece: string): Promise<Plan | null> => (await planText($, `${at}/${WORK_FOLDER}/${piece}/plan.md`)) ?? planText($, `${at}/${PLANS_FOLDER}/${piece}.md`)
 
-/**
- * Repo's landed worktrees in a main checkout (WT4), read each LIST_MS at most:
- * each `.claude/worktrees/<piece>` on `dforge/<piece>` whose plan here has
- * landed. A removal under way keeps its row; an empty folder that a failed
- * removal left behind is removed.
- */
-async function readRemovals($: any, at: string, detect: any, isForced: boolean): Promise<void> {
+/** What Repo has under its rule in a main checkout, read each LIST_MS at most: the landed worktrees, then the branches that nobody landed. */
+async function readBelow($: any, at: string, detect: any, isForced: boolean): Promise<void> {
   const isMain = typeof detect?.mainRoot !== 'string' || detect.mainRoot === '' || folderKey(slash(detect.mainRoot)) === folderKey(at)
   const now = await $.clock.now()
-  if (!isMain) return void (await update($, removalsAtom, list => (list.length === 0 ? list : [])))
-  if (!isForced && now - removalsReadAt < LIST_MS) return
-  removalsReadAt = now
+  if (isMain && !isForced && now - belowReadAt < LIST_MS) return
+  belowReadAt = now
+  if (isMain) await readRemovals($, at).catch(() => undefined)
+  else await update($, removalsAtom, list => (list.length === 0 ? list : []))
+  const strays = isMain ? await straysAt($, at, isForced) : null
+  if (root === at && !same(await read($, straysAtom), strays)) await update($, straysAtom, () => strays)
+}
+
+/**
+ * The `dforge/` branches that no default branch holds, the one here or origin's
+ * as last fetched, and that nothing else in the pane names (plan
+ * 2026-12-22-2352-removing-pressing-showing, D7): not the one checked out here,
+ * nor one whose plan is open or has landed. Null for none, and where no default
+ * branch is known.
+ */
+async function straysAt($: any, at: string, isForced: boolean): Promise<CockpitStrays | null> {
+  const plans = () => plansOf($, at, isForced)
+  const { base, branches } = await unlandedAt($, at, plans, isForced)
+  const [, place, name] = /^refs\/(heads|remotes\/origin)\/(.+)$/.exec(base) ?? []
+  if (name === undefined || branches.length === 0) return null
+  const all = await plans()
+  const isNamed = (branch: string): boolean => {
+    const own = all.filter(({ path, plan }) => plan.branch === branch || branch === `dforge/${pieceName(path)}`)
+    return own.length > 0 && (own.some(one => !one.isClosed) || own.every(one => one.plan.landed !== null))
+  }
+  const left = branches.filter(({ branch, folder }) => (folder === null || folderKey(folder) !== folderKey(at)) && !isNamed(branch))
+  if (left.length === 0) return null
+  const isHere = place === 'heads'
+  const held = isHere ? await heldAtOrigin($, at, name, left.map(one => one.tip), isForced) : []
+  const strays = left.filter(one => !held?.includes(one.branch)).map(({ branch, folder }) => ({ branch, hasWorktree: folder !== null }))
+  return strays.length === 0 ? null : { base: name, isHere, isFetched: held !== null, branches: strays.reverse() }
+}
+
+/** The `dforge/` branches that origin's `name` holds, as last fetched; null when there is no such branch. Asked of git once it may have moved, or one of `tips` has. */
+async function heldAtOrigin($: any, at: string, name: string, tips: string[], isForced: boolean): Promise<string[] | null> {
+  const ref = `refs/remotes/origin/${name}`
+  const common = await commonOf($, at)
+  const sign = JSON.stringify([common, name, tips, await timesOf($, common, [ref, 'packed-refs', 'reftable/tables.list'])])
+  if (!isForced && originHas?.sign === sign) return originHas.branches
+  const ran = await gitAt($, at, ['for-each-ref', `--merged=${ref}`, '--format=%(refname:short)', 'refs/heads/dforge/'])
+  originHas = { sign, branches: ran.exitCode === 0 ? String(ran.stdout).split(/\r?\n/).filter(Boolean) : null }
+  return originHas.branches
+}
+
+/**
+ * Repo's landed worktrees in a main checkout (WT4): each
+ * `.claude/worktrees/<piece>` on `dforge/<piece>` whose plan here has landed. A
+ * removal under way keeps its row; an empty folder that a failed removal left
+ * behind is removed.
+ */
+async function readRemovals($: any, at: string): Promise<void> {
   // Git is asked only when a landed plan's worktree folder is there: every other reading runs no process.
   const base = `${at}/.claude/worktrees`
   const isThere = await $.fs.exists(base).catch(() => false)
@@ -7460,7 +7512,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, landings, groups, picking, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -7487,6 +7539,7 @@ export const register: Register = on => {
       read($, worktreeAtom),
       read($, leaveAtom),
       read($, removalsAtom),
+      read($, straysAtom),
       read($, landingsAtom),
       read($, deferredAtom),
       read($, pickingAtom),
@@ -7562,7 +7615,7 @@ export const register: Register = on => {
                 },
                 width,
               ),
-      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })) }, width)),
+      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays }, width)),
     }
     const cards = CARDS.filter(key => !options.hidden.includes(key))
       .map(key => builtCard(key, builders[key], width))

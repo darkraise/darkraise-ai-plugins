@@ -12,7 +12,9 @@ import {
   words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
+  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText,
 } from './register.fixture'
+import type { KeptBranch } from './register.fixture'
 
 
 for (const surface of SURFACES) {
@@ -576,6 +578,88 @@ test('Repo: ahead and behind, and the age of the last fetch from any FETCH_HEAD 
   w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 10 * 60_000 }
   await pane.press({ key: 'pane-refresh' })
   expect((await rowText(pane, 'repo')).slice(2)).toEqual(['● 2 modified  +1 added  ? 1 untracked', '× last fetch failed 10m ago', '  in another session or a terminal'])
+})
+
+// ---- Plan 2026-12-22-2352-removing-pressing-showing, D7: the branches that are in no default branch (E3.178, E3.177) ----
+
+const KEPT = '2026-12-02-0900-bag'
+const GIVEN_UP = '2026-12-03-1100-prices'
+const STILL_OPEN = '2026-12-04-1200-import'
+const SQUASHED = '2026-12-05-1300-dates'
+/** Four plans that were built, each on a branch of its own: one kept, one given up in its worktree, one that waits to land, one that landed by a squash. */
+const FOUR_PLANS: Record<string, string> = {
+  [IN_PIECE(KEPT)]: DONE_PLAN('Kept', `${FROM_MAIN(`dforge/${KEPT}`)}\n**Lands by:** keep`),
+  [IN_PIECE(KEPT, 'verify.md')]: FINISHED_REPORT,
+  [IN_PIECE(GIVEN_UP)]: DONE_PLAN('Given up', `${FROM_MAIN(`dforge/${GIVEN_UP}`)}\n**Worktree:** .claude/worktrees/${GIVEN_UP}\n**Closed:** 2026-12-03 — given up`),
+  [IN_PIECE(STILL_OPEN)]: DONE_PLAN('Still open', `${FROM_MAIN(`dforge/${STILL_OPEN}`)}\n**Lands by:** merge`),
+  [IN_PIECE(SQUASHED)]: DONE_PLAN('Squashed', '**Landed:** 2026-12-05 def5678, from aaa1111'),
+}
+// In the order that git lists them.
+const FIVE_BRANCHES = (): Record<string, KeptBranch> => ({ [`dforge/${KEPT}`]: {}, [`dforge/${GIVEN_UP}`]: { folder: `/repo/.claude/worktrees/${GIVEN_UP}` }, [`dforge/${STILL_OPEN}`]: {}, [`dforge/${SQUASHED}`]: {}, 'dforge/by-hand': {} })
+/** The Repo card's rows from the left-over branches on, null for none. */
+const strays = async (pane: any): Promise<string[] | null> => {
+  const rows = (await rowText(pane, 'repo')).map(row => row.trimEnd())
+  const from = rows.findIndex(row => row.startsWith('▸ not in '))
+  return from === -1 ? null : rows.slice(from)
+}
+
+test("Repo: the branch of a plan that was kept or given up stands there until a default branch has it; not one whose plan is open or has landed, nor the one out here (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)", async ($, on) => {
+  const { w, pane, git } = await defers($, on, FOUR_PLANS, { ...FIVE_BRANCHES(), 'dforge/out-here': { folder: '/repo' } })
+  expect(await strays(pane)).toEqual(['▸ not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`, `  dforge/${KEPT}`])
+  // Merged on the remote, and fetched since.
+  git.branches[`dforge/${KEPT}`]!.isFetched = true
+  put(w, '/repo/.git/refs/remotes/origin/main', 'x\n', w.clock.now())
+  await w.clock.advance(35_000)
+  expect(await strays(pane)).toEqual(['▸ not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`])
+  // Given up in its turn, the open one joins them; landed, it leaves with the rest.
+  put(w, `/repo/${IN_PIECE(STILL_OPEN)}`, FOUR_PLANS[IN_PIECE(STILL_OPEN)]!.replace('**Lands by:** merge', '**Closed:** 2026-12-22 — given up'), w.clock.now())
+  await w.clock.advance(35_000)
+  expect((await strays(pane))![2]).toBe(`  dforge/${STILL_OPEN}`)
+  for (const branch of Object.keys(git.branches)) delete git.branches[branch]
+  put(w, '/repo/.git/logs/HEAD', 'x', w.clock.now())
+  await w.clock.advance(35_000)
+  expect(await strays(pane)).toBe(null)
+})
+
+test('Repo: the row on these branches names what git was asked of; where no default branch is known, or git gives no answer, there is none (D7, E3.178)', async ($, on) => {
+  const { w, pane } = await defers($, on, { [IN_PIECE(SQUASHED)]: FOUR_PLANS[IN_PIECE(STILL_OPEN)]!.replaceAll(STILL_OPEN, SQUASHED) }, { [`dforge/${KEPT}`]: {} })
+  const answers = w.onProc!
+  let gone: string[] = []
+  const without = async (...refs: string[]) => {
+    gone = refs
+    await pressKey(pane, w, 'pane-refresh')
+    return strays(pane)
+  }
+  w.onProc = argv => (gone.some(ref => argv[2]?.endsWith(`=${ref}`)) ? { exitCode: 128, stdout: '', stderr: `fatal: malformed object name ${argv[2]}` } : answers(argv))
+  expect(await without()).toEqual(['▸ not in main here or as last fetched:', `  dforge/${KEPT}`])
+  expect(await without('refs/remotes/origin/main')).toEqual(['▸ not in main here:', `  dforge/${KEPT}`])
+  expect(await without('refs/heads/main')).toEqual(['▸ not in origin/main as last fetched:', `  dforge/${KEPT}`])
+  expect(await without('refs/heads/main', 'refs/remotes/origin/main')).toBe(null)
+  expect(await without('refs/heads/main', 'refs/remotes/origin/main', 'HEAD')).toBe(null)
+  // With no remote only a plan names the default branch, by the line that says what it was made from.
+  w.detect = detect({ mainRoot: '/repo', branch: 'main', defaultBranch: null, remote: null })
+  expect(await without('refs/remotes/origin/main')).toEqual(['▸ not in main here:', `  dforge/${KEPT}`])
+  delete w.files[`/repo/${IN_PIECE(SQUASHED)}`]
+  expect(await without('refs/remotes/origin/main')).toBe(null)
+})
+
+test('Repo: these branches are asked of only once something moved, never while Repo is folded, and a linked worktree has no row of them (D7, D24)', async ($, on) => {
+  const { w, pane, git } = await defers($, on, FOUR_PLANS, FIVE_BRANCHES())
+  const merged = () => git.asked.filter(one => one.startsWith('for-each-ref --merged='))
+  expect(merged()).toEqual(['for-each-ref --merged=refs/remotes/origin/main --format=%(refname:short) refs/heads/dforge/'])
+  await w.clock.advance(120_000)
+  expect(merged().length).toBe(1)
+  await pressKey(pane, w, 'repo-title')
+  put(w, '/repo/.git/refs/remotes/origin/main', 'x\n', w.clock.now())
+  await w.clock.advance(120_000)
+  expect(merged().length).toBe(1)
+  await pressKey(pane, w, 'repo-title')
+  await w.clock.advance(35_000)
+  expect([merged().length, (await strays(pane))?.length]).toEqual([2, 4])
+  inWorktree(w)
+  placedAt(w, WORKTREE)
+  await w.clock.advance(5000)
+  expect([await strays(pane), (await cardText(pane, 'repo')).includes('⌂ worktree')]).toEqual([null, true])
 })
 
 test('Repo: git reads ahead and behind in the C locale, whatever language it speaks (review F1)', async ($, on) => {

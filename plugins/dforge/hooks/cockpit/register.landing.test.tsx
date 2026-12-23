@@ -931,7 +931,11 @@ test("deferred: the plan on show counts its own items, and a landed one's row op
 test('deferred: git is asked of the branches only when they may have changed, and a branch is read again only once it has a new commit (D14, D24)', async ($, on) => {
   const { w, pane, git } = await defers($, on, ROADMAP, KEPT_IMPORT)
   const shows = () => git.asked.filter(one => one.startsWith('show ')).length
-  expect(git.asked.filter(one => one.startsWith('for-each-ref'))).toEqual(['for-each-ref --no-merged=refs/heads/main --format=%(refname:short)%09%(objectname)%09%(worktreepath) refs/heads/dforge/'])
+  // Once for the list, and once more for Repo's row of what origin holds of them (plan 2026-12-22-2352-removing-pressing-showing, D7).
+  expect(git.asked.filter(one => one.startsWith('for-each-ref'))).toEqual([
+    'for-each-ref --no-merged=refs/heads/main --format=%(refname:short)%09%(objectname)%09%(worktreepath) refs/heads/dforge/',
+    'for-each-ref --merged=refs/remotes/origin/main --format=%(refname:short) refs/heads/dforge/',
+  ])
   const [asked, read] = [git.asked.length, shows()]
   // The two plans of the branch whole, and of the old copy no more than its plan.
   expect(read).toBe(7)

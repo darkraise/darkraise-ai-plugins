@@ -108,7 +108,9 @@ export type RemovalStep =
   | { kind: 'held'; session: string | null }
   | { kind: 'failed'; words: string }
   | { kind: 'kept'; why: string }
-export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[] }, width: number): Card
+/** The left-over branches of dforge's, and which default branches git was asked of (WT4m). */
+export type Strays = { base: string; isHere: boolean; isFetched: boolean; branches: readonly { branch: string; hasWorktree: boolean }[] }
+export function repoCard(input: { repo: RepoReading | null; failed: boolean; state: RepoState; now?: number; worktree?: { piece: string; refusal?: string | null } | null; removals?: readonly { piece: string; branch: string; step: RemovalStep }[]; strays?: Strays | null }, width: number): Card
 export function sizeText(bytes: number): string
 export function staysWords(of: { base: string | null; hasRemote: boolean; isAsked: boolean }): string
 export function goesWith(seen: Seen, width: number): { rows: Run[][]; button: 'Remove' | 'Force remove' }

@@ -397,6 +397,14 @@ export type CockpitRemoval = {
   shown: CockpitSeen | null
 }
 
+/**
+ * The `dforge/` branches that are in no default branch and that no other card
+ * names (plan 2026-12-22-2352-removing-pressing-showing, D7), the newest first
+ * by name; `base`: the default branch's name; `isHere`, `isFetched`: whether
+ * git was asked of the one here, and of origin's as last fetched.
+ */
+export type CockpitStrays = { base: string; isHere: boolean; isFetched: boolean; branches: { branch: string; hasWorktree: boolean }[] }
+
 /** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
 export type CockpitLandingView =
   | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: 'merge' | 'pull request' | 'keep'; into: string }
@@ -483,6 +491,7 @@ declare module 'claude-code' {
       leave: { piece: string; refusal: string | null } | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
       removals: Shaped<CockpitRemoval[]>
+      strays: CockpitStrays | null
       next: CockpitNext | null
       list: boolean | null
       /** The page of that list, from 0. */
