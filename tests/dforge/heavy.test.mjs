@@ -65,7 +65,7 @@ function machine(t) {
       child.stderr.destroy();
     }
     await pause(200);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   });
   return {
     dir, tickets, lines, startOf,
@@ -230,15 +230,15 @@ describe('heavy runs', { concurrency: 4 }, () => {
     fs.writeFileSync(held, '');
     const run = m.start('echo ran', { env: { DFORGE_HEAVY_WAIT: '0.02' } });
     assert.equal(await run.ended, 0, run.said);
-    assert.match(run.said, /waits for another run\r?\nheavy: waited 0\.02 minutes and runs beside another run: a check that fails now is run once more\r?\n/);
+    assert.match(run.said, /heavy: waited 0\.02 minutes and runs beside another run: a check that fails now is run once more\r?\nheavy: starts\r?\n/);
     assert.deepEqual(m.names(), [path.basename(held)]);
   });
 
   test('its limit ends the command with all it started, and is told apart from a failure', LONG, async t => {
     const m = machine(t);
-    // As an `npm run e2e` does it: a script starts a server and a program, which starts a browser in a group of its own, and one more script. The first one heeds no signal, so where one is sent it goes on to its last step. On Windows, where a look at all processes takes its time, one is born during each look; it holds the error output, so that the run would not close before it ends.
+    // As an `npm run e2e` does it: a script starts a server and a program, which starts a browser in a group of its own, and one more script. The first one heeds no signal, so where one is sent it goes on to its last step. On Windows, where a look at all processes takes its time, some are born during each look; they hold the error output, so the run does not close while one is left. Whatever becomes of the test, no more than 40 are born, each gone after nine seconds, and the runner goes by itself: on 2026-12-23 two runners without such an end took the machine down.
     m.write('npm.sh', "trap '' TERM", `${m.job('server')} &`, 'node runner.mjs', m.job('later'));
-    m.write('runner.mjs', "import { spawn } from 'node:child_process';", `spawn(process.execPath, ${JSON.stringify(m.job('browser').replaceAll('"', '').split(' ').slice(1))}, { detached: true, stdio: 'ignore' });`, `spawn(${JSON.stringify(bash.start[0])}, ['inner.sh'], { stdio: 'inherit' });`, "if (process.platform === 'win32') setInterval(() => spawn('ping', ['-n', '50', '127.0.0.1'], { stdio: ['ignore', 'ignore', 'inherit'] }), 100);");
+    m.write('runner.mjs', "import { spawn } from 'node:child_process';", `spawn(process.execPath, ${JSON.stringify(m.job('browser').replaceAll('"', '').split(' ').slice(1))}, { detached: true, stdio: 'ignore' });`, `spawn(${JSON.stringify(bash.start[0])}, ['inner.sh'], { stdio: 'inherit' });`, "setTimeout(() => process.exit(), 30_000);", "for (let n = 1; process.platform === 'win32' && n <= 40; n += 1) setTimeout(() => spawn('ping', ['-n', '10', '127.0.0.1'], { detached: true, stdio: ['ignore', 'ignore', 'inherit'] }), n * 300);");
     m.write('inner.sh', m.job('inner'), m.job('inner'));
     const run = m.start('sh npm.sh && echo ok', { options: '--limit 0.12' });
     assert.equal(await run.ended, 124, run.said);
