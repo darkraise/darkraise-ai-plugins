@@ -2199,6 +2199,12 @@ export const told = (w: World) => {
   return view
 }
 export const NOT_LANDED = (why: string) => ({ state: 'not landed', why })
+/** The same for what a session can mend: its row and its notice have the prompt that goes on (plan 2026-12-22-2350-what-lands, D10). */
+export const TO_MEND = (why: string) => ({ ...NOT_LANDED(why), isMendable: true })
+/** What the owner is told of a branch that was not landed, and how it goes on: by a prompt, or by the press alone. */
+export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
+  `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
+export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
 /** What git answers of the plan's branch: its last commit, the files changed since the report's, and the branches it does not hold. */
 export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[] }

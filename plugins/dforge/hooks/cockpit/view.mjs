@@ -4,6 +4,7 @@
 import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
+import { goOnPrompt } from './landing.mjs';
 import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES } from './repo.mjs';
@@ -593,6 +594,12 @@ function planRows(plan, path, { isReported, isLeft, stands, wt, land }, width) {
   return rows;
 }
 
+// The headline over a branch that is not landed and that nothing lands by itself any more (plan 2026-12-22-2350-what-lands, D10): a report that is all green would hide it. Null for any other, and where the count of what is kept warns by itself.
+function unlandedHead(landing, counts) {
+  if (counts === null || !(landing?.state === 'not landed' || (counts.finished && ['kept', 'open'].includes(landing?.state)))) return null;
+  return [run('▲ not landed', loud('yellow')), dim(SEPARATOR), run(`${counts.done} of ${counts.total}`, loud(counts.finished ? 'green' : 'yellow'))];
+}
+
 // The card's headline: what matters first, in its colour, then the approval.
 function plansHeadline(plan, report, stands, width, wt = null, land = null) {
   if (report && 'error' in report) return [run('report unreadable', loud('red'))];
@@ -845,7 +852,7 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   // A run at work whose report is there already has not finished: its last turn goes on, and what comes of it is the cockpit's to begin.
   const [land, landing] = autoRun?.record?.state === 'running' ? [null, null] : [offered, known];
   const rows = [];
-  const told = toldRows(landing, deferred?.own ?? 0, width);
+  const told = toldRows(landing, deferred?.own ?? 0, stands !== 'here' && shown?.worktree ? `${shown.worktree}/${path}` : path, width);
   // Where its landing has rows, Land it stands with them; a pull request open here is told there too.
   const isTold = land !== null && (told.length > 0 || (land.kind === 'pull request' && stands === 'here'));
   if (error) {
@@ -868,8 +875,12 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (land !== null && (stands === 'here' || wt === null) && !isTold) rows.push(...landRows(land, width));
   if (!isAlone) rows.push(rule('magenta', width), ...below);
   if (next !== null) rows.push(...nextRows(next, width));
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : plansHeadline(shown, report, stands, width, wt, land);
-  if (isCollapsed && autoRun !== null && autoRun !== 'offer') return card('plans', runHeadline(autoRun), rows, width);
+  const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
+  const unlanded = error ? null : unlandedHead(landing, counts);
+  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
+  // A run that has finished gives way to what became of its branch.
+  const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
+  if (isCollapsed && isRunFirst) return card('plans', runHeadline(autoRun), rows, width);
   if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
   return card('plans', headline, rows, width);
 }
@@ -1005,15 +1016,15 @@ const hasList = rows => rows.some(row => row.some(one => one.button === 'Deferre
 /** How many items are deferred here, and in how many plans. */
 const deferredWords = ({ items, plans }) => `${counted(items, 'deferred item')} in ${counted(plans, 'plan')}`;
 
-// The landing of the plan on show, under its run (DF2-DF4, DF6, DF7): with items, why the branch is kept stands under their count.
-function toldRows(landing, items, width) {
+// The landing of the plan on show, under its run (DF2-DF4, DF6, DF7): with items, why the branch is kept stands under their count; without, the prompt that goes on with the plan at `path`.
+function toldRows(landing, items, path, width) {
   if (landing === null) return [];
   const hasItems = items > 0 && isFinished(landing);
   const [mark, color, lead, what] = LANDING_SAID[landing.state](landing);
   const words = [lead, what].filter(Boolean).map(plainText).join(': ');
   if (hasItems) return [...finishedRows(items, width), ...wrap(words, width - 2).map(text => [run(`  ${text}`)])];
   const own = landing.state === 'kept' ? '▲' : mark;
-  return what === undefined ? saidRows(`${own} `, loud(color), words, width) : wtLead(`${own} ${lead}`, loud(color), plainText(what), width);
+  return what === undefined ? saidRows(`${own} `, loud(color), words, width) : [...wtLead(`${own} ${lead}`, loud(color), plainText(what), width), ...stepRows(goOnPrompt(landing, path), width)];
 }
 
 // Another plan's landing (DF1, DF6, DF8): its title gives way to what happened, one button beside it, several below.

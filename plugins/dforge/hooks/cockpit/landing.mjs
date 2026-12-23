@@ -419,12 +419,24 @@ export function withLanding(record, view, now) {
 /** The file with `view`, which the landing's own session tells, and the time it is known to work at. */
 export const stamped = (record, view, now) => ({ ...record, landing: { ...view, at: now } });
 
-/** What the owner is told of a landing that ended. */
-export function landingWords(title, view) {
+/**
+ * The prompt that goes on with a plan whose branch was not landed, `path` the
+ * plan's: for what a session can mend, which its report says or `isMendable`.
+ * Null for the rest, which the owner's press lands (plan
+ * 2026-12-22-2350-what-lands, D10).
+ */
+export function goOnPrompt(view, path) {
+  const isForSession = view !== null && (view.state === 'kept' || view.state === 'open' || (view.state === 'not landed' && view.isMendable === true));
+  return isForSession ? `Continue ${path}: ${withoutControls(view.why)}` : null;
+}
+
+/** What the owner is told of a landing that ended, or of a branch that a run's report keeps; `path` its plan's, for the prompt that goes on. */
+export function landingWords(title, view, path) {
   const name = `"${withoutControls(title)}"`;
-  if (view.state === 'landed') return `${name} is merged into ${withoutControls(view.into)}.`;
-  if (view.state === 'pull request') return `${name}: its pull request is open. Press "It is merged" in the cockpit once it is.`;
-  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept.`;
+  if (view.state === 'landed') return view.by === 'merge' ? `${name} is merged into ${withoutControls(view.into)} on this machine; nothing is pushed.` : `${name}: its pull request is merged into ${withoutControls(view.into)}.`;
+  if (view.state === 'pull request') return `${name}: its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`;
+  const prompt = goOnPrompt(view, path);
+  return `${name} is not landed: ${withoutControls(view.why)}. Its branch is kept. ${prompt === null ? 'To land it press Merge or Pull request in the cockpit.' : `To go on, say: ${prompt}`}`;
 }
 
 /** The file with the plan as it is seen now: its title, where it is built, which a landed one says no more, and its landing. Never the owner's answers: answersTaken has those. The same file when nothing changed. */

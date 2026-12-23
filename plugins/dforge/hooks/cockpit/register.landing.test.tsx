@@ -17,7 +17,7 @@ import {
   landing, pressKey, BUILT_OTHER, LANDS, HAS_LANDED, PR_OPEN, GAP_REPORT, RED_REPORT, CSV_PIECE, landingAt, landingRecord, putLanding, CLOSE_HERE,
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
-  PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
+  TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
   defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked,
 } from './register.fixture'
 
@@ -152,7 +152,7 @@ test("landing: a worktree's kept plan says why in the main checkout, from its li
   put(w, `${WORKTREE}/${D1}`, lines(WT_MAIN()), NOW + 20)
   put(w, `${WORKTREE}/${REPORT}`, GAP_REPORT, NOW + 20)
   await w.clock.advance(2 * READ_AGAIN)
-  expect(await cardText(pane, 'plans')).toContain('branch kept: ask 2 is not done Land it')
+  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`branchkept:ask2isnotdone❯Continue.claude/worktrees/export-csv/${D1}:ask2isnotdoneLandit`)
   put(w, `${WORKTREE}/${REPORT}`, RED_REPORT, NOW + 21)
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('branch kept: the gate "Lint" failed')
@@ -335,7 +335,7 @@ test('landing by itself: after a clean report the cockpit sends the Close with i
   await says($, w, 'idle')
   await w.clock.advance(SETTLE)
   expect([told(w), claimOf(w), closes(w).length]).toEqual([{ state: 'landed', by: 'merge', into: 'main' }, null, 1])
-  expect(w.notices.at(-1)).toBe(`"${CSV}" is merged into main.`)
+  expect(w.notices.at(-1)).toBe(MERGED_SAID)
   // The session is the owner's again: no claim is taken for its next turn.
   await turn($, w, 'Something else.')
   expect([claimOf(w), prompts(w).length]).toEqual([null, 2])
@@ -377,22 +377,22 @@ for (const [name, by, report, sent, after, extra] of [
   })
 }
 
-for (const [name, given, why] of [
+for (const [name, given, why, isMendable = false] of [
   ['the landing line was changed in the run', { act: (w: World) => put(w, D1, LANDS('pull request'), NOW + 1001) }, 'its landing line is not as you answered it'],
   ['an answer was changed in the run', { act: (w: World) => put(w, D1, ASKED_FOR(LANDS('merge'), '## Approvals\n\n1. `npm run purge`: the cache; at most 1 GB — approved\n'), NOW + 1001) }, 'line 1 of its Approvals is not as you answered it'],
   ['an ask was made smaller in the run', { act: (w: World) => put(w, D1, LANDS('merge').replace('Keep the column order of the table', 'Keep the columns'), NOW + 1001) }, 'its asks are not as you approved them'],
-  ['the report names no commit', { report: FINISHED_REPORT }, 'its report names no commit'],
-  ['the report has words in its place', { report: HEADED(FINISHED_REPORT, 'see the last commit of the branch') }, 'its report names no commit'],
-  ['code was committed after the report', { refs: { tip: 'cccc0000', changed: [`${FOLDER}/x.md`, 'src/export.ts'] } }, "its report does not cover the branch's last commit"],
-  ['the branch is gone', { refs: { tip: '' } }, "its report does not cover the branch's last commit"],
+  ['the report names no commit', { report: FINISHED_REPORT }, 'its report names no commit', true],
+  ['the report has words in its place', { report: HEADED(FINISHED_REPORT, 'see the last commit of the branch') }, 'its report names no commit', true],
+  ['code was committed after the report', { refs: { tip: 'cccc0000', changed: [`${FOLDER}/x.md`, 'src/export.ts'] } }, "its report does not cover the branch's last commit", true],
+  ['the branch is gone', { refs: { tip: '' } }, "its report does not cover the branch's last commit", true],
   ["the branch was made from another of the owner's", { act: (w: World) => put(w, D1, LANDS('merge').replace('**From:** main', '**From:** feat/base'), NOW + 1001) }, 'its branch was made from feat/base, not from main'],
   ['the checkout is on another branch', { act: (w: World) => (w.detect = detect({ branch: 'main' })) }, `this checkout is on main, not on ${HERE}`],
   ['another build is in hand here', { act: (w: World) => put(w, SECOND, ON(HERE, BUILT_OTHER), NOW + 5) }, 'this checkout has a build in hand: "Other plan"'],
-] as [string, Record<string, unknown>, string][]) {
+] as [string, Record<string, unknown>, string, boolean?][]) {
   test(`landing by itself: ${name}: nothing is sent, and the row says why with the buttons (D8)`, async ($, on) => {
     const w = await endsRun($, on, given)
-    expect([closes(w), told(w), w.clears]).toEqual([[], NOT_LANDED(why), 1])
-    expect(w.notices.at(-1)).toBe(`"${CSV}" is not landed: ${why}. Its branch is kept.`)
+    expect([closes(w), told(w), w.clears]).toEqual([[], isMendable ? TO_MEND(why) : NOT_LANDED(why), 1])
+    expect(w.notices.at(-1)).toBe(KEPT_SAID(why, isMendable))
     // Nothing looks again: it is the owner's now.
     await w.clock.advance(3 * 60_000)
     expect(closes(w)).toEqual([])
@@ -470,7 +470,7 @@ test("landing by itself: a worktree whose folder went with the landing is landed
     put(w, D1, HAS_LANDED(w.files[`/repo/${D1}`]!.text), NOW + 2000)
     for (const path of Object.keys(w.files).filter(one => one.startsWith(`${WORKTREE}/`))) delete w.files[path]
   })
-  expect([told(w), w.notices.at(-1), claimOf(w)]).toEqual([{ state: 'landed', by: 'merge', into: 'main' }, `"${CSV}" is merged into main.`, null])
+  expect([told(w), w.notices.at(-1), claimOf(w)]).toEqual([{ state: 'landed', by: 'merge', into: 'main' }, MERGED_SAID, null])
 })
 
 test("landing by itself: a worktree whose folder is gone before anything landed keeps the branch (D8, D12)", async ($, on) => {
@@ -601,25 +601,51 @@ test('landing by itself: a gate that fails after main was merged in keeps the br
   const w = await endsRun($, on)
   await lands($, w, UP, () => put(w, REPORT, HEADED(RED_REPORT), NOW + 1500))
   expect([closes(w).length, told(w)]).toEqual([1, { state: 'open', why: 'the gate "Lint" failed' }])
-  expect(w.notices.at(-1)).toBe(`"${CSV}" is not landed: the gate "Lint" failed. Its branch is kept.`)
+  expect(w.notices.at(-1)).toBe(KEPT_SAID('the gate "Lint" failed'))
 })
 
 test('landing by itself: an opened pull request waits for It is merged (DF5, D12)', async ($, on) => {
   const w = await endsRun($, on, { by: 'pull request' })
   await lands($, w, 'Pull request: https://github.com/acme/orders/pull/7', () => put(w, D1, PR_OPEN(LANDS('pull request')), NOW + 2000))
   expect([told(w), closes(w).length]).toEqual([{ state: 'pull request' }, 1])
-  expect(w.notices.at(-1)).toBe(`"${CSV}": its pull request is open. Press "It is merged" in the cockpit once it is.`)
+  expect(w.notices.at(-1)).toBe(`"${CSV}": its pull request is open and its checks run now; /steward, typed in a session on its branch, watches them. Press "It is merged" in the cockpit once it is.`)
 })
 
 test('landing by itself: why it did not land is the row\'s, and the plan has its buttons again (DF6, D12)', async ($, on) => {
   const w = await endsRun($, on)
   await lands($, w, 'The merge has a conflict.\n\nNot landed: main has a conflict in src/export.ts')
-  expect([told(w), claimOf(w), closes(w).length]).toEqual([NOT_LANDED('main has a conflict in src/export.ts'), null, 1])
+  const why = 'main has a conflict in src/export.ts'
+  expect([told(w), claimOf(w), closes(w).length, w.notices.at(-1)]).toEqual([TO_MEND(why), null, 1, KEPT_SAID(why)])
   await answered($, '')
   const pane = await paneOf($)
   await w.clock.advance(READ_AGAIN)
   expect(await cardText(pane, 'plans')).toContain('▲ not landed: main has a conflict in src/export.ts')
+  expect((await cardText(pane, 'plans')).replace(/\s/g, '')).toContain(`❯Continue${D1}:${why}Landit`.replace(/\s/g, ''))
+  expect(await headline(pane, 'plans')).toBe('▲ not landed · 6 of 6')
   expect(await buttonsOf(pane)).toEqual(expect.arrayContaining(['Merge', 'Pull request']))
+})
+for (const [name, given, why] of [
+  ['an ask is not done', { report: HEADED(GAP_REPORT) }, 'ask 2 is not done'],
+  ['nobody else has read the change', { report: GREEN.replace(/\*\*Reviewed:\*\* .*/, '**Reviewed:** nobody, the 312 lines are small and clear') }, 'no review on record'],
+  ['a gate failed', { report: HEADED(RED_REPORT) }, 'the gate "Lint" failed'],
+] as [string, Record<string, unknown>, string][]) {
+  test(`landing by itself: ${name}: the notice that the run has finished says that the branch is kept, and how it goes on (E3.200)`, async ($, on) => {
+    const w = await endsRun($, on, given)
+    expect(w.notices).toEqual([`dforge auto run finished. ${KEPT_SAID(why)}`])
+  })
+}
+
+for (const by of ['keep', 'merge']) {
+  test(`landing by itself: a branch to be ${by === 'keep' ? 'kept' : 'merged'} is no news as the run ends (E3.200)`, async ($, on) => {
+    const w = await endsRun($, on, { by })
+    expect(w.notices).toEqual(['dforge auto run finished'])
+  })
+}
+
+test("landing by itself: the prompt that goes on names a worktree's plan by its whole path (E3.165)", async ($, on) => {
+  const w = await reportsThere($, on)
+  await lands($, w, 'Not landed: main has a conflict in src/export.ts')
+  expect(w.notices.at(-1)).toBe(KEPT_SAID('main has a conflict in src/export.ts', true, `${WORKTREE}/${D1}`))
 })
 
 for (const [name, copy, sent, why] of [
@@ -632,10 +658,10 @@ for (const [name, copy, sent, why] of [
   })
 }
 
-test("landing by itself: with no answer of the owner's kept nothing is sent, and the transcript says why (D7)", async ($, on) => {
+test("landing by itself: with no answer of the owner's kept nothing is sent, and the notice of the run's end says why (D7)", async ($, on) => {
   const w = await endsRun($, on, { act: w => delete w.files[landingAt()] })
   expect([closes(w), landingRecord(w)]).toEqual([[], null])
-  expect(w.logs).toContain(`"${CSV}" does not land by itself: your answer on how it lands is not kept here.`)
+  expect(w.notices).toEqual([`dforge auto run finished. ${KEPT_SAID('your answer on how it lands is not kept here', false)}`])
 })
 
 test('landing by itself: a command that Verify named as staying does not hold it, an agent that still works does (D8)', async ($, on) => {
