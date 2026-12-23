@@ -5,7 +5,7 @@ import type { World } from './register.fixture'
 import {
   CLAIMS, D1, GREEN, HALF_BUILT, HOME, HOUR, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, always, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes,
+  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes, IN_WORKTREE,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -505,6 +505,14 @@ for (const [what, over, line] of [
 ] as [string, Record<string, unknown>, string][])
   test(`pane closed: a run that stopped ${what} is named with its way on (F3.321)`, async ($, on) => {
     expect(await wakesTo($, on, { files: MIDWAY }, { act: deadRun(over) })).toEqual([line])
+  })
+
+for (const [where, text] of [
+  ['on another branch', ON('dforge/other', HALF_BUILT)],
+  ['in its worktree', IN_WORKTREE(HALF_BUILT)],
+] as [string, string][])
+  test(`pane closed: a run that stopped here is not named where its plan is built ${where} by now: its way on would be refused, and what waits here is said (F3.321)`, async ($, on) => {
+    expect(await wakesTo($, on, { files: { [D1]: text, [OTHER_NOTE]: NOTE_TEXT } }, { act: deadRun({ state: 'stopped', kind: 'owner' }) })).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
   })
 
 test('pane closed: on the desktop, where no run goes on, the line of a stopped one names the pane (F3.321)', async ($, on) => {

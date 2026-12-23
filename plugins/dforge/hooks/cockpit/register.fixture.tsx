@@ -2067,6 +2067,8 @@ export async function cutRun($: any, on: any, given: Given = {}) {
 }
 export const STARTS_INSIDE = (what: string) => `You start inside ${what}: the last session stopped in it at the handoff budget. Before you build, take up what it left as dforge:handoff's reconcile.md says.`
 export const NOT_KNOWN = (files: string) => `Uncommitted too, and not known whose: ${files}. The note says which of them are the run's. One it does not claim is the owner's: list it with theirs in the plan's Log and leave it alone.`
+/** The same after a session that died, with no note of it. */
+export const NOT_TOLD = (files: string) => `Uncommitted too, and not known whose: ${files}. Its last session died before it could say which are its own. One that belongs to the phase in hand by the plan's text is the run's: take it up, and throw none of it away. Any other is the owner's: list it with theirs in the plan's Log and leave it alone.`
 export const commits = (w: World) => (w.detect = detect({ revision: (0xc000000 + (builtNo += 1)).toString(16) }))
 
 // ---- The press (D6, D7): Hand off has the session write its note, and goes on from it in a cleared conversation ----

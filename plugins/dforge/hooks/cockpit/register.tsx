@@ -4390,7 +4390,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
   const isUnsure = due.isUnsure === true
-  const from: CockpitRun = isUnsure ? { ...going, leftFiles: [], cutFiles: { phase: null, ours: [], unknown: due.left! } } : isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
+  const from: CockpitRun = isUnsure ? { ...going, leftFiles: [], cutFiles: { phase: null, ours: [], unknown: due.left!, isDead: true } } : isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
     const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' && isAskedRun(now, due) ? advance({ ...now, ...whose }, { act: 'here' }, time) : undefined), PATIENT_WAITS, true)
@@ -4800,7 +4800,7 @@ async function takeUp($: any, at: string, plan: string, old: Old | null, step: S
  * A stopped run goes on in a fresh session, as Go on does (D3): when its files
  * were never listed and some stand there, the pane asks whose they are first. In
  * a background session nobody sees a question: its first prompt has them as not
- * known whose, and the note says which are the run's.
+ * known whose, and says how to tell the run's from the owner's.
  */
 async function goOnWith($: any, at: string, run: CockpitRun, step: Step): Promise<void> {
   const goes = (left: string[] | null, more: { isUnsure?: true } = {}) => grant($, { kind: 'fresh', root: at, left, ...more, ...askedRun(run) }, step)
@@ -7715,7 +7715,9 @@ async function waitsHere($: any, at: string): Promise<string | null> {
   // A plan that Codex builds is not to be gone on with here: only its line is said, once nothing else waits.
   const inCodex = (path: string | null) => found.find(one => one.path === path && one.plan.codexRun !== null)
   const isStopped = run?.state === 'stopped' && !isUnderWay(run)
-  const stopped = isStopped ? found.find(one => one.path === run.plan && oversOf([one]).size === 0) : undefined
+  const last = isStopped ? found.find(one => one.path === run.plan && oversOf([one]).size === 0) : undefined
+  // Built elsewhere by now, it is not gone on with here.
+  const stopped = last !== undefined && (await standsAt($, at, last.plan, await branchAt($, at))) === 'here' ? last : undefined
   let codex = stopped && inCodex(stopped.path)
   if (stopped !== undefined && codex === undefined) return stoppedWords(run!, titleOf(stopped.plan.title), await $.clock.now(), isTerminal)
   const waiting = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan))
