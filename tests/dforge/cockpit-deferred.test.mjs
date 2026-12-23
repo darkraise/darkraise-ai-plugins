@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { checkWords, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
+import { checkWords, kindOf, problemsOf } from '../../plugins/dforge/hooks/cockpit/check.mjs';
 import { deferredCount, deferredGroups, itemNumbers, itemStates, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce, takesOf, takerOf } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import {
   LANDINGS_FOLDER,
@@ -728,12 +728,60 @@ test("check: the owner's lines are told only while they are there, and never to 
   assert.doesNotMatch(checkWords('p', problemsOf('plan', open, { isOwnerHere: true })), /Put them right/);
 });
 
+// What falls off the owner's list goes without a sound: nothing names it once the branch has landed.
+test('check: deferred.md: a heading that is no item, a number given twice, a kind or an Affects line that is none (C3.50, A3.77)', () => {
+  assert.equal(kindOf('docs/dforge/work/x/deferred.md'), 'deferred');
+  assert.equal(kindOf('docs/dforge/deferred.md'), null, 'the old list has another form');
+  const told = text => problemsOf('deferred', text).map(one => `${one.line}: ${one.words}`);
+  assert.deepEqual(told(`# Deferred\n\n${item(1, { affects: 'phases 5, 6; asked 2' })}\n${item(2, { kind: 'your check' })}`), []);
+  assert.deepEqual(told('# Deferred\n\nNone.\n'), []);
+  for (const head of ['### 3. Delete them', '## 3) Delete them', '## Item 3: Delete them', '## #3 Delete them', '## 3 Delete them', '## **3.** Delete them', '#### 3. Delete them']) {
+    const [one, ...others] = told(`# Deferred\n\n${head}\n\n- Kind: approval\n- Affects: asked 2\n`);
+    assert.match(one, /^3: an item that is not read: write "## 3\. <what>"/, head);
+    assert.deepEqual(others, [], head);
+  }
+  // A list in place of headings.
+  assert.match(told('# Deferred\n\n1. Delete the exports of 2024\n2. The store key\n')[0], /^3: No item is read here: write "## 1\. <what>"/);
+  const twice = `${item(1)}${item(2)}${item(1, { what: 'another' })}`;
+  assert.match(told(twice)[0], new RegExp(`^${twice.split('\n').indexOf('## 1. another') + 1}: a second item 1: number it on from the last`));
+  for (const kind of ['owner check', 'your check (on a phone)', 'approval needed', '']) assert.match(told(item(4, { kind, judged: null }))[0], /^1: item 4 has no kind that is read: write "- Kind: ", then one of your check, approval, only yours, push or release, your file, not done, later, alone/, kind);
+  for (const affects of ['the export of big files', '']) assert.match(told(item(1, { affects }))[0], /^1: item 1 does not say what waits for it: write "- Affects: phases 5, 6; asked 2", "- Affects: asked 2, no later phase" or "- Affects: nothing"/, affects);
+  assert.deepEqual(told(item(1, { kind: 'whatever', affects: '', state: 'State: dropped — no' })), [], 'one that is over');
+  assert.deepEqual(told(item(1, { kind: 'later', affects: '' })), [], 'nothing waits for what was put off');
+  // The kind is the run's own word until a judge has confirmed it (E3.48).
+  const [unjudged, ...rest] = told(item(1, { kind: 'your check', judged: null }));
+  assert.match(unjudged, /^1: item 1 is "your check", and no judge has confirmed it: at Verify .* write "- Judged: dforge:judge-opus"; without it the branch is kept/);
+  assert.deepEqual(rest, []);
+  assert.match(checkWords('docs/dforge/work/x/deferred.md', problemsOf('deferred', '## 3) a\n')), /does not read these lines of docs\/dforge\/work\/x\/deferred\.md[^]*- line 1: an item that is not read/);
+});
+
+test('check: a report is held against the phases of its plan and the items beside it (C3.80, D3.21, E3.48)', () => {
+  const told = ({ phases = '### Phase 1: a (done)\n', rows, items = null }) => said('verify', reportText({ gates: GREEN, ...(rows ? { rows } : {}) }), { plan: parsePlan(planOf({ ...LANDING_PLAN, phases })), items: items === null ? null : parseItems(items) });
+  assert.deepEqual(told({}), []);
+  assert.deepEqual(told({ items: item(1, { affects: 'nothing' }) }), []);
+  assert.match(told({ phases: '### Phase 1: a (done)\n\n### Phase 2: b\n\n### Phase 3: c (building from a817a595)\n' })[0], /^phases 2-3 of the plan are neither "\(done\)" nor "\(deferred <n>\)": build them, or mark them as they are/);
+  const LEFT = '### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n';
+  assert.deepEqual(told({ phases: LEFT, items: item(1) }), []);
+  assert.deepEqual(told({ phases: LEFT }), [], 'the items are not known');
+  assert.match(told({ phases: LEFT, items: '' })[0], /^phase 2 of the plan is left out for an item that deferred\.md does not have/);
+  // A row and its item.
+  const OPEN = [DONE, '| 2 | b | not verified | no phone here; item 1 |'];
+  assert.deepEqual(told({ rows: OPEN, items: item(1, { kind: 'your check' }) }), []);
+  assert.match(told({ rows: OPEN, items: item(2) })[0], /^row 2 names item 1, and deferred\.md has no item of that number/);
+  assert.match(told({ rows: OPEN, items: item(1, { kind: 'your check', judged: null }) })[0], /^item 1 is "your check", and no judge has confirmed it/);
+  // An item that says the opposite of its row.
+  assert.match(told({ items: item(1, { affects: 'asked 2' }) })[0], /^row 2 says "done and checked", and item 1 says that asked 2 waits for it: one of the two is wrong, and the branch is kept until they agree/);
+  assert.deepEqual(told({ items: item(1, { affects: 'asked 2', kind: 'your check' }) }), []);
+  assert.deepEqual(told({ items: item(1, { affects: 'asked 2', state: 'State: dropped — settled: yes' }) }), []);
+});
+
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
   for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     parseItems(text);
+    problemsOf('deferred', text);
     parsePlan(planOf({ phases: `### Phase 1: a\n${text}\n` }));
     takesOf(text);
     verdictOf(null, planOf({ approvals: '1. `x`: y — approved' }), shell(text));

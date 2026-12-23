@@ -1,13 +1,14 @@
-// What the model is told after it writes a plan, a design or a report that the
-// cockpit does not read whole (plan 2026-12-20-1946-cockpit-bugs, D3): each
-// problem with its line and the right form. Pure: the mod hands it the text.
-import { takesOf } from './deferred.mjs';
+// What the model is told after it writes a plan, a design, a report or a list
+// of deferred items that the cockpit does not read whole (plan
+// 2026-12-20-1946-cockpit-bugs, D3): each problem with its line and the right
+// form. Pure: the mod hands it the text.
+import { KINDS as ITEM_KINDS, isItemHead, readItems, takesOf } from './deferred.mjs';
 import { approvalsOf, cutTo, ranElsewhere } from './landing.mjs';
-import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, needsIn, readPlan, readReport, reportProblems, section } from './model.mjs';
+import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
 
-const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify' };
+const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify', 'deferred.md': 'deferred' };
 
-/** What a file is, by its path from the repository root: 'plan', 'design' or 'verify' in a folder of its own; null for any other. */
+/** What a file is, by its path from the repository root: 'plan', 'design', 'verify' or 'deferred' in a folder of its own; null for any other. */
 export function kindOf(path) {
   const parent = [WORK_FOLDER, PLANS_FOLDER].find(one => path.startsWith(`${one}/`));
   const [, name, ...rest] = parent === undefined ? [] : path.slice(parent.length + 1).split('/');
@@ -153,13 +154,40 @@ function reviewProblems({ review, head }, lines, heading) {
   ];
 }
 
-function verifyProblems(text, plan) {
+const unjudged = n => `item ${n} is "your check", and no judge has confirmed it: at Verify the judge of the review does, as dforge:handoff's deferred.md says; then write "- Judged: dforge:judge-opus"; without it the branch is kept`;
+
+// What the report says against the marks of the plan's phases (plan 2026-12-22-2350-what-lands, D1). `left`: the items beside it, null when they are not known.
+function phaseWhy({ phases }, left) {
+  const unbuilt = (phases ?? []).filter(phase => !phase.done && phase.deferred === undefined).map(phase => phase.n);
+  const isUnknown = phase => phase.deferred !== undefined && (phase.deferred.length === 0 || phase.deferred.some(n => !left.some(one => one.n === n)));
+  const lost = left === null ? [] : (phases ?? []).filter(isUnknown).map(phase => phase.n);
+  const [be, them] = unbuilt.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return [
+    ...(unbuilt.length === 0 ? [] : [`${phaseWords(unbuilt)} of the plan ${be} neither "(done)" nor "(deferred <n>)": build ${them}, or mark ${them} as ${them === 'it' ? 'it is' : 'they are'}, for the branch is kept until then`]),
+    ...(lost.length === 0 ? [] : [`${phaseWords(lost)} of the plan ${lost.length === 1 ? 'is' : 'are'} left out for an item that deferred.md does not have: write the item, "## <n>. <what>", and its number into the phase's mark`]),
+  ];
+}
+
+// What a row says against the items beside the report.
+function itemWhy({ n, label, result, items = [] }, left) {
+  const standing = left.filter(one => one.dropped === null);
+  if (result === 'done and checked') {
+    const open = standing.find(one => !['your check', 'later'].includes(one.kind) && one.affects?.asks.includes(n));
+    return open === undefined ? [] : [`row ${label} says "done and checked", and item ${open.n} says that asked ${n} waits for it: one of the two is wrong, and the branch is kept until they agree`];
+  }
+  const own = result === 'not verified' ? standing.filter(one => items.includes(one.n) && one.kind === 'your check' && one.judged === null) : [];
+  return [...items.filter(k => !left.some(one => one.n === k)).map(k => `row ${label} names item ${k}, and deferred.md has no item of that number: write it there, "## ${k}. <what>"`), ...own.map(one => unjudged(one.n))];
+}
+
+function verifyProblems(text, plan, left) {
   const { report, at, items, gatesAt, headAt, reviewAt, reviewLines } = readReport(text);
   const isLanding = plan !== null && isToLand(plan);
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
   return [
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
+    ...(plan === null ? [] : phaseWhy(plan, left)).map(words => ({ at, words })),
+    ...(left === null ? [] : items.flatMap(one => itemWhy(one.row, left).map(words => ({ at: one.at, words })))),
     ...gateProblems(plan, report, isLanding).map(words => ({ at: gatesAt, words })),
     // Only a plan that lands is held to these.
     ...(isLanding ? reviewProblems(report, reviewLines, reviewAt) : []),
@@ -168,17 +196,37 @@ function verifyProblems(text, plan) {
   ];
 }
 
+// A heading that begins with a number: a hand meant an item by it.
+const NUMBERED = /^#{2,6}\s+\W{0,4}(?:item\s+)?\W{0,2}\d/i;
+
+// An item that is not read is on no list of the owner's (plan 2026-12-22-2350-what-lands, D11).
+function itemProblems(text) {
+  const rows = linesOf(text);
+  const items = readItems(text);
+  const unread = rows.flatMap((line, at) => (NUMBERED.test(line) && !isItemHead(line) ? [{ at, words: `an item that is not read: write "## ${/\d+/.exec(line)[0]}. <what>", and its lines under it` }] : []));
+  const first = rows.findIndex(line => line.trim() !== '' && !/^#\s/.test(line));
+  if (items.length + unread.length === 0) return first < 0 || /^\W*(?:none|nothing)\b/i.test(rows[first]) ? [] : [{ at: first, words: 'No item is read here: write "## 1. <what>", one heading an item, and its lines under it' }];
+  const told = ({ n, kind, affects, judged, dropped }, k) => [
+    ...(items.findIndex(one => one.item.n === n) < k ? [`a second item ${n}: number it on from the last, for a number names one item`] : []),
+    ...(dropped === null && kind === null ? [`item ${n} has no kind that is read: write "- Kind: ", then one of ${ITEM_KINDS.join(', ')}, alone`] : []),
+    ...(dropped === null && kind !== 'later' && affects === null ? [`item ${n} does not say what waits for it: write "- Affects: phases 5, 6; asked 2", "- Affects: asked 2, no later phase" or "- Affects: nothing"`] : []),
+    ...(dropped === null && kind === 'your check' && judged === null ? [unjudged(n)] : []),
+  ];
+  return [...unread, ...items.flatMap(({ at, item }, k) => told(item, k).map(words => ({ at, words })))];
+}
+
 const LONGEST = 300;
 
 /**
  * What the cockpit does not read of a file, or reads although it is not in its
- * right form, by line from 1. `plan`: for a report, the plan it answers; null
- * when it is not known. For a plan, `known`: the items there are, their numbers
- * by the piece whose list holds them; `isOwnerHere`: also the answers it lacks,
- * marked `isOwners`, which nobody is told in a run (D15).
+ * right form, by line from 1. For a report, `plan`: the one it answers, and
+ * `items`: those of the deferred.md beside it, each null when it is not known.
+ * For a plan, `known`: the items there are, their numbers by the piece whose
+ * list holds them; `isOwnerHere`: also the answers it lacks, marked `isOwners`,
+ * which nobody is told in a run (D15).
  */
-export function problemsOf(kind, text, { plan = null, known = null, isOwnerHere = false } = {}) {
-  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : verifyProblems(text, plan);
+export function problemsOf(kind, text, { plan = null, known = null, items = null, isOwnerHere = false } = {}) {
+  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : kind === 'deferred' ? itemProblems(text) : verifyProblems(text, plan, items);
   return found.sort((a, b) => a.at - b.at).map(({ at, words, ...of }) => ({ line: at + 1, words: cutTo(words, LONGEST), ...of }));
 }
 

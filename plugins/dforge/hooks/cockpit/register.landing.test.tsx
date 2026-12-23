@@ -1031,6 +1031,26 @@ test('deferred: with the Plans card hidden the command says where to show it (D1
   expect(await answered($, 'deferred')).toBe('The Deferred list stands in the Plans card: show that card in the settings.')
 })
 
+test("check: deferred.md is read as it is written, and a report is held against the items beside it (C3.50, E3.48)", async ($, on) => {
+  const plan = BUILT(STUDIO(PLAN_TEXT))
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: plan } })
+  const writes = async (file: string, text: string) => {
+    const path = `${WORK}/${PIECE}/${file}`
+    w.onRun = () => put(w, path, text)
+    const called: any = await $.tool.call({ tool: 'Write', tool_use_id: `i${file}${text.length}`, file_path: `/repo/${path}`, content: text })
+    return (called.context ?? []).join('\n')
+  }
+  expect(await writes('deferred.md', PHONE)).toBe('')
+  expect(await writes('deferred.md', PHONE.replace('## 1. look', '### 1. look'))).toContain('- line 3: an item that is not read: write "## 1. <what>"')
+  expect(await writes('deferred.md', PHONE.replace(/Judged: .*\n/, ''))).toContain('item 1 is "your check", and no judge has confirmed it')
+  // The report that lands by it is told too: the item may be of an earlier session's.
+  const open = FINISHED_REPORT.replace('| 5 | Excel opens the file | done and checked | e |', '| 5 | Excel opens the file | not verified | item 1 |')
+  expect(await writes('verify.md', open)).toContain('item 1 is "your check", and no judge has confirmed it')
+  expect(await writes('verify.md', open.replace('| item 1 |', '| item 2 |'))).toContain('row 5 names item 2, and deferred.md has no item of that number')
+  expect(await writes('deferred.md', PHONE)).toBe('')
+  expect(await writes('verify.md', open)).toBe('')
+})
+
 test('deferred: a Takes line that names no item there is told as it is written (D15)', async ($, on) => {
   const { w } = await defers($, on, ROADMAP, KEPT_IMPORT)
   const path = IN_PIECE('2026-12-22-0900-small')
