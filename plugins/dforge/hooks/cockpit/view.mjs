@@ -1,8 +1,8 @@
-// The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
+// The cockpit's header, its cards and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
 import { billingLabel, modelName } from './account.mjs';
-import { MOST_WAKES, nameOf, waitAge } from './agents.mjs';
+import { MOST_WAKES, nameOf, waitAge, workWords } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
 import { goOnPrompt } from './landing.mjs';
@@ -11,14 +11,14 @@ import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, pla
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
-export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
-export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
+export const TITLES = { account: 'Account', context: 'Context', shells: 'Shells', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
+export const COLORS = { account: 'gray', context: 'cyan', shells: 'yellow', agents: 'green', plans: 'magenta', repo: 'blue' };
 // The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
 const OLD_ICONS = { plans: '◆' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
-const BRANCH_HEAD = 49;
+const BRANCH_HEAD = 50;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
@@ -114,17 +114,32 @@ export function windowLabel(tokens) {
   return tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : kTokens(tokens);
 }
 
+const ownButton = (label, look = {}) => run(label, { ...look, button: label });
+// The arrows of the header lead to another plan, from a list to any.
+const hasArrows = ({ count, isList }) => count > (isList ? 0 : 1);
+
 /**
- * The header's left text: the shown plan's place among the open ones. The
- * arrows take four cells each, so a narrow pane has no room for "12 of 14"
- * between the version and the buttons.
+ * The header, one row at every width from 36 on: the chip, the version, the
+ * place of the plan on show among the open ones between its arrows, Settings
+ * and Refresh. When room runs out the version goes first, then the words of the
+ * place, last the place. `isList`: a list stands in the plans' place, and the
+ * arrows lead to them.
  */
-export function switcherText({ index, open, isNarrow = false, isList = false }) {
-  if (open === 0) return 'no plan';
-  // The list of handoffs stands in the plans' place: its arrows lead to them.
-  if (isList) return counted(open, 'plan');
-  if (open === 1) return 'plan 1 of 1';
-  return `${index + 1}${isNarrow ? '/' : ' of '}${open}`;
+export function headerRow({ version, index, count, isList }, width) {
+  const [place, short] = isList ? [counted(count, 'plan'), String(count)] : [`${index + 1} of ${count}`, `${index + 1}/${count}`];
+  const [previous, next] = ['◂', '▸'].map(label => ownButton(label, tone('magenta')));
+  const left = (after, words) => [run(' dforge ', { ...loud('ink'), on: 'magenta' }), after, ...(hasArrows({ count, isList }) ? [previous, run(words), next] : [])];
+  const right = [ownButton('Settings'), run('  '), ownButton('Refresh')];
+  const forms = [...(version === null ? [] : [left(dim(` v${version}  `), ` ${place} `)]), left(run('  '), ` ${place} `), left(run(' '), ` ${short} `), left(run(' '), ' ')];
+  return spread(forms.find(one => runsWidth(one) + 1 + runsWidth(right) <= width) ?? forms.at(-1), right, width);
+}
+
+/** The button that `key` presses in the dock, where none of the host's has it (plan 2026-12-23-0010-cockpit-layout, D13): one of the header over the cards, Back on a page; null for none. */
+export function headKey({ key, view, count, isList }) {
+  if (key === 'b') return view === 'cards' ? null : 'Back';
+  if (view !== 'cards') return null;
+  const label = { s: 'Settings', r: 'Refresh', '[': '◂', ']': '▸' }[key];
+  return ['◂', '▸'].includes(label) && !hasArrows({ count, isList }) ? null : label;
 }
 
 function panelPart(panel) {
@@ -149,16 +164,31 @@ const besidePlan = path => `…/${path.split('/').pop()}`;
 
 const clean = one => ({ ...one, text: withoutControls(one.text) });
 
-// The fewest cells a title of its own keeps beside its headline (D7).
+// The fewest cells a title of its own keeps beside its headline (D7), and the blanks between the two.
 const TITLE_LEAST = 10;
+const HEAD_GAP = 2;
 
-// A card: every run cleaned, every row cut to the width. A title of its own
-// (Account's email, Repo's name) is cut at its end so that the headline stays
-// whole; with `isInk` it is drawn in the ink, and `titleColor` is '' then, else
-// the card's colour.
+const SEPARATOR = ' · ';
+
+// As many parts of a headline as fit `room`: the last go first.
+function fittingHead(headline, room) {
+  let head = headline;
+  while (runsWidth(head) > room) {
+    const at = head.findLastIndex(one => one.text === SEPARATOR);
+    if (at <= 0) return runsCut(head, Math.max(0, room));
+    head = head.slice(0, at);
+  }
+  return head;
+}
+
+// A card: every run cleaned, every row cut to the width, the headline to what
+// its title leaves. A title of its own (Account's email, Repo's name) is cut at
+// its end so that the headline stays whole; with `isInk` it is drawn in the ink,
+// and `titleColor` is '' then, else the card's colour.
 function card(key, headline, rows, width, color = COLORS[key], icon = OLD_ICONS[key], own = null, isInk = false) {
-  const head = (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== '');
-  const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, width - cellWidth(`▾ ${icon} `) - runsWidth(head) - 1));
+  const beside = width - cellWidth(`▾ ${icon} `) - HEAD_GAP;
+  const head = fittingHead((Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== ''), beside - (own === null ? cellWidth(TITLES[key]) : TITLE_LEAST));
+  const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, beside - runsWidth(head)));
   return {
     key,
     title,
@@ -197,17 +227,8 @@ export function wrapParts(parts, width, gap = '  ') {
 // What stands between them in the cards of the new layout.
 const GAP = '   ';
 
-const SEPARATOR = ' · ';
-
-// The headline of a card that could not be refreshed (D6): "stale", then as
-// many of its parts as fit beside the title.
-function staleHead(key, headline, width, look = { dim: true }) {
-  const room = width - cellWidth(`▾ ${OLD_ICONS.plans} ${TITLES[key]} `);
-  const parts = ['stale', ...headline.split(SEPARATOR).filter(Boolean)];
-  while (parts.length > 1 && cellWidth(parts.join(SEPARATOR)) > room) parts.pop();
-  const rest = parts.slice(1).join(SEPARATOR);
-  return [run('stale', loud('yellow')), ...(rest === '' ? [] : [dim(SEPARATOR), run(rest, look)])];
-}
+// The headline of a card that could not be refreshed (D6): "stale", then its parts.
+const staleHead = headline => [run('stale', loud('yellow')), ...headline.split(SEPARATOR).filter(Boolean).flatMap(part => [dim(SEPARATOR), dim(part)])];
 
 const cutText = (text, width) => runsCut([{ text }], width).map(one => one.text).join('');
 
@@ -332,11 +353,8 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     isWarning ? run(`▲ ${limitLabel(nearest.kind)} ${percentOf(nearest.percent / 100)}%`, loud('red')) : null,
     plan !== null ? run(plan, loud(color)) : account.isRead && !account.hasLogin ? dim('no claude.ai login') : null,
   ].filter(one => one !== null);
-  const headOf = n => says.slice(0, n).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
-  const room = width - cellWidth(`▾ ${ic('account')} `) - TITLE_LEAST - 1;
-  let shown = width < NARROW - 4 ? 1 : says.length;
-  while (shown > 1 && runsWidth(headOf(shown)) > room) shown -= 1;
-  return card('account', headOf(shown), rows, width, color, ic('account'), account.email || null, Boolean(account.email));
+  const headline = says.slice(0, width < NARROW - 4 ? 1 : says.length).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
+  return card('account', headline, rows, width, color, ic('account'), account.email || null, Boolean(account.email));
 }
 
 // ---- Context ----
@@ -430,11 +448,11 @@ export function contextCard({ context, effective, hand = null, spent = null }, w
   const figure = `${heat === 'red' ? '▲ ' : ''}${kTokens(tokens)}`;
   // The budget's own figure gives way first: the bar's mark shows it.
   const whole = `${figure} of ${kTokens(line)}`;
-  const room = width - cellWidth(`▾ ${ic('context')} ${TITLES.context} `) - runsWidth(stale);
+  const room = width - cellWidth(`▾ ${ic('context')} ${TITLES.context}`) - HEAD_GAP - runsWidth(stale);
   return cardOf([...stale, run(cellWidth(whole) <= room ? whole : figure, loud(heat))], [...barRuns(tokens / window, heat, width - cellWidth(size), effective / 100), dim(size)]);
 }
 
-// ---- Agents ----
+// ---- What runs: Shells and Agents ----
 
 const RUNNING_SHOWN = 3;
 // The kinds that keep their name, the most called first; the rest are the others.
@@ -458,16 +476,60 @@ function joinParts(parts, width) {
   return rows;
 }
 
+// What runs in a card, the longest first: three by name, each with its age at the row's end.
+const namedRows = (key, running, now, width) => running.slice(0, RUNNING_SHOWN).map(one => spread([run('● ', tone(COLORS[key])), run(one.name)], [dim(waitAge(now - one.since))], width));
+const moreRows = running => (running.length > RUNNING_SHOWN ? [[dim(`  +${running.length - RUNNING_SHOWN} more`)]] : []);
+
+// The headline of a folded card that alone says what the session waits for: the longest, since when, and how many more (plan 2026-12-23-0010-cockpit-layout, Decision 9).
+function longestHead(key, running, now, width, ic) {
+  const [{ name, since }, ...others] = running;
+  const tail = `${SEPARATOR}${waitAge(now - since)}${others.length > 0 ? ` +${others.length}` : ''}`;
+  const room = width - cellWidth(`▸ ${ic(key)} ${TITLES[key]}`) - HEAD_GAP - cellWidth(tail);
+  return [run(cutText(name, Math.max(1, room)), loud(COLORS[key])), dim(tail)];
+}
+
+// How often the session was woken to keep its prompt cache. The last time warns: in a narrow pane what was kept warm goes first.
+function warmRow(kept, width, ic) {
+  if (kept < MOST_WAKES) return [run(`${ic('cache')} cache kept warm ${kept} of ${MOST_WAKES} times`, tone('green'))];
+  const words = `kept warm ${kept} of ${MOST_WAKES} times, no more`;
+  return [run('▲ ', loud('yellow')), run(cellWidth(`▲ cache ${words}`) <= width ? `cache ${words}` : words, tone('yellow'))];
+}
+
+const ONLY_WATCHES = 'only watching';
+
 /**
- * The Agents card (G1–G3): the agents that run, the longest first, by what
- * they do and since when; then one bar of every call so far, split by kind.
- * `totals` is agentTotals', `now` the time that the ages are counted to.
+ * The Shells card (W1–W5, W7, H4, X10): the commands and what else runs beside
+ * the session, the longest first, those that are no command counted by their
+ * kind; what only watches, `watching`, in one dim row; and `kept`, how often the
+ * session was woken meanwhile. `running` is shellsOf's, `now` the time that the
+ * ages are counted to. Null when nothing runs or watches.
  */
-export function agentsCard({ totals, now }, width, ic = iconsOf()) {
+export function shellsCard({ running, watching, kept, now, isCollapsed }, width, ic = iconsOf()) {
+  if (running.length === 0 && watching === null) return null;
+  const rows = namedRows('shells', running, now, width);
+  rows.push(...(running.some(one => one.kind !== 'shell') ? [[dim(`  ${workWords(running)}`)]] : moreRows(running)));
+  if (watching !== null) {
+    const watches = `${ic('watch')} ${watching}`;
+    const both = `${watches}${SEPARATOR}${ONLY_WATCHES}`;
+    rows.push([dim(running.length > 0 && cellWidth(both) <= width ? both : watches)]);
+  }
+  if (running.length > 0 && kept > 0) rows.push(warmRow(kept, width, ic));
+  const headline = running.length === 0 ? ONLY_WATCHES : isCollapsed ? longestHead('shells', running, now, width, ic) : [run(`${running.length} running`, loud('yellow'))];
+  return card('shells', headline, rows, width, COLORS.shells, ic('shells'));
+}
+
+/**
+ * The Agents card (G1–G3, W6, X10): the agents that run, the longest first, by
+ * what they do and since when; then one bar of every call so far, split by
+ * kind. `totals` is agentTotals', `now` the time that the ages are counted to.
+ * `isAlone`: no shell runs, so that this card says how often the session was
+ * woken, `kept`, and folded what it waits for.
+ */
+export function agentsCard({ totals, now, kept = 0, isAlone = false, isCollapsed = false }, width, ic = iconsOf()) {
   const { count, types } = totals;
-  const running = [...totals.running].sort((a, b) => a.startedAt - b.startedAt);
-  const rows = running.slice(0, RUNNING_SHOWN).map(one => spread([run('● ', tone('green')), run(nameOf(one.description) || nameOf(one.type))], [dim(waitAge(now - one.startedAt))], width));
-  if (running.length > RUNNING_SHOWN) rows.push([dim(`  +${running.length - RUNNING_SHOWN} more`)]);
+  const running = totals.running.map(one => ({ name: nameOf(one.description) || nameOf(one.type), since: one.startedAt })).sort((a, b) => a.since - b.since);
+  const rows = [...namedRows('agents', running, now, width), ...moreRows(running)];
+  if (isAlone && kept > 0) rows.push(warmRow(kept, width, ic));
   const kinds = types.slice(0, HUES.length).map((one, index) => ({ name: cutText(withoutControls(one.type), KIND), count: one.count, hue: HUES[index] }));
   const others = types.slice(HUES.length).reduce((sum, one) => sum + one.count, 0);
   if (others > 0) kinds.push({ name: 'others', count: others, hue: 'gray' });
@@ -475,27 +537,13 @@ export function agentsCard({ totals, now }, width, ic = iconsOf()) {
   rows.push(kinds.map((one, index) => run('█'.repeat(cells[index]), { ...tone(one.hue), kind: 'stack', share: one.count / count })));
   rows.push(...wrapParts(kinds.map(one => [run('■ ', tone(one.hue)), run(`${one.name} `), run(String(one.count), { bold: true })]), width, GAP));
   const calls = counted(count, 'call');
-  const headline = running.length > 0 ? [run(`${running.length} running`, loud('green')), dim(SEPARATOR), run(calls)] : [run(calls, loud('green'))];
+  const headline =
+    running.length === 0
+      ? [run(calls, loud('green'))]
+      : isAlone && isCollapsed
+        ? longestHead('agents', running, now, width, ic)
+        : [run(`${running.length} running`, loud('green')), dim(SEPARATOR), run(calls)];
   return card('agents', headline, rows, width, COLORS.agents, ic('agents'));
-}
-
-/**
- * What the session waits for (W1–W3), under the header at the pane's whole
- * width: one thing by its name, several counted and then each with its own
- * time, and last how often the session was woken to keep its prompt cache
- * (W4, W5). `waiting` is waitingOf's; none when nothing is waited for.
- */
-export function waitingRows(waiting, width) {
-  if (waiting === null) return [];
-  const { counts, shown, kept } = waiting;
-  const total = counts.reduce((sum, [, n]) => sum + n, 0);
-  const what = total === 1 ? `${shown[0].kind}: ${shown[0].name}` : counts.map(([kind, n]) => counted(n, kind)).join(', ');
-  const rows = [[run(`◷ waiting ${shown[0].age}`, loud('yellow')), dim(SEPARATOR), run(what)]];
-  if (total > 1) rows.push(...shown.map(one => spread([dim(`  ${one.kind} `), run(one.name)], [dim(one.age)], width)));
-  if (total > shown.length) rows.push([dim(`  +${total - shown.length} more`)]);
-  if (kept >= MOST_WAKES) rows.push([run('  '), run('▲ ', loud('yellow')), run(`cache kept warm · ${kept} of ${MOST_WAKES}, no more`, tone('yellow'))]);
-  else if (kept > 0) rows.push([run('  '), run('◈ ', tone('green')), run(`cache kept warm · ${kept} of ${MOST_WAKES}`, tone('green'))]);
-  return rows.map(row => runsCut(row.map(clean), width));
 }
 
 // ---- Plans ----
@@ -699,9 +747,6 @@ export function handoffsCard({ notes, page, usedPlan, canResume, now }, width) {
   if (pages > 1) rows.push([button('More')]);
   return card('plans', [run('handoffs', loud('blue'))], rows, width);
 }
-
-/** The row under the header while something only watches (D10). */
-export const watchingRow = (text, width) => runsCut([dim(`◦ watching: ${withoutControls(text)}`)], width);
 
 // "gates", a dot per gate and the count: on one row when they fit, else the
 // dots wrap under each other and the count stays whole. One left to CI is a ring.
@@ -916,11 +961,11 @@ export function plansCard({ plan, path, note, error, last, isNoteStale = false, 
   if (next !== null) rows.push(...nextRows(next, width));
   const counts = report !== null ? ('error' in report ? null : reportSummary(report)) : wt?.kind === 'report' ? wt.summary : null;
   const unlanded = error ? null : unlandedHead(landing, counts);
-  const headline = error ? [run('stale', loud('yellow')), run(' · could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
+  const headline = error ? [run('stale', loud('yellow')), run(SEPARATOR, tone('red')), run('could not read', tone('red'))] : (unlanded ?? plansHeadline(shown, report, stands, width, wt, land));
   // A run that has finished gives way to what became of its branch.
   const isRunFirst = autoRun !== null && autoRun !== 'offer' && !(unlanded !== null && autoRun.record.state === 'finished');
   if (isCollapsed && isRunFirst) return card('plans', runHeadline(autoRun), rows, width);
-  if (!error && isNoteStale) return card('plans', staleHead('plans', headline.map(one => one.text).join(''), width), rows, width);
+  if (!error && isNoteStale) return card('plans', staleHead(headline.map(one => one.text).join('')), rows, width);
   return card('plans', headline, rows, width);
 }
 
@@ -1404,9 +1449,7 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
   if (last.length > 0) rows.push(rule('blue', width), ...last);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   const stale = [run('stale', loud('yellow')), { ...look, text: SEPARATOR }, look];
-  // The first alone where both do not leave the name its cells, as in Account.
-  const isRoom = cellWidth(`▾ ${ic('repo')} `) + TITLE_LEAST + 1 + runsWidth(stale) <= width;
-  return draw(!failed ? [look] : isRoom ? stale : stale.slice(0, 1), rows, repo.name);
+  return draw(failed ? stale : [look], rows, repo.name);
 }
 
 // ---- The auto run's question (R2) ----

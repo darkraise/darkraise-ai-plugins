@@ -9,7 +9,7 @@ import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, BUILT, CLOSED, HALF_BUILT, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, detect, status, DIRTY, CLEAN,
   world, START, TURN, STEP, stepTurn, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, itemRowsOf, rowText,
   headline, label, place, opened, expectState, start, HOUR, LONG, passes, spawns, uses, ends, background, described, leaves, expectSettings, moved,
-  shownTitle, past, remindOwn, stopInside, GOES_ON, CSV, stepNo, mainStep, waitText, taskEnds, MINUTE, wakeUps, awayWords, usesSkill, working, endsWith,
+  shownTitle, past, remindOwn, stopInside, GOES_ON, CSV, stepNo, mainStep, shellText, called, taskEnds, MINUTE, wakeUps, awayWords, usesSkill, working, endsWith,
   opens, DONE, shell, ROW, GO_ON_LINE, ROOT_NOTE, OTHER_NOTE, writtenAt, writesNote, shellWrites, ownerTypes, handsOff, turnSays, START_PROMPT,
   MAKE_BRANCH, FIRST_PROMPT, NEXT_PROMPT, OWNERS, READY, QUESTION, record, prompts, SETTLE, runSession, says, turn, builds, picks, optionOf, isSentBack,
   started, answered, asked, SHELL, turnWith, WATCH, CI, clockOf, WAITS, fullAt, failsWith, WAIT_LINE, changed, owners, DEAD, askText, named, doneIn,
@@ -18,7 +18,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, optionsSet,
 } from './register.fixture'
 
 
@@ -50,17 +50,45 @@ for (const surface of SURFACES) {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     setOptions(w, { collapsed: [...CARD_KEYS] })
     await start($, surface)
-    await leaves($, w, [described('b1', 'node scripts/test-all.mjs')])
+    await leaves($, w, [described('b1', 'Run every suite')])
     await w.clock.advance(200_000)
+    await expectState($, surface, 'X10', cards => cards.slice(0, 1))
+    // It opens by its title, as every card does.
+    const pane = await $.ui.mount({ ...PANE(56), surface })
+    await pane.press({ key: 'shells-title' })
+    expect(optionsSet(w).collapsed).toEqual(CARD_KEYS.filter(key => key !== 'shells'))
+    await pane.unmount()
     await expectState($, surface, 'W1')
+  })
+
+  test(`X10 on ${surface}: waiting for an agent alone, folded and with Agents hidden, its title then without a press (plan 2026-12-23-0010-cockpit-layout, Decision 9)`, async ($, on) => {
+    const w = world(on)
+    setOptions(w, { collapsed: ['agents'] })
+    await start($, surface)
+    await called($, w, { 'general-purpose': 3, 'judge-fable': 1, Explore: 2 })
+    await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
+    await passes(w, 62 * 60_000)
+    await expectState($, surface, 'X10', cards => cards.slice(1, 2))
+    // Folded though its owner left it open: what is hidden shows no more than its headline.
+    setOptions(w, { hidden: ['agents'], collapsed: [] })
+    const pane = await $.ui.mount({ ...PANE(56), surface })
+    await w.clock.advance(1000)
+    const agents = async () => [await headline(pane, 'agents'), await rowText(pane, 'agents'), (await pane.find({ key: 'agents-title' }))?.text, await label(pane, 'agents-title')]
+    expect(await agents()).toEqual(['Build phase 3 · 1h02m', [], '▸ 🤖 Agents', undefined])
+    // Hidden it is again once none runs.
+    await ends($, w, 'a')
+    w.agents = []
+    await w.clock.advance(1000)
+    expect(await pane.find({ key: 'agents' })).toBeUndefined()
   })
 
   test(`W2 on ${surface}: waiting for two agents and a shell`, async ($, on) => {
     const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     await start($, surface)
-    await spawns($, w, 'a', 'Build phase 3')
+    await called($, w, { 'general-purpose': 2, 'judge-fable': 1, Explore: 2 })
+    await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
     await w.clock.advance(5000)
-    await spawns($, w, 'b', 'Build phase 4')
+    await spawns($, w, 'b', 'Build phase 4', 'general-purpose')
     await passes(w, 315_000)
     await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true } as any)
     await w.clock.advance(5000)
@@ -72,7 +100,7 @@ for (const surface of SURFACES) {
   test(`W4 on ${surface}: woken once to keep the cache`, LONG, async ($, on) => {
     const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     await start($, surface, true)
-    const work = [described('b1', 'node scripts/test-all.mjs')]
+    const work = [described('b1', 'Run every suite')]
     await leaves($, w, work)
     await passes(w, 50 * 60_000)
     await leaves($, w, work)
@@ -82,11 +110,27 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'W4')
   })
 
+  test(`W6 on ${surface}: woken once for an agent alone: it stands in Agents then`, LONG, async ($, on) => {
+    const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
+    await start($, surface, true)
+    const work = [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }]
+    await called($, w, { 'general-purpose': 3, 'judge-fable': 1, Explore: 2 })
+    await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
+    await leaves($, w, work)
+    await passes(w, 50 * 60_000)
+    await leaves($, w, work)
+    await passes(w, 12 * 60_000 - 1000)
+    w.isPlaced = true
+    await passes(w, 1000)
+    await expectState($, surface, 'W6')
+  })
+
   test(`W5 on ${surface}: woken three times for an agent and a shell`, LONG, async ($, on) => {
     const w = world(on, { ttl: '1h', isPlaced: false, files: { [D1]: PLAN_TEXT, [SECOND]: OTHER('Other plan') } })
     await start($, surface, true)
     const agent = { id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }
-    await spawns($, w, 'a', 'Build phase 3')
+    await called($, w, { 'general-purpose': 3, 'judge-fable': 1, Explore: 2 })
+    await spawns($, w, 'a', 'Build phase 3', 'general-purpose')
     await leaves($, w, [agent])
     // The agent starts the shell: no turn of the session's own.
     await passes(w, 28 * 60_000)
@@ -1287,7 +1331,7 @@ test('D2, UX-4: a closed plan stays on show while its run goes on in another ses
   // It ended there: the run goes, and its plan with it (plan 2026-12-20-1946-cockpit-bugs, D4).
   setRuns(w, { '/repo': { ...record(w), state: 'stopped', kind: 'owner' } })
   await w.clock.advance(2000)
-  expect([await shows(), record(w)]).toEqual([['plan 1 of 1', 'Other plan'], null])
+  expect([await shows(), record(w)]).toEqual([['', 'Other plan'], null])
 })
 
 test("go on: while the stopped session's turn still runs the stop is taken back", async ($, on) => {
@@ -2529,18 +2573,18 @@ test('record: a run set aside goes with the same line once its plan is over', as
   expect([runsOf(w), w.logs]).toEqual([{}, [OVER('its plan is closed')]])
 })
 
-test('name: the waiting row names a command by the description given with it, else by its program and first words', async ($, on) => {
+test('name: Shells names a command by the description given with it, else by its program and first words', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const row = async (tasks: unknown[]) => {
     await leaves($, w, tasks)
     await w.clock.advance(1000)
-    return (await waitText(pane))[0]!.replace(/^◷ waiting \S+ · /, '')
+    return shellText(pane)
   }
-  expect(await row([described('b1', 'Run the plugin tests')])).toBe('shell: Run the plugin tests')
-  expect(await row([background('b2', CI_WATCH)])).toBe('shell: gh run watch')
-  expect(await row([described('b3', '', CI_WATCH)])).toBe('shell: gh run watch')
-  expect(await row([{ id: 'm1', type: 'monitor', status: 'running', description: 'CI of the branch' }])).toBe('monitor: CI of the branch')
+  expect(await row([described('b1', 'Run the plugin tests')])).toEqual(['● Run the plugin tests 0s'])
+  expect(await row([background('b2', CI_WATCH)])).toEqual(['● gh run watch 0s'])
+  expect(await row([described('b3', '', CI_WATCH)])).toEqual(['● gh run watch 0s'])
+  expect(await row([{ id: 'm1', type: 'monitor', status: 'running', description: 'CI of the branch' }])).toEqual(['● CI of the branch 0s', '1 monitor'])
 })
 
 test('name: a call in the foreground is named so too', async ($, on) => {
@@ -2549,12 +2593,12 @@ test('name: a call in the foreground is named so too', async ($, on) => {
   await mainStep($)
   const named = $.tool.run({ tool: 'Bash', tool_use_id: 'u1', command: 'node ptest.mjs 20', description: 'Run the plugin tests' } as any)
   await w.clock.advance(11_000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: Run the plugin tests'])
+  expect(await shellText(pane)).toEqual(['● Run the plugin tests 10s'])
   w.finish['node ptest.mjs 20']!()
   await named
   const bare = $.tool.run({ tool: 'PowerShell', tool_use_id: 'u2', command: CI_WATCH } as any)
   await w.clock.advance(11_000)
-  expect(await waitText(pane)).toEqual(['◷ waiting 10s · shell: gh run watch'])
+  expect(await shellText(pane)).toEqual(['● gh run watch 10s'])
   w.finish[CI_WATCH]!()
   await bare
 })

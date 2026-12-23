@@ -38,6 +38,7 @@ import {
 import { FETCH_TIMEOUT_MS, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, repoName, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import {
   CARDS,
+  HIDEABLE,
   DEFAULT_OPTIONS,
   ESCAPE_FOCUS,
   effectiveBudget,
@@ -603,7 +604,7 @@ test('isInFlight: approved, not closed, no report, and a phase marked or a hando
 });
 
 test('options: the cards in their fixed order, the defaults, and every old key ignored', () => {
-  assert.deepEqual(CARDS, ['account', 'context', 'agents', 'plans', 'repo']);
+  assert.deepEqual(CARDS, ['account', 'context', 'shells', 'agents', 'plans', 'repo']);
   assert.deepEqual(DEFAULT_OPTIONS, { hidden: [], limits: true, openAtStart: 'always', collapsed: [], budget: 50, fetch: false });
   assert.deepEqual(optionsFrom({}), DEFAULT_OPTIONS);
   const old = { cards: ['plan', 'context'], folders: ['elsewhere'], plans: 'x.md', limits: false, openAtStart: 'never', collapsed: ['log', 'context', 'phases'] };
@@ -616,6 +617,9 @@ test('options: bad values read as their defaults', () => {
   assert.deepEqual(optionsFrom({ hidden: ['verify'], collapsed: ['verify', 'plans'] }), { ...DEFAULT_OPTIONS, collapsed: ['plans'] }, 'the Verify card, now part of Plans, is dropped');
   assert.deepEqual(optionsFrom({ hidden: ['repo', 'log', 'account', 'repo'] }).hidden, ['account', 'repo']);
   assert.deepEqual(optionsFrom({ hidden: [...CARDS] }).hidden, [], 'every card hidden shows them all');
+  assert.deepEqual(optionsFrom({ hidden: [...HIDEABLE] }).hidden, [], 'and so do the five that can be hidden');
+  // Shells says what the session waits for: it folds and cannot be hidden (plan 2026-12-23-0010-cockpit-layout, Decision 9).
+  assert.deepEqual(optionsFrom({ hidden: ['shells', 'repo'], collapsed: ['repo', 'shells'] }), { ...DEFAULT_OPTIONS, hidden: ['repo'], collapsed: ['shells', 'repo'] });
   for (const budget of [15, 95, 42, 50.5, NaN, null, Infinity]) assert.equal(optionsFrom({ budget }).budget, 50, String(budget));
   for (const budget of [20, 35, 90]) assert.equal(optionsFrom({ budget }).budget, budget);
   assert.equal(optionsFrom({ fetch: true }).fetch, true, 'fetching by itself, once turned on');

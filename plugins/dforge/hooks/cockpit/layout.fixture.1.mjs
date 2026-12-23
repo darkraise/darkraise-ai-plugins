@@ -853,6 +853,16 @@ export default {
    {"kind":"strip","columns":44,"width":39,"rows":[[["📋 ",""],["Export orders t…","bold"],["  2 of 4  ",""],["▸","yellow bold"],[" ",""],["building","yellow bold"]],[["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
   ]
  },
+ "W7": {
+  "56": [
+   {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["           ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["4 running","yellow bold"]],"collapsed":false,"rows":[[["● ","yellow"],["Run every suite                              ",""],["3m20s","d"]],[["● ","yellow"],["review the branch                            ",""],["1m00s","d"]],[["● ","yellow"],["the CI run                                     ",""],["45s","d"]],[["  2 shells, 1 workflow, 1 monitor","d"]]]}
+  ],
+  "40": [
+   {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],["  ",""],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["   ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["4 running","yellow bold"]],"collapsed":false,"rows":[[["● ","yellow"],["Run every suite              ",""],["3m20s","d"]],[["● ","yellow"],["review the branch            ",""],["1m00s","d"]],[["● ","yellow"],["the CI run                     ",""],["45s","d"]],[["  2 shells, 1 workflow, 1 monitor","d"]]]}
+  ]
+ },
  "H4": {
   "56": [
    {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["           ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
@@ -868,13 +878,13 @@ export default {
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Run every suite","yellow bold"],[" · 3m20s","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"agents","title":"Agents","titleColor":"green","icon":"🤖","color":"green","head":[["Build phase 3","green bold"],[" · 1h02m","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["only watching","d"]],"collapsed":true,"rows":[]},
-   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the integration stack …","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the integration stack…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
   ],
   "40": [
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Run every suite","yellow bold"],[" · 3m20s","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"agents","title":"Agents","titleColor":"green","icon":"🤖","color":"green","head":[["Build phase 3","green bold"],[" · 1h02m","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["only watching","d"]],"collapsed":true,"rows":[]},
-   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the in…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the i…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
   ]
  },
  "P1": {
@@ -1462,12 +1472,12 @@ export default {
  "C7": {
   "56": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],["⚡ medium","yellow"],["   ",""],["📡 remote off","d"]],[["📁 D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@ex…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@e…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[["📁 ~/.claude","d"]]]}
   ],
   "40": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],["⚡ medium","yellow"]],[["📡 remote off","d"]],[["📁 D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.t…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[["📁 ~/.claude","d"]]]}
   ],
   "card 110": [
@@ -1629,12 +1639,12 @@ export default {
  },
  "D1G": {
   "56": [
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.wor…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.wo…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":true,"rows":[]}
   ],
   "40": [
-   {"kind":"card","key":"account","title":"a.very.long.address.f…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"account","title":"a.very.long.address.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"]],"collapsed":true,"rows":[]}
   ]
  },
  "D1H": {
@@ -2052,29 +2062,6 @@ export default {
   ],
   "line": [
    {"kind":"status","text":"dforge auto run · session 2 of 3 · 1 choice"}
-  ]
- },
- "R3b": {
-  "56": [
-   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"📋","color":"magenta","head":[["2 of 4","magenta bold"]],"collapsed":false,"rows":[[["Export orders to CSV","bold"]],[["🚀 auto run 14 (12 planned) · 11 choices","green bold"],["    ",""],{"button":"Stop","runs":null}],[["────────────────────────────────────────────────────","magenta-rule"]],[["2/4 ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","blue"],["▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱","d"],["    50%","blue bold"]],[["✓ ","green bold"],["1 Parse the order query","d"]],[["✓ ","green bold"],["2 Column mapping","d"]],[["▸ 3 Streaming writer","yellow bold"]],[["○ ","d"],["4 Download button",""]],[["────────────────────────────────────────────────────","blue-rule"]],[["📝 handoff note 2","blue bold"],["                  ",""],["in use by the run","d"]],[["Phase 3: write the streaming writer test",""]]]}
-  ],
-  "40": [
-   {"kind":"card","key":"plans","title":"Plans","titleColor":"magenta","icon":"📋","color":"magenta","head":[["2 of 4","magenta bold"]],"collapsed":false,"rows":[[["Export orders to CSV","bold"]],[["🚀 auto run 14 (12 planned) · 11","green bold"]],[["   choices","green bold"]],[["                            ",""],{"button":"Stop","runs":null}],[["────────────────────────────────────","magenta-rule"]],[["2/4 ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰","blue"],["▱▱▱▱▱▱▱▱▱▱▱▱","d"],["    50%","blue bold"]],[["✓ ","green bold"],["1 Parse the order query","d"]],[["✓ ","green bold"],["2 Column mapping","d"]],[["▸ 3 Streaming writer","yellow bold"]],[["○ ","d"],["4 Download button",""]],[["────────────────────────────────────","blue-rule"]],[["📝 handoff note 2","blue bold"],["  ",""],["in use by the run","d"]],[["Phase 3: write the streaming writer",""]],[["test",""]]]}
-  ],
-  "card 110": [
-   {"kind":"strip","columns":110,"width":105,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ──────────────────────────────────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export orders to CSV","bold"],["   ",""],["▰▰▰▰","blue"],["▱▱▱","d"],[" 2 of 4           ",""],["🚀 auto run 14 (12 planned) · 11 choices","green bold"],["  ",""],{"button":"Stop","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],["⚡ high","yellow"],["   ",""],["🌿 ","green"],["main","cyan"],[" ",""],["↑2","green bold"],[" ",""],["↓5","yellow bold"],["                            ",""],[" │","#ffaf5f"]],[["╰──────────────────────────────────────────────────────────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 80": [
-   {"kind":"strip","columns":80,"width":75,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ────────────────────────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export orders t…","bold"],["  ",""],["🚀 auto run 14 (12 planned) · 11 choices","green bold"],["  ",""],{"button":"Stop","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["   ",""],["Opus 5.5","cyan"],[" ",""],["⚡ high","yellow"],["              ",""],[" │","#ffaf5f"]],[["╰────────────────────────────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 60": [
-   {"kind":"strip","columns":60,"width":55,"rows":[[["╭─ ","#ffaf5f"],["👤 ",""],["dev@example.com","bold"],[" ────────────────────────── ","#ffaf5f"],["Max","d"],[" ─╮","#ffaf5f"]],[["│ ","#ffaf5f"],["📋 ",""],["Export orders…","bold"],["  2 of 4  ",""],["🚀 auto run 14","green bold"],["  ",""],{"button":"Stop","runs":null},[" │","#ffaf5f"]],[["│ ","#ffaf5f"],["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"],["             ",""],[" │","#ffaf5f"]],[["╰────────────────────────────── ","#ffaf5f"],["/dforge:cockpit full","d"],[" ─╯","#ffaf5f"]]]}
-  ],
-  "card 44": [
-   {"kind":"strip","columns":44,"width":39,"rows":[[["📋 ",""],["Export orders …","bold"],["  2 of 4  ",""],["🚀","green bold"],[" ",""],{"button":"Stop","runs":null}],[["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
-  ],
-  "line": [
-   {"kind":"status","text":"dforge auto run · session 14 (12 planned) · 11 choices"}
   ]
  }
 };
