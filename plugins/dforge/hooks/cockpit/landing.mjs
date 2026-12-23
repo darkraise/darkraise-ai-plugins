@@ -283,7 +283,7 @@ const quoted = name => `the gate "${name}"`;
 function gateWhy(plan, report) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
-  const failed = rows.find(row => row.result === 'fail' && !row.said);
+  const failed = rows.find(row => row.result === 'fail');
   if (failed !== undefined) return failed.said === '' ? `no result for ${quoted(failed.name)}` : `${quoted(failed.name)} failed`;
   if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
   const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
@@ -312,7 +312,7 @@ export const ranElsewhere = (plan, report) => (report.head === null ? [] : gates
 function gateDoubt(plan, report, isLanding) {
   const [unread] = isLanding ? (plan.gatesUnread ?? []) : [];
   if (unread !== undefined) return `a line of the plan's Gates names no gate: "${cutTo(unread, SAID)}"`;
-  const loose = report.gateRows.find(row => row.said !== undefined && (isLanding || row.result === 'fail'));
+  const loose = report.gateRows.find(row => row.result === 'doubt' || (isLanding && row.result === 'pass' && row.said !== undefined));
   if (loose !== undefined) return doubtOf(loose);
   const [elsewhere] = isLanding ? ranElsewhere(plan, report) : [];
   return elsewhere === undefined ? null : `${quoted(elsewhere.name)} passed on ${elsewhere.commit}, and the report is for ${report.head}`;
