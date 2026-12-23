@@ -1109,6 +1109,47 @@ test('landing by itself: a landing that lasts is stamped each minute; a clear or
   expect([told(w), claimOf(w)]).toEqual([NOT_LANDED('its conversation was left'), null])
 })
 
+const AT_PROMPT = { state: 'waiting', why: 'a permission prompt is open' }
+for (const [name, given, view] of [
+  ['as it lands', {}, LANDING_VIEW],
+  ['as it brings the branch up to date', { refs: { lacks: ['refs/heads/main'] } }, { state: 'moved', by: 'merge', into: 'main' }],
+] as [string, Parameters<typeof endsRun>[2], object][]) {
+  test(`landing by itself: its session stands at a permission prompt ${name}: every pane says so, and after a minute its owner is told, once (E3.153)`, async ($, on) => {
+    const w = await endsRun($, on, given)
+    await says($, w, 'busy')
+    await mainStep($)
+    expect(told(w)).toEqual(view)
+    await says($, w, 'waiting', 'permission prompt')
+    expect([told(w), w.notices]).toEqual([AT_PROMPT, ['dforge auto run finished']])
+    await w.clock.advance(60_000)
+    expect([told(w), w.notices.slice(1)]).toEqual([AT_PROMPT, [`"${CSV}" waits to land: a permission prompt is open.`]])
+    await w.clock.advance(5 * 60_000)
+    expect(w.clock.now() - landingRecord(w).landing.at).toBeLessThanOrEqual(60_000)
+    await says($, w, 'busy')
+    await w.clock.advance(60_000)
+    expect([told(w), w.notices.length]).toEqual([view, 2])
+  })
+}
+
+test('landing by itself: a permission prompt that is answered within the minute is told to nobody; nor is one of a turn that is not the landing\'s (E3.153)', async ($, on) => {
+  const w = await endsRun($, on, { act: w => claimsIt(w) })
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(61_000)
+  expect(told(w)).toEqual({ state: 'waiting', why: 'a dialog is open: answer it first' })
+  await says($, w, 'idle')
+  delete w.files[MERGE_CLAIM]
+  await w.clock.advance(60_000)
+  await says($, w, 'busy')
+  await mainStep($)
+  await says($, w, 'waiting', 'permission prompt')
+  await w.clock.advance(30_000)
+  await says($, w, 'busy')
+  await w.clock.advance(60_000)
+  expect([closes(w).length, told(w), w.notices]).toEqual([1, LANDING_VIEW, ['dforge auto run finished']])
+  await lands($, w, 'Landed: 1a2b3c4', () => putLanded(w))
+  expect([told(w).state, w.notices.at(-1)]).toEqual(['landed', MERGED_SAID])
+})
+
 test('landing by itself: a session that ends while it waits says so (D8)', async ($, on) => {
   const w = await endsRun($, on, { draft: 'and then' })
   await $.session.end({ reason: 'other', sessionId: w.sessionId, resume: { id: w.sessionId } })

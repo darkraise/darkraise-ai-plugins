@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -5279,6 +5279,8 @@ type OwnLanding = {
   isBeaten: boolean
   /** The owner has gone on in its session since: the conversation is theirs (plan 2026-12-22-2350-what-lands, D8). */
   isTaken: boolean
+  /** Its session stands at a prompt: where the landing stood before it, and what tells the owner after a minute. */
+  prompted: { view: LandingView; timer: { cancel: () => void } } | null
   /** How often the branch was brought up to date (D9), since when it waits, and how many looks found the session idle with nothing to judge. */
   moves: number
   waitsSince: number | null
@@ -5351,7 +5353,7 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   }
   const by = plan.landsBy as OwnLanding['by']
   const into = plan.from!.branch
-  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs: theirFiles(run), known: [...run.ownerFiles, ...theirFiles(run).flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
+  const own: OwnLanding = { ...place, title: titleOf(plan.title), owner: run.owner, then: dueThen(run), theirs: theirFiles(run), known: [...run.ownerFiles, ...theirFiles(run).flatMap(one => one.files)], loose: [], by, into, view: { state: 'landing', by, into }, isSent: false, ended: null, isAsked: false, isBeaten: false, isTaken: false, prompted: null, moves: 0, waitsSince: null, quiet: 0, stepSince: null }
   ownLanding = own
   await showLanding($, own, own.view, true)
   landBeat?.cancel()
@@ -5365,7 +5367,20 @@ async function showLanding($: any, own: OwnLanding, view: LandingView, isFirst =
   own.view = view
   const now = await $.clock.now()
   // One that has ended meanwhile keeps its end, in another session too.
-  await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own || (!isFirst && isStopped(one)) ? undefined : withLanding(one, view, now))).catch(() => undefined)
+  await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own || (!isFirst && isStopped(one)) ? undefined : withLanding(one, own.view, now))).catch(() => undefined)
+}
+
+/** The landing's session stands at a prompt of its own, or goes on from it (plan 2026-12-22-2350-what-lands, E3.153): every pane says so, and after a minute its owner is told. */
+async function heardAtPrompt($: any): Promise<void> {
+  const own = ownLanding
+  if (own === null) return
+  const before = own.prompted
+  before?.timer.cancel()
+  own.prompted = null
+  if (!own.isSent || !isTurnLive || doing.status !== 'waiting') return before === null ? undefined : showLanding($, own, before.view)
+  const why = waitWords(doing)
+  own.prompted = { view: before?.view ?? own.view, timer: $.clock.after(MINUTE_MS, () => void (ownLanding === own && tellOwner($, `"${own.title}" waits to land: ${why}.`))) }
+  await showLanding($, own, { state: 'waiting', why })
 }
 
 /** Whether the owner stopped this landing in another session, which its plan's file says: it ends here then (plan 2026-12-22-2350-what-lands, D8). */
@@ -5650,6 +5665,7 @@ async function judgeLanding($: any, own: OwnLanding): Promise<void> {
 async function endLanding($: any, own: OwnLanding, view: LandingView | null, { isLeft = false, isSaid = false } = {}): Promise<void> {
   if (ownLanding !== own) return
   ownLanding = null
+  own.prompted?.timer.cancel()
   landTimer?.cancel()
   landBeat?.cancel()
   closing = null
@@ -7241,6 +7257,7 @@ export const register: Register = on => {
     if (e.status === 'waiting') hasWaited = true
     if (e.status === 'idle' && (wish !== null || ended !== null || writing?.isDue)) wake($)
     if (held !== null) later($, () => heardState($))
+    if (ownLanding !== null) later($, () => heardAtPrompt($).catch(() => undefined))
     return next(e)
   }).catch(($, e, next) => next(e))
 

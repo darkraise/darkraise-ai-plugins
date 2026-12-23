@@ -112,7 +112,7 @@ export function stopWords(run: Run, now: number): string
 export function isLimitWait(run: Run): boolean
 export function limitWaitWords(run: Run, now: number): [string, string]
 export function resetWords(run: Run): string
-export function waitWords(run: Run): string
+export function waitWords(run: Pick<Run, 'waitingFor'>): string
 export function retryWords(retryAt: number, now: number): string
 export function sessionWords(run: Run): string
 export function earlierAgents(run: Run): { count: number; input: number; output: number } | null
