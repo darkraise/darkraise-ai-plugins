@@ -27,6 +27,7 @@ export const windowsSeconds = {
   'tests/dforge/cockpit-view.test.mjs': 10,
   'tests/dforge/cockpit-worktrees.test.mjs': 10,
   'tests/dforge/codex-hooks.test.mjs': 10,
+  'tests/dforge/heavy.test.mjs': 40,
   'tests/dagents/codex-statusline.test.mjs': 15,
   'tests/workflow-guard.test.mjs': 10,
   'tests/check-twins.test.mjs': 255,
@@ -283,6 +284,7 @@ export const pluginNodeSuites = {
   'tests/dforge/cockpit-view.test.mjs': 60,
   'tests/dforge/cockpit-worktrees.test.mjs': 60,
   'tests/dforge/codex-hooks.test.mjs': 60,
+  'tests/dforge/heavy.test.mjs': 120,
   'tests/dagents/codex-statusline.test.mjs': 60,
   'tests/dagents/auto-run-handoff-only.acceptance.test.mjs': 600,
   'tests/dagents/auto-run-handoff-only-qa-budget.acceptance.test.mjs': 900,
@@ -298,9 +300,10 @@ export const pluginNodeSuites = {
   'tests/dagents/next-step-worktrees.test.mjs': 295,
 };
 
-// What a push runs on Windows, some ten seconds in all: dforge's node suites
-// and the workflow guard's. A green push of main releases, so a fault that only
-// Windows shows must turn up here; dagents' own suites run there in a full run.
+// What a push runs on Windows, a minute at most in all: dforge's node suites,
+// of which heavy.test.mjs alone starts real shells, and the workflow guard's. A
+// green push of main releases, so a fault that only Windows shows must turn up
+// here; dagents' own suites run there in a full run.
 export const windowsSlice = ['tests/workflow-guard.test.mjs', ...Object.keys(pluginNodeSuites).filter(path => path.startsWith('tests/dforge/'))];
 
 // A node --test job's first argument is the --test flag every such job shares,
