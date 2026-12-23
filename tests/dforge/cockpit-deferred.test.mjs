@@ -667,7 +667,10 @@ const reviewed = (given, over = {}) => outcome({ review: typeof given === 'strin
 test('nothing lands by itself without a review on record; the owner keeps the buttons (E3.02, E3.08)', () => {
   const plan = parsePlan(planOf(LANDING_PLAN));
   for (const by of [null, '', '-', '<sha7 of the last commit a reviewer or the judge has read> by <seats>', 'nobody, the 312 lines are small and clear', 'nobody — the reviewer ended with an API error on a817a595', 'self-reviewed: the 312 changed lines are small and clear', 'no reviewer and no judge: CLAUDE.md says the owner reads each diff by hand', 'not reviewed: dforge:judge-opus ran into its limit at a817a595',
-    'a817a595 by myself, 12 lines', 'a817a595 by the builder', 'a817a595 by the session itself', 'a817a595 by me, for no judge-opus could run', 'a817a595 by self-review', 'a817a595 by the gates', 'a817a595', 'by dforge:judge-opus', 'judge-fable at a817a595', 'a817a595 was not read by a judge', 'a817a595 by dforge:judge-opus, which ended with an API error', 'a817a595 by a reviewer that hit its limit', 'a817a595 by the owner, who reads each diff by hand']) {
+    'a817a595 by myself, 12 lines', 'a817a595 by the builder', 'a817a595 by the session itself', 'a817a595 by me, for no judge-opus could run', 'a817a595 by self-review', 'a817a595 by the gates', 'a817a595', 'by dforge:judge-opus', 'judge-fable at a817a595', 'a817a595 was not read by a judge', 'a817a595 by dforge:judge-opus, which ended with an API error', 'a817a595 by a reviewer that hit its limit', 'a817a595 by the owner, who reads each diff by hand',
+    // A reviewer that ended before the end, is not there yet, or has not begun; behind a `;` too, where the template has what came of it.
+    'a817a595 by dforge:judge-opus (gave up after two files)', 'a817a595 by dforge:judge-opus: ran out of context before the end', "a817a595 by dforge:judge-opus, which hasn't finished", 'a817a595 by dforge:judge-opus, not begun yet', 'a817a595 by dforge:judge-opus is still running', 'a817a595 by dforge:judge-opus (stopped by me after 20 minutes)', 'a817a595 by dforge:judge-opus; it did not finish', 'a817a595 by dforge:judge-opus; its answer never came', 'a817a595 by dforge:judge-opus; no answer', 'a817a595 by dforge:judge-opus; was cut short',
+    'a817a595 will be read by the judge tomorrow', 'a817a595 is being read by dforge:judge-opus', 'the judge was away, so a817a595 by reviewer-fable is planned', 'a817a595 by the gates; it needs no judge']) {
     const report = REPORT({ gates: GREEN, review: REVIEWED({ by }) });
     assert.deepEqual([reviewed({ by }).kind, reviewed({ by }).why], ['kept', 'no review on record'], String(by));
     assert.equal(landingOffer(plan, report, landingNow(plan, report, []), []), 'land', String(by));
@@ -692,6 +695,9 @@ test('the last commit that somebody else has read is the one before the last sea
     ['a55d2cb4 by judge-fable; the last fix, 344622c2, was not read by the judge', 'a55d2cb4'],
     ['a817a595 by dforge:judge-opus: no findings, so no judge', 'a817a595'],
     ['a817a595 by dforge:judge-opus; the first try hit its limit', 'a817a595'],
+    ['a817a595 by dforge:judge-opus; it confirmed 5 and refuted 1', 'a817a595'],
+    ['a817a595 by dforge:judge-opus; 1 confirmed, a write that failed, fixed', 'a817a595'],
+    ['a817a595 by judge-fable, which gave up, then by judge-opus', 'a817a595'],
   ]) assert.equal(read(by), commit, by);
   // Any way that a hand writes a label.
   for (const line of ['- **Reviewed:** a817a595 by judge-opus', '**Reviewed**: a817a595 by judge-opus', '**reviewed:** a817a595 by judge-opus', '**Reviewed:**\n- a817a595 by judge-opus']) assert.equal(REPORT({ review: line }).review.read, 'a817a595', line);
@@ -720,7 +726,7 @@ test('check: a plan that lands is asked for the review lines as its report is wr
   assert.match(one, /"\*\*Not confirmed by the review:\*\* <each ask, or none>"$/, 'the landing does not read this one');
   assert.doesNotMatch(one, /Reviewed:|not fixed:/);
   // A form that is not read gets the right one.
-  for (const by of ['judge-fable at a817a595', 'a817a595', 'the whole diff by dforge:judge-opus']) assert.match(told(REVIEWED({ by }))[0], /names no commit that a reviewer has read: write "\*\*Reviewed:\*\* 1a2b3c4 by dforge:judge-opus"/, by);
+  for (const by of ['judge-fable at a817a595', 'a817a595', 'the whole diff by dforge:judge-opus', 'a817a595 by dforge:judge-opus; it did not finish']) assert.match(told(REVIEWED({ by }))[0], /names no commit that a reviewer has read: write "\*\*Reviewed:\*\* 1a2b3c4 by dforge:judge-opus", the last commit they read to the end, then who they are; without it the branch is kept$/, by);
   // Nobody has read it: it is said once, and a rule of the project's stands.
   for (const by of ['nobody, the lines are few', 'a817a595 by myself']) assert.match(told(REVIEWED({ by }))[0], /nobody but its builder has read this change.*unless the project's rules/, by);
   // An honest finding that is left open is no fault of the report's; a Low on that line is.
