@@ -199,7 +199,7 @@ function beginsIn(line, command, isSo = () => true) {
 
 // What a shell takes for the same words, for `bare`: one space between them, no quotes round a plain word, no `./` before a path. Quotes that keep something from the shell stay, with all that is in them.
 const WORDS = /(?<![^\s;&|(])(["'])([\w./:=+ -]+)\1(?![^\s;&|)])|"[^"]*"|'[^']*'|[ \t]+|(?<![^\s;&|(])(?:\.\/)+(?=[\w.*])/g;
-// For `rm` its flags too, and no slash behind a path, which means something to other commands.
+// For `rm` its flags too, and no slash behind a path, which means something to other commands; behind a glob too, for a wider call that is counted, or refused beside a rejected line, is better than one that no line speaks of.
 const RM = /(?<![^\s;&|(])rm [^;&|\n]*/g;
 function bareRm(text) {
   const flags = text.replace(/^rm((?: (?:-[rRf]{1,2}|--recursive|--force))+)(?= )/, (_, said) => {
@@ -459,7 +459,7 @@ export function isEvidence(report, path) {
   return EVIDENCE.some(heading => (section(rows, heading) ?? []).some(row => named.test(row)));
 }
 
-// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own.
+// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own. A text or a comment that names a step counts too: a call held wrongly costs one try, one let go wrongly is a merge that the owner stopped.
 const STEP = /\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+(?:=\S+)?)*\s+(?:push|pull|merge(?![^;&|\n]*--abort))(?![\w-])|\bgh\s+pr\s+(?:create|merge)\b/;
 /** Whether a shell line takes a step that lands a branch: a merge, a push, a pull or a pull request. */
 export const isLandingStep = line => isText(line) && STEP.test(line);
