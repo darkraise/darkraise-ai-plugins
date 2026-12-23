@@ -303,7 +303,7 @@ function earlyBy({ kind, percent, resetsAt }, now) {
 // and words go by the figure that stands there, 99.6% as 100%; only a real 100% is used up.
 function limitRows(limit, now, width) {
   const label = limitLabel(limit.kind);
-  if (hasReset(limit, now)) return [[run(label.padEnd(LABELLED), loud('gray')), dim('has reset since the last reply')]];
+  if (hasReset(limit, now)) return [[run(`${label} `.padEnd(LABELLED), loud('gray')), dim('has reset since the last reply')]];
   const heat = heatOf(limit.percent / 100);
   const bar = meterRow(label, limit.percent / 100, heat, width, heat === 'red');
   if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [bar];
@@ -332,7 +332,7 @@ function engineParts(engine, remote, ic) {
  * gray without an email. The headline is the plan; from 90% it names the limit
  * nearest its end before that, and `account.isStale`, a last reread that
  * failed, before both: as many as leave the title its cells, in a narrow pane
- * the first alone.
+ * the first alone, and that warning beside `stale`.
  */
 export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width, ic = iconsOf()) {
   const color = account.email ? account.color : 'gray';
@@ -353,7 +353,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
     isWarning ? run(`▲ ${limitLabel(nearest.kind)} ${percentOf(nearest.percent / 100)}%`, loud('red')) : null,
     plan !== null ? run(plan, loud(color)) : account.isRead && !account.hasLogin ? dim('no claude.ai login') : null,
   ].filter(one => one !== null);
-  const headline = says.slice(0, width < NARROW - 4 ? 1 : says.length).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
+  const headline = says.slice(0, width >= NARROW - 4 ? says.length : account.isStale && isWarning ? 2 : 1).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
   return card('account', headline, rows, width, color, ic('account'), account.email || null, Boolean(account.email));
 }
 
