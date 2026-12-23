@@ -310,7 +310,7 @@ test('a heavy gate waits its turn: the plan marks it, Verify sends there, and co
   assert.match(part.split(' - bash:')[0], /put no `timeout` around it/);
   // Told of the wait in other words than the program's own, a session takes it for a hang and starts another.
   const program = read('hooks/heavy.mjs');
-  for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['may wait 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['the command has 45 minutes (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
+  for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['may wait 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['the command has 45 minutes from there (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
     assert.ok(part.includes(told), told);
     assert.ok(program.includes(said), said);
   }
