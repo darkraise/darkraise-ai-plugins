@@ -25,6 +25,11 @@ export function duration(ms) {
   return hours > 0 ? `${hours}h${minutes % 60}m` : `${minutes}m`;
 }
 
+/** How long ago, in its largest unit alone; null for under a minute. */
+export const ageOf = ms => /^\d+[dhm]/.exec(duration(ms))?.[0] ?? null;
+/** "2h ago", "just now" under a minute. */
+export const agoText = ms => (ms < 60_000 ? 'just now' : `${ageOf(ms)} ago`);
+
 /** five_hour → "5h", seven_day → "7d", spend_limit → "spend". */
 export function limitLabel(kind) {
   if (kind === 'five_hour') return '5h';

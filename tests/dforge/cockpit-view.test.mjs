@@ -13,7 +13,7 @@ import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
 import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
 import { mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
-import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import TODAY from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
@@ -50,14 +50,67 @@ import {
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
+import {
+  ACCOUNT,
+  BG,
+  builtOn,
+  CHANGED,
+  CHECKED,
+  chosen,
+  CLEAN_REPORT,
+  closedAs,
+  D1,
+  D1u,
+  D3a,
+  D4,
+  D5,
+  DF_CI,
+  DF_CLEAN,
+  DF_GAP,
+  DF_PATH,
+  DF_RED,
+  DF_TEXT,
+  did,
+  DONE_4,
+  DP,
+  ENGINE,
+  entry,
+  FAILED_GATE,
+  HALF,
+  IMPORT,
+  ITEMS,
+  LAND,
+  landedRow,
+  LEFT_OUT,
+  LIMITS_2,
+  LISTED,
+  local,
+  NOT_DONE,
+  NOTE,
+  NOTE_3,
+  NOW,
+  ON_CI,
+  other,
+  PARALLEL,
+  PATH,
+  phased,
+  PLAN_NEXT,
+  PROSE,
+  REASON,
+  REPORT_TEXT,
+  running,
+  sessions,
+  STUCK,
+  STUDIO,
+  THIRTY,
+  titled,
+  VERIFIED,
+  VERIFY_PATH,
+  WP,
+  WT_PATH,
+  WT_TEXT,
+} from './cockpit-states.mjs';
 
-const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
-const D1 = fixture('export-csv.md');
-const D1u = D1.replace(/ \(done\)/g, '');
-const D3a = D1.replace(/(### Phase [34]: [^\n]+)/g, '$1 (done)');
-const D4 = fixture('importer-rework.md');
-const D5 = fixture('not-approved.md');
-const NOTE = parseHandoff(fixture('export-csv.handoff.md'));
 const text = runs => runs.map(one => one.text).join('');
 
 test('the switcher names the place among the open plans, shorter in a narrow pane', () => {
@@ -132,13 +185,6 @@ const inEverySet = (key, make) => SETS.forEach(set => assertState(set === 'pictu
 
 const place = (index, open, width = 52) => switcherText({ index, open, isNarrow: width < 44 });
 const HOME = 'C:/Users/dev';
-const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
-const ACCOUNT = accountFrom({ oauthAccount: { emailAddress: 'dev@example.com', planDisplayName: 'Claude Max', billingType: 'stripe_subscription' } }, '', HOME);
-const ENGINE = { model: 'claude-opus-5-5[1m]', effort: 'high' };
-const LIMITS_2 = [
-  { kind: 'seven_day', percent: 41, resetsAt: NOW + 421_200_000 },
-  { kind: 'five_hour', percent: 22, resetsAt: NOW + 9_900_000 },
-];
 const account = (width, over = {}, ic = undefined) =>
   accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width, ic);
 
@@ -147,8 +193,6 @@ const M = 1_000_000;
 const hit = cached => ({ spent: { input: 100, cached, output: 10 } });
 const context = (tokens, width, over = {}, ic = undefined) => contextCard({ context: { tokens, window: M, compactAt: null }, effective: 50, ...over }, width, ic);
 
-const PATH = 'docs/dforge/plans/2026-12-10-export-csv.md';
-const VERIFY_PATH = 'docs/dforge/plans/2026-12-10-export-csv.verify.md';
 const plans = (text, width, over = {}) => plansCard({ plan: parsePlan(text), path: PATH, note: null, error: null, last: null, ...over }, width);
 
 const ROOT = 'D:/work/acme/orders';
@@ -216,9 +260,6 @@ test('C3w: a 200k window, the budget set above compaction is held under it', () 
   }));
 });
 
-const REPORT_TEXT = fixture('export-csv.verify.md');
-const FAILED_GATE = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
-
 test('C4: all built, verified with a gap and a failed gate', () => {
   assertState('C4', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH })] }));
 });
@@ -230,10 +271,9 @@ test('C5: an unmarked plan, and an older one with no phases, not approved', () =
 });
 
 test('C5s: a Sessions section not read is a problem row, wrapped whole at the width (D10)', () => {
-  const prose = D1.replace(/(## Sessions\n\n)[^\n]*/, '$1Two sessions, then Verify.');
-  assertState('C5s', width => ({ cards: [plans(prose, width)] }));
+  assertState('C5s', width => ({ cards: [plans(PROSE, width)] }));
   for (const [, width] of SIZES) {
-    const rows = plans(prose, width).rows.map(row => row.map(one => one.text).join(''));
+    const rows = plans(PROSE, width).rows.map(row => row.map(one => one.text).join(''));
     const at = rows.findIndex(row => row.startsWith('× '));
     const end = rows.findIndex((row, i) => i > at && !row.startsWith('  '));
     assert.equal(rows.slice(at, end).map(row => row.slice(2)).join(' '), '"## Sessions" not read: one session a phase', `${width}`);
@@ -291,10 +331,6 @@ test('C10: the worst case: a long title, 11 phases, a long branch', () => {
     cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md', others: 1 }), repo(width, LONG_BRANCH)],
   }));
 });
-
-const THIRTY = D1.replace('# Export orders to CSV', '# A long migration')
-  .replace(/## Phases[\s\S]*?## Sessions/, `## Phases\n\n${Array.from({ length: 30 }, (_, i) => `### Phase ${i + 1}: Step ${i + 1}${i < 12 ? ' (done)' : ''}\n`).join('\n')}\n## Sessions`)
-  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phases 1-3 · Session 2: phases 4-7 · Session 3: phases 8-11 · Session 4: phases 12-15 · Session 5: phases 16-19 · Session 6: phases 20-23 · Session 7: phases 24-27 · Session 8: phases 28-30 · Session 9: Verify');
 
 test('C10b: many phases', () => {
   assertState('C10b', width => ({ cards: [plans(THIRTY, width)] }));
@@ -518,13 +554,6 @@ test('Repo: the folder stands with Copy at its end, whole where there is room, e
 
 // ---- Plans open, closed and building (P1-P5, V1) ----
 
-const closedAs = (text, line) => text.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Closed:** ${line}`);
-const PARALLEL = D1.replace('# Export orders to CSV', '# Export orders in three formats')
-  .replace(/## Phases[\s\S]*?## Sessions/, () => `## Phases\n\n${['Order row type (done)', 'CSV writer (done)', 'Excel writer (building from 1a2b3c4)', 'JSON writer (building from 1a2b3c4)', 'Download menu'].map((one, i) => `### Phase ${i + 1}: ${one}`).join('\n')}\n\n## Sessions`)
-  .replace(/Session 1: phases 1-2 .*/, 'Session 1: phase 1 · Session 2: phases 2-4 in parallel · Session 3: phase 5 · Session 4: Verify');
-const HALF = D1.replace('Streaming writer', 'Streaming writer (building from 1a2b3c4)');
-const ON_CI = parseReport(REPORT_TEXT.replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
-
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
   assertState('P1', width => ({ header: place(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
   // Plan 2026-12-19-1336-parallel-bg-sessions, D8: the session of a group in parallel shows its phases, which are built in order.
@@ -551,10 +580,6 @@ test('P3: a worktree whose path does not fit beside the words has a row of its o
   const rows = plans(D1.replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-10\n**Worktree:** ${folder}`), 52, { stands: 'elsewhere' }).rows.map(row => row.map(one => one.text).join(''));
   assert.ok(rows.includes('⌂ built in a worktree') && rows.includes(`  ${folder}`), rows.join('\n'));
 });
-
-const STUDIO = 'docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md';
-const builtOn = (branch, worktree = null) => D1.replace('# Export orders to CSV', '# Studio roadmap')
-  .replace('**Approved:** 2026-12-10', `**Approved:** 2026-12-17\n**Branch:** ${branch}${worktree === null ? '' : `\n**Worktree:** ${worktree}`}`);
 
 test("U1, U2: a plan whose branch is not this checkout's names it, and its worktree by its last part", () => {
   assertState('U1', width => ({ cards: [plans(builtOn('feat/gamed-studio'), width, { path: STUDIO, stands: 'elsewhere' })] }));
@@ -712,21 +737,6 @@ test('the waiting rows: none when nothing is waited for, and no wider than the p
 
 // ---- Resume: the notes, the list and the next step (plan 2026-12-20-1505-resume-button) ----
 
-const NOTE_3 = parseHandoff(`# Export orders to CSV handoff 3 — 2026-12-20
-
-## Done and checked
-
-${Array.from({ length: 5 }, (_, i) => `- Phase ${i + 1}`).join('\n')}
-
-## Not verified
-
-- The mockup at 40
-
-## Next
-
-1. Phase 6, build the settings screen with the three options of the mockup
-`);
-const PLAN_NEXT = 'Plan docs/dforge/work/2026-12-20-1032-owner-list-1220/design.md part A1 with dforge:planning.';
 const buttonsOf = card => card.rows.flat().filter(one => one.button !== undefined).map(one => [one.button, one.at]);
 
 test('H1: a handoff note has its Resume beside it, or below where it does not fit, and its whole next step', () => {
@@ -749,17 +759,6 @@ test('H1: a handoff note has its Resume beside it, or below where it does not fi
   assert.deepEqual([buttonsOf(plain), plain.rows.map(text).filter(row => row.startsWith('❯')).length, plain.rows.map(text).includes('❯ Phase 6, build the settings scree…')], [[], 1, true]);
 });
 
-const AGO = ms => NOW - ms;
-const entry = (path, name, ms, step, over = {}) => ({ path, name, mtimeMs: AGO(ms), step, plan: PATH, isQuestions: false, ...over });
-const LISTED = [
-  entry('q', 'Export orders to CSV', H + 5 * 60_000, 'Answer the open questions', { isQuestions: true }),
-  entry('e', 'Export orders to CSV', 2 * H, NOTE_3.step),
-  entry('n', 'nursery-characters', DAY + H, 'Write the design from the talk', { plan: null }),
-  entry('i', 'Rework the importer so that large uploads stream to the queue in batches', DAY + 2 * H, 'Phase 6: the dead-letter queue', { plan: 'importer' }),
-  entry('s', 'Studio roadmap', 2 * DAY, 'Continue docs/dforge/work/2026-12-17-1905-studio-roadmap/plan.md at phase 2'),
-  entry('o', 'Old notes', 4 * DAY, 'Phase 2: look'),
-  entry('p', 'Older notes', 9 * DAY, 'Phase 3: look'),
-];
 const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
 
 test('H2: the list, five to a page, each with its own Resume but the one the run uses', () => {
@@ -792,17 +791,6 @@ test('H4: what only watches has one dim row', () => {
 });
 
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
-
-const LOG = names => `\n${names.map((name, i) => `- 2026-12-12 · phase ${i + 1} · Owner choice ${i + 1} (${name}): Which? — because it reads; not the other; affects asked 1`).join('\n')}\n`;
-const NAMES = ['Quote every field', 'UTF-8 with a BOM', 'Dates as text', 'One file per export', 'Semicolon for German Excel'];
-const chosen = n => choicesOf(D1 + LOG(Array.from({ length: n }, (_, i) => NAMES[i] ?? `Choice ${i + 1}`)));
-const sessions = n => Array.from({ length: n }, (_, i) => ({ id: `s${i}` }));
-const RECORD = { plan: PATH, owner: 's1', stampedAt: NOW, state: 'running', planned: 3, cap: 6, sessions: sessions(2), phasesDone: 2, head: null, ownerFiles: [], retries: 0, nudged: false };
-const REASON = 'Phase 3 needs the staging S3 key, the queue address and the account that owns both, none of which is in this checkout or in the environment this session was started with, and the tests cannot stand in for them';
-const running = (over = {}, seen = {}) => ({ record: { ...RECORD, ...over }, isElsewhere: false, isTurnRunning: false, canGoOn: true, ...seen });
-const did = (act, minutesAgo, over = {}) => ({ at: NOW - minutesAgo * 60_000, act, ...over });
-const CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit.";
-const VERIFIED = { note: null, report: FAILED_GATE, reportPath: VERIFY_PATH };
 
 // Beside the note: its Resume, or that the run of its plan is on or goes on by itself.
 const endOf = run => (run !== 'offer' && !run.isAside && (['running', 'waiting'].includes(run.record.state) || run.record.auto) ? 'used' : 'main');
@@ -1269,17 +1257,8 @@ test('stopRows: why the run stopped, dim, then the way on in the suggestion colo
 
 // ---- Part B: a plan in a worktree, its landing and its removal (plan 2026-12-21-2012-worktrees) ----
 
-const WP = '2026-12-21-0930-export-csv';
-const WT_PATH = `docs/dforge/work/${WP}/plan.md`;
-const WT_TEXT = D3a.replace('**Approved:** 2026-12-10\n', `**Approved:** 2026-12-21\n**Branch:** dforge/${WP}\n**Worktree:** .claude/worktrees/${WP}\n`);
-const CLEAN_REPORT = parseReport(
-  REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| Lint | `npm run lint` | pass | 12 s |', '| Lint | `npm run lint` | pass | 12 s |\n| Types | `tsc` | pass | 5 s |'),
-);
-const BG = '5f3a9c1e';
-const local = (h, m) => new Date(2026, 11, 21, h, m).getTime();
 const wtPlans = (width, over = {}) => plansCard({ plan: parsePlan(WT_TEXT), path: WT_PATH, note: null, error: null, last: null, stands: 'elsewhere', now: local(13, 0), ...over }, width);
 const bgRun = (record, width) => wtPlans(width, { worktree: { kind: 'run', record: { sessions: [{}, {}], planned: 3, ...record }, id: BG, now: local(13, 0) } });
-const CHECKED = { kind: 'report', summary: { done: 6, total: 6, gatesPass: 4, gatesTotal: 4, finished: true } };
 
 test('WT1-WT1i: a plan a background session builds, seen from the main checkout', () => {
   assertState('WT1', width => ({ cards: [bgRun({ state: 'running' }, width)] }));
@@ -1419,25 +1398,11 @@ test('Remove at every width: a size stays with its unit, the branch that goes is
 
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end): its UI section's DF1-DF12 ----
 
-const DP = '2026-12-22-0930-export-csv';
-const DF_PATH = `docs/dforge/work/${DP}/plan.md`;
-const titled = (text, title = 'Export CSV') => text.replace(/^# .*$/m, `# ${title}`).replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-22');
-const DF_TEXT = titled(D3a);
 const dfPlans = (width, over = {}, text = DF_TEXT) => plansCard({ plan: parsePlan(text), path: DF_PATH, note: null, error: null, last: null, now: NOW, ...over }, width);
-const DF_CLEAN = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |'));
-const DF_GAP = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| 2 | Keep the column order of the table | done and checked |', '| 2 | Keep the column order of the table | gap |'));
-const DF_RED = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | fail |'));
-const DF_CI = parseReport(REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |').replace('| `npm run lint` | pass |', '| `npm run lint` | on CI |'));
 const cardText = card => card.rows.map(text).join('\n');
-const DONE_4 = running({ state: 'finished', sessions: sessions(4) });
 // The plan on show, its run finished and its report written.
 const dfHere = (width, over) => dfPlans(width, { run: DONE_4, report: DF_CLEAN, reportPath: placeOf(DF_PATH).report, ...over });
 const none = (width, over) => noPlansCard({ oldPlans: 0, ...over }, width);
-const LAND = { kind: 'land' };
-const landedRow = (over = {}) => ({ piece: DP, title: 'Export CSV', landing: { state: 'landed', by: 'merge', into: 'main' }, items: 0, ...over });
-const other = (title, landing, over = {}) => ({ piece: `2026-12-21-${title.toLowerCase()}`, title, landing, items: 0, ...over });
-const IMPORT = other('Import', { state: 'not landed', why: 'a conflict in src/read.ts' });
-const NOT_DONE = { state: 'kept', why: 'ask 2 is not done' };
 
 test('DF1: a landed plan has a row of its own, alone or under the next plan', () => {
   assertState('DF1', width => ({ cards: [none(width, { landings: [landedRow()] })] }));
@@ -1546,17 +1511,13 @@ test('DF1-DF12: at most one row of a card opens the list, and a long title gives
 });
 
 test('DF9: a phase left out, and the stop when none can be built', () => {
-  const six = names => titled(D1).replace(/## Phases[^]*?(?=\n## )/, `## Phases\n\n${names.map((name, i) => `### Phase ${i + 1}: ${name}`).join('\n\n')}\n`);
-  const items = [{ n: 1, dropped: null, affects: { phases: [5, 6], asks: [] } }];
-  const stuck = withItems(parsePlan(six(['Order row type (done)', 'Column mapping (done)', 'Write the file (done)', 'Delete the old exports (deferred 1)', 'Tidy the store', 'Report the size'])), items);
   assertState('DF9', width => ({
-    cards: [plansCard({ plan: stuck, path: DF_PATH, note: null, error: null, last: null, now: NOW, run: running({ state: 'stopped', kind: 'stuck', reason: stuckWords(stuckOf(stuck.phases)) }), deferred: { items: 1, plans: 1 } }, width)],
+    cards: [plansCard({ plan: STUCK, path: DF_PATH, note: null, error: null, last: null, now: NOW, run: running({ state: 'stopped', kind: 'stuck', reason: stuckWords(stuckOf(STUCK.phases)) }), deferred: { items: 1, plans: 1 } }, width)],
   }));
-  const out = parsePlan(six(['Order row type (done)', 'Column mapping (done)', 'Write the file (done)', 'Delete the old exports (deferred 1, 2)']));
-  assertState('DF9b', width => ({ cards: [plansCard({ plan: out, path: DF_PATH, note: null, error: null, last: null, now: NOW, deferred: { items: 2, plans: 1 } }, width)] }));
+  assertState('DF9b', width => ({ cards: [plansCard({ plan: LEFT_OUT, path: DF_PATH, note: null, error: null, last: null, now: NOW, deferred: { items: 2, plans: 1 } }, width)] }));
   // More than seven phases: the window goes to those that wait.
   const names = Array.from({ length: 12 }, (_, i) => `Step ${i + 1}${i < 8 ? ' (done)' : i === 8 ? ' (deferred 1)' : ''}`);
-  const many = withItems(parsePlan(six(names)), [{ ...items[0], affects: { phases: [10, 11, 12], asks: [] } }]);
+  const many = withItems(parsePlan(phased(titled(D1), names)), [{ ...ITEMS[0], affects: { phases: [10, 11, 12], asks: [] } }]);
   assert.match(cardText(plansCard({ plan: many, path: DF_PATH, note: null, error: null, last: null, now: NOW }, 52)), /▪ 9 Step 9 · deferred, item 1/);
   assert.equal(askRows({ ...GO_ON, kind: 'stuck' }, 200)[6].map(one => one.text).join(''), 'The phases left wait for a deferred item. Once it is settled, a fresh session goes on from the note.');
 });

@@ -30,6 +30,15 @@ export type NoteEnd = 'main' | { at: string } | 'used' | null
 /** The step an answer ended with; without `canResume` it is only to copy. */
 export type NextStep = { text: string; isAsking: boolean; canResume: boolean }
 
+type Look = { color?: string; bold?: boolean; dim?: boolean; kind?: Run['kind'] }
+export function run(text: string, look?: Look): Run
+export function dim(text: string): Run
+export function tone(color: string): { color: string }
+export function loud(color: string): { color: string; bold: true }
+export function button(label: string, at?: string): Run
+export function endOf(name: string, width: number): string
+export function barRuns(share: number, color: string, width: number, mark?: number | null): Run[]
+export function spread(left: readonly Run[], right: readonly Run[], width: number): Run[]
 export const TITLES: Record<string, string>
 export const COLORS: Record<string, string>
 export const NARROW: number
