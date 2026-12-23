@@ -1377,11 +1377,12 @@ async function elseOn($: any, text: string): Promise<string | null> {
   if (n === undefined && taker === null) return null
   // The owner's prompt waits for this list: no longer than a hook of theirs may.
   const [list, own] = await Promise.all([within($, agentsListed($, 0), HOOK_LIST_MS), $.session.id()])
-  if (list === null) return `${taker === null ? `phase ${n} is marked as being built` : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
+  const mark = `phase ${n} is marked as being built`
+  if (list === null) return `${taker === null ? mark : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
   const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
   const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
   if (other === undefined) return null
-  return `session ${other.id} ${taker === null ? `works in this checkout, and phase ${n} is marked as being built` : 'took this handoff and works in this checkout'}`
+  return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} took this handoff and works in this checkout`
 }
 
 /** After a compaction that stands: the budget's note is forgotten, a phase is counted from the next reading, and the session is told once which files it was on (D10), a run's with the rules that bind it (plan 2026-12-22-2351-runs-and-sessions, D6). */
