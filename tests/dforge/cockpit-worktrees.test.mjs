@@ -197,8 +197,9 @@ test('the merge claim: one file per main checkout, stale after ten minutes, word
   assert.equal(mergeTurnWords(claim, at + 60_000), 'dforge: session 7c1d0e2a is landing a plan in this checkout since 14:02: land nothing now; say so and stop.');
   assert.equal(landingHereWords(claim), 'session 7c1d0e2a is landing here');
   // Who takes over a claim that lapsed hears whose it was, and who lost one that it holds hears who has it (plan 2026-12-22-2352-removing-pressing-showing, D5).
-  assert.equal(mergeTakenWords(claim), "dforge: session 7c1d0e2a was landing a plan in this checkout at 14:02 and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.");
-  assert.match(mergeTakenWords(null), /^dforge: a session was landing a plan in this checkout and never said that it ended: look at git status/);
+  assert.match(mergeTakenWords(claim, at + 86_400_000), /in this checkout at 14:02 on Dec 21 and never said/);
+  assert.equal(mergeTakenWords(claim, at + 11 * 60_000), "dforge: session 7c1d0e2a was landing a plan in this checkout at 14:02 and never said that it ended: look at git status and at the plans' files here before your first step, for its landing may be half done.");
+  assert.match(mergeTakenWords(null, at), /^dforge: a session was landing a plan in this checkout and never said that it ended: look at git status/);
   assert.equal(mergeLostWords(claim), 'dforge: session 7c1d0e2a took over the landing in this checkout at 14:02 and may be at work in it now: look at git status before your next step, undo nothing that is not yours, and say so to the owner.');
   assert.deepEqual(staleClaims([{ name: mergeClaimName('C:/src/orders'), kind: 'file', mtimeMs: 0 }], at), [], 'not a note claim');
 });
