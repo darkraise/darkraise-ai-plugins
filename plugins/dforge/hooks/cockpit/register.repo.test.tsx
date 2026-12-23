@@ -691,7 +691,7 @@ test('Repo: git reads ahead and behind in the C locale, whatever language it spe
 const DEEP = '/w/work/customers/acme/projects/webshop/shop'
 const inDeep = (mock: any) => JSON.parse(JSON.stringify(mock).replaceAll('D:/work/', '/w/work/'))
 /** The words that Copy stands in. */
-const copyWords = async (pane: any) => (await itemRowsOf(pane, 'repo-row-')).flat().flatMap(one => (Array.isArray(one) || one.button !== 'Copy' ? [] : [one.runs === null ? '[ Copy ]' : one.runs.map(([text]) => text).join('')]))
+const copyWords = async (pane: any) => (await itemRowsOf(pane, 'repo-row-')).flat().flatMap(one => (Array.isArray(one) || !/^Copy( path)?$/.test(one.button) ? [] : [one.runs === null ? `[ ${one.button} ]` : one.runs.map(([text]) => text).join('')]))
 const ISNT = (reason: string) => ({ value: { isCopied: false, reason } })
 
 for (const surface of SURFACES) {
@@ -709,7 +709,7 @@ for (const surface of SURFACES) {
       await w.clock.advance(1999)
       expect(await copyWords(pane)).toEqual(['Copied'])
       await w.clock.advance(1)
-      expect(await copyWords(pane)).toEqual(['[ Copy ]'])
+      expect(await copyWords(pane)).toEqual([surface === 'desktop' ? '[ Copy path ]' : '[ Copy ]'])
       w.copyAnswer = ISNT('no-clipboard')
       await pressKey(pane, w, 'copy')
       await w.clock.advance(5000)
