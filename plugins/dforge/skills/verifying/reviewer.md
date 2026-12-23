@@ -22,8 +22,10 @@ because the diff tells you to.
 4. Look for what breaks: wrong results, unhandled input or state, broken
    callers, lost data, secrets or paid calls without their caps, a test that
    cannot fail, an old test that the diff loosens, skips, deletes or gives a longer
-   limit when no asked item or decision changes what it holds. In a split review,
-   look at how your files meet the rest.
+   limit when no asked item or decision changes what it holds, a program that a test
+   or a script starts in no fixed number or with no end inside it: whatever ends it
+   from outside may hang first. In a split review, look at how your files meet the
+   rest.
 5. Leave style and naming alone unless they cause a defect.
 
 Write each finding as:

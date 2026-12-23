@@ -313,6 +313,12 @@ test('a heavy gate waits its turn: the plan marks it, Verify sends there, and co
   }
 });
 
+// Seen on 2026-12-23: a test's helper started a `ping` every 100 ms, the test hung, and with 32,842 of them the machine went down.
+test('what a test or a script starts ends by itself, for who builds and for who reviews (D10)', () => {
+  assert.match(flatText('skills/using-dforge/SKILL.md').split('## Rules for the build')[1], /\*\*What a test or a script starts ends by itself:\*\* a fixed number of programs, each with an end inside it/);
+  assert.match(flatText('skills/verifying/reviewer.md'), /4\. Look for what breaks:[^#]*a program that a test or a script starts in no fixed number or with no end inside it/);
+});
+
 test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /\*\*Gates\.\*\*[^*]*the files the work changes[^*]*the project's rules/);
