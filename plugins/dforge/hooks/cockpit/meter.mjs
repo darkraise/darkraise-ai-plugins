@@ -109,13 +109,6 @@ export function stackedRuns(values, width) {
 
 const WINDOW_MS = { five_hour: 5 * 3_600_000, seven_day: 7 * 86_400_000 };
 
-/** How far through its window a rate limit is, 0 to 1, or null for a window of unknown length. */
-export function windowElapsed(kind, resetsAt, now) {
-  const length = WINDOW_MS[kind];
-  if (length === undefined || resetsAt === null) return null;
-  return Math.min(1, Math.max(0, 1 - (resetsAt - now) / length));
-}
-
 /**
  * Where a rate limit is headed at the pace spent so far in its window: the
  * milliseconds until it runs out when that comes before the reset, 'pace' when

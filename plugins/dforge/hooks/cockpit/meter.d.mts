@@ -13,7 +13,6 @@ export function sparkline(values: number[]): string
 export function track(share: number, width: number, marks: TrackMark[]): TrackPart[]
 export function trackRuns(parts: TrackPart[], color: string, markColors: Record<string, string>): Run[]
 export function stackedRuns(values: number[], width: number): number[]
-export function windowElapsed(kind: string, resetsAt: number | null, now: number): number | null
 export function limitForecast(kind: string, percent: number, resetsAt: number | null, now: number): number | 'pace' | null
 export function cellWidth(text: string): number
 export function runsWidth(runs: readonly { text: string }[]): number

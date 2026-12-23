@@ -1,19 +1,20 @@
 // The cockpit's cards, its waiting rows and the auto run's question as rows of runs, each cut to
 // its width, so what the tree holds is what a surface draws. A run with a
 // `button` is that button, its text the cells it takes. Pure: the mod hands it readings.
-import { billingLabel, effortText, modelName } from './account.mjs';
+import { billingLabel, modelName } from './account.mjs';
 import { MOST_WAKES } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
+import { iconsOf } from './icons.mjs';
 import { goOnPrompt } from './landing.mjs';
-import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, windowElapsed, withoutControls } from './meter.mjs';
+import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, track, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
-/** Each card's icon; Context's fills as the context does. Every glyph of the pane is in Cascadia Mono, one cell wide. */
-export const ICONS = { account: '◉', context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
+// The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout); Context's fills as the context does.
+const OLD_ICONS = { context: '○◔◑◕●', agents: 'Σ', plans: '◆', repo: '⬢' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
@@ -145,7 +146,7 @@ const TITLE_LEAST = 10;
 // A card: every run cleaned, every row cut to the width. A title of its own
 // (Account's email) is drawn in the ink and cut at its end so that the
 // headline stays whole; `titleColor` is '' then, else the card's colour.
-function card(key, headline, rows, width, color = COLORS[key], icon = ICONS[key], own = null) {
+function card(key, headline, rows, width, color = COLORS[key], icon = OLD_ICONS[key], own = null) {
   const head = (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== '');
   const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, width - cellWidth(`▾ ${icon} `) - runsWidth(head) - 1));
   return {
@@ -161,35 +162,37 @@ function card(key, headline, rows, width, color = COLORS[key], icon = ICONS[key]
 
 const BROKEN_ROWS = 3;
 /** The card that `build` makes. One that throws, for the host may send a value it cannot take, has its name and the reason: it takes no other card down (plan 2026-12-22-2352-removing-pressing-showing, D7). */
-export function builtCard(key, build, width) {
+export function builtCard(key, build, width, ic = iconsOf()) {
   try {
     return build();
   } catch (error) {
     const why = wrapWhole(String(error?.message ?? error), width).slice(0, BROKEN_ROWS);
-    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], ICONS[key][0]);
+    return card(key, [run('could not be drawn', loud('red'))], why.map(row => [dim(row)]), width, COLORS[key], OLD_ICONS[key]?.[0] ?? ic(key));
   }
 }
 
-/** Parts laid on rows, as many on a row as fit `width`, two spaces between. */
-export function wrapParts(parts, width) {
+/** Parts laid on rows, as many on a row as fit `width`, `gap` between them. */
+export function wrapParts(parts, width, gap = '  ') {
   const rows = [];
   let row = [];
   for (const part of parts) {
-    if (row.length > 0 && runsWidth(row) + 2 + runsWidth(part) > width) {
+    if (row.length > 0 && runsWidth(row) + cellWidth(gap) + runsWidth(part) > width) {
       rows.push(row);
       row = [...part];
-    } else row = row.length === 0 ? [...part] : [...row, run('  '), ...part];
+    } else row = row.length === 0 ? [...part] : [...row, run(gap), ...part];
   }
   rows.push(row);
   return rows;
 }
+// What stands between them in the cards of the new layout.
+const GAP = '   ';
 
 const SEPARATOR = ' · ';
 
 // The headline of a card that could not be refreshed (D6): "stale", then as
 // many of its parts as fit beside the title.
 function staleHead(key, headline, width, look = { dim: true }) {
-  const room = width - cellWidth(`▾ ${ICONS.plans} ${TITLES[key]} `);
+  const room = width - cellWidth(`▾ ${OLD_ICONS.plans} ${TITLES[key]} `);
   const parts = ['stale', ...headline.split(SEPARATOR).filter(Boolean)];
   while (parts.length > 1 && cellWidth(parts.join(SEPARATOR)) > room) parts.pop();
   const rest = parts.slice(1).join(SEPARATOR);
@@ -208,6 +211,24 @@ export function heatOf(share) {
   return percent >= 50 ? 'yellow' : 'green';
 }
 
+const percentOf = share => Math.round(share * 100);
+
+// A bar's cells: the filled ones in its colour, the rest dim. Its first run says what it shows, for a surface that draws a bar as something else (plan 2026-12-23-0010-cockpit-layout, Interfaces).
+function barRuns(share, color, width) {
+  const cells = width > 0 ? track(share, width, []) : [];
+  return cells.map(({ text, kind }, index) => run(text, { ...(kind === 'fill' ? tone(color) : { dim: true }), kind: 'bar', ...(index === 0 ? { share } : {}) }));
+}
+
+// The cells of a bar's label, and of its figure: `▲ 100%` with a blank before it.
+const LABELLED = 4;
+const FIGURE = 7;
+
+/** A bar with its label before it and its percent behind, `▲` before one that warns. A row too narrow for a bar keeps both. */
+export function meterRow(label, share, color, width, isWarning = false) {
+  const labelled = Math.max(LABELLED, cellWidth(label) + 1);
+  return [run(label.padEnd(labelled), loud('gray')), ...barRuns(share, color, width - labelled - FIGURE), run(`${isWarning ? '▲ ' : ''}${percentOf(share)}%`.padStart(FIGURE), loud(color))];
+}
+
 /**
  * The cockpit's one progress bar: a label (none when empty), a ▰▱ track with
  * its marks, the percent. On `heat` the whole filled part takes heatOf's colour
@@ -215,7 +236,7 @@ export function heatOf(share) {
  * 90%; on `flow` each filled cell takes the colour of its place, blue to green
  * in nine steps. A pane too narrow for a track keeps the label and the percent.
  */
-export function meterRow(label, share, ramp, width, marks = [], full = 1) {
+function oldMeterRow(label, share, ramp, width, marks = [], full = 1) {
   const labelWidth = label === '' ? 0 : Math.max(4, cellWidth(label) + 1);
   const room = width - labelWidth - 6;
   const heat = ramp === 'heat' ? heatOf(share / full) : null;
@@ -253,58 +274,71 @@ const WINDOWED = ['five_hour', 'seven_day'];
 // Its last figure is of the window before: the host tells the next one with the next reply.
 const hasReset = (limit, now) => typeof limit.resetsAt === 'number' && limit.resetsAt <= now;
 
-// One rate limit: its bar, warning as it nears 100%, with ┊ at the window's elapsed
-// share; then the time to its reset and the forecast.
-function limitRows(limit, now, width) {
-  if (hasReset(limit, now)) return [[run(`${limitLabel(limit.kind).padEnd(3)} `, loud('gray')), dim('has reset since the last reply')]];
-  const elapsed = windowElapsed(limit.kind, limit.resetsAt, now);
-  const meter = meterRow(limitLabel(limit.kind), limit.percent / 100, 'heat', width, elapsed === null ? [] : [{ at: elapsed, glyph: '┊', name: 'gray' }]);
-  if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [meter];
-  const reset = [dim(`    ◷ ${duration(limit.resetsAt - now) || 'under a minute'}`)];
-  const forecast = limitForecast(limit.kind, limit.percent, limit.resetsAt, now);
-  if (forecast === 'pace') reset.push(run('  on pace', tone('green')));
-  else if (typeof forecast === 'number') reset.push(run(`  out in ${duration(forecast) || 'under a minute'}`, tone('orange')));
-  return [meter, reset];
+// How long before its reset a limit runs out at the pace so far: 0 when it lasts, null when nobody can say.
+function earlyBy({ kind, percent, resetsAt }, now) {
+  const forecast = limitForecast(kind, percent, resetsAt, now);
+  return typeof forecast === 'number' ? resetsAt - now - forecast : forecast === 'pace' ? 0 : null;
 }
 
-// Remote Control, with no device named (D8); no word of it before it was heard.
-const remoteParts = isOn => (isOn === null ? [] : [isOn ? [run('◉ ', loud('green')), run('remote on', tone('green'))] : [dim('◎ remote off')]]);
+// One rate limit: its bar, then its time, that of the five hours always and that of the week only as it warns. Colour, mark
+// and words go by the figure that stands there, 99.6% as 100%; only a real 100% is used up.
+function limitRows(limit, now, width) {
+  const label = limitLabel(limit.kind);
+  if (hasReset(limit, now)) return [[run(label.padEnd(LABELLED), loud('gray')), dim('has reset since the last reply')]];
+  const heat = heatOf(limit.percent / 100);
+  const bar = meterRow(label, limit.percent / 100, heat, width, heat === 'red');
+  if (!WINDOWED.includes(limit.kind) || typeof limit.resetsAt !== 'number') return [bar];
+  const lead = run(' '.repeat(LABELLED));
+  const left = duration(limit.resetsAt - now) || 'under a minute';
+  if (limit.percent >= 100) return [bar, [lead, run(`used up, back in ${left}`, tone('red'))]];
+  const early = earlyBy(limit, now);
+  if (limit.kind !== 'five_hour' && heat !== 'red' && !early) return [bar];
+  if (early === null) return [bar, [lead, dim(`${left} left`)]];
+  const pace = early === 0 ? run('on pace', tone('green')) : run(`runs out ${duration(early) || 'just'} early`, tone(heat === 'red' ? 'red' : 'orange'));
+  return [bar, [lead, dim(`${left} left  `), pace]];
+}
+
+// The model, the effort and Remote Control, of which there is no word before it was heard (D8).
+function engineParts(engine, remote, ic) {
+  const parts = [[engine?.model ? run(modelName(engine.model), loud('cyan')) : dim('model after the first request')]];
+  if (engine?.model && (engine.effort ?? '') !== '') parts.push([run(`${ic('effort')} ${engine.effort}`, tone('yellow'))]);
+  if (remote !== null) parts.push([run(`${ic('remote')} remote ${remote ? 'on' : 'off'}`, remote ? tone('green') : { dim: true })]);
+  return parts;
+}
 
 /**
- * The Account card (C1, C2, C7, D1A): titled with the email when there is one,
- * the model and effort, Remote Control, the config folder and the usage
- * limits. Framed in the account's colour, gray without a claude.ai login. From
- * 90% the headline names the limit nearest its end. `account.isStale` says the
- * last reread failed.
+ * The Account card (C1, C2, C7, D1A): titled with the email, the model, the
+ * effort and Remote Control, and the usage limits; without a login the folder
+ * of the profile, which then stands for it. Framed in the account's colour,
+ * gray without an email. The headline is the plan; from 90% it names the limit
+ * nearest its end before that, and `account.isStale`, a last reread that
+ * failed, before both: as many as leave the title its cells, in a narrow pane
+ * the first alone.
  */
-export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width) {
+export function accountCard({ account, engine, remote, limits, hasReply, now, showLimits }, width, ic = iconsOf()) {
   const color = account.email ? account.color : 'gray';
   const ordered = [...WINDOWED.flatMap(kind => limits.filter(one => one.kind === kind)), ...limits.filter(one => !WINDOWED.includes(one.kind))];
-  const rows = [];
-  if (engine?.model) {
-    const model = [run('λ ', tone('cyan')), run(modelName(engine.model), loud('cyan'))];
-    const hasEffort = engine.effort !== null && engine.effort !== undefined && engine.effort !== '';
-    rows.push(...wrapParts(hasEffort ? [model, [run('▲ ', tone('yellow')), run(effortText(engine.effort), tone('yellow'))]] : [model], width));
-  } else rows.push([dim('λ model after the first request')]);
-  rows.push(...wrapParts([...remoteParts(remote), [run('⌂ ', tone('blue')), run(account.key, tone('blue'))]], width));
+  const rows = wrapParts(engineParts(engine, remote, ic), width, GAP);
+  if (!account.email) rows.push([dim(`${ic('path')} ${shortPath(account.key, width - cellWidth(`${ic('path')} `))}`)]);
   const isShowingLimits = showLimits && account.isRead;
   if (isShowingLimits) {
-    if (!hasReply) rows.push([dim('◷ limits after the first reply')]);
-    else if (limits.length === 0) rows.push([dim('◷ no usage limits on this account')]);
+    if (!hasReply) rows.push([dim('limits after the first reply')]);
+    else if (limits.length === 0) rows.push([dim('no usage limits on this account')]);
     else for (const limit of ordered) rows.push(...limitRows(limit, now, width));
   }
-  const title = account.email || null;
-  const plan = account.plan ?? billingLabel(account.billing);
-  const text = plan ?? (account.isRead && !account.hasLogin ? 'no claude.ai login' : '');
-  const look = plan === null ? { dim: true } : loud(color);
   const nearest = isShowingLimits && hasReply ? ordered.filter(one => !hasReset(one, now)).reduce((most, one) => (most === null || one.percent > most.percent ? one : most), null) : null;
-  if (nearest !== null && heatOf(nearest.percent / 100) === 'red') {
-    const warning = `▲ ${limitLabel(nearest.kind)} ${Math.round(nearest.percent)}%`;
-    if (account.isStale) return card('account', staleHead('account', warning, width, loud('red')), rows, width, color, undefined, title);
-    const isAlone = text === '' || width < NARROW - 4;
-    return card('account', [run(warning, loud('red')), ...(isAlone ? [] : [dim(SEPARATOR), run(text, look)])], rows, width, color, undefined, title);
-  }
-  return card('account', account.isStale ? staleHead('account', text, width, look) : [run(text, look)], rows, width, color, undefined, title);
+  const isWarning = nearest !== null && heatOf(nearest.percent / 100) === 'red';
+  const plan = account.plan?.replace(/^Claude /, '') ?? billingLabel(account.billing);
+  const says = [
+    account.isStale ? run('stale', loud('yellow')) : null,
+    isWarning ? run(`▲ ${limitLabel(nearest.kind)} ${percentOf(nearest.percent / 100)}%`, loud('red')) : null,
+    plan !== null ? run(plan, loud(color)) : account.isRead && !account.hasLogin ? dim('no claude.ai login') : null,
+  ].filter(one => one !== null);
+  const headOf = n => says.slice(0, n).flatMap((one, index) => (index === 0 ? [one] : [dim(SEPARATOR), one]));
+  const room = width - cellWidth(`▾ ${ic('account')} `) - TITLE_LEAST - 1;
+  let shown = width < NARROW - 4 ? 1 : says.length;
+  while (shown > 1 && runsWidth(headOf(shown)) > room) shown -= 1;
+  return card('account', headOf(shown), rows, width, color, ic('account'), account.email || null);
 }
 
 // ---- Context ----
@@ -324,7 +358,7 @@ function contextMeter({ tokens, window, compactAt }, effective, width) {
     const isShared = at > line && Math.floor(at * cells) === Math.floor(line * cells);
     marks.unshift({ at: isShared ? Math.min(1, (Math.floor(line * cells) + 1.5) / cells) : at, glyph: '◆', name: 'red' });
   }
-  return meterRow('', tokens / window, 'heat', width, marks, line);
+  return oldMeterRow('', tokens / window, 'heat', width, marks, line);
 }
 
 // A hundred million and more without its decimal.
@@ -422,7 +456,7 @@ export function contextCard({ context, budget, effective, hand = null, spent = n
   const percent = `${Math.round(share * 100)}%`;
   const headline = `${heat === 'red' ? '▲ ' : ''}${isPast && width < NARROW - 4 ? percent : `${percent} of ${windowLabel(window)}`}${isPast ? ' · past budget' : ''}`;
   const look = loud(heat === 'red' || heat === 'orange' ? heat : color);
-  const icon = ICONS.context[Math.min(4, Math.round(share * 4))];
+  const icon = OLD_ICONS.context[Math.min(4, Math.round(share * 4))];
   return card('context', context.isStale ? staleHead('context', headline, width, look) : [run(headline, look)], rows, width, color, icon);
 }
 
@@ -501,7 +535,7 @@ export function waitingRows(waiting, width) {
 // ---- Plans ----
 
 // A count done of a total, as the one bar.
-const progressRow = (done, total, width) => meterRow(`${done}/${total}`, done / total, 'flow', width);
+const progressRow = (done, total, width) => oldMeterRow(`${done}/${total}`, done / total, 'flow', width);
 const rule = (color, width) => [run('─'.repeat(width), tone(`${color}-rule`))];
 
 function sessionRow(plan, current, isReported) {
