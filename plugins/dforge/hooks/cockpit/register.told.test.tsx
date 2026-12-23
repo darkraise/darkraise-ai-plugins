@@ -262,7 +262,7 @@ async function serves($: any, w: World, answer: string, isStart = true): Promise
 test('Stays: a server named at the end of an ordinary turn is watched, not waited for: no wake-up, and Merge goes (G3.71)', LONG, async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { ttl: '1h' })
   expect(await serves($, w, 'The page is up at http://localhost:5173.\n\nStays: b1 — the dev server')).toBe(undefined)
-  expect([await waitText(pane), w.logs]).toEqual([[], []])
+  expect([await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim(), w.logs]).toEqual([[], '◦ watching: Start the dev server', []])
   await passes(w, 4 * 60 * MINUTE)
   expect([wakeUps(w), w.killed]).toEqual([[], []])
   await pressKey(pane, w, 'land-merge')
