@@ -56,9 +56,11 @@ function markProblems(rows, phases) {
   if (phases === null) return [];
   const start = headingAt(rows, 'Phases') + 1;
   const heads = section(rows, 'Phases').flatMap((line, i) => (/^### Phase \d+:/.test(line) ? [{ line, at: start + i }] : []));
-  const isLost = ({ line }, k) => !phases[k].done && phases[k].building === null && phases[k].deferred === undefined && MARK.test(line.slice(-MARK_READ));
-  return heads.map((head, k) => ({ ...head, n: phases[k].n, isLost: isLost(head, k) })).filter(one => one.isLost)
-    .map(({ at, n }) => ({ at, words: `a mark that is not read, so phase ${n} counts as not begun: end its heading with "(done)", "(deferred 1)" or "(building from <sha7>)"` }));
+  return heads.flatMap(({ line, at }, k) => {
+    const { n, done, building, deferred } = phases[k];
+    if (done || building !== null || deferred !== undefined || !MARK.test(line.slice(-MARK_READ))) return [];
+    return [{ at, words: `a mark that is not read, so phase ${n} counts as not begun: end its heading with "(done)", "(deferred 1)" or "(building from <sha7>)"` }];
+  });
 }
 
 function phaseProblems(rows, phases) {
@@ -156,7 +158,7 @@ function designProblems(text) {
   else if (!rows[status.at].startsWith('**Status:**')) problems.push({ at: status.at, words: 'a label in another form: write "**Status:**" at the start of the line' });
   if (plan.askNumbers.length === 0) problems.push({ at: Math.max(0, headingAt(rows, 'Asked')), words: 'No asks read: write "## Asked", and under it "1. …", one a line' });
   const left = asksWithoutPart(rows, plan.askNumbers);
-  if (left.length > 0) problems.push({ at: headingAt(rows, 'Roadmap'), words: `${left.length === 1 ? 'ask' : 'asks'} ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} in no part of the roadmap: give ${left.length === 1 ? 'it' : 'each'} to one, or strike it out under "## Asked" with the reason` });
+  if (left.length > 0) problems.push({ at: headingAt(rows, 'Roadmap'), words: `no part of the roadmap takes ask ${left.join(', ')}: give each to one, or strike it out under "## Asked" with the reason` });
   return problems;
 }
 
@@ -212,7 +214,7 @@ function reviewProblems({ review, head }, lines, heading) {
   // It names none of the grades that have to be fixed, or begins as if there were none.
   const isLoose = review.open && (/^\W*(?:no|none|nothing)\b/i.test(review.open) || !/\b(?:blocker|high|medium)/i.test(review.open));
   return [
-    ...(lacks.length === 0 ? [] : [{ at: heading, words: `the review has lines of its own, and ${lacks.length === 1 ? 'this one is' : 'these are'} missing here: write what is so, as ${lacks.map(name => REVIEW_FORMS[name]).join(', ')}${review.read === null || review.open === null ? '; without it the branch is kept' : ''}` }]),
+    ...(lacks.length === 0 ? [] : [{ at: heading, words: `missing here, where the review has lines of one form: write what is so, as ${lacks.map(name => REVIEW_FORMS[name]).join(', ')}${review.read === null || review.open === null ? '; without it the branch is kept' : ''}` }]),
     ...(reviewed.said === null || review.read !== null ? [] : [{ at: reviewed.at, words: isReadByNobody(reviewed.said) ? `nobody but its builder has read this change, and so the branch is kept: unless the project's rules want it so, have a reviewer read it (dforge:verifying, §1) and name the commit here, ${REVIEWED}` : `"${cutTo(reviewed.said, SAID)}" names no commit that a reviewer has read: write ${REVIEWED}, the last commit they read before who they are; without it the branch is kept` }]),
     ...(isLoose ? [{ at: open.at, words: '"**Confirmed and not fixed:**" names each Blocker, High or Medium that is left, with its grade, or says "none", alone; a Low goes on its own line below' }] : []),
     ...(review.read === null || head === null || isSameCommit(review.read, head) ? [] : [{ at: reviewed.at, words: `the review read ${review.read} and the report is for ${head}: have the judge read what came between, once, and name that commit here, or the branch is kept, unless only the default branch was merged in` }]),
@@ -223,13 +225,13 @@ const unjudged = n => `item ${n} is "your check", and no judge has confirmed it:
 
 // What the report says against the marks of the plan's phases (plan 2026-12-22-2350-what-lands, D1). `left`: the items beside it, null when they are not known.
 function phaseWhy({ phases }, left) {
-  const unbuilt = (phases ?? []).filter(phase => !phase.done && phase.deferred === undefined).map(phase => phase.n);
+  const unbuilt = (phases ?? []).filter(phase => !phase.done && phase.deferred === undefined);
   const isUnknown = phase => phase.deferred !== undefined && (phase.deferred.length === 0 || phase.deferred.some(n => !left.some(one => one.n === n)));
-  const lost = left === null ? [] : (phases ?? []).filter(isUnknown).map(phase => phase.n);
-  const [be, them] = unbuilt.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  const lost = left === null ? [] : (phases ?? []).filter(isUnknown);
+  const named = list => phaseWords(list.map(phase => phase.n));
   return [
-    ...(unbuilt.length === 0 ? [] : [`${phaseWords(unbuilt)} of the plan ${be} neither "(done)" nor "(deferred <n>)": build ${them}, or mark ${them} as ${them === 'it' ? 'it is' : 'they are'}, for the branch is kept until then`]),
-    ...(lost.length === 0 ? [] : [`${phaseWords(lost)} of the plan ${lost.length === 1 ? 'is' : 'are'} left out for an item that deferred.md does not have: write the item, "## <n>. <what>", and its number into the phase's mark`]),
+    ...(unbuilt.length === 0 ? [] : [`neither "(done)" nor "(deferred <n>)" stands at ${named(unbuilt)} of the plan: build what is missing or set the mark, for the branch is kept until then`]),
+    ...(lost.length === 0 ? [] : [`${named(lost)} of the plan left out for an item that deferred.md does not have: write it there, "## <n>. <what>", with that number in the phase's mark`]),
   ];
 }
 
@@ -273,13 +275,17 @@ function itemProblems(text, isOwnerHere) {
   const first = rows.findIndex(line => line.trim() !== '' && !/^#\s/.test(line));
   if (items.length + unread.length === 0) return first < 0 || /^\W*(?:none|nothing)\b/i.test(rows[first]) ? [] : [{ at: first, words: 'No item is read here: write "## 1. <what>", one heading an item, and its lines under it' }];
   const isWaitedFor = affects => affects !== null && affects.phases.length + affects.asks.length > 0;
-  const told = ({ n, kind, affects, judged, dropped }, k) => [
-    ...(items.findIndex(one => one.item.n === n) < k ? [`a second item ${n}: number it on from the last, for a number names one item`] : []),
-    ...(dropped === null && kind === null ? [`item ${n} has no kind that is read: write "- Kind: ", then one of ${ITEM_KINDS.join(', ')}, alone`] : []),
-    ...(dropped === null && kind !== 'later' && affects === null ? [`item ${n} does not say what waits for it: write "- Affects: phases 5, 6; asked 2", "- Affects: asked 2, no later phase" or "- Affects: nothing"`] : []),
-    ...(dropped === null && kind === 'your check' && judged === null && isWaitedFor(affects) && !isOwnerHere ? [unjudged(n)] : []),
-  ];
-  return [...unread, ...items.flatMap(({ at, item }, k) => told(item, k).map(words => ({ at, words })))];
+  const firsts = new Map([...items].reverse().map(({ item }) => [item.n, item]));
+  const told = item => {
+    const { n, kind, affects, judged, dropped } = item;
+    return [
+      ...(firsts.get(n) !== item ? [`a second item ${n}: number it on from the last, for a number names one item`] : []),
+      ...(dropped === null && kind === null ? [`item ${n} has no kind that is read: write "- Kind: ", then one of ${ITEM_KINDS.join(', ')}, alone`] : []),
+      ...(dropped === null && kind !== 'later' && affects === null ? [`item ${n} does not say what waits for it: write "- Affects: phases 5, 6; asked 2", "- Affects: asked 2, no later phase" or "- Affects: nothing"`] : []),
+      ...(dropped === null && kind === 'your check' && judged === null && isWaitedFor(affects) && !isOwnerHere ? [unjudged(n)] : []),
+    ];
+  };
+  return [...unread, ...items.flatMap(({ at, item }) => told(item).map(words => ({ at, words })))];
 }
 
 const LONGEST = 300;

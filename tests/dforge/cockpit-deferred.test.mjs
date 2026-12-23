@@ -838,11 +838,11 @@ test('check: a report is held against the phases of its plan and the items besid
   const told = ({ phases = '### Phase 1: a (done)\n', rows, items = null, ...given }) => said('verify', reportText({ gates: GREEN, ...(rows ? { rows } : {}) }), { plan: parsePlan(planOf({ ...LANDING_PLAN, phases })), items: items === null ? null : parseItems(items), ...given });
   assert.deepEqual(told({}), []);
   assert.deepEqual(told({ items: item(1, { affects: 'nothing' }) }), []);
-  assert.match(told({ phases: '### Phase 1: a (done)\n\n### Phase 2: b\n\n### Phase 3: c (building from a817a595)\n' })[0], /^phases 2-3 of the plan are neither "\(done\)" nor "\(deferred <n>\)": build them, or mark them as they are/);
+  assert.match(told({ phases: '### Phase 1: a (done)\n\n### Phase 2: b\n\n### Phase 3: c (building from a817a595)\n' })[0], /^neither "\(done\)" nor "\(deferred <n>\)" stands at phases 2-3 of the plan: build what is missing or set the mark/);
   const LEFT = '### Phase 1: a (done)\n\n### Phase 2: b (deferred 1)\n';
   assert.deepEqual(told({ phases: LEFT, items: item(1) }), []);
   assert.deepEqual(told({ phases: LEFT }), [], 'the items are not known');
-  assert.match(told({ phases: LEFT, items: '' })[0], /^phase 2 of the plan is left out for an item that deferred\.md does not have/);
+  assert.match(told({ phases: LEFT, items: '' })[0], /^phase 2 of the plan left out for an item that deferred\.md does not have/);
   // A row and its item.
   const OPEN = [DONE, '| 2 | b | not verified | no phone here; item 1 |'];
   assert.deepEqual(told({ rows: OPEN, items: item(1, { kind: 'your check' }) }), []);
@@ -858,7 +858,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n')]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
