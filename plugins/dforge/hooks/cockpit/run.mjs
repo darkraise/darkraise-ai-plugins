@@ -489,7 +489,7 @@ const PLACES = { 'This checkout': false, 'New worktree': true, Background: true,
 
 /** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
 export const BACKGROUND_WHY =
-  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion.";
 
 /** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
 export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`, and when the turn that made a worktree ends it starts \`Background\`'s session there or moves this session into a \`New worktree\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;

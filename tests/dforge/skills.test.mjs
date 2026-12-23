@@ -1774,7 +1774,7 @@ test("a landing goes out with this plan alone, nothing secret and nothing of the
   // By the From line's commit: what landed on this machine after the branch was made does not go along.
   assert.match(three, /<sha7>`, by the plan's `\*\*From:\*\*` line/);
   assert.match(three, /a body of its asks, each with its row of the report, its design decisions with their reasons, a line each, and the gates left to CI, all files named from the repository's root/);
-  assert.match(three, /Closed without a merge: take that line out; the plan is then where its report left it\./);
+  assert.match(three, /Closed without a merge: take that line out, and give a worktree's copy its `\*\*Worktree:\*\*` line back; the plan is then where its report left it\./);
 });
 
 test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {
@@ -1927,4 +1927,35 @@ test('the template asks for what was lost: each line that a hole of the study na
   // Two driven Verifies copied a landing from the example into their next steps.
   assert.doesNotMatch(template().split('\n## Next\n')[1], /git push|git merge/);
   assert.match(text, /How the branch lands is no step/);
+});
+
+test('the README tells the owner what a run is refused, what lands by itself and how a landing is ended, as the cockpit does it', async () => {
+  const { sendWhy } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const readme = flatText('README.md');
+  const part = (from, to) => readme.split(from)[1].split(to)[0];
+  const run = part('### Auto run ', '### What a run leaves to you');
+  const [, refused] = /In a run the cockpit refuses ([^.]*?), in whatever permission mode, unless you approved the command in the plan's \[Approvals\]\(#what-a-run-leaves-to-you\); a `--dry-run` goes/.exec(run);
+  const commands = [...refused.matchAll(/`([^`]+)`/g)].map(match => match[1]);
+  assert.equal(commands.length, 5);
+  for (const one of commands) assert.deepEqual([sendWhy(one) !== null, sendWhy(`${one} --dry-run`)], [true, null], one);
+  // The owner's own word in a run's session is refused like the run's: it says what to do first.
+  assert.match(run, /To have the run's own session push something for you, stop the run first/);
+  assert.doesNotMatch(readme, /only its rules stop a push\./);
+  const steps = part('### What a run leaves to you', "### After a run's report");
+  assert.match(steps, /The same command in another spelling is the same step/);
+  assert.match(steps, /`count: 1`: a call with another amount is another step/);
+  const landing = part("### After a run's report", '### Auto run in Codex');
+  for (const words of [
+    'Every ask is done, every phase is built and every gate has passed',
+    'Somebody other than its builder has read the change',
+    'no code was committed after that review',
+    'your asks and answers stand as you gave them',
+    'no other plan you approved is still to be built on it',
+    'Its commits hold no change of yours',
+    '`Continue <plan>: <why>`',
+    '`/dforge:cockpit stop`',
+    '`/dforge:cockpit run <plan>` starts that plan',
+    "take the plan's `**Pull request:**` line out and give a worktree's copy its `**Worktree:**` line back",
+  ]) assert.ok(landing.includes(words), words);
+  assert.match(readme, /When a session writes a `plan\.md`, a `design\.md`, a `verify\.md` or a `deferred\.md`, with a tool or from the shell, it is told once which lines the cockpit does not read/);
 });
