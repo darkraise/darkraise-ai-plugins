@@ -968,6 +968,10 @@ test("noteStands: the folder, then the branch, the plan's before the note's, the
   const UNKNOWN = { kind: 'unknown' };
   assert.deepEqual(at('D:/work/shop · main · abc1234'), HERE);
   assert.deepEqual(at('d:\\Work\\Shop · main · abc1234', { worktrees: 4 }), HERE, 'one folder, two spellings');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { worktrees: 4 }), HERE, 'a drive as Git Bash writes it (plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.17)');
+  assert.deepEqual(at('/d/work/other · main · abc1234'), { kind: 'folder', folder: 'd:/work/other' }, 'which any shell of Windows finds');
+  assert.deepEqual(at('/d/work/shop · main · abc1234', { root: '/srv/d/work/shop' }), { kind: 'folder', folder: '/d/work/shop' }, 'where no path has a drive it is a folder');
+  assert.deepEqual(at('/D/work/shop · main · abc1234', { root: '/d/work/shop' }), { kind: 'folder', folder: '/D/work/shop' });
   assert.deepEqual(at('D:/work/other · main · abc1234'), { kind: 'folder', folder: 'D:/work/other' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234'), { kind: 'branch', branch: 'dforge/x', now: 'main' });
   assert.deepEqual(at('D:/work/shop · dforge/x · abc1234', { branch: null }), { kind: 'branch', branch: 'dforge/x', now: null });
@@ -1026,7 +1030,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
   assert.deepEqual(form(`Plan ${design} part A1 with dforge:planning.`), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan ${design} with dforge:planning.`, false), { kind: 'plan', path: design });
   assert.deepEqual(form(`Plan d:\\Work\\shop\\${design.replace(/\//g, '\\')} with dforge:planning.`.replace('\\design.md', '/design.md')), { kind: 'plan', path: design });
-  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
+  for (const text of [`Build ${plan}`, `Build ${plan} (dforge:using-dforge).`, `Continue ${plan}.`, `Continue D:/work/shop/${plan}`, `Continue /d/work/shop/${plan}`]) assert.deepEqual(form(text), { kind: 'build', path: plan }, text);
   for (const text of [
     `Plan F2 and F3 of ${plan.replace('plan.md', 'verify.md')} with dforge:planning.`,
     `Plan ${design} part A1 with dforge:planning. Then push it.`,
@@ -1034,6 +1038,7 @@ test('promptForm: only the two forms, whole and under this checkout; the others 
     `Please build ${plan}`,
     `Continue ${plan} and push it`,
     `Build D:/work/other/${plan}`,
+    `Build /c/work/shop/${plan}`,
     'Build docs/dforge/work/../../../x/plan.md',
     'Build docs/dforge/work/../plan.md',
     'Build docs/plans/x/plan.md',
