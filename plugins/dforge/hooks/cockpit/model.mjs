@@ -169,16 +169,29 @@ function numbersIn(rows, isLoose) {
   return found;
 }
 
+// The lines of a `## Asked` without its notes: a paragraph that begins with no ask is one, and the "2." of its "these are part 2." is none.
+function withoutNotes(rows) {
+  let isNote = false;
+  return rows.filter((row, at) => {
+    if (row.trim() === '') isNote = false;
+    else if ((rows[at - 1] ?? '').trim() === '') isNote = !ASK.test(row) && !/^\s/.test(row);
+    return !isNote;
+  });
+}
+
 /** The numbers of a file's asks: from its Asked line and the list under it, or from its `## Asked`. */
 export function askNumbersOf(rows, top = topOf(rows)) {
-  const read = text => {
+  // With as many numbers either way, a list under a heading has those that begin its lines.
+  const read = (text, isList = false) => {
     const [strict, loose] = [numbersIn(text, false), numbersIn(text, true)];
-    return loose.length > strict.length ? loose : strict;
+    return loose.length > strict.length || (isList && loose.length === strict.length) ? loose : strict;
   };
   const atTop = fieldAt(top, 'Asked');
   const own = atTop === null ? [] : read(underLabel(rows, atTop));
   if (own.length > 0) return own;
-  const listed = read(section(rows, 'Asked') ?? []);
+  const body = section(rows, 'Asked') ?? [];
+  const list = read(withoutNotes(body), true);
+  const listed = list.length > 0 ? list : read(body);
   const label = atTop === null && listed.length === 0 ? fieldAt(rows, 'Asked') : null;
   return label === null ? listed : read(underLabel(rows, label));
 }
@@ -427,7 +440,7 @@ export const SESSIONS_NOT_READ = '"## Sessions" not read: one session a phase';
 function planProblems(rows, fields, { askNumbers, phases, sessions }) {
   const problems = [];
   const labelled = fieldAt(rows, 'Asked')?.at ?? headingAt(rows, 'Asked');
-  if (askNumbers.length === 0) problems.push({ at: Math.max(0, labelled), words: 'No asks read: write "**Asked:** 1. …"' });
+  if (askNumbers.length === 0) problems.push({ at: Math.max(0, labelled), words: 'No asks read: write "## Asked" and under it "1. …"' });
   for (const [name, left] of [['Approved', 'not approved'], ['Closed', 'not closed']]) {
     const found = fields.get(name) ?? null;
     if (found !== null && !isPlaceholder(found.value) && dated(found.value) === null) problems.push({ at: found.at, words: `"**${name}:**" has no date: ${left}` });

@@ -119,7 +119,7 @@ test('a plan with no Phases heading has no phases and says so', () => {
   assert.equal(older.title, 'Plan: migrate the importer to the queue');
   assert.equal(older.phases, null);
   assert.equal(older.marked, false);
-  assert.deepEqual(older.problems, ['No asks read: write "**Asked:** 1. …"', 'No "## Phases" heading: phases not shown.']);
+  assert.deepEqual(older.problems, ['No asks read: write "## Asked" and under it "1. …"', 'No "## Phases" heading: phases not shown.']);
   assert.deepEqual(older.sessions, []);
 });
 
@@ -1076,6 +1076,12 @@ test('reader: asks in a list under the label or under "## Asked", with gaps and 
   assert.deepEqual(asks('**Asked:** 1. One\n\n2. Two'), [1, 2]);
   assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\nWhat was read: 3. the code 4. the tests'), [1, 2], 'a paragraph after them');
   assert.deepEqual(asks('**Asked:** 1. One 2. Two\n\n1. A step\n2. Another'), [1, 2]);
+  // Under "## Asked" a real session noted what the other part takes: the "2." of its "part 2." is no ask, or the report would owe it a row and the branch be kept.
+  assert.deepEqual(asks('## Asked\n\n1. One\n3. Three\n\n(Asks 4 and 5, the import, are part 2. Ask 2 was dropped.)'), [1, 3]);
+  assert.deepEqual(asks('## Asked\n\n1. One\n3. Three\nThe rest is part 2.'), [1, 3], 'right under the list');
+  assert.deepEqual(asks('## Asked\n\n1. One\n\nThe rest is part 2. It comes\nlater, as part 3.'), [1]);
+  assert.deepEqual(asks('## Asked\n\nFrom the talk of May 2.\n\n1. One\n\n~~2. Two~~ — dropped: no use\n\n3. Three,\n   on two lines\n'), [1, 3], 'a dropped one between blank lines');
+  assert.deepEqual(asks('## Asked\n\nThe owner said: 1. One 2. Two'), [1, 2], 'a list in one line');
 });
 
 test('reader: a fenced example gives no heading, field or phase; a fence that stays open hides nothing', () => {
@@ -1103,8 +1109,8 @@ test('reader: an approval and a closing count only when they begin with a date, 
 });
 
 test('reader: a plan with no asks read says so', () => {
-  assert.deepEqual(headed('**Asked:** the register, rows 1-12').problems, ['No asks read: write "**Asked:** 1. …"']);
-  assert.deepEqual(headed('**Approved:** 2026-12-20').problems, ['No asks read: write "**Asked:** 1. …"']);
+  assert.deepEqual(headed('**Asked:** the register, rows 1-12').problems, ['No asks read: write "## Asked" and under it "1. …"']);
+  assert.deepEqual(headed('**Approved:** 2026-12-20').problems, ['No asks read: write "## Asked" and under it "1. …"']);
 });
 
 test('reader: Sessions are read from every line, and one that also verifies keeps its phases', () => {
@@ -1202,7 +1208,7 @@ test('check: what the reader leaves out of a plan, by line', () => {
   const text = '# T\n\n**Asked:** all of it\n**Approved:** yes\n**Closed:** done\n\n## Phases\n\n### Phase 1 - a\n\n#### Phase 2: b\n\n## Sessions\n\nTwo.\n';
   const said = told('plan', text);
   assert.deepEqual(said.map(one => one.split(':')[0]), ['3', '4', '5', '9', '11', '13']);
-  assert.match(said[0], /No asks read: write "\*\*Asked:\*\* 1\. …"/);
+  assert.match(said[0], /No asks read: write "## Asked" and under it "1\. …"/);
   assert.match(said[1], /not approved.*2026-12-20/);
   assert.match(said[3], /write "### Phase 1: /);
   assert.match(said[5], /Session 1: phases 1-2 · Session 2: Verify/);
