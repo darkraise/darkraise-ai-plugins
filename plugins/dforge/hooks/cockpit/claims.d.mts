@@ -15,4 +15,6 @@ export function isMergeStale(claim: Claim | null, now: number): boolean
 export function landingHereWords(claim: Claim): string
 export function mergeClaimWords(claim: Claim, now?: number): string
 export function mergeTurnWords(claim: Claim, now?: number): string
+export function mergeTakenWords(claim: Claim | null): string
+export function mergeLostWords(claim: Claim): string
 export function closeWhereWords(mainRoot: string): string
