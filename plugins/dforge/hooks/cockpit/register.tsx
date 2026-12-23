@@ -4608,9 +4608,12 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   if (list === null) return refused('claude agents could not be read, and a session may stand there already')
   const there = sessionsIn(list, worktree)[0]
   if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
+  const from = await $.clock.now()
   const profile = await profileOf($)
   const argv = backgroundArgv({ piece: pieceName(plan), mode: await permissionMode($), plan: `${worktree}/${plan}` })
-  const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
+  const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch(() => null)
+  // The host rejects at once what cannot run at all, and at its limit what it cuts then.
+  const isCut = ran === null && (await $.clock.now()) - from >= START_MS
   const told = ran?.exitCode === 0 ? (/backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran.stdout))?.[1] ?? null) : null
   // One that was cut, or answers in other words, may have started all the same: the background session that stands there now is it (D4 of the same plan).
   const after = told === null ? await agentsListed($, 0) : null
@@ -4620,9 +4623,10 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
     if (told !== null) agentsSeen = { at: await $.clock.now(), list: Promise.resolve([...list, { id, sessionId: id, kind: 'background', cwd: worktree }]) }
     return { isStarted: true, id, why: null, mode, worktree }
   }
+  if (ran === null && !isCut) return refused('claude could not start')
   const said = firstLine(ran?.stderr) || firstLine(ran?.stdout)
   if (ran?.exitCode) return refused(said || `claude --bg ended with ${ran.exitCode}`)
-  const answer = ran?.exitCode === 0 ? `answered "${said}"` : `gave no answer in ${START_MS / 1000} s`
+  const answer = isCut ? `gave no answer in ${START_MS / 1000} s` : `answered "${said}"`
   return { ...refused(`claude --bg ${answer}, and ${after === null ? 'claude agents could not be read' : 'no session shows there yet'}`), isUnknown: true }
 }
 
