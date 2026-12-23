@@ -183,6 +183,19 @@ function gateProblems(plan, report, isLanding) {
   ];
 }
 
+// A screen that is not as approved while its ask reads as done, and a plan with UI lines and no UI row at all (plan 2026-12-22-2350-what-lands, D11). `ui`: the rows there are.
+function uiProblems({ uiLines = [] }, report, ui, heading) {
+  if (uiLines.length > 0 && ui.length === 0) return [{ at: heading, words: `No row under "## UI", and the plan marks ${uiLines.map(one => one.name).join(', ')} as UI: one row each, with its screenshot, or "tests only: <why>"` }];
+  const isDone = n => !report.rows.some(row => row.n === n && row.result !== 'done and checked');
+  const asksOf = ({ line }) => {
+    const names = line.split(/[^\w-]+/);
+    const asks = uiLines.filter(one => names.includes(one.name)).flatMap(one => one.asks);
+    return asks.length > 0 ? asks : report.rows.map(row => row.n);
+  };
+  return ui.filter(row => /^no\b/i.test(row.said) && asksOf(row).every(isDone))
+    .map(({ at, line }) => ({ at, words: `"no" for ${line}, and its ask reads "done and checked": fix the screen, or write "gap" there, or "not verified" when only the owner's yes is missing` }));
+}
+
 const REVIEWED = '"**Reviewed:** 1a2b3c4 by dforge:judge-opus"';
 const REVIEW_FORMS = { Reviewed: REVIEWED, 'Confirmed and not fixed': '"**Confirmed and not fixed:** <each Blocker, High or Medium, or none>"', 'Not confirmed by the review': '"**Not confirmed by the review:** <each ask, or none>"' };
 
@@ -227,7 +240,7 @@ function itemWhy({ n, label, result, items = [] }, left) {
 }
 
 function verifyProblems(text, plan, left) {
-  const { report, at, items, gatesAt, headAt, reviewAt, reviewLines } = readReport(text);
+  const { report, at, items, gatesAt, headAt, reviewAt, reviewLines, uiAt, ui } = readReport(text);
   const isLanding = plan !== null && isToLand(plan);
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
   return [
@@ -235,6 +248,7 @@ function verifyProblems(text, plan, left) {
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
     ...(plan === null ? [] : phaseWhy(plan, left)).map(words => ({ at, words })),
     ...(left === null ? [] : items.flatMap(one => itemWhy(one.row, left).map(words => ({ at: one.at, words })))),
+    ...(plan === null ? [] : uiProblems(plan, report, ui, uiAt)),
     ...gateProblems(plan, report, isLanding).map(words => ({ at: gatesAt, words })),
     // Only a plan that lands is held to these.
     ...(isLanding ? reviewProblems(report, reviewLines, reviewAt) : []),
