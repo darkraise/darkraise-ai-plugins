@@ -69,6 +69,8 @@ export type World = {
   /** Every other process the mod ran, and what one answers: undefined leaves it to end at once with nothing; folders `fs.list` shows that hold no file. */
   procs: { argv: string[]; cwd: string; timeoutMs: number | undefined; env: Record<string, string> }[]
   onProc: ((argv: string[]) => unknown) | null
+  /** Holds the answer of any program until what it gives has resolved. */
+  holdProc: ((argv: string[]) => Promise<void> | undefined) | null
   emptyDirs: Set<string>
   stored: Record<string, unknown>
   sessionId: string
@@ -414,6 +416,7 @@ export function world(on: any, given: Given = {}): World {
     cdRefusal: null,
     procs: [],
     onProc: null,
+    holdProc: null,
     emptyDirs: new Set(),
     untracked: null,
     holdRead: null,
@@ -729,6 +732,10 @@ export function world(on: any, given: Given = {}): World {
   })
   on('process.run', (_: unknown, e: any) => {
     w.calls.push(`process ${e.argv.join(' ')}`)
+    const held = w.holdProc?.(e.argv)
+    return held === undefined ? ran(e) : held.then(() => ran(e))
+  })
+  const ran = (e: any) => {
     if (e.argv[0] === 'git' && e.argv[1] === 'fetch') {
       w.fetches.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
       if (w.onFetch !== null) return w.onFetch(e)
@@ -749,7 +756,7 @@ export function world(on: any, given: Given = {}): World {
     w.procs.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), timeoutMs: e.init?.timeoutMs, env: e.init?.env ?? {} })
     const given = w.onProc?.(e.argv)
     return { value: given ?? { exitCode: 0, stdout: '', stderr: '' } }
-  })
+  }
   on('tool.run', { tool: 'EnterWorktree' }, (_: unknown, e: any) => {
     w.enters.push(norm(e.path))
     return w.enterAnswer

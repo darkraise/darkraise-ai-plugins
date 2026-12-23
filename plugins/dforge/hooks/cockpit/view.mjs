@@ -952,6 +952,7 @@ function worktreeRows(wt, land, width) {
     const lead = wtParts([[run(`◷ background session ${wt.id}`)], [run('no run yet')]], width).map(row => row.map(one => ({ ...one, dim: true })));
     return [...lead, ...wtDetail([`claude attach ${wt.id}`, 'shows why'], width, ' ')];
   }
+  if (wt.kind === 'unlisted') return [[run('▲ its session cannot be looked up', loud('yellow'))], ...wtDetail(['claude agents could not be read'], width)];
   if (wt.kind === 'none') return [[run('▲ no session builds it', loud('yellow'))], ...(wt.said ? saidRows('  ', {}, wt.said, width) : [[run('  '), button('Run in background')]])];
   if (land?.kind === 'pull request') return landRows(land, width);
   const { done, total, gatesPass, gatesTotal } = wt.summary;

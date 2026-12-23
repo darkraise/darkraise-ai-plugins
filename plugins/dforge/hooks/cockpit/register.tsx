@@ -4558,22 +4558,24 @@ async function worktreeOf($: any, plan: string): Promise<{ mainRoot: string; wor
   return isLive ? { mainRoot, worktree } : null
 }
 
-let agentsSeen: { at: number; list: unknown[] } | null = null
-/** `claude agents --json` of this session's profile, read again past `maxAgeMs`; null when it cannot be read. */
+/** The last list asked for, from then on: whoever wants it meanwhile waits for that one, and a failure holds as long as a list, for a slow machine would else be asked without a rest (plan 2026-12-22-2352-removing-pressing-showing, D4). */
+let agentsSeen: { at: number; list: Promise<unknown[] | null> } | null = null
+/** `claude agents --json` of this session's profile, asked for again past `maxAgeMs`; null when it cannot be read. */
 async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null> {
   const now = await $.clock.now()
-  if (agentsSeen !== null && now - agentsSeen.at < maxAgeMs) return agentsSeen.list
+  if (agentsSeen === null || now - agentsSeen.at >= maxAgeMs) agentsSeen = { at: now, list: askAgents($) }
+  return agentsSeen.list
+}
+
+async function askAgents($: any): Promise<unknown[] | null> {
   const profile = await profileOf($)
   const ran = await $.process.run(['claude', 'agents', '--json'], { timeoutMs: AGENTS_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch(() => null)
-  let list: unknown = null
   try {
-    list = ran?.exitCode === 0 ? JSON.parse(String(ran.stdout)) : null
+    const list = ran?.exitCode === 0 ? JSON.parse(String(ran.stdout)) : null
+    return Array.isArray(list) ? list : null
   } catch {
-    list = null
+    return null
   }
-  if (!Array.isArray(list)) return null
-  agentsSeen = { at: now, list }
-  return list
 }
 
 type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
@@ -4590,7 +4592,9 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree })
   if (!isTerminal) return refused('this session has no terminal')
   if (String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== '') return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
-  const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
+  const list = await agentsListed($, 0)
+  if (list === null) return refused('claude agents could not be read, and a session may stand there already')
+  const there = sessionsIn(list, worktree)[0]
   if (there !== undefined) return refused(`session ${there.id} already stands in ${worktree}`, there.id)
   const profile = await profileOf($)
   const argv = backgroundArgv({ piece: pieceName(plan), mode: await permissionMode($), plan: `${worktree}/${plan}` })
@@ -4664,6 +4668,8 @@ async function pressBackground($: any): Promise<void> {
 }
 
 let worktreeReadAt = 0
+/** How many readings of it have begun: the list of sessions may be long in coming, and only the last one to begin is drawn. */
+let worktreeReads = 0
 /**
  * The main checkout's reading of a plan a worktree builds (D3): its report
  * from the live copy, else the run's record of that worktree with the session
@@ -4674,6 +4680,7 @@ async function readWorktree($: any, isForced = false): Promise<void> {
   const now = await $.clock.now()
   if (!isForced && now - worktreeReadAt < REPO_MS) return
   worktreeReadAt = now
+  const no = (worktreeReads += 1)
   const shown = (await read($, snapshotAtom))?.shown ?? null
   const plan = shown?.plan ?? null
   const before = await read($, worktreeAtom)
@@ -4693,7 +4700,7 @@ async function readWorktree($: any, isForced = false): Promise<void> {
       const sessions = sessionsIn(list ?? [], folder)
       const one = sessions.find(session => session.kind === 'background') ?? sessions[0]
       const record = await readRun($, folder).catch(() => null)
-      view = one === undefined ? { kind: 'none', said } : record !== null ? { kind: 'run', record, id: one.id, now: 0 } : { kind: 'session', id: one.id }
+      view = one !== undefined ? (record !== null ? { kind: 'run', record, id: one.id, now: 0 } : { kind: 'session', id: one.id }) : list === null ? { kind: 'unlisted' } : { kind: 'none', said }
     }
     const live = isReadable(report) ? await planText($, `${folder}/${shown.path}`) : null
     const landed = live === null ? NO_LANDING : await landOf($, mainRoot, plan, { plan: live, report: report as Report, items: await itemsAt($, folder, shown.path) }, before, shown.path)
@@ -4709,7 +4716,7 @@ async function readWorktree($: any, isForced = false): Promise<void> {
     const landed = await landOf($, mainRoot, null, { plan, report: shown.report, items: await itemsAt($, here, shown.path) }, before, shown.path)
     value = landed.land === null && landed.landing === null ? null : { path: shown.path, view: null, said: null, ...landed }
   }
-  if (!same(before, value)) await update($, worktreeAtom, () => value)
+  if (no === worktreeReads && !same(before, value)) await update($, worktreeAtom, () => value)
 }
 
 /** A plan's copy read now; null when it cannot be read. */
