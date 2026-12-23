@@ -5,7 +5,7 @@ Each part of a design is a plan in a folder of its own
 
 ## The roadmap
 
-In `design.md`, under `## Roadmap`, one row a part:
+In `design.md`, under `## Roadmap`, one row a part, all before the first is planned:
 
 `| Part | Asks | Areas it changes | Depends on | Folder |`
 
@@ -43,8 +43,8 @@ its Verify takes dforge:planning's parts.md first` under `**Approved:**` then; f
 the default branch, with no such line, when the parent has landed.
 
 While its parent has not landed, a stacked part merges the parent's branch, never
-the default branch. Once the parent has landed, the part's first step, before any
-merge of the default branch and before Verify, drops the parent's commits:
+the default branch. Once the parent has landed, the part's first step, before
+Verify and any merge of the default branch, drops the parent's commits:
 `git -C <worktree> rebase --onto <default> <the commit the parent's **Landed:**
 line names after "from">`. Then write its `**From:**` line anew: the default branch
 and its commit. Never after a merge of the default branch. In a worktree too,
@@ -58,15 +58,15 @@ Then it merges the default branch in: `git fetch` and `origin/<default>` where
 a remote exists, else the local one. On a conflict, `git merge --abort`, then stop
 and name the files. The review diffs against the default branch (`git diff
 <default>...HEAD`), or against the parent's branch while that has not landed. When the
-default branch moves after Verify, the part merges it again and runs its Gates again,
+default branch moves after Verify, the part merges it and runs its Gates again,
 not the review. In a worktree the report gives the next part as `cd '<the main
 checkout>'; claude 'Plan <the design's path> part <n> with dforge:planning.'`, on
 another host the folder and the prompt.
 
 ## The last part to land
 
-Once every other part has its `**Landed:**` line, the "Close it" of the last one runs
-the plans' Gates once on the default branch in the main checkout. Then it opens the
+Once every other part has landed, the "Close it" of the last one runs
+the plans' Gates once on the default branch in the main checkout, then opens the
 `verify.md` of every part and looks up each ask of the design there. The status is
 `done — <date>` only when each has a row "done and checked", else `done but for asks
 5, 8`: name those to the owner, with what closes them.

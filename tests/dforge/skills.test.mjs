@@ -102,7 +102,12 @@ test('every skill and agent a text names exists', () => {
   for (const name of AGENTS) {
     const fields = frontmatter(read(`agents/${name}.md`));
     assert.equal(fields.name, name);
-    assert.ok(fields.model && fields.effort, `${name}: model and effort`);
+    // By its family alone: a new generation comes in by itself (H3.16).
+    assert.match(fields.model, /^(?:fable|opus|sonnet|haiku)$/, name);
+    assert.ok(fields.effort, `${name}: effort`);
+    // A question that a search, the history or a small check settles is no guess (E3.21).
+    assert.deepEqual(fields.tools.split(', ').sort(), ['Bash', 'Glob', 'Grep', 'Read'], name);
+    assert.match(flatText(`agents/${name}.md`), /running a check that shows a defect/, name);
     assert.ok(!/\b(Edit|Write|NotebookEdit)\b/.test(fields.tools), `${name}: a reviewer cannot edit`);
   }
 });
@@ -119,10 +124,12 @@ test('the panel is one reviewer over every lens, and a further round only for a 
   const skill = read('skills/planning/SKILL.md');
   assert.match(skill, /Dispatch one reviewer\s+\(`dforge:judge-fable`\)/);
   assert.doesNotMatch(skill, /one reviewer per lens/);
-  assert.match(skill, /A further round/);
+  assert.match(skill, /A further round, of one reviewer, is only for the lenses the judge\s+named or a fix that reshaped the plan/);
   const panel = read('skills/planning/panel.md');
   assert.match(panel, /\[<lens>\]/);
   assert.match(panel, /lenses that need a further\s+round/);
+  assert.match(panel, /through each lens its\s+dispatch names, one after another/);
+  assert.match(panel, /End with one line per lens: what you did not check\./);
 });
 
 test('the plan template carries what the four steps read', () => {
@@ -164,6 +171,8 @@ test('a long build hands off between fresh sessions and resumes from the note', 
   for (const part of ['## When to hand off', '## Write the note', '## Resume', '.handoff.md']) assert.ok(handoff.includes(part), part);
   assert.match(read('skills/using-dforge/SKILL.md'), /\*\*Hand off instead of filling the context\.\*\*[\s\S]*dforge:handoff/);
   assert.match(read('skills/planning/SKILL.md'), /\*\*Sessions\.\*\*/);
+  // The whole list of what ends a session, so that nothing else does (B3.38).
+  assert.match(flatText('skills/handoff/SKILL.md'), /At the end of a phase, when: - the plan's `## Sessions` line ends this session here; - the context is past the handoff budget[^;]*; - the cockpit says that one more phase like the largest would pass the budget; - the owner stops, or the work waits on something outside the session\. Commit the phase first/);
 });
 
 const flatText = rel => read(rel).replace(/\s+/g, ' ');
@@ -213,6 +222,11 @@ test('D15: the router and planning name brainstorming', () => {
   assert.match(read('skills/using-dforge/SKILL.md'), /^\|[^\n]*\| dforge:brainstorming \|$/m);
   const planning = flatText('skills/planning/SKILL.md');
   assert.match(planning, /not settled yet goes to dforge:brainstorming first/);
+});
+
+test('a small, obvious change needs no plan, and anything more, or one that turns out bigger, gets one (C3.19)', () => {
+  const router = flatText('skills/using-dforge/SKILL.md');
+  for (const words of ['| Plan | anything more than a small, obvious change | dforge:planning |', 'A small, obvious change (no open decision, no risk) needs no plan', 'One that turns out bigger stops and gets a plan.']) assert.ok(router.includes(words), words);
 });
 
 // ---- What a talk and its plan share (plan 2026-12-22-2345-the-words, D3) ----
@@ -282,6 +296,9 @@ test('planning: the reader has the owner\'s own words, and asks what the plan ta
   // The rewrite of 2026-12-14 listed the files it dropped, not what they had held.
   assert.match(lens('design'), /What the plan drops or replaces: does it say what that held, and what holds it now\?/);
   assert.match(lens('ui'), /each with its sizes and themes\? Can the platform draw them\?/);
+  // An ask with no phase is not built, and a check that passes without it says it was (C3.29).
+  assert.match(lens('requirements'), /Is every asked item carried into a phase and an acceptance line/);
+  assert.match(lens('verification'), /would that check fail if the item were not met\?/);
 });
 
 // ---- Checks and gates ----
@@ -302,7 +319,7 @@ test('a check passes by its own exit code, a commit holds its own files alone, a
   assert.match(rules, /by name: `git add -- <files> && git commit -- <files>`\. The subject has 72 characters at most/);
   assert.match(rules, /never stash, reset or clean them away/);
   // The report's "Not in scope, noticed" takes these lines of the Log.
-  assert.match(rules, /`Noticed: …`/);
+  assert.match(rules, /Log adjacent problems \(`Noticed: …`\), fix none/);
 });
 
 test('asked what is left, a session looks where Git and a search from the root show nothing (C3.77)', () => {
@@ -394,7 +411,18 @@ test('the review reads the change alone, right in every shell, and looks for wha
   // The gates run on the disk that has the file, and a loosened test is green.
   assert.match(reviewer, /`git status --short`: a file the work needs that is not committed is a finding/);
   assert.match(reviewer, /an old test that the diff loosens, skips, deletes or gives a longer limit/);
-  assert.match(reviewer, /End with a line for each asked item/);
+  assert.match(reviewer, /End with a line for each asked item, `<n>: <where the change delivers it>`, `in part, <what lacks>`/);
+});
+
+test('a finding is shown by a quote or a failing command, and the judge tries to refute it, in a form that is written down (C3.56, E3.56, E3.16)', () => {
+  const [panel, itsJudge] = flatText('skills/planning/panel.md').split('## The judge');
+  const [reviewer, judge] = flatText('skills/verifying/reviewer.md').split('## The judge');
+  for (const [text, rules] of [
+    [panel, ['evidence: <quote from the plan or the code, with its path>', 'Report only what you can show']],
+    [itsJudge, ['read the plan line and the code it cites and try to refute it', 'Reply one line per finding: `F<n> confirmed|refuted — <reason>`']],
+    [reviewer, ['evidence: <exact quote at that line, or a command that fails while the defect exists>', 'Report every finding you can show; none you cannot']],
+    [judge, ['read the lines it cites and try to refute it. Reply one line per finding, `F<n> <ruling> — <reason>`', '- `confirmed <severity>`: it holds', '- `refuted`: you can show that it is wrong', '- `beyond the asks`: it is true, but wants more than the asked items need']],
+  ]) for (const rule of rules) assert.ok(text.includes(rule), rule);
 });
 
 test('the judge of a review has an order of its own, and the skill names it', () => {
@@ -431,7 +459,9 @@ test('debugging has an end, and on its way neither shows a secret nor takes the 
   // The owner's uncommitted changes stand in the same files.
   assert.match(text, /Take that back by hand, never by `git stash`, `checkout`, `restore` or `reset`/);
   // An evidence file goes out with the pull request where Git tracks the folder.
-  assert.match(text, /Of a secret say whether it is set, never its value/);
+  assert.match(text, /Of a secret say whether it is set, never its value: not in a command's output, not in `evidence\/`/);
+  // Each of these hides a fault of timing until a slower machine meets it (D3.90).
+  assert.match(text, /Stop and rethink when: .* - you are about to add a sleep, a retry or a special case for the failing input/);
 });
 
 // ---- Closing, one note, reconciling ----
@@ -486,6 +516,7 @@ test('asked 1: only the prompt says auto run (plan 2026-12-18-2202-cockpit-run-s
 test('D3: a phase is marked when its work starts, from which commit, and whose files were open then', () => {
   const rules = flatText('skills/using-dforge/SKILL.md');
   assert.match(rules, /`\(building from <sha7>\)`/);
+  assert.match(rules, /\*\*Mark the phase you start\*\*, before you read for it/);
   assert.match(rules, /not committed by itself/);
   assert.match(rules, /`Owner's files: <paths>`/);
   assert.match(read('skills/planning/plan-template.md'), /## Phases\n\n<[^>]*\(building from [^>]*>/);
@@ -635,6 +666,8 @@ test('asked 1: Background', async () => {
 test('asked 2: one design, several plans', () => {
   const parts = flatText('skills/planning/parts.md');
   for (const rule of [
+    // Work was planned from a part's own ask, and what no part had was found at the end (C3.73).
+    'under `## Roadmap`, one row a part, all before the first is planned',
     'is planned once that one is built',
     // Plan 2026-12-22-2345-the-words: the design read once before it is built on, the asks a part leaves, and those of the whole design at its end.
     '**Send the design through the panel before you plan its first part**, once: SKILL.md §3',
@@ -781,7 +814,7 @@ test('D17: a group is marked, dispatched from one commit, merged one by one and 
   inOrder(steps, ['.claude/worktrees/.gitignore', 'commit the marks', '`git worktree add .claude/worktrees/<piece>-p<n> -b dforge-phase/<piece>/p<n> <sha>`', 'in one message', 'Then wait for them.', '--no-ff', 'run its phase\'s check', '`(done)`', '`git worktree remove` its folder and `git branch -d` its branch', 'goes back to its agent once', 'After the last merge']);
   assert.match(steps, /Make each phase's worktree yourself, since a host's sub-agent may get no folder of its own/);
   assert.match(steps, /Start one sub-agent a phase, in one message, given none of this conversation; name no model unless the plan does/);
-  for (const part of ["the plan's absolute path", "its worktree's absolute path, the only place it works and runs commands", '`dforge-phase/<piece>/p<n>`', 'prove that its `HEAD` is `<sha>`', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed', 'end with the branch, the check\'s result and the decisions made']) assert.ok(steps.includes(part), part);
+  for (const part of ["the plan's absolute path, its phase, and the rules in dforge:using-dforge", "its worktree's absolute path, the only place it works and runs commands", '`dforge-phase/<piece>/p<n>`', 'prove that its `HEAD` is `<sha>`', 'the ignored files the plan names', 'ports and data', 'in the foreground, with a time limit', 'no edit to the plan, no push', 'everything worth keeping committed', 'end with the branch, the check\'s result and the decisions made']) assert.ok(steps.includes(part), part);
   assert.match(steps, /`<piece>` is the work's name, as \[work-folder\.md\]\(work-folder\.md\) gives it/);
   assert.match(steps, /git merge --abort/);
   assert.match(steps, /Hand off only after the whole group/);
@@ -880,7 +913,7 @@ test('an owner who is away gets a note with the open questions, and nothing else
   ]) assert.match(away, rule);
   assert.match(away, /write `questions\.handoff\.md` beside it instead/);
   assert.ok(away.includes('`Continue from <path to the note>: answer the open questions.`'));
-  assert.match(flatText('skills/handoff/auto-run.md'), /`## Open questions` of a note you start from are such choices too: do not ask them/);
+  assert.match(flatText('skills/handoff/auto-run.md'), /`## Open questions` of a note you start from are such choices too: do not ask them, take each one's recommended option and log it/);
   assert.match(flatText('skills/brainstorming/SKILL.md'), /A talk that is not settled keeps its file as it is: when the owner is away, dforge:handoff's note points there/);
 });
 
@@ -974,13 +1007,18 @@ test('D6: nothing of a dead session is merged or built on before its processes a
 
 test('ui: what the last piece learned is read first, and what no mockup names nobody proves (G3.106, G3.105, G3.128)', () => {
   const ui = flatText('skills/ui/SKILL.md');
-  for (const words of ["`## UI` part of the project's newest reports", 'the sizes and themes it has to hold at', "The platform guide's automated checks are a gate of the plan"]) assert.ok(ui.includes(words), words);
+  for (const words of ["`## UI` part of the project's newest reports", 'the sizes and themes it has to hold at', "The platform guide's automated checks are a gate of the plan", 'how the app was driven, at which sizes, and what its platform cut off']) assert.ok(ui.includes(words), words);
+});
+
+test('ui: each state is drawn with its interactions beside it, and each screen has a phase that builds it and a line that checks it (G3.101, G3.118)', () => {
+  const ui = flatText('skills/ui/SKILL.md');
+  for (const words of ['One mockup per screen, in each state the asked items touch.', 'Beside each mockup, write its interactions as short numbered lines', '- Each asked item with a UI gets an acceptance line marked `UI` that names the flow, the screen state and the data', '- Each phase that changes a screen names the mockup it builds']) assert.ok(ui.includes(words), words);
 });
 
 // Seven files came over from dforge 5 unread, and sent a planner to a profile and a contract that are gone (G3.112).
 test('ui: the skill and its references name only what this version has', () => {
   for (const file of files(path.join(PLUGIN, 'skills/ui'))) {
-    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\bthe profile\b|\bprofile's\b|proof report|\bcontract\b|state matrix|`## Automated checks`|`unverifiable`|\bthe judge\b/i, path.basename(file));
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\bthe profile\b|\bprofile's\b|proof report|\bcontract\b|state matrix|`## Automated checks`|`unverifiable`|\bthe judge\b|ui-designer|ui-manifest|\bledger\b/i, path.basename(file));
   }
 });
 
@@ -1278,7 +1316,7 @@ const fenced = (rel, start) => [...read(rel).matchAll(/```markdown\n([\s\S]*?)``
 test('D7: the folder is named once, with the clock read by a command and a taken name refused', () => {
   const text = workFolder();
   assert.match(text, /`docs\/dforge\/work\/<YYYY-MM-DD-HHMM>-<short-name>\/`/);
-  assert.match(text, /two to four words/);
+  assert.match(text, /two to four words of the request in `a-z0-9-`/);
   assert.ok(text.includes('`date +%Y-%m-%d-%H%M`'));
   inOrder(text, ['`mkdir -p docs/dforge/work`', 'without `-p`', '`-2`']);
   for (const name of ['design.md', 'plan.md', 'handoff.md', 'verify.md', 'mockups/', 'evidence/']) assert.ok(text.includes(`\`${name}\``), name);
@@ -1400,7 +1438,7 @@ test('D17: a resume looks where the work is before anything else', () => {
   assert.match(part, /"Before you build", and "Start a build" when no phase is begun[^#]*either way the plan has its `\*\*Branch:\*\*` line then/);
   inOrder(part, ['`**Where:**` line', 'Read the note']);
   assert.match(part, /before anything else/);
-  assert.match(part, /read no further, change nothing/);
+  assert.match(part, /read no further, change nothing, say where the work is and give the line to paste there/);
   assert.match(part, /offer to switch when nothing is uncommitted/);
   assert.match(part, /the plan's `\*\*Branch:\*\*` line wins/);
   assert.match(part, /A note without that line/);
@@ -1444,7 +1482,7 @@ test('the README says what the folder, the branch and the line are', () => {
 
 test('the README warns of what is on one disk alone, and of the keys that version 5 left (A3.70, F3.50)', () => {
   const text = flatText('README.md');
-  for (const words of ['`git clean -fdX`', '`docs/dforge/**/evidence/`', '`~/.dforge/api-keys.json`']) assert.ok(text.includes(words), words);
+  for (const words of ['Where it is ignored, every design, plan and report lies on this disk alone, and `git clean -fdX` deletes them all', 'Where Git tracks the folder, closing a plan commits all of it', '`docs/dforge/**/evidence/`', '`~/.dforge/api-keys.json`']) assert.ok(text.includes(words), words);
 });
 
 // ---- The next step after a plan's run (suggest-next-step) ----
@@ -1824,7 +1862,7 @@ test('runs to the end: what is deferred, and what still stops a run (D2)', async
   const run = flatText('skills/handoff/auto-run.md');
   const [, defers, stops] = /## What to defer(.*?)## What to stop for(.*?)## A choice that is the owner's/.exec(run);
   assert.ok(defers.includes('[deferred.md](deferred.md)'));
-  for (const part of [/deletes, overwrites for good, pays or sends something out/, /`## Approvals`/, /a key, an account, a device/, /a prompt of its own/, /a file listed as the owner's/, /lowers a protection or a check/, /still red after three fixes for three causes/, /Never push, merge or release in a run/, /the cockpit lands the branch as the plan's `\*\*Lands by:\*\*` line says/]) assert.match(defers, part);
+  for (const part of [/deletes, overwrites for good, pays or sends something out/, /`## Approvals`/, /a key, an account, a device/, /a prompt of its own/, /a file listed as the owner's/, /lowers a protection or a check .* or changes the machine outside the checkout/, /still red after three fixes for three causes/, /Never push, merge or release in a run/, /the cockpit lands the branch as the plan's `\*\*Lands by:\*\*` line says/]) assert.match(defers, part);
   assert.doesNotMatch(stops, /what you cannot undo|what only the owner has|file listed as the owner's/);
   for (const part of [/`- Stop: <what the owner does>` step/, /a `Try it` phase's stop/, /a place that is not clear/, /do not account for/]) assert.match(stops, part);
   // The stop when nothing can be built has the cockpit's own words.
