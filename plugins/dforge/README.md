@@ -508,7 +508,9 @@ the same conversation when it is still open or in a fresh one, and `d`
 (Dismiss) forgets it, once a last turn that still runs in another session has
 ended. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 50 minutes
-at most: then it is asked, once, and may say that it waits on.
+at most: then it is asked, once, and may say that it waits on. After its closing
+line or the report a command that is not its own, a server you started there,
+holds the run 20 minutes at most.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
 the desktop app has none, and Codex has [its own](#auto-run-in-codex). Loading the

@@ -215,6 +215,16 @@ for (const minutes of [45, 90])
     expect([record(w).state, w.clears, w.notices]).toEqual(['running', 2, []])
   })
 
+test('gates: a hand-off beside a command that is not the run\'s, a server of the owner\'s, waits for it no longer than before (B3.30)', LONG, async ($, on) => {
+  const w = await started($, on)
+  builds(w)
+  await turnWith($, w, [{ ...SHELL, description: 'the dev server' }], READY)
+  await passes(w, 18 * MINUTE)
+  expect(w.clears).toBe(1)
+  await passes(w, 3 * MINUTE)
+  expect([record(w).state, w.clears, w.killed]).toEqual(['running', 2, []])
+})
+
 test('gates: a landing by itself waits for its gates as long as the rules allow them (E3.132)', LONG, async ($, on) => {
   const w = await endsRun($, on)
   await turnWith($, w, [{ ...SHELL, description: 'the gates' }], 'main was merged in; the gates run again.')
