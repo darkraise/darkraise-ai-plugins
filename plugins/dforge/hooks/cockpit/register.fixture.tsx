@@ -1,12 +1,11 @@
 // What the tests of the mod share: the world they run in, its helpers and its data. The tests stand by topic in register.<topic>.test.tsx.
 import type { CommandRunInput } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-// The approved mockups as data (docs/dforge/work/2026-12-18-1153-auto-run-start/mockups/mockgen.py writes
-// it): every card, header, question and settings row of its states at 56 and 40.
-import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFile, runsFromFile, runsToFile } from './kept.mjs'
 import { landingName } from './landing.mjs'
+// The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
+import { mockOf } from './mock.fixture.mjs'
 import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -1095,7 +1094,7 @@ export async function opened($: any, surface: Surface = 'terminal', columns = 56
  */
 export async function expectState($: any, surface: Surface, key: string, pick: (cards: any[]) => any[] = cards => cards, act?: (pane: any) => Promise<void>, leave?: RegExp) {
   for (const columns of WIDTHS) {
-    const mock = MOCK[key]![String(columns)]!
+    const mock = mockOf(key, columns)
     const pane = await $.ui.mount({ ...PANE(columns), surface })
     if (act !== undefined && columns === WIDTHS[0]) await act(pane)
     const where = `${key}@${columns} ${surface}`
@@ -1220,7 +1219,7 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 
 /** The rows of the settings, or of the auto run's question, against a mockup's, as words with their classes; the desktop draws ◉ and ○. */
 export async function expectSettings(pane: any, surface: Surface, key: string, columns: number, kind: 'settings' | 'question' = 'settings') {
-  const mock = MOCK[key]![String(columns)]!.find((one: any) => one.kind === kind)
+  const mock = mockOf(key, columns).find((one: any) => one.kind === kind)
   const glyphs = (text: string) => (surface === 'desktop' ? text.replace('(•)', '◉').replace('( )', '○') : text)
   const want = mock.rows.map((row: any[]) =>
     words(row.map((item: any): Item => (Array.isArray(item) ? [glyphs(item[0]), real(item[1])] : { button: glyphs(item.button), runs: item.runs === null ? null : item.runs.map((one: Cell) => [glyphs(one[0]), real(one[1])]) }))),
