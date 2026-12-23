@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isLeft, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, parseKept, runsFile,
-  runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, withOlderCockpit,
+  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, parseKept, runsFile,
+  runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit,
 } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
 import { STALE_MS, advance, asideKey, asideRuns, runFrom, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { OPTION_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
@@ -212,9 +212,10 @@ test('splitRuns: what the store holds and nobody needs any more goes along: a re
   assert.deepEqual(goes(NOW - DAY), [[ROOT], 0], 'the same run, earlier');
 });
 
-test('isInUse: a record that another session stamped within three minutes, in whatever state; none set aside', () => {
+test('isInUse: a record that another session stamped within three minutes, while something of it goes on there; none set aside', () => {
   const one = (record, over = {}) => ({ at: 'store', key: ROOT, isAside: false, record, ...over });
-  for (const state of ['running', 'waiting', 'stopped', 'finished']) assert.equal(isInUse(one(live({ state })), NOW, 'me'), true, state);
+  for (const over of [{ state: 'running' }, { state: 'waiting' }, { state: 'finished' }, { state: 'stopped', isTurnOn: true }, { state: 'stopped', auto: true }]) assert.equal(isInUse(one(live(over)), NOW, 'me'), true, JSON.stringify(over));
+  assert.equal(isInUse(one(live({ state: 'stopped', kind: 'closed' })), NOW, 'me'), false, 'its session was closed a moment ago, or stopped with its turn over');
   assert.equal(isInUse(one(live({ stampedAt: NOW - STALE_MS - 1 })), NOW, 'me'), false);
   assert.equal(isInUse(one(live({ owner: 'me' })), NOW, 'me'), false, 'this session\'s own, from before it loaded this version');
   assert.equal(isInUse(one(live(), { isAside: true }), NOW, 'me'), false);
@@ -222,10 +223,11 @@ test('isInUse: a record that another session stamped within three minutes, in wh
   assert.equal(isInUse(undefined, NOW, 'me'), false);
 });
 
-test('isLeft: by itself the cockpit moves no record of another session within a day of its stamp, for that session may only be asleep; a press moves all but one in use', () => {
+test('staysThere: by itself the cockpit moves no record of another session within a day of its stamp, for that session may only be asleep; a press moves all but one in use', () => {
   const one = (stampedAt, over = {}) => ({ at: 'store', key: ROOT, isAside: false, record: stopped({ stampedAt }), ...over });
-  const says = from => [isLeft(from, NOW, 'me', false), isLeft(from, NOW, 'me', true)];
-  assert.deepEqual(says(one(NOW - MINUTE)), [true, true]);
+  const says = from => [staysThere(from, NOW, 'me', false), staysThere(from, NOW, 'me', true)];
+  assert.deepEqual(says({ ...one(NOW), record: live() }), [true, true]);
+  assert.deepEqual(says(one(NOW - MINUTE)), [true, false]);
   assert.deepEqual(says(one(NOW - 4 * MINUTE)), [true, false]);
   assert.deepEqual(says(one(NOW - DAY + 1)), [true, false]);
   assert.deepEqual(says(one(NOW - DAY)), [false, false]);

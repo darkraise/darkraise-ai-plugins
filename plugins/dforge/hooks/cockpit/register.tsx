@@ -15,7 +15,7 @@ import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lac
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
-import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isLeft, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, withOlderCockpit } from './kept.mjs'
+import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
@@ -717,7 +717,7 @@ type Dropping = { isEnded?: boolean; starts?: string; isPress?: boolean }
 async function dropOver($: any, at: string, plans: ReadonlyMap<string, Over>, { isEnded = false, starts, isPress = false }: Dropping = {}): Promise<boolean> {
   const session = await $.session.id()
   const overIn = ({ runs, origins }: Joined, now: number) => {
-    const mayGo = (key: string) => !isLeft(origins[key], now, session, isPress)
+    const mayGo = (key: string) => !staysThere(origins[key], now, session, isPress)
     const run = checkedRun(runs[at], at, now)
     const over = run === null ? undefined : plans.get(run.plan)
     const isDue = run !== null && over !== undefined && !owed.has(at) && mayGo(at) && (run.state === 'stopped' || (over.isClosed && (run.state === 'finished' || (isEnded && isHeld(run, at)))))
@@ -2783,7 +2783,7 @@ async function readRun($: any, at: string): Promise<CockpitRun | null> {
   return settledRun(await runsAt($, at), at, await $.clock.now()).run
 }
 
-const IN_OLDER = 'the auto run on record here is in the hands of a session that was opened before dforge was updated: go on in that one, or stop it and wait three minutes.'
+const IN_OLDER = 'the auto run on record here is in the hands of a session that was opened before dforge was updated: stop it first, or ask again in three minutes.'
 
 /**
  * Changes the runs of the checkout at `at` with compare-and-set, since every
@@ -2812,7 +2812,7 @@ async function changeRuns($: any, at: string, change: (runs: Runs, now: number, 
     const next = change(joined.runs, now, joined)
     split = next === undefined ? null : splitRuns(joined, next, at, now)
     if (split === null) return undefined
-    if (split.taken.some(one => isLeft(one, now, session, isPress))) throw new Refused(IN_OLDER)
+    if (split.taken.some(one => staysThere(one, now, session, isPress))) throw new Refused(IN_OLDER)
     // A copy's run that only counts as on stays what it is.
     const after = { ...value, ...split.file, ...(split.file.run === file.run ? { run: value.run ?? null } : {}) }
     const before = { run: null, aside: {}, ...value }
@@ -2872,7 +2872,7 @@ async function takeOlderRuns($: any, at: string): Promise<void> {
   if (olderTaken.size > 0) await dropTaken($)
   const session = await $.session.id()
   await changeRuns($, at, (runs, now, { origins }) => {
-    const due = Object.keys(runs).filter(key => origins[key]?.at === 'store' && !isLeft(origins[key], now, session, false))
+    const due = Object.keys(runs).filter(key => origins[key]?.at === 'store' && !staysThere(origins[key], now, session, false))
     // Each anew under its key: that alone makes it one that was changed.
     return { ...runs, ...Object.fromEntries(due.map(key => [key, { ...(runs[key] as CockpitRun) }])) }
   })
@@ -3939,7 +3939,6 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   if (isOver()) return
   if (before === null || before.state !== 'stopped') return refuse('it is no longer stopped.')
   if (!isAskedRun(before, due)) return refuse('the run is no longer the one you were asked about. Ask again.')
-  if ((await inOlder($, at)) !== null) return refuse(IN_OLDER)
   const other = await runElsewhere($, at)
   if (other !== null) return refuse(other)
   if (at !== here) {

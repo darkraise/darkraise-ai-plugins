@@ -32,7 +32,7 @@ export function standIn(run: CockpitRun, writtenAt: number, now: number): Cockpi
 export function joinRuns(file: Values, stored: Values, root: string, now: number, isOurs?: boolean): Joined
 export function splitRuns(joined: Joined, next: Values, root: string, now: number): { file: { run: unknown; aside: Values }; taken: Origin[]; spent: Origin[]; lost: CockpitRun[] }
 export function isInUse(from: Origin | undefined, now: number, session: string): boolean
-export function isLeft(from: Origin | undefined, now: number, session: string, isPress: boolean): boolean
+export function staysThere(from: Origin | undefined, now: number, session: string, isPress: boolean): boolean
 export function runsUnreadWords(path: string, copiedAt: number | null, now: number): string
 export function goneWords(path: string): string
 export function lostWords(run: CockpitRun, now: number): string

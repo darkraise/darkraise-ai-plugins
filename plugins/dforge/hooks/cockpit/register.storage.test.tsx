@@ -9,7 +9,7 @@ import {
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
   BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
   record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
-  startedThere, recordAt, NOTE, NOTE_TEXT,
+  startedThere, recordAt, NOTE, NOTE_TEXT, MAIN_COPY, BG_SESSION, inWorktree, RUN,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -583,6 +583,21 @@ test('runs: a Stop pressed while the copy stands in for a run that may be on is 
   expect([await said, inFile(w), record(w).kind]).toEqual(['Auto run stopped.', [[D1, 'stopped'], [SECOND, 'stopped']], 'owner'])
 })
 
+test('runs: a run set aside, dismissed while the copy stands in for a run that may be on: that run goes into the file as the copy has it (R3, R7)', async ($, on) => {
+  const w = world(on, { files: OTHERS, status: CLEAN })
+  const [mine, copiedAt] = [{ ...OLD_RUN, plan: D1 }, NOW - 9 * MINUTE]
+  put(w, COPY, JSON.stringify({ run: mine, aside: { [SECOND]: OLD_RUN } }), copiedAt)
+  put(w, RUNS, ZEROS, NOW - MINUTE)
+  await startsSlowly($, w)
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  await pane.press({ key: 'plan-next' })
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('■ run set aside')
+  await pressSlowly(pane, w, 'run-dismiss')
+  await w.clock.advance(1000)
+  expect([inFile(w), record(w), inFile(w, COPY)]).toEqual([[[D1, 'stopped']], mine, [[D1, 'stopped']]])
+})
+
 test('runs: the session that holds a run whose record breaks writes it anew at its next beat, from what it knew (D5, R3)', async ($, on) => {
   const w = await started($, on)
   setRuns(w, { ...runsOf(w), [`/repo#aside:${SECOND}`]: OLD_RUN })
@@ -597,6 +612,30 @@ test('runs: the session that holds a run whose record breaks writes it anew at i
   // The run itself saw nothing of it.
   await turn($, w, READY, 'answer', () => builds(w))
   expect([w.clears, record(w).owner]).toEqual([2, 'n2'])
+})
+
+test('runs: a record that breaks again after it was mended is told of again', async ($, on) => {
+  const w = world(on)
+  await opened($)
+  const unread = async () => {
+    put(w, RUNS, ZEROS)
+    await w.clock.advance(3000)
+    return w.logs.filter(one => one.includes('cannot be read')).length
+  }
+  expect(await unread()).toBe(1)
+  setRuns(w, { '/repo': OLD_RUN })
+  await w.clock.advance(1000)
+  expect(await unread()).toBe(2)
+})
+
+test('Fetch remote: none is made while nobody can tell whether an auto run is on', LONG, async ($, on) => {
+  const w = world(on, { fetchedAt: NOW - 14 * MINUTE, options: { fetch: true } })
+  put(w, RUNS, ZEROS, NOW + MINUTE)
+  await startsSlowly($, w)
+  await w.clock.advance(2 * MINUTE)
+  expect(w.fetches.length).toBe(0)
+  await w.clock.advance(4 * MINUTE)
+  expect(w.fetches.length).toBe(1)
 })
 
 test('runs: with no copy either nobody knows of a run: none starts for three minutes, then one does, from nothing, and both files are named (R7)', async ($, on) => {
@@ -662,6 +701,14 @@ test('runs: a turn that cleans the record away is judged all the same, and the n
     cleans(w)
   })
   expect([w.clears, record(w).owner, record(w).state, w.logs]).toEqual([2, 'n2', 'running', [WENT]])
+})
+
+test('runs: a record that another session writes in the place of one that has gone is left alone (D7, R4)', async ($, on) => {
+  const w = await started($, on)
+  cleans(w)
+  w.onWrite = () => setRuns(w, { '/repo': LIVE })
+  await w.clock.advance(1000)
+  expect([record(w).owner, w.logs]).toEqual(['theirs', []])
 })
 
 test('runs: Git takes the record away in the middle of a change: the run goes on from what stood there, hidden as before (D7, R4)', async ($, on) => {
@@ -742,6 +789,17 @@ test('runs: a copy that the disk does not take is written with the next beat, an
   w.failWrite = false
   await w.clock.advance(MINUTE)
   expect(inFile(w, COPY)).toEqual([[D1, 'stopped']])
+  // Nor after a Dismiss, whether this session held the run or not.
+  for (const run of [undefined, { ...OLD_RUN, owner: 'gone' }]) {
+    if (run !== undefined) setRuns(w, { '/repo': run })
+    w.failWrite = COPY
+    expect(await answered($, 'stop')).toBe('Auto run dismissed.')
+    expect([inFile(w), inFile(w, COPY)]).toEqual([[null], [[D1, 'stopped']]])
+    w.failWrite = false
+    await w.clock.advance(MINUTE)
+    expect(inFile(w, COPY)).toEqual([null])
+    put(w, COPY, JSON.stringify({ run: { ...OLD_RUN, plan: D1 } }))
+  }
 })
 
 const NOT_NAMED = `Git does not say which repository ${WORKTREE} belongs to.`
@@ -756,6 +814,16 @@ test('runs: in a worktree whose main checkout Git does not name none starts, and
   expect([await starts($, w), w.clears]).toEqual([`Auto run not started: ${NOT_NAMED}`, 0])
   expect(await answered($, 'stop')).toBe(`Not stopped: ${NOT_NAMED}`)
   expect([w.files[runsFileOf(WORKTREE)]!.text, Object.keys(w.files).filter(path => path.startsWith(`${WORKTREE}/.dforge`))]).toEqual([before, []])
+})
+
+test('runs: a worktree that is a link: the main checkout\'s pane finds the run that its session keeps (R13)', async ($, on) => {
+  const w = await runSession($, on, { detect: MAIN_COPY, real: { [WORKTREE]: '/elsewhere/tree' } })
+  inWorktree(w)
+  w.agentsList = [BG_SESSION]
+  put(w, `${STATE}/runs/${checkoutName('/repo', '/elsewhere/tree')}.json`, JSON.stringify({ run: { ...RUN, owner: '5f3a9c1e-0000' }, aside: {} }))
+  await answered($, '')
+  await w.clock.advance(5000)
+  expect((await rowText(await paneOf($), 'plans')).join('\n')).toContain('▶ auto run · session 2 of 3 · in the background')
 })
 
 test('runs: a session that knows its worktree goes on with its run while Git does not answer (R8)', async ($, on) => {
@@ -917,7 +985,7 @@ test('taking over: a project\'s file that cannot be read is left alone, what the
 
 /** The runs of the store: each key with its plan and its state. */
 const inStore = (w: World) => Object.entries((w.stored.runs ?? {}) as Record<string, any>).map(([key, one]) => [key, one.plan, one.state])
-const IN_OLDER = 'the auto run on record here is in the hands of a session that was opened before dforge was updated: go on in that one, or stop it and wait three minutes.'
+const IN_OLDER = 'the auto run on record here is in the hands of a session that was opened before dforge was updated: stop it first, or ask again in three minutes.'
 
 test('taking over: a stopped run and one set aside show at once and stay where they are; each goes into the project\'s file, or away, with a press on it (A4, R5)', async ($, on) => {
   const stored = { runs: { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] }, [ASIDE]: OLD_RUN, '/other': LIVE_THERE } }
@@ -960,22 +1028,42 @@ test('taking over: two versions in one checkout: the run of a session opened bef
   expect([w.files[RUNS]!.text, w.stored.runs]).toEqual([mine, { '/repo': theirs }])
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect([w.files[RUNS]!.text, inStore(w)]).toEqual([mine, [['/repo', SECOND, 'stopped']]])
-  // That session may still finish its turn, and what it stamped is its own for three minutes, whatever its state.
+  // That session may still finish its turn; once its next beat says that it has, the run is in nobody's hands.
   expect(await answered($, 'stop')).toBe('Not dismissed: its last session still finishes its turn. Dismiss it once that ends.')
   w.stored.runs = { '/repo': { ...OLD_RUN, stampedAt: w.clock.now() } }
-  expect([await answered($, 'stop'), await answered($, 'run')]).toEqual([`Not dismissed: ${IN_OLDER}`, `Auto run not started: ${IN_OLDER}`])
-  await w.clock.advance(4 * MINUTE)
   expect([await answered($, 'stop'), inStore(w), w.files[RUNS]!.text]).toEqual(['Auto run dismissed.', [], mine])
   // What stood behind it is the checkout's run again.
   expect([await answered($, 'stop'), inFile(w)]).toEqual(['Auto run dismissed.', [null]])
 })
 
-test('taking over: a run whose session was closed is taken up from the store, once, and is never doubled (A4)', async ($, on) => {
-  const w = await runSession($, on, { status: CLEAN, stored: { runs: { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: NOW - 4 * MINUTE, leftFiles: [] } } } })
-  const pane = await asked($, w)
-  await pane.press({ key: 'run-fresh' })
-  await w.clock.advance(SETTLE)
-  expect([inFile(w), record(w).owner, inStore(w)]).toEqual([[[D1, 'running']], 'n1', []])
+for (const [name, over] of [
+  ['closed a moment ago', { state: 'stopped', kind: 'closed', stampedAt: NOW - 5000 }],
+  ['killed four minutes ago', { stampedAt: NOW - 4 * MINUTE }],
+] as [string, Record<string, unknown>][]) {
+  test(`taking over: a run whose session was ${name} is taken up from the store at once, and is never doubled (A4)`, async ($, on) => {
+    const w = await runSession($, on, { status: CLEAN, stored: { runs: { '/repo': { ...LIVE_THERE, plan: D1, leftFiles: [], ...over } } } })
+    const pane = await asked($, w)
+    await pane.press({ key: 'run-fresh' })
+    await w.clock.advance(SETTLE)
+    expect([inFile(w), record(w).owner, inStore(w)]).toEqual([[[D1, 'running']], 'n1', []])
+  })
+}
+
+test('taking over: a wait that an older session carries on by itself, and a run that it may still land, are neither taken up nor written over (R5, R10)', async ($, on) => {
+  const w = await runSession($, on, { files: OTHERS, status: CLEAN })
+  const theirs = (over: Record<string, unknown>) => void (w.stored.runs = { '/repo': { ...OLD_RUN, kind: undefined, reason: undefined, stampedAt: w.clock.now(), ...over } })
+  theirs({ kind: 'limit', limit: 'five_hour', resetsAt: NOW + HOUR, auto: true })
+  expect(await answered($, 'run')).toBe(`Auto run not started: ${IN_OLDER}`)
+  // Its Stop goes to that session; then nothing of the run goes on there.
+  expect([await answered($, 'stop'), inStore(w)]).toEqual(['Auto run stopped.', [['/repo', SECOND, 'stopped']]])
+  expect([await answered($, 'stop'), inStore(w)]).toEqual(['Auto run dismissed.', []])
+  theirs({ state: 'finished' })
+  await starts($, w)
+  expect([w.clears, w.logs, inStore(w)]).toEqual([0, [`Auto run not started: ${IN_OLDER}`], [['/repo', SECOND, 'finished']]])
+  expect(await answered($, 'stop')).toBe(`Not dismissed: ${IN_OLDER}`)
+  await w.clock.advance(4 * MINUTE)
+  await starts($, w)
+  expect([w.clears, inFile(w), inStore(w)]).toEqual([1, [[D1, 'running']], []])
 })
 
 test('taking over: a second profile\'s runs go beside those of the file, each once: of another plan set aside, of the same plan the later one, and the other is named (R2)', async ($, on) => {
@@ -1000,11 +1088,18 @@ test('taking over: a run that the file has too is only taken out of the store (R
 
 test('taking over: what the store does not give up counts no more here, is asked for again after a minute, and is never doubled (R2)', async ($, on) => {
   const w = await runSession($, on, { status: CLEAN, stored: { runs: { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] } } } })
-  w.failStore = (_, isRead) => !isRead
+  let asked = 0
+  w.failStore = (_, isRead) => {
+    if (!isRead) asked += 1
+    return !isRead
+  }
   const said = answered($, 'stop')
   await waited(w, said)
   expect([await said, inStore(w).length]).toEqual(['Auto run dismissed.', 1])
+  const before = asked
   expect(await answered($, 'stop')).toBe('No auto run here.')
+  await w.clock.advance(5000)
+  expect(asked).toBe(before)
   w.failStore = null
   await w.clock.advance(2 * MINUTE)
   await answered($, 'stop')
@@ -1033,6 +1128,11 @@ test('taking over: the project\'s file cannot be read: a press on the store\'s r
   await startsSlowly($, w)
   await w.clock.advance(5000)
   expect([w.files[RUNS]!.text, inStore(w).length]).toEqual([ZEROS, 1])
+  await answered($, 'run')
+  await w.clock.advance(0)
+  await pressSlowly(await paneOf($), w, 'run-fresh')
+  await w.clock.advance(5000)
+  expect([inFile(w), inStore(w), asides(w).length]).toEqual([[[D1, 'running']], [], 1])
 })
 
 // ---- A start needs none of it (D9), and says when the pane waits for room (D10) ----
