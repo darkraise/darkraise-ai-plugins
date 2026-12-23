@@ -7,7 +7,9 @@ import {
   NOW, PLAN_TEXT, OTHER, D1, SECOND, HOME, world, START, sessionStart, run, headline, label, opened, shownTitle, inSettings, LONG, MINUTE, mainStep, answered, noted,
   always, put, itemRowsOf, paneOf, SETTINGS, setOptions, optionsSet, HOUR, repoRows, fetchesNoRefs, sizesOf, setSizes, setPicked, pickedOf, fetchedOf,
   keptIn, makesWorktree, WORKTREE, stands, linked, edits, buildsPhase, IN_WORKTREE, UNMARKED, PIECE_PLAN, PIECE_TEXT, DONE, closedSession, detect,
-  BEHIND_MAIN, STATE,
+  BEHIND_MAIN, STATE, CLEAN, DEAD, FOLDER, LIVE_THERE, MIDWAY, OLD_RUN, READY, REPORT_TEXT, SETTLE, TURN, builds, oldRunSession, passes, picks,
+  record, rowText, runSession, runsFileOf, runsOf, says, setRuns, settles, started, turn, turnEnd, asked, ASIDE, DAY, CLOSED_OTHER, OVER,
+  startedThere, recordAt, NOTE, NOTE_TEXT,
 } from './register.fixture'
 
 /** The copies kept of files that could not be read, and what each holds. */
@@ -487,6 +489,273 @@ test('project: once Git has cleaned the folder away it is made anew, hidden as b
   expect([inState(w), pickedOf(w)]).toEqual([[`${STATE}/.gitignore`, COCKPIT], { '/repo': SECOND }])
 })
 
+// ---- A checkout's auto runs stand with the project too (D2, D3, D5 to D7b) ----
+
+const RUNS = `${STATE}/runs/main.json`
+const COPY = `${STATE}/runs/main.last.json`
+const OTHERS = { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }
+/** The runs in a file of the cockpit's: each plan with its state, the checkout's own first, then those set aside. */
+const inFile = (w: World, path = RUNS) => {
+  const { run: own, aside = {} } = keptIn(w, path)
+  return [own, ...(Object.values(aside) as any[])].map(one => (one ? [one.plan, one.state] : null))
+}
+/** What the owner was told, but for the moment in the name of a copy. */
+const told = (w: World) => w.logs.map(one => one.replace(/-\d{8}-\d{6}-/g, '-<then>-'))
+const anew = (path: string, id = 's1') => `${path} could not be read and was written anew. What stood in it is kept as ${path}.broken-<then>-${id}.`
+const ON_ELSEWHERE = 'A run is on in another session.'
+/** The owner starts D1 as an auto run by the command. */
+async function starts($: any, w: World, path = D1): Promise<string> {
+  const said = answered($, `run ${path}`)
+  await waited(w, said)
+  await w.clock.advance(SETTLE)
+  return said
+}
+
+test('runs: a run stands in a file of its checkout, with a copy of its last change beside it, and nothing goes into the store (A1, D6)', async ($, on) => {
+  const w = await started($, on)
+  expect([inState(w), inFile(w), w.stored]).toEqual([[`${STATE}/.gitignore`, RUNS, COPY], [[D1, 'running']], {}])
+  const copied = w.files[COPY]!.text
+  expect(copied).toBe(w.files[RUNS]!.text)
+  // The minute's stamp is no change: it is the write that a power cut hits.
+  await w.clock.advance(2 * MINUTE)
+  expect([record(w).stampedAt - NOW > MINUTE, w.files[COPY]!.text]).toEqual([true, copied])
+  await turn($, w, 'Auto run stopped: it needs a key.')
+  expect([inFile(w), inFile(w, COPY)]).toEqual([[[D1, 'stopped']], [[D1, 'stopped']]])
+})
+
+test('runs: one in a worktree stands in the main checkout\'s folder, made there though that one has no plan of dforge\'s (D2, R14)', async ($, on) => {
+  const w = await runSession($, on)
+  makesWorktree(w)
+  for (const path of Object.keys(w.files)) if (path.startsWith('/repo/docs/')) delete w.files[path]
+  for (const dir of [...w.dirs]) if (dir.startsWith('/repo/docs')) w.dirs.delete(dir)
+  stands(w, WORKTREE)
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([inFile(w, runsFileOf(WORKTREE)), Object.keys(w.files).filter(path => path.startsWith(`${WORKTREE}/.dforge`))]).toEqual([[[D1, 'running']], []])
+})
+
+test('runs: what a later dforge keeps in the file stays, whatever a run becomes', async ($, on) => {
+  const w = await runSession($, on)
+  put(w, RUNS, JSON.stringify({ run: null, aside: {}, later: { a: 1 } }))
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([inFile(w), keptIn(w, RUNS).later]).toEqual([[[D1, 'stopped']], { a: 1 }])
+})
+
+/** The record of a run whose session a power cut ended: its file is zeros, written at `writtenAt`, its copy as the last change left it. */
+const cutShort = (w: World, writtenAt: number) => {
+  const at = writtenAt - 9 * MINUTE
+  put(w, COPY, JSON.stringify({ run: { ...DEAD, state: 'running', stampedAt: at }, aside: { [SECOND]: OLD_RUN } }), at)
+  put(w, RUNS, ZEROS, writtenAt)
+  return at
+}
+const hm = (at: number) => [new Date(at).getHours(), new Date(at).getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+
+test('runs: a record cut short: for three minutes nobody starts beside it, then its copy reads as stopped and Go on takes it up (D6, R3)', async ($, on) => {
+  const w = world(on, { files: MIDWAY, status: CLEAN })
+  const copiedAt = cutShort(w, NOW - MINUTE)
+  await startsSlowly($, w)
+  await w.clock.advance(1000)
+  const pane = await paneOf($)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run is on in another session')
+  expect(w.logs).toEqual([`${RUNS} cannot be read. The auto runs of this checkout are shown as ${COPY} has them, from ${hm(copiedAt)}.`])
+  expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
+  await starts($, w)
+  expect([w.clears, w.logs.slice(1)]).toEqual([0, [`Auto run not started: ${ON_ELSEWHERE}`]])
+  await w.clock.advance(3 * MINUTE)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('stopped')
+  expect([w.files[RUNS]!.text, asides(w)]).toEqual([ZEROS, []])
+  await answered($, 'run')
+  await w.clock.advance(0)
+  await pressSlowly(pane, w, 'run-fresh')
+  await w.clock.advance(5000)
+  expect([inFile(w), record(w).owner, asides(w)]).toEqual([[[D1, 'running'], [SECOND, 'stopped']], 'n1', [[`${RUNS}.broken-<then>-s1`, ZEROS]]])
+  expect(told(w).at(-1)).toBe(anew(RUNS))
+})
+
+test('runs: a Stop pressed while the copy stands in for a run that may be on is written where that session reads it (R3, R7)', async ($, on) => {
+  const w = world(on, { files: MIDWAY, status: CLEAN })
+  cutShort(w, NOW - MINUTE)
+  await startsSlowly($, w)
+  const said = answered($, 'stop')
+  await waited(w, said)
+  expect([await said, inFile(w), record(w).kind]).toEqual(['Auto run stopped.', [[D1, 'stopped'], [SECOND, 'stopped']], 'owner'])
+})
+
+test('runs: the session that holds a run whose record breaks writes it anew at its next beat, from what it knew (D5, R3)', async ($, on) => {
+  const w = await started($, on)
+  setRuns(w, { ...runsOf(w), [`/repo#aside:${SECOND}`]: OLD_RUN })
+  await w.clock.advance(1000)
+  put(w, RUNS, ZEROS)
+  put(w, COPY, ZEROS)
+  await w.clock.advance(2000)
+  expect(w.logs).toEqual([])
+  await passes(w, 2 * MINUTE)
+  expect([inFile(w), record(w).owner, asides(w), told(w)]).toEqual([[[D1, 'running'], [SECOND, 'stopped']], 'n1', [[`${RUNS}.broken-<then>-n1`, ZEROS]], [anew(RUNS, 'n1')]])
+  expect(inFile(w, COPY)).toEqual([[D1, 'running'], [SECOND, 'stopped']])
+  // The run itself saw nothing of it.
+  await turn($, w, READY, 'answer', () => builds(w))
+  expect([w.clears, record(w).owner]).toEqual([2, 'n2'])
+})
+
+test('runs: with no copy either nobody knows of a run: none starts for three minutes, then one does, from nothing, and both files are named (R7)', async ($, on) => {
+  const w = world(on, { files: { [D1]: UNMARKED }, status: CLEAN })
+  put(w, RUNS, ZEROS, NOW - MINUTE)
+  put(w, COPY, ZEROS, NOW - MINUTE)
+  await startsSlowly($, w)
+  const said = `${RUNS} cannot be read, nor its copy, ${COPY}. Until it can be, or you start an auto run here, no earlier one of this checkout is known.`
+  expect(await starts($, w)).toBe(`Auto run not started: ${RUNS} cannot be read and was written a moment ago, so an auto run may be on here in another session: three minutes will tell.`)
+  await w.clock.advance(3 * MINUTE)
+  expect([w.clears, w.files[RUNS]!.text, w.logs]).toEqual([0, ZEROS, [said]])
+  await starts($, w)
+  await w.clock.advance(5000)
+  expect([inFile(w), asides(w).length, told(w)]).toEqual([[[D1, 'running']], 1, [said, anew(RUNS)]])
+})
+
+test('runs: a plan kept to follow a run does not start over a record that cannot be read (R7)', async ($, on) => {
+  const w = await oldRunSession($, on)
+  w.cockpitSays = 'Go on with it first'
+  await picks($, w, 'Auto run')
+  await settles($, w, 'The cockpit settles the old run first.')
+  put(w, `${FOLDER}/2026-12-01-other.verify.md`, REPORT_TEXT.replace(D1, SECOND))
+  // The record of the run that finished is whole in its copy, and cut in its file.
+  let hasFinished = false
+  w.failProject = runs => {
+    if (runs['/repo']?.state === 'finished') hasFinished = true
+    return false
+  }
+  await says($, w, 'busy')
+  await mainStep($)
+  await turnEnd($, { ...TURN, answer: 'Verified.' })
+  await says($, w, 'idle')
+  for (let n = 0; n < 40 && !hasFinished; n += 1) await w.clock.advance(50)
+  put(w, RUNS, ZEROS)
+  await w.clock.advance(5000)
+  expect([hasFinished, w.clears, w.files[RUNS]!.text, w.logs.at(-1)]).toEqual([true, 1, ZEROS, 'Auto run not started: the auto runs on record here cannot be read.'])
+})
+
+/** Git cleans everything away that it does not keep, as `git clean -fdx` does. */
+const cleans = (w: World) => {
+  for (const path of Object.keys(w.files)) if (path.startsWith(`${STATE}/`)) delete w.files[path]
+  for (const dir of [...w.dirs]) if (dir.startsWith(STATE)) w.dirs.delete(dir)
+}
+const WENT = `${RUNS} had gone, as \`git clean -fdx\` takes it. The auto run goes on, and its record was written anew.`
+
+test('runs: Git cleans the record of a live run away: its session writes it anew within a second, the runs set aside too, and says so once (D7, R4)', async ($, on) => {
+  const w = await started($, on)
+  setRuns(w, { ...runsOf(w), [`/repo#aside:${SECOND}`]: OLD_RUN })
+  await w.clock.advance(1000)
+  const before = w.files[RUNS]!.text
+  cleans(w)
+  await w.clock.advance(1000)
+  expect([w.files[RUNS]!.text, w.files[COPY]!.text, inState(w), w.logs]).toEqual([before, before, [`${STATE}/.gitignore`, RUNS, COPY], [WENT]])
+  cleans(w)
+  await w.clock.advance(1000)
+  expect([w.files[RUNS]!.text, w.logs]).toEqual([before, [WENT]])
+})
+
+test('runs: a turn that cleans the record away is judged all the same, and the next session joins (D7, R4)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, READY, 'answer', () => {
+    builds(w)
+    cleans(w)
+  })
+  expect([w.clears, record(w).owner, record(w).state, w.logs]).toEqual([2, 'n2', 'running', [WENT]])
+})
+
+test('runs: only a run that is on comes back: none that was stopped or dismissed, and none into a checkout that is gone (D7, R4)', async ($, on) => {
+  const w = await started($, on)
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  cleans(w)
+  await w.clock.advance(MINUTE)
+  expect([inState(w), await answered($, 'stop')]).toEqual([[], 'No auto run here.'])
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  cleans(w)
+  w.dirs.delete('/repo')
+  await w.clock.advance(MINUTE)
+  expect([inState(w), w.logs]).toEqual([[], []])
+})
+
+for (const folder of [STATE, `${STATE}/runs`]) {
+  test(`runs: none starts where ${folder} is a link, and the refusal says so (D7a)`, async ($, on) => {
+    const w = await runSession($, on, { real: { [folder]: '/elsewhere/state' } })
+    await starts($, w)
+    expect([w.logs, w.clears, w.calls.filter(call => call.startsWith('write ') && !call.startsWith(`write ${HOME}/`))]).toEqual([[`Auto run not started: ${folder} is a link, and the cockpit keeps nothing behind one.`], 0, []])
+  })
+}
+
+const LIVE = { ...LIVE_THERE, stampedAt: NOW }
+
+test('runs: two profiles that start at the same moment: the one whose claim was written over gives way (D7b)', async ($, on) => {
+  const w = await runSession($, on, { files: OTHERS })
+  w.onWritten = () => setRuns(w, { '/repo': LIVE })
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([w.logs, w.clears, w.prompts, record(w).owner]).toEqual([[`Auto run not started: ${ON_ELSEWHERE}`], 0, [], 'theirs'])
+  // A Go on gives way in the same words as to one that came first.
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
+  w.onWritten = () => setRuns(w, { '/repo': { ...LIVE, plan: D1 } })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([w.logs.at(-1), w.clears, record(w).owner]).toEqual(['Auto run not started: it is no longer stopped.', 0, 'theirs'])
+})
+
+test('runs: a Stop that the stamp of a session under another profile goes over is written once more (D7b)', async ($, on) => {
+  const w = await runSession($, on, { files: OTHERS })
+  setRuns(w, { '/repo': LIVE })
+  w.onWritten = () => setRuns(w, { '/repo': { ...LIVE, stampedAt: NOW + 5 } })
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([record(w).state, record(w).kind, record(w).owner]).toEqual(['stopped', 'owner', 'theirs'])
+})
+
+test('runs: a copy that the disk does not take is written with the next beat, and the run is none the worse (R12)', async ($, on) => {
+  const w = await runSession($, on)
+  w.failWrite = COPY
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  expect([inFile(w), COPY in w.files, w.prompts.length, w.logs]).toEqual([[[D1, 'running']], false, 1, []])
+  w.failWrite = false
+  await w.clock.advance(MINUTE)
+  expect(inFile(w, COPY)).toEqual([[D1, 'running']])
+  // After a stop no run is followed any more: the beat goes on for the copy alone.
+  w.failWrite = COPY
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect(inFile(w, COPY)).toEqual([[D1, 'running']])
+  w.failWrite = false
+  await w.clock.advance(MINUTE)
+  expect(inFile(w, COPY)).toEqual([[D1, 'stopped']])
+})
+
+const NOT_NAMED = `Git does not say which repository ${WORKTREE} belongs to.`
+
+test('runs: in a worktree whose main checkout Git does not name none starts, and nothing is written (R8)', async ($, on) => {
+  const w = await runSession($, on)
+  makesWorktree(w)
+  w.sessionRoot = WORKTREE
+  w.failVcs = true
+  setRuns(w, { [WORKTREE]: { ...LIVE, plan: D1 } })
+  const before = w.files[runsFileOf(WORKTREE)]!.text
+  expect([await starts($, w), w.clears]).toEqual([`Auto run not started: ${NOT_NAMED}`, 0])
+  expect(await answered($, 'stop')).toBe(`Not stopped: ${NOT_NAMED}`)
+  expect([w.files[runsFileOf(WORKTREE)]!.text, Object.keys(w.files).filter(path => path.startsWith(`${WORKTREE}/.dforge`))]).toEqual([before, []])
+})
+
+test('runs: a session that knows its worktree goes on with its run while Git does not answer (R8)', async ($, on) => {
+  const w = await startedThere($, on)
+  w.failVcs = true
+  await turn($, w, READY, 'answer', () => {
+    put(w, `${WORKTREE}/${D1}`, IN_WORKTREE(PLAN_TEXT))
+    put(w, `${WORKTREE}/${NOTE}`, NOTE_TEXT, NOW + 30 * DAY)
+  })
+  const joinedAt = recordAt(w, WORKTREE).stampedAt
+  await w.clock.advance(MINUTE)
+  expect([w.clears, w.logs]).toEqual([2, []])
+  expect([recordAt(w, WORKTREE).state, recordAt(w, WORKTREE).owner, recordAt(w, WORKTREE).stampedAt > joinedAt]).toEqual(['running', 'n2', true])
+})
+
 // ---- What each profile's old store gives (D12) ----
 
 const NEVER = { openAtStart: 'never' }
@@ -627,6 +896,128 @@ test('taking over: a project\'s file that cannot be read is left alone, what the
   await startsSlowly($, w)
   await w.clock.advance(5000)
   expect([await shownTitle(await paneOf($)), w.files[COCKPIT]!.text, w.stored.plans]).toEqual(['Other plan', ZEROS, OLDER.plans])
+})
+
+// ---- The auto runs that a session of an older dforge keeps in its profile's store (D12) ----
+
+/** The runs of the store: each key with its plan and its state. */
+const inStore = (w: World) => Object.entries((w.stored.runs ?? {}) as Record<string, any>).map(([key, one]) => [key, one.plan, one.state])
+const IN_OLDER = 'the auto run on record here is in the hands of a session that was opened before dforge was updated: go on in that one, or stop it and wait three minutes.'
+
+test('taking over: a stopped run and one set aside show at once and stay where they are; each goes into the project\'s file, or away, with a press on it (A4, R5)', async ($, on) => {
+  const stored = { runs: { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] }, [ASIDE]: OLD_RUN, '/other': LIVE_THERE } }
+  const w = world(on, { files: TWO_PLANS, status: CLEAN, stored })
+  w.engine = $
+  const pane = await opened($)
+  await passes(w, 5 * MINUTE)
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run stopped')
+  expect([RUNS in w.files, inStore(w).length]).toEqual([false, 3])
+  await answered($, 'run')
+  await w.clock.advance(0)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([inFile(w), inStore(w).map(([key]) => key), w.prompts.length]).toEqual([[[D1, 'running']], [ASIDE, '/other'], 1])
+  await pane.press({ key: 'plan-next' })
+  await pane.press({ key: 'run-dismiss' })
+  await w.clock.advance(0)
+  expect([inFile(w), inStore(w).map(([key]) => key), w.logs]).toEqual([[[D1, 'running']], ['/other'], [`the auto run of ${SECOND} set aside was dismissed.`]])
+})
+
+test('taking over: two versions in one checkout: the run of a session opened before the update shows, holds back every start, and only a Stop goes to it (A4, R1, R5, R10)', async ($, on) => {
+  const w = await runSession($, on, { files: { ...OTHERS, [PIECE_PLAN]: { text: OTHER('A third plan'), mtimeMs: NOW - 99_000 } }, status: CLEAN })
+  // The project has its file long before that session starts its run.
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] } })
+  const mine = w.files[RUNS]!.text
+  await w.clock.advance(MINUTE)
+  const theirs = { ...LIVE_THERE, stampedAt: w.clock.now() }
+  w.stored.runs = { '/repo': theirs }
+  const pane = await paneOf($)
+  await pane.press({ key: 'pane-refresh' })
+  await w.clock.advance(1000)
+  // Its plan says so, and this version's own run waits aside.
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('■ run set aside')
+  await pane.press({ key: 'plan-next' })
+  expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run is on in another session')
+  expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
+  await starts($, w, PIECE_PLAN)
+  await starts($, w)
+  expect([w.clears, w.logs]).toEqual([0, [`Auto run not started: ${ON_ELSEWHERE}`, `the auto run of ${D1} was not taken up: the run this checkout holds went on or changed meanwhile.`]])
+  expect([w.files[RUNS]!.text, w.stored.runs]).toEqual([mine, { '/repo': theirs }])
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  expect([w.files[RUNS]!.text, inStore(w)]).toEqual([mine, [['/repo', SECOND, 'stopped']]])
+  // That session may still finish its turn, and what it stamped is its own for three minutes, whatever its state.
+  expect(await answered($, 'stop')).toBe('Not dismissed: its last session still finishes its turn. Dismiss it once that ends.')
+  w.stored.runs = { '/repo': { ...OLD_RUN, stampedAt: w.clock.now() } }
+  expect([await answered($, 'stop'), await answered($, 'run')]).toEqual([`Not dismissed: ${IN_OLDER}`, `Auto run not started: ${IN_OLDER}`])
+  await w.clock.advance(4 * MINUTE)
+  expect([await answered($, 'stop'), inStore(w), w.files[RUNS]!.text]).toEqual(['Auto run dismissed.', [], mine])
+  // What stood behind it is the checkout's run again.
+  expect([await answered($, 'stop'), inFile(w)]).toEqual(['Auto run dismissed.', [null]])
+})
+
+test('taking over: a run whose session was closed is taken up from the store, once, and is never doubled (A4)', async ($, on) => {
+  const w = await runSession($, on, { status: CLEAN, stored: { runs: { '/repo': { ...LIVE_THERE, plan: D1, stampedAt: NOW - 4 * MINUTE, leftFiles: [] } } } })
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect([inFile(w), record(w).owner, inStore(w)]).toEqual([[[D1, 'running']], 'n1', []])
+})
+
+test('taking over: a second profile\'s runs go beside those of the file, each once: of another plan set aside, of the same plan the later one, and the other is named (R2)', async ($, on) => {
+  const w = world(on, { files: { ...TWO_PLANS, [PIECE_PLAN]: { text: PIECE_TEXT, mtimeMs: NOW - 99_000 } }, status: CLEAN })
+  const at = NOW - 2 * DAY
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, stampedAt: at }, [ASIDE]: { ...OLD_RUN, stampedAt: at - HOUR } })
+  await startsAs($, w, 'p2', { runs: { '/repo': { ...OLD_RUN, plan: PIECE_PLAN, stampedAt: at - MINUTE }, [ASIDE]: { ...OLD_RUN, owner: 'second', sessions: [{ id: 'second' }], stampedAt: at } } })
+  await w.clock.advance(1000)
+  expect([inFile(w).sort(), inStore(w)]).toEqual([[[D1, 'stopped'], [SECOND, 'stopped'], [PIECE_PLAN, 'stopped']].sort(), []])
+  expect(keptIn(w, RUNS).aside[SECOND].owner).toBe('second')
+  expect(w.logs.length).toBe(1)
+  expect(w.logs[0]).toStartWith(`two auto runs of ${SECOND} were on record for this checkout. The later one counts; the other, last at work at ${hm(at - HOUR)}`)
+})
+
+test('taking over: a run that the file has too is only taken out of the store (R2)', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS, status: CLEAN })
+  setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
+  const before = w.files[RUNS]!.text
+  await startsAs($, w, 's1', { runs: { 'd:/elsewhere': LIVE_THERE, '/repo': { ...OLD_RUN, plan: D1 } } })
+  expect([w.files[RUNS]!.text, inStore(w).length, w.logs]).toEqual([before, 1, []])
+})
+
+test('taking over: what the store does not give up counts no more here, is asked for again after a minute, and is never doubled (R2)', async ($, on) => {
+  const w = await runSession($, on, { status: CLEAN, stored: { runs: { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] } } } })
+  w.failStore = (_, isRead) => !isRead
+  const said = answered($, 'stop')
+  await waited(w, said)
+  expect([await said, inStore(w).length]).toEqual(['Auto run dismissed.', 1])
+  expect(await answered($, 'stop')).toBe('No auto run here.')
+  w.failStore = null
+  await w.clock.advance(2 * MINUTE)
+  await answered($, 'stop')
+  await w.clock.advance(1000)
+  expect([inStore(w), RUNS in w.files]).toEqual([[], false])
+})
+
+test('taking over: a run that nobody stamped for a day goes into the file by itself, and one whose plan is over goes for good, told once', async ($, on) => {
+  const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: CLOSED_OTHER }, status: CLEAN, stored: { runs: { '/repo': { ...OLD_RUN, plan: D1, stampedAt: NOW - DAY }, [ASIDE]: { ...OLD_RUN, stampedAt: NOW - DAY } } } })
+  await sessionStart($, START)
+  await w.clock.advance(2000)
+  expect([inFile(w), inStore(w), w.logs]).toEqual([[[D1, 'stopped']], [], [OVER('its plan is closed')]])
+})
+
+test('taking over: a session that nobody sees moves nothing by itself', async ($, on) => {
+  const runs = { '/repo': { ...OLD_RUN, plan: D1, stampedAt: NOW - DAY } }
+  const w = world(on, { files: TWO_PLANS, status: CLEAN, stored: { runs } })
+  await sessionStart($, { ...START, surface: null, isInteractive: false })
+  await w.clock.advance(5000)
+  expect([RUNS in w.files, w.stored.runs]).toEqual([false, runs])
+})
+
+test('taking over: the project\'s file cannot be read: a press on the store\'s run writes it anew, and nothing by itself does (R7)', async ($, on) => {
+  const w = world(on, { files: TWO_PLANS, status: CLEAN, stored: { runs: { '/repo': { ...OLD_RUN, plan: D1, stampedAt: NOW - DAY } } } })
+  put(w, RUNS, ZEROS, NOW - HOUR)
+  await startsSlowly($, w)
+  await w.clock.advance(5000)
+  expect([w.files[RUNS]!.text, inStore(w).length]).toEqual([ZEROS, 1])
 })
 
 // ---- A start needs none of it (D9), and says when the pane waits for room (D10) ----

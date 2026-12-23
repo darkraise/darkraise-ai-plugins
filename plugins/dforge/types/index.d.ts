@@ -272,7 +272,7 @@ export type CockpitHand = {
 /** Why an auto run stopped: the session's own reason, or one the cockpit saw. */
 export type CockpitRunStop = 'session' | 'interrupted' | 'refused' | 'limit' | 'context' | 'error' | 'lines' | 'note' | 'progress' | 'stuck' | 'cap' | 'closed' | 'cleared' | 'cockpit' | 'moved' | 'owner'
 
-/** An auto run's record, kept in the store by repository root (hooks/cockpit/run.mjs checks and moves it). */
+/** An auto run's record, kept in the file of its checkout under the project's `.dforge/runs/` (hooks/cockpit/run.mjs checks and moves it). */
 export type CockpitRun = {
   /** The plan's path from the repository root. */
   plan: string
