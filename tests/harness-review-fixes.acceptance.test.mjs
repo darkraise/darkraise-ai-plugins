@@ -382,7 +382,7 @@ const CI_SCOPE = join(ROOT, 'scripts/ci-scope.mjs');
 const CHECK_TWINS = join(ROOT, 'scripts/check-twins.mjs');
 const SHELL_TWIN = 'plugins/dagents/scripts/lib/session-live.sh';
 const MODULE_TWIN = 'plugins/dagents/scripts/lib/core/session.mjs';
-const NEEDS_OK = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const NEEDS_OK = ['scope', 'validate', 'validate-shards', 'validate-dforge-mod', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 
 // A scratch repository of commits, and a gh stand-in that answers `run list`.
 function ciScopeWorld(t) {

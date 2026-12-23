@@ -43,7 +43,7 @@ function scratch(t) {
 const full = sha => ({ databaseId: 11, displayTitle: 'Validate marketplace (full)', headSha: sha });
 const slice = sha => ({ databaseId: 12, displayTitle: 'Validate marketplace (slice)', headSha: sha });
 const SHARDS = JSON.stringify(Array.from({ length: 3 }, (_, i) => i + 1));
-const LINUX = { linux: '["1/3","2/3","3/3"]', linux_dagents: '["1/2","2/2"]' };
+const LINUX = { linux: '["1/3","2/3","3/3"]', linux_mod: '["1/3","2/3","3/3"]', linux_dagents: '["1/2","2/2"]' };
 
 test('a push and a pull request run the slice', t => {
   const { commit, gh, plan } = scratch(t);
@@ -176,7 +176,7 @@ test('plan without EVENT or GITHUB_OUTPUT is a usage error', () => {
   assert.equal(spawnSync(process.execPath, [SCRIPT, 'plan'], { encoding: 'utf8', env: { PATH: process.env.PATH } }).status, 2);
 });
 
-const JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const JOBS = ['scope', 'validate', 'validate-shards', 'validate-dforge-mod', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const needs = (over = {}, drop = []) => JSON.stringify(Object.fromEntries(JOBS.filter(job => !drop.includes(job)).map(job => [job, { result: over[job] ?? 'success', outputs: {} }])));
 const release = env => spawnSync(process.execPath, [SCRIPT, 'release'], { encoding: 'utf8', env: { PATH: process.env.PATH, SCOPE: 'full', REF: 'refs/heads/main', ...env } });
 
@@ -184,15 +184,17 @@ test('release: a full run of main where every job passed releases', () => {
   assert.equal(release({ NEEDS: needs() }).status, 0);
 });
 
-test('release: both shard jobs must pass', () => {
-  for (const [name, over, drop] of [
-    ['a shard failed', { 'validate-shards': 'failure' }, []],
-    ['a shard skipped', { 'validate-dagents-shards': 'skipped' }, []],
-    ['a shard missing', {}, ['validate-dagents-shards']],
-  ]) {
-    const r = release({ NEEDS: needs(over, drop) });
-    assert.equal(r.status, 1, name);
-    assert.match(r.stdout, /validate-(dagents-)?shards is /, name);
+test('release: every shard job must pass', () => {
+  for (const job of ['validate-shards', 'validate-dforge-mod', 'validate-dagents-shards']) {
+    for (const [name, over, drop] of [
+      ['a shard failed', { [job]: 'failure' }, []],
+      ['a shard skipped', { [job]: 'skipped' }, []],
+      ['a shard missing', {}, [job]],
+    ]) {
+      const r = release({ NEEDS: needs(over, drop) });
+      assert.equal(r.status, 1, `${job}: ${name}`);
+      assert.match(r.stdout, new RegExp(` ${job} is `), `${job}: ${name}`);
+    }
   }
 });
 
@@ -285,6 +287,7 @@ test('release: a slice needs its dagents Linux jobs unless dagents is unchanged'
     ['no answer, its jobs skipped', sliceNeeds(undefined, { 'validate-dagents': 'skipped', 'validate-dagents-shards': 'skipped' }), 'validate-dagents'],
     ['the Windows slice failed', sliceNeeds('true', { windows: 'failure' }), 'windows'],
     ['macos failed', sliceNeeds('true', { macos: 'failure' }), 'macos'],
+    ['dagents unchanged, and the shards of the mod skipped', sliceNeeds('false', { 'validate-dforge-mod': 'skipped' }), 'validate-dforge-mod'],
   ]) {
     const r = sliceRelease(t, [lastFull('success')], { NEEDS: needsJson });
     assert.equal(r.status, 1, name);

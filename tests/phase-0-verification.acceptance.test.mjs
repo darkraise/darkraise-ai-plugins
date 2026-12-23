@@ -81,7 +81,7 @@ const dagentsMatrix = outputs => {
   return key === undefined ? undefined : outputs[key];
 };
 
-const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_JOBS = ['scope', 'validate', 'validate-shards', 'validate-dforge-mod', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const needsJson = (overrides = {}) => JSON.stringify(Object.fromEntries(RELEASE_JOBS.map(name => [name, { result: overrides[name] ?? 'success', outputs: {} }])));
 const releaseGate = (env, needs) => spawnSync(process.execPath, [join(ROOT, 'scripts/ci-scope.mjs'), 'release'], {
   encoding: 'utf8', timeout: 60000,
