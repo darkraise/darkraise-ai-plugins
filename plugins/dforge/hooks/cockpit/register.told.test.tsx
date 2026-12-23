@@ -432,7 +432,7 @@ async function wakesTo($: any, on: any, given: object, { open = 'never', start =
 for (const [what, files, line] of [
   ['one handoff', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT }, '1 handoff waits here · /dforge:cockpit resume'],
   ['two, one with no plan', { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [OTHER_NOTE]: NOTE_TEXT }, '2 handoffs wait here · /dforge:cockpit resume'],
-  ['a phase that a crash left half built', { [D1]: HALF_BUILT }, 'phase 3 of "Export orders to CSV" is marked as being built here · say Continue 2026-12-10-export-csv'],
+  ['a phase that a crash left half built', { [D1]: HALF_BUILT }, 'phase 3 of "Export orders to CSV" is marked as being built here · not in another terminal? Say Continue 2026-12-10-export-csv'],
 ] as [string, Record<string, string>, string][])
   test(`pane closed: a session that starts says once that ${what} waits here (B3.58)`, async ($, on) => {
     expect(await wakesTo($, on, { files })).toEqual([line])

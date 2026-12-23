@@ -6704,7 +6704,7 @@ async function sayWaiting($: any, isRead: boolean): Promise<void> {
   if (line !== null && !isBusy()) say($, line)
 }
 
-/** The handoffs that wait at `at`, else a phase that is marked as being built there; what an auto run is on with waits for nobody. */
+/** The handoffs that wait at `at`, else a phase that is marked as being built there, which another terminal may be at; what an auto run is on with waits for nobody. */
 async function waitsHere($: any, at: string): Promise<string | null> {
   const run = await readRun($, at)
   const isFree = (plan: string | null) => run === null || !isUnderWay(run) || run.plan !== plan
@@ -6713,7 +6713,7 @@ async function waitsHere($: any, at: string): Promise<string | null> {
   for (const { path, plan, isClosed } of foundHere?.root === at ? foundHere.found : []) {
     const building = buildingPhases(plan.phases)
     if (isClosed || building.length === 0 || !isFree(path) || (await standsAt($, at, plan, await branchAt($, at))) !== 'here') continue
-    return `${phaseWords(building)} of "${titleOf(plan.title)}" ${building.length === 1 ? 'is' : 'are'} marked as being built here · say Continue ${pieceName(path)}`
+    return `${phaseWords(building)} of "${titleOf(plan.title)}" ${building.length === 1 ? 'is' : 'are'} marked as being built here · not in another terminal? Say Continue ${pieceName(path)}`
   }
   return null
 }
