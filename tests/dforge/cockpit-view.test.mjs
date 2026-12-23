@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
-import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
@@ -44,9 +44,8 @@ import {
   resumeRows,
   stopRows,
   repoCard,
+  shellsCard,
   staysWords,
-  waitingRows,
-  watchingRow,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -153,7 +152,7 @@ function assertState(key, make) {
 }
 
 /** The same with each icon set: the pictures have `<state> nerd` and `<state> plain` beside it. */
-const inEverySet = (key, make) => SETS.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
+const inEverySet = (key, make, sets = SETS) => sets.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
 
 /** The header over cards of `width`, a frame narrower than the pane. */
 const header = (index, count, width, isList = false) => headerRow({ version: '6.17.0', index, count, isList }, width + 4);
@@ -610,7 +609,7 @@ test('V1: a gate left to CI is neither passed nor failed', () => {
   assertState('V1', width => ({ cards: [plans(D3a, width, { report: ON_CI, reportPath: VERIFY_PATH })] }));
 });
 
-// ---- G1–G3: the Agents card; W1–W3: what the session waits for ----
+// ---- G1–G3: the Agents card; W1–W7, H4, X10: what runs beside the session ----
 
 const MIN = 60_000;
 const K = 1000;
@@ -621,7 +620,7 @@ const counted = (types, running = []) => agentTotals({
 });
 const RUNNING = [['Review the plan through every lens', 'judge-fable', 3], ['Build phase 3', 'general-purpose', 1]];
 const TYPES = [['Explore', 2], ['general-purpose', 4], ['judge-fable', 1]];
-const agents = (totals, width, ic = undefined) => agentsCard({ totals, now: NOW }, width, ic);
+const agents = (totals, width, ic = undefined, over = {}) => agentsCard({ totals, now: NOW, ...over }, width, ic);
 const LONG_WORK = 'Compare every state of the importer with its mockup at both widths';
 const MANY = counted(
   [['general-purpose', 22], ['a-very-long-agent-type-name-of-a-plugin', 6], ['judge-opus', 4], ['Explore', 3], ['judge-fable', 2], ['Plan', 2], ['web-fetch', 1], ['statusline-setup', 1]],
@@ -672,37 +671,59 @@ test('a run says what it is, for a surface that draws it as something else: the 
   assert.deepEqual(kinds(limitsAt(52, ['seven_day', 41, 4 * DAY]).rows[1]), [['bar', 0.41, undefined], ['bar', undefined, undefined]]);
 });
 
-/** The waiting rows of a state against its mockup, at the pane's whole width. */
-function assertWaiting(key, waiting) {
-  for (const [outer] of SIZES) {
-    const mock = mockOf(key, outer).find(one => one.kind === 'waiting');
-    assert.deepEqual(waitingRows(waiting, outer).map(drawn), mock.rows.map(merged), `${key}@${outer}`);
-  }
-}
-const wait = (kind, name, seconds) => ({ kind, name, age: waitAge(seconds * K) });
+/** What runs, as [name, seconds, kind]. */
+const ran = (...work) => work.map(([name, seconds, kind = 'shell']) => ({ kind, name, since: NOW - seconds * K }));
+const shells = (work, width, over = {}, ic = undefined) => shellsCard({ running: ran(...work), watching: null, kept: 0, now: NOW, isCollapsed: false, ...over }, width, ic);
+const WATCHED = 'comments on an artifact';
+const SUITE = ['Run every suite', 200];
+const FIVE = [['Bring the integration stack up and run it to its end', 72 * 60], ['Render previews', 1100], ['npm run dev', 575], ['Watch the types', 60], ['npm test', 5]];
+/** What the session waits for, each in its own card, with the plan's place over them. */
+const waits = (key, { work, running, kept = 0, at = [0, 2] }) =>
+  inEverySet(key, (width, ic) => ({
+    header: header(...at, width),
+    cards: [...(work ? [shells(work, width, { kept }, ic)] : []), ...(running ? [agents(counted(TYPES, running), width, ic, { kept, isAlone: !work })] : [])],
+  }), key === 'W5' ? SETS : ['picture']);
 
-test('W1: waiting for one shell', () => {
-  assertWaiting('W1', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 200)] });
+test('W1, W2: a shell that runs, by the name given with it, and beside agents, each with its own time', () => {
+  waits('W1', { work: [SUITE] });
+  waits('W2', { work: [['npm run build', 45]], running: [['Build phase 3', 'general-purpose', 365 / 60], ['Build phase 4', 'general-purpose', 6]] });
 });
 
-test('W2: waiting for two agents and a shell, each with its own time', () => {
-  assertWaiting('W2', { counts: [['agent', 2], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 365), wait('agent', 'Build phase 4', 360), wait('shell', 'npm run build', 45)] });
+test('W3: five shells and four agents, three of each by name, over an hour', () => {
+  const running = [['Compare every state of the importer with its mockup at both widths', 'judge-fable', 3490 / 60], ['Build phase 2', 'general-purpose', 575 / 60], ['Read the validator', 'Explore', 255 / 60], ['Look', 'Explore', 1]];
+  waits('W3', { work: FIVE, running, at: [11, 14] });
 });
 
-test('W3: waiting for nine things, three drawn, over an hour', () => {
-  const command = 'docker compose -f docker-compose.integration.yml up --build --abort-on-container-exit';
-  const shown = [wait('shell', command, 72 * 60), wait('agent', 'Compare every state of the importer with its mockup at both widths', 3490), wait('agent', 'Build phase 2', 575)];
-  assertWaiting('W3', { counts: [['agent', 4], ['shell', 5]], shown });
+test('W4, W5, W6: how often the session was woken to keep its cache, and that the third was the last; beside the shells, else beside the agents', () => {
+  waits('W4', { work: [['Run every suite', 62 * 60]], kept: 1 });
+  waits('W5', { work: [['npm run dev', 132 * 60]], running: [['Build phase 3', 'general-purpose', 160]], kept: 3 });
+  waits('W6', { running: [['Build phase 3', 'general-purpose', 62]], kept: 1 });
 });
 
-test('W4, W5: how often the session was woken to keep its cache, and that the third was the last', () => {
-  assertWaiting('W4', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 62 * 60)], kept: 1 });
-  assertWaiting('W5', { counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 160 * 60), wait('shell', 'npm run dev', 132 * 60)], kept: 3 });
+test('W7: other work than commands stands among them, and the last row counts it by its kind', () => {
+  waits('W7', { work: [SUITE, ['review the branch', 60, 'workflow'], ['the CI run', 45, 'monitor'], ['npm test', 5]] });
 });
 
-test('the waiting rows: none when nothing is waited for, and no wider than the pane', () => {
-  assert.deepEqual(waitingRows(null, 56), []);
-  for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
+test('H4: what only watches is one dim row, not counted, and beside a shell it says that it only watches where there is room', () => {
+  assertState('H4', width => ({ header: header(0, 2, width), cards: [shells([], width, { watching: WATCHED })] }));
+  const rows = width => rowTexts(shells([SUITE], width, { watching: WATCHED, kept: 1 }));
+  assert.deepEqual([rows(52).slice(1), rows(36).slice(1)], [[`👀 ${WATCHED} · only watching`, '🔥 cache kept warm 1 of 3 times'], [`👀 ${WATCHED}`, '🔥 cache kept warm 1 of 3 times']]);
+  assert.equal(text(shells([SUITE], 52, { watching: WATCHED }).headline), '1 running');
+  assert.equal(shells([], 52), null, 'nothing runs or watches');
+  // Nothing is waited for: no cache is kept for it.
+  assert.equal(shells([], 52, { watching: WATCHED, kept: 1 }).rows.length, 1);
+});
+
+test('X10: folded, Shells and Agents alone name the longest, since when, and how many more', () => {
+  const alone = width => agents(counted(TYPES, [['Build phase 3', 'general-purpose', 62]]), width, undefined, { isAlone: true, isCollapsed: true });
+  assertState('X10', width => ({ cards: [shells([SUITE], width, { isCollapsed: true }), alone(width), shells([], width, { watching: WATCHED, isCollapsed: true }), shells(FIVE, width, { isCollapsed: true })] }));
+  // Beside a shell its own headline stands.
+  assert.equal(text(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: false, isCollapsed: true }).headline), '2 running · 7 calls');
+  assert.equal(text(agents(counted(TYPES), 52, undefined, { isAlone: true, isCollapsed: true }).headline), '7 calls', 'none runs');
+});
+
+test('Shells is no wider than its frame, however narrow and whatever runs', () => {
+  for (const width of [10, 16, 24]) for (const row of shells([['漢字漢字漢字漢字', 5], ['npm', 1]], width, { watching: WATCHED, kept: 3 }).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
 });
 
 // ---- Resume: the notes, the list and the next step (plan 2026-12-20-1505-resume-button) ----
@@ -779,11 +800,6 @@ test('H3: the step an answer ended with: its Resume, the open question, and no b
   assert.ok(card.rows.every(row => cellWidth(text(row)) <= 36));
   assert.equal(card.rows.map(text).filter(row => /^(❯ | {2})x/.test(row)).map(row => row.slice(2)).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
   assert.deepEqual(buttonsOf(card), [['Handoffs', undefined], ['Resume', undefined]]);
-});
-
-test('H4: what only watches has one dim row', () => {
-  for (const [outer] of SIZES) assert.deepEqual([drawn(watchingRow('comments on an artifact', outer))], mockOf('H4', outer).find(one => one.kind === 'watching').rows.map(merged));
-  assert.equal(text(watchingRow('a description that goes on and on past the end', 24)), '◦ watching: a descripti…');
 });
 
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
@@ -1129,7 +1145,16 @@ test('at every width from 36 to 100, with each set of icons, a card has its head
         assertFits(card, width, `Context, ${what}`);
         assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
       }
-      assertFits(agents(MANY, width, ic), width, 'Agents');
+      const work = [...FIVE, ['review', 5, 'workflow'], ['the CI run', 5, 'monitor']];
+      assertFits(agents(MANY, width, ic, { isAlone: true, kept: 3 }), width, 'Agents alone');
+      assertFits(shells(work, width, { watching: `${WATCHED}, ${WATCHED}, ${WATCHED}`, kept: 3 }, ic), width, 'Shells');
+      assertFits(shells([], width, { watching: WATCHED }, ic), width, 'Shells that watches');
+      // Folded, the name gives way, never since when nor how many more.
+      for (const folded of [agents(MANY, width, ic, { isAlone: true, isCollapsed: true }), shells(work, width, { isCollapsed: true }, ic)]) {
+        const [head, label] = [text(folded.headline), `${folded.title}, folded@${width}`];
+        assert.ok(cellWidth(`▸ ${folded.icon} ${folded.title}  ${head}`) <= width, `${label}: ${head}`);
+        assert.match(head, folded.key === 'shells' ? /^Bring.* · 1h12m \+6$/ : /^Compare.* · 1h12m \+8$/, label);
+      }
     }
   }
 });

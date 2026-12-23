@@ -853,6 +853,16 @@ export default {
    {"kind":"strip","columns":44,"width":39,"rows":[[["📋 ",""],["Export orders t…","bold"],["  2 of 4  ",""],["▸","yellow bold"],[" ",""],["building","yellow bold"]],[["🧠 ",""],["▰▰▰","green"],["▱▱▱","d"],[" ",""],["240k","bold"],[" of 500k","d"],["   ",""],["5h ","d"],["22%","green bold"],[" ",""],["7d ","d"],["41%","green bold"]]]}
   ]
  },
+ "W7": {
+  "56": [
+   {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["           ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["4 running","yellow bold"]],"collapsed":false,"rows":[[["● ","yellow"],["Run every suite                              ",""],["3m20s","d"]],[["● ","yellow"],["review the branch                            ",""],["1m00s","d"]],[["● ","yellow"],["the CI run                                     ",""],["45s","d"]],[["  2 shells, 1 workflow, 1 monitor","d"]]]}
+  ],
+  "40": [
+   {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],["  ",""],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["   ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["4 running","yellow bold"]],"collapsed":false,"rows":[[["● ","yellow"],["Run every suite              ",""],["3m20s","d"]],[["● ","yellow"],["review the branch            ",""],["1m00s","d"]],[["● ","yellow"],["the CI run                     ",""],["45s","d"]],[["  2 shells, 1 workflow, 1 monitor","d"]]]}
+  ]
+ },
  "H4": {
   "56": [
    {"kind":"header","place":"1 of 2","arrows":true,"rows":[[[" dforge ","ink bold on:magenta"],[" v6.17.0  ","d"],{"button":"◂","runs":[["◂","magenta"]]},[" 1 of 2 ",""],{"button":"▸","runs":[["▸","magenta"]]},["           ",""],{"button":"Settings","runs":[["Settings",""]]},["  ",""],{"button":"Refresh","runs":[["Refresh",""]]}]]},
