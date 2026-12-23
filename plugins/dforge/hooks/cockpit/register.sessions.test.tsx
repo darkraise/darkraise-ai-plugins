@@ -2669,7 +2669,7 @@ test('lines: Verify is told its own words', async ($, on) => {
     w.tokens = tokens
     await mainStep($)
   }
-  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. ${NOTE_DUE}`)
+  expect(w.said()[1]).toBe(`${past('71k', '70k')} Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop. When only the report is left, write it now instead, and stop. ${NOTE_DUE}`)
   expect(w.said()[2]).toContain('Stop inside Verify now: commit its fixes, name in the note the gates and the findings')
 })
 

@@ -253,6 +253,9 @@ test('budget: on a plan, on none, and beside another plan in flight, each in its
     "dforge: the context is past the handoff budget (360k of 350k). Finish the phase in hand, commit it, run dforge:handoff and stop. When you write the note, dforge:handoff's note.md has what it holds.",
   );
   assert.match(budgetWords(told({ plan: 'CSV export', isVerify: true })), /Finish the step of Verify in hand, commit its fixes, run dforge:handoff and stop\./);
+  // A fresh session would read the diff and every result again to write that one file (plan 2026-12-22-2351-runs-and-sessions, D6).
+  assert.match(budgetWords(told({ plan: 'CSV export', isVerify: true })), / and stop\. When only the report is left, write it now instead, and stop\. When you write the note,/);
+  for (const other of [told({ plan: 'CSV export' }), told(), told({ others: ['CSV export'] })]) assert.doesNotMatch(budgetWords(other), /report/);
   const talk = budgetWords(told());
   assert.match(talk, /\. Finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or \/dforge:cockpit handoff does it in one press\. Do not hand off by yourself\.$/);
   for (const over of [{ isTerminal: false }, { isAttended: false }]) {
