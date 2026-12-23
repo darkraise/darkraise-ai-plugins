@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, THERE, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN, NO_STEP, compacts,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN, NO_STEP, compacts, runsFileOf,
 } from './register.fixture'
 
 
@@ -275,6 +275,63 @@ test("approvals: the owner's answers are taken from a plan written in their own 
   expect(landingRecord(w)).toEqual(before)
   await writesPlan($, w, TO_BUILD)
   await writesPlan($, w, altered)
+  expect(landingRecord(w).approvals[2].answer).toBe('approved')
+})
+
+const RUNS = runsFileOf()
+const COPY = RUNS.replace(/\.json$/, '.last.json')
+const ZEROS = '\0'.repeat(64)
+/** The plugin loaded anew in a session that builds a run: it knows what the host holds of that run, and what it reads itself. */
+async function loadedInRun($: any, on: any, isRunsTurn: boolean, breaks: (w: World) => void) {
+  let isAnew = false
+  const known = { root: '/repo', owner: 's1', ended: null, left: [], retryAt: null, hasOwnerTyped: false, isRunsTurn, files: [], isTakenUp: false }
+  on('state.get', { plugin: 'dforge', key: 'known' }, (_: unknown, e: any, next: any) => (isAnew ? { value: { version: 1, value: { shape: 'known-1', value: known } } } : next(e)))
+  const w = await runSession($, on, { shellAnswer: DONE, files: {} })
+  await writesPlan($, w, TO_BUILD)
+  await ownerTypes($, `Build ${D1} (dforge:using-dforge).`)
+  setRuns(w, { '/repo': RUN })
+  put(w, COPY, w.files[RUNS]!.text)
+  breaks(w)
+  w.doing = { status: isRunsTurn ? 'busy' : 'idle' }
+  isAnew = true
+  await inTime(w, sessionStart($, START))
+  // Its own look at the run is over before the session's next call.
+  await w.clock.advance(SETTLE)
+  return w
+}
+/** What a file that cannot be read is given before that is believed. */
+async function inTime(w: World, work: Promise<unknown>): Promise<void> {
+  await w.clock.advance(SETTLE)
+  await work
+}
+test("approvals: a run whose record cannot be read is still one: what its session writes then is no answer of the owner's (D7)", async ($, on) => {
+  const w = await loadedInRun($, on, false, w => put(w, RUNS, ZEROS))
+  const before = landingRecord(w)
+  // Its copy said which run it is. That is lost too now.
+  put(w, COPY, ZEROS)
+  await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
+  expect(landingRecord(w)).toEqual(before)
+  // Once a record says that it was stopped, the same words are the owner's.
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'owner', stampedAt: w.clock.now() } })
+  await writesPlan($, w, TO_BUILD)
+  await writesPlan($, w, TO_BUILD.replace('rejected', 'approved'))
+  expect(landingRecord(w).approvals[2].answer).toBe('approved')
+})
+test("approvals: a run's turn is still one when the plugin is loaded anew in it and neither the record nor its copy can be read: it answers nothing and pushes nothing (D7)", async ($, on) => {
+  const w = await loadedInRun($, on, true, w => [RUNS, COPY].forEach(path => put(w, path, ZEROS)))
+  const before = landingRecord(w)
+  await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
+  expect(landingRecord(w)).toEqual(before)
+  expect(await denied($, 'git push')).toContain(NOT_SENT)
+  // The owner's own turn after it is theirs, though the record is asked for once more in it.
+  await turnEnd($, { ...TURN, answer: 'Phase 1 goes on.' })
+  await says($, w, 'idle')
+  await ownerTypes($, 'the purge is fine too')
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(120_000)
+  await inTime(w, writesPlan($, w, TO_BUILD))
+  await inTime(w, writesPlan($, w, TO_BUILD.replace('rejected', 'approved')))
   expect(landingRecord(w).approvals[2].answer).toBe('approved')
 })
 

@@ -1171,6 +1171,28 @@ test('report: what does not read counts as not verified and is named', () => {
   assert.deepEqual(asksWithoutRow([1, 2, 7, 9], report), [7, 9]);
 });
 
+// `| A3 | … | gap |` among the asks was read as ask 3, whose own row said "done and checked".
+test('report: an acceptance line among the asks answers the ask of its number only when no other row does', () => {
+  const read = rows => parseReport(reportOf(rows)).rows.map(row => [row.label, row.n, row.isLine ?? false, row.result]);
+  const line = (label, result = 'done and checked') => `| ${label} | Line | ${result} | c |`;
+  assert.deepEqual(read([ONE, TWO, line('A1'), line('**A2** UI', 'gap'), line('A9: Escape', 'not verified')]), [
+    ['1', 1, false, 'done and checked'],
+    ['2', 2, false, 'done and checked'],
+    ['A1', null, true, 'done and checked'],
+    ['A2 UI', null, true, 'gap'],
+    ['A9: Escape', 9, true, 'not verified'],
+  ]);
+  assert.deepEqual(parseReport(reportOf([ONE, line('A1', 'gap')])).unread, [], 'such a row reads');
+  const closes = (...rows) => isClosed(askedPlan(1, 2), parseReport(reportOf(rows)));
+  assert.equal(closes(ONE, TWO, line('A1'), line('A9')), true);
+  assert.equal(closes(ONE, TWO, line('A1', 'gap')), false);
+  // What closed before goes on closing: an ask that has the line of its number alone, and asks that are called so themselves.
+  assert.equal(closes(ONE, line('A2')), true);
+  assert.deepEqual(asksWithoutRow([1, 2, 7], parseReport(reportOf([ONE, line('A2')]))), [7]);
+  assert.equal(closes(line('A1'), line('A2: Two')), true);
+  assert.deepEqual(read([line('A1'), line('A2: Two', 'gap')]), [['A1', 1, false, 'done and checked'], ['A2: Two', 2, false, 'gap']]);
+});
+
 test('report: only the first table under Asked items holds the asks; one that cannot be read is an error', () => {
   const second = reportOf([ONE]).replace('\n## Gates', '\nMeasured:\n\n| Case | Before | After |\n|---|---|---|\n| 1 | 20 s | 4 s |\n\n## Gates');
   assert.deepEqual(parseReport(second).rows.length, 1);
@@ -1307,13 +1329,17 @@ test('check: a screen that is not as approved is held against its ask, and a pla
   const plan = parsePlan('# T\n\n**Asked:** 1. Retry. 2. Sort. 3. Print.\n\n## Acceptance\n\n- A1 UI (asked 1): the error state has a Retry button — driven\n- A2 (asked 2): test `sorts`\n- A3 UI (asked 1, 3): the empty state\n- A10 UI (UX-4 focus): Escape\n');
   assert.deepEqual(plan.uiLines, [{ name: 'A1', asks: [1] }, { name: 'A3', asks: [1, 3] }, { name: 'A10', asks: [] }]);
   assert.equal(parsePlan(D1).uiLines, undefined, 'only a plan that has some');
-  const says = (rows, ask1 = 'done and checked') => told('verify', `${reportOf([`| 1 | Retry | ${ask1} | a |`, TWO, '| 3 | Print | done and checked | c |'])}${rows === null ? '' : `\n## UI\n\n| Line | Flow and state | Screenshot | Matches the mockup |\n|---|---|---|---|\n${rows.join('\n')}\n`}`, { plan });
+  const says = (rows, ask1 = 'done and checked', asks = [`| 1 | Retry | ${ask1} | a |`]) => told('verify', `${reportOf([...asks, TWO, '| 3 | Print | done and checked | c |'])}${rows === null ? '' : `\n## UI\n\n| Line | Flow and state | Screenshot | Matches the mockup |\n|---|---|---|---|\n${rows.join('\n')}\n`}`, { plan });
   assert.deepEqual(says(['| A1 | the load fails | evidence/a.png | yes |', '| A3 | empty | - | tests only: no such width |']), []);
   const [one, ...others] = says(['| A1, UX-1 to UX-3 | the load fails | evidence/a.png | no: the Retry button is missing |', '| A3 | empty | evidence/b.png | yes |']);
   assert.match(one, /^21: "no" for A1, UX-1 to UX-3, and its ask reads "done and checked": fix the screen, or write "gap" there, or "not verified" when only the owner's yes is missing/);
   assert.deepEqual(others, []);
   // The ask says it already, whichever of the two words it has.
   for (const result of ['gap', 'not verified']) assert.deepEqual(says(['| A1 | x | - | **no**: the button is missing |'], result), [], result);
+  // An acceptance line among the asks says it for its ask only when that one has no row of its own.
+  const NO = ['| A1 | x | - | no: the button is missing |'];
+  assert.equal(says(NO, '', [ONE, '| A1 | the button | gap | a |']).length, 1);
+  assert.deepEqual(says(NO, '', ['| A1 | the button | gap | a |']), []);
   assert.equal(says(['| A10 | focus | - | No: Escape leaves it |']).length, 1, 'a line that names no ask is held against all');
   assert.deepEqual(says(['| A10 | focus | - | no: Escape leaves it |'], 'gap'), []);
   assert.deepEqual(says(['| A1 | x | a.png | nothing differs |']), [], 'another word that begins so');

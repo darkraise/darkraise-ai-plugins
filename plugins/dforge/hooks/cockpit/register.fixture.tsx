@@ -152,8 +152,9 @@ export type World = {
   onWritten: (() => void) | null
   /** Which call of the store of an older dforge rejects, as one that cannot get the lock: told what is written, and whether it is a versioned read. */
   failStore: ((value: any, isRead: boolean) => boolean) | null
-  /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too. */
+  /** That store's file is zeros, as a power cut leaves it: every call of it rejects, a plain read too, in the host's words. */
   isStoreBroken: boolean
+  storeSays: string
   /** What the start question's dialog resolves to. */
   dialog: unknown
   /** A dialog stays open until the test calls `answer` with its result. */
@@ -335,6 +336,8 @@ export type Given = Partial<Omit<World, 'files'>> & { files?: Record<string, str
 
 /** The one settings file of the owner's sessions. */
 export const SETTINGS = `${HOME}/${SETTINGS_FILE}`
+/** Where the host keeps this profile's own store, which every dforge up to 6.16 wrote. */
+export const OLD_STORE = `${HOME}/.claude/plugins/store/dforge_darkraise-928d457ff48c.json`
 /** The options as another session of the owner's leaves them, before this one starts or while it is open. */
 export const setOptions = (w: World, options: Record<string, unknown>): void => put(w, SETTINGS, keptText({ ...optionsSet(w), ...options }))
 /** The options that were ever set, as they are kept. */
@@ -475,6 +478,7 @@ export function world(on: any, given: Given = {}): World {
     onWritten: null,
     failStore: null,
     isStoreBroken: false,
+    storeSays: `dforge@darkraise: store file ${OLD_STORE} is malformed (JSON Parse error: Unrecognized token '\\')`,
     dialog: undefined,
     isDialogHeld: false,
     answer: () => {},
@@ -790,20 +794,17 @@ export function world(on: any, given: Given = {}): World {
     w.sessionRoot = norm(e.args ?? '')
     return { text: `Moved to ${e.args}` }
   })
-  const answers = () => {
-    if (w.isStoreBroken) throw new Error("the store's file is malformed")
-  }
   const locks = (value: unknown, isRead: boolean) => {
-    answers()
     if (w.failStore?.(value, isRead)) throw new Error('the store is locked')
   }
   on('store.get', (_: unknown, e: any) => {
     w.storeGets += 1
-    answers()
+    if (w.isStoreBroken) return { deny: w.storeSays }
     if (e.isVersioned) locks(undefined, true)
     return { value: w.stored[e.key], ...(e.isVersioned ? { version: w.versions[e.key] ?? 0 } : {}) }
   })
   on('store.set', (_: unknown, e: any) => {
+    if (w.isStoreBroken) return { deny: w.storeSays }
     locks(e.value, false)
     const version = w.versions[e.key] ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
@@ -877,7 +878,7 @@ export function world(on: any, given: Given = {}): World {
   })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   on('store.delete', (_: unknown, e: any) => {
-    answers()
+    if (w.isStoreBroken) return { deny: w.storeSays }
     delete w.stored[e.key]
     return { value: undefined }
   })
