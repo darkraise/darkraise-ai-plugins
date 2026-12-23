@@ -54,6 +54,7 @@ export const MORE_SESSIONS: number
 export const RETRY_WAITS: readonly number[]
 export const RETRY: string
 export const NUDGE: string
+export function waitingNudge(what: string): string
 export function plannedSessions(plan: Plan): number
 export function newRun(input: { plan: string; owner: string; now: number; planned: number; phasesDone: number; head: string | null; ownerFiles: string[] }): Run
 export function runFrom(value: unknown, now: number): Run | null

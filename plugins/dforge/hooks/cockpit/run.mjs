@@ -22,6 +22,9 @@ export const RETRY = 'Continue.';
 export const NUDGE =
   'This is an auto run, and nobody is at the prompt. Finish the step in hand, then end your last message with one of these lines, as dforge:handoff\'s "In an auto run" says: `Continue from <path to the note>: <the next step>.` or `Auto run stopped: <reason>`.';
 
+/** The same while work of the session's own still runs, `what` by its kinds: told to finish, it would hand off, and what it waits for would be stopped with that (plan 2026-12-22-2351-runs-and-sessions, D2). */
+export const waitingNudge = what => `${NUDGE} If you still wait for what runs in the background (${what}), say that in one line and end the turn: the run waits for it.`;
+
 const cutText = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
 
 /** The sessions a plan still needs, Verify included. */

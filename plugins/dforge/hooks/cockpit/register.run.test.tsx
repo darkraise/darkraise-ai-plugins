@@ -6,7 +6,7 @@ import MOCK from './mockups.fixture.mjs'
 import { claimName, claimText, mergeClaimName, mergeClaimWords, mergeTurnWords, closeWhereWords } from './claims.mjs'
 import { landingName } from './landing.mjs'
 import { PALETTES, paint } from './palette.mjs'
-import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
+import { BACKGROUND_WHY, NUDGE, PLANNING_LINE, waitingNudge } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, BUILT, CLOSED, HALF_BUILT, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, detect, status, DIRTY, CLEAN,
@@ -753,7 +753,7 @@ test('run: says what it waits for, and until when, in place of its session; then
   await says($, w, 'busy')
   await mainStep($)
   await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL, CI, { ...SHELL, id: 'b2' }, { id: 'a1', type: 'subagent', status: 'running', description: 'Review' }, WATCH] } as any)
-  const by = w.clock.now() + 20 * 60_000
+  const by = w.clock.now() + 50 * 60_000
   await turnEnd($, { ...TURN, answer: 'The gates run.' })
   await says($, w, 'idle')
   const waits = (what: string) => `dforge auto run waits for ${what} · goes on by ${clockOf(w, by)} at the latest`
@@ -770,8 +770,8 @@ test('run: says what it waits for, and until when, in place of its session; then
   await turnWith($, w, [CI], 'Still the CI.')
   expect(w.line).toContain('dforge auto run waits for 1 monitor · goes on by ')
   expect(w.prompts.length).toBe(1)
-  await w.clock.advance(20 * 60_000 + SETTLE)
-  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, NUDGE, LINE])
+  await passes(w, 50 * 60_000 + SETTLE)
+  expect([w.prompts.length, prompts(w).at(-1), w.line]).toEqual([2, waitingNudge('1 monitor'), LINE])
 })
 
 test('run: says what it waits for: never with a comment watch alone, nor after a turn that failed', async ($, on) => {
@@ -794,12 +794,12 @@ test('run: says what it waits for: never with a comment watch alone, nor after a
   expect(lines).toEqual(['dforge auto run · session 1 of 3', 'dforge auto run · session 1 of 3'])
 })
 
-test('D9: a server left on costs twenty minutes, and then the turn is judged as today', async ($, on) => {
+test('D9: a server left on costs fifty minutes, and then the turn is judged as today', async ($, on) => {
   const w = await started($, on)
   await turnWith($, w, [SHELL], 'Done.')
-  await w.clock.advance(18 * 60_000)
+  await passes(w, 48 * 60_000)
   expect(w.prompts.length).toBe(1)
-  await w.clock.advance(4 * 60_000)
+  await passes(w, 4 * 60_000)
   expect([w.prompts.length, prompts(w).at(-1)?.startsWith('This is an auto run')]).toEqual([2, true])
 })
 
