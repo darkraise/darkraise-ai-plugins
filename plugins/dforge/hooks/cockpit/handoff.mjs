@@ -3,7 +3,7 @@
 // whose the uncommitted files are. Pure: the mod hands in what it read.
 import { kTokens, withoutControls } from './meter.mjs';
 import { PLANS_FOLDER, WORK_FOLDER, fieldAt, folderKey, parseHandoff, placeOf, section, settledPhases, whereOf } from './model.mjs';
-import { isPathIn, ownerFilesOf } from './run.mjs';
+import { cutText, isPathIn, ownerFilesOf } from './run.mjs';
 
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 const clean = text => String(withoutControls(text));
@@ -337,7 +337,8 @@ const duePlain = ({ isTerminal, isAttended }) =>
     ? 'finish the step in hand, then say in one line that a handoff is due: `Hand off` in the cockpit or /dforge:cockpit handoff does it in one press. Do not hand off by yourself.'
     : 'finish the step in hand, then say in one line that a handoff is due and offer to run dforge:handoff. Do not hand off by yourself.';
 
-const plansWords = titles => (titles.length === 1 ? `"${clean(titles[0])}"` : titles.length === 2 ? `"${clean(titles[0])}" or "${clean(titles[1])}"` : `one of the ${titles.length} plans in flight here`);
+const TITLE_SAID = 120;
+const plansWords = titles => (titles.length > 2 ? `one of the ${titles.length} plans in flight here` : titles.map(title => `"${cutText(clean(title), TITLE_SAID)}"`).join(' or '));
 
 /**
  * What a session is told once past the budget (D3). `plan`: the title of the

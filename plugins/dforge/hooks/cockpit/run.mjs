@@ -25,7 +25,7 @@ export const NUDGE =
 /** The same while work of the session's own still runs, `what` by its kinds: told to finish, it would hand off, and what it waits for would be stopped with that (plan 2026-12-22-2351-runs-and-sessions, D2). */
 export const waitingNudge = what => `${NUDGE} If you still wait for what runs in the background (${what}), say that in one line and end the turn: the run waits for it.`;
 
-const cutText = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
+export const cutText = (text, length) => (text.length <= length ? text : `${text.slice(0, length - 1)}…`);
 
 /** The sessions a plan still needs, Verify included. */
 export function plannedSessions(plan) {
