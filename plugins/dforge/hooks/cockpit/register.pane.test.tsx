@@ -785,10 +785,10 @@ test('UX-9: the time to a reset and the elapsed marks are redrawn each minute', 
 })
 
 test('Account: a session that stands idle while its five hours end no longer says that they are used up (plan 2026-12-22-2352-removing-pressing-showing, D7, G3.08)', async ($, on) => {
-  const w = world(on, { limits: limitsOf(['five_hour', 95, 3 * MINUTE], ['seven_day', 41, 96 * HOUR]) })
+  const w = world(on, { limits: limitsOf(['five_hour', 95, MINUTE], ['seven_day', 41, 96 * HOUR]) })
   const pane = await opened($)
   expect(await headline(pane, 'account')).toBe('▲ 5h 95% · Claude Max')
-  await w.clock.advance(3 * MINUTE)
+  await w.clock.advance(MINUTE)
   expect(await headline(pane, 'account')).toBe('Claude Max')
   expect((await rowText(pane, 'account'))[2]).toBe('5h  has reset since the last reply')
   // The next reply names the new window.

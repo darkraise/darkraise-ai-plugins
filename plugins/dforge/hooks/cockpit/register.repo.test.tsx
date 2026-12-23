@@ -12,7 +12,7 @@ import {
   words, rowText, headline, label, opened, expectState, start, HOUR, limitsOf, NOT_DRAWN, KEPT_EFFORT, LONG_EMAIL, fetchFailsWith, HTTPS, SSH,
   BEHIND_MAIN, repoRows, untilFetched, HALF_HOUR, emptied, fetchesNoRefs, toggleFetch, DAY, LONG, ends, expectSettings, moved, readsOver, atMost,
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
-  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText,
+  IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes,
 } from './register.fixture'
 import type { KeptBranch } from './register.fixture'
 
@@ -255,20 +255,20 @@ test("Fetch remote: this session's fetch of a remote with no refs ends well, and
 test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or ten minutes old, the longest a fetch of the cockpit runs (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
   const pane = await inSettings($)
-  emptied(w)
+  emptied(w, NOW - 10 * MINUTE + 20_000)
   await pane.press({ key: 'option-fetch' })
-  await w.clock.advance(30_000)
+  await w.clock.advance(10_000)
   expect(w.fetches.length).toBe(0)
-  w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
-  await w.clock.advance(5000)
+  await w.clock.advance(15_000)
   expect(w.fetches.length).toBe(1)
   await pane.press({ key: 'option-fetch' })
   await w.clock.advance(1000)
   emptied(w)
   await pane.press({ key: 'option-fetch' })
-  await w.clock.advance(10 * MINUTE - 10_000)
+  await w.clock.advance(30_000)
   expect(w.fetches.length).toBe(1)
-  await w.clock.advance(15_000)
+  w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
+  await w.clock.advance(5000)
   expect(w.fetches.length).toBe(2)
 })
 
@@ -276,13 +276,14 @@ test('Repo: a failure from elsewhere on the card stays while a new attempt elsew
   const w = world(on, BEHIND_MAIN)
   emptied(w, NOW - 14 * MINUTE)
   const pane = await opened($)
-  expect(await repoRows(pane)).toContain('× last fetch failed 14m ago\n  in another session or a terminal')
-  emptied(w)
-  for (const [wait, age] of [[5000, 14], [50_000, 14], [8 * MINUTE, 22], [MINUTE, 23]] as const) {
-    await w.clock.advance(wait)
-    expect(await repoRows(pane)).toContain(`× last fetch failed ${age}m ago\n  in another session or a terminal`)
+  // Just begun, then nearly ten minutes old.
+  for (const age of [0, 10 * MINUTE - 45_000]) {
+    expect(await repoRows(pane)).toContain('× last fetch failed 14m ago\n  in another session or a terminal')
+    emptied(w, w.clock.now() - age)
+    await w.clock.advance(10_000)
   }
-  await w.clock.advance(10_000)
+  expect(await repoRows(pane)).toContain('× last fetch failed 14m ago\n  in another session or a terminal')
+  await w.clock.advance(45_000)
   expect(await repoRows(pane)).toContain('× last fetch failed 10m ago\n  in another session or a terminal')
 })
 
@@ -374,7 +375,7 @@ for (const surface of SURFACES) {
     let fail = (_: unknown) => {}
     w.onFetch = () => new Promise((_, reject) => (fail = reject))
     await start($, surface)
-    await w.clock.advance(10 * MINUTE)
+    await passes(w, 10 * MINUTE)
     fail(new Error('Command timed out after 600000 ms'))
     await w.clock.advance(60_000)
     await expectState($, surface, 'D1E', cards => [cards[2]])
@@ -393,13 +394,14 @@ for (const surface of SURFACES) {
     await expectState($, surface, 'D1H', cards => [cards[1]])
   })
 
-  test(`D1I on ${surface}: a fetch still running elsewhere keeps the card; at 12 minutes it is a failure from elsewhere`, async ($, on) => {
+  test(`D1I on ${surface}: a fetch still running elsewhere keeps the card; 12 minutes old it is a failure from elsewhere`, async ($, on) => {
     const w = world(on, BEHIND_MAIN)
     await start($, surface)
     emptied(w)
     await w.clock.advance(20_000)
     await expectState($, surface, 'D1I', cards => [cards[0]])
-    await w.clock.advance(12 * MINUTE - 20_000)
+    emptied(w, NOW - 12 * MINUTE)
+    await w.clock.advance(5000)
     await expectState($, surface, 'D1E', cards => [cards[3]])
   })
 
@@ -647,11 +649,11 @@ test('Repo: these branches are asked of only once something moved, never while R
   const { w, pane, git } = await defers($, on, FOUR_PLANS, FIVE_BRANCHES())
   const merged = () => git.asked.filter(one => one.startsWith('for-each-ref --merged='))
   expect(merged()).toEqual(['for-each-ref --merged=refs/remotes/origin/main --format=%(refname:short) refs/heads/dforge/'])
-  await w.clock.advance(120_000)
+  await w.clock.advance(35_000)
   expect(merged().length).toBe(1)
   await pressKey(pane, w, 'repo-title')
   put(w, '/repo/.git/refs/remotes/origin/main', 'x\n', w.clock.now())
-  await w.clock.advance(120_000)
+  await w.clock.advance(35_000)
   expect(merged().length).toBe(1)
   await pressKey(pane, w, 'repo-title')
   await w.clock.advance(35_000)
