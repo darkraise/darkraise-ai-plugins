@@ -1240,6 +1240,8 @@ test('what a branch was made from, or will be, lets it land or not: only one fro
     ['no Git to ask', why(MINE, { copy: null }), 'the default branch is not known here'],
     ['with no remote the branch it was made from is the default one', why(MINE.replace('main at', 'trunk at'), { copy: NONE }), null],
     ['with no remote and no branch yet the one that is out', why('', { copy: NONE, on: 'trunk' }), null],
+    ["a part's parent is never the default one, with no remote either: its work would land along", why(MINE.replace('main at', 'dforge/base at'), { copy: NONE, on: 'dforge/csv' }), 'its branch was made from dforge/base, the branch of another plan'],
+    ['the same with a remote', why(MINE.replace('main at', 'dforge/base at')), 'its branch was made from dforge/base, not from main'],
     ['a pull request with a remote', why(MINE, { by: 'pull request' }), null],
     ['a pull request with none', why(MINE, { by: 'pull request', copy: NONE }), 'there is no remote to push its branch to'],
   ]) assert.equal(said, want, name);
