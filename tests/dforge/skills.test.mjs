@@ -1758,6 +1758,25 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed by the owner in a session on its branch, watches them/);
 });
 
+test("a landing goes out with this plan alone, nothing secret and nothing of the owner's, and waits at no sign-in (E3.140, E3.157, E3.161, E3.169, F3.40, F3.48, F3.52, C3.95)", () => {
+  const landing = flatText('skills/verifying/landing.md');
+  const two = landing.split('## 2. ')[1].split('## 3. ')[0];
+  const three = landing.split('## 3. Land it')[1].split('## 4. ')[0];
+  // A window of Git's credential manager waits all night for somebody.
+  assert.match(two, /`git fetch` first, with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never` set, here and at the push/);
+  assert.match(two, /On a conflict `git merge --abort`, and end: `Not landed: <default> has a conflict in <files>`\. Whoever solves it takes steps 2 and 3 after it\./);
+  // The check of the report asks for a judge where its two commits differ: a merge of the default branch is no new code.
+  assert.match(two, /its `\*\*Reviewed:\*\*` line as it was/);
+  // An ordinary commit takes along all that is staged, the owner's half-done file too.
+  assert.match(landing, /Commit by path, `git commit -- <files>`/);
+  // Nothing that a push has published comes back: both looks are before it.
+  inOrder(three, ['look through what the branch adds under `docs/dforge` for keys and tokens', '`Not landed: a key in <file>`', '`git log --oneline origin/<default>..<sha7>`', "name it in the request and in the last message", '`git push -u origin <branch>`', '`gh pr create']);
+  // By the From line's commit: what landed on this machine after the branch was made does not go along.
+  assert.match(three, /<sha7>`, by the plan's `\*\*From:\*\*` line/);
+  assert.match(three, /a body of its asks, each with its row of the report, its design decisions with their reasons, a line each, and the gates left to CI, all files named from the repository's root/);
+  assert.match(three, /Closed without a merge: take that line out; the plan is then where its report left it\./);
+});
+
 test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {
   const four = flatText('skills/verifying/SKILL.md').split('## 4. The report')[1];
   assert.match(four, /After an auto run every row that is not "done and checked" names its item, and the message lists the items: \[deferred\.md\]\(\.\.\/handoff\/deferred\.md\), "At Verify"/);
