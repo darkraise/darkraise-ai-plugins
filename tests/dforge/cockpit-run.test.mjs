@@ -131,17 +131,19 @@ test('D4: a full window is a limit only when the turn did not end in an answer',
   assert.deepEqual(decide(run(), seen({ limit, answer: READY })), { act: 'relay' });
 });
 
-test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, and the fifth stops it; an answer starts the count again', () => {
+test('D12: API errors in a row are tried again after 1, 5, 15 and 30 minutes, then once an hour, six times; an answer starts the count again (B3.69)', () => {
   assert.deepEqual(RETRY_WAITS.map(wait => wait / 60_000), [1, 5, 15, 30]);
   let now = run();
-  for (const wait of RETRY_WAITS) {
+  for (const wait of [...RETRY_WAITS, ...Array(6).fill(3_600_000)]) {
     const step = decide(now, seen({ reason: 'error' }));
     assert.deepEqual(step, { act: 'retry', wait });
     now = advance(now, step, NOW);
     assert.equal('wait' in now, false, 'the record does not change');
   }
-  assert.deepEqual(decide(now, seen({ reason: 'error' })), { act: 'stop', kind: 'error' });
-  assert.equal(stopWords({ kind: 'error' }, NOW), 'five API errors in a row');
+  const over = decide(now, seen({ reason: 'error' }));
+  assert.deepEqual(over, { act: 'stop', kind: 'error', why: 'outage' });
+  assert.equal(stopWords(advance(now, over, NOW), NOW), 'only API errors for nearly seven hours');
+  assert.equal(stopWords({ kind: 'error' }, NOW), 'five API errors in a row', 'the stop of a dforge from before');
   const once = advance(run(), { act: 'nudge' }, NOW);
   assert.deepEqual(decide(once, seen()), { act: 'stop', kind: 'lines' });
   const retried = advance(run(), { act: 'retry' }, NOW);
@@ -1069,7 +1071,7 @@ test('context: once (D8): a step stopped by a full window goes on in a fresh ses
   const error = over => decide(run(), seen({ reason: 'error', answer: '', isContextFull: true, ...over }));
   assert.deepEqual(error({ failure: 'invalid_request' }), { act: 'stop', kind: 'context', auto: true });
   assert.deepEqual(error({ failure: 'invalid_request', isContextFull: false }), { act: 'retry', wait: 60_000 });
-  for (const failure of ['overloaded', 'authentication_failed', 'billing_error', 'model_not_found', undefined]) assert.deepEqual(error({ failure }), { act: 'retry', wait: 60_000 }, String(failure));
+  for (const failure of ['overloaded', 'rate_limit', 'server_error', 'unknown', undefined]) assert.deepEqual(error({ failure }), { act: 'retry', wait: 60_000 }, String(failure));
   const renewed = advance(run(), full({}), NOW);
   assert.deepEqual([renewed.state, renewed.kind, renewed.auto, renewed.renewed, renewed.stoppedAt], ['stopped', 'context', true, true, NOW]);
   const again = advance(renewed, { act: 'fresh', isAuto: true }, NOW + 1, { session: 's2' });
@@ -1338,4 +1340,46 @@ test('deeds: every step of a run stands in its record with its time, its kind an
   // One of an older version has no list, and one that was changed by hand may have anything there.
   for (const did of [undefined, 'x', null]) assert.deepEqual(advance(run({ did }), { act: 'nudge' }, NOW).did, [{ at: NOW, act: 'nudge' }]);
   assert.ok(runFrom({ ...run(), did: 7 }, NOW) !== null, 'and is a record all the same');
+});
+
+test('API errors: what no waiting mends stops the run at the first one, and names it (D3.54, D3.55)', () => {
+  const after = (retries, failure) => decide(run({ retries }), seen({ reason: 'error', answer: '', failure }));
+  for (const [failure, words] of [
+    ['authentication_failed', /login/],
+    ['oauth_org_not_allowed', /organization/],
+    ['account_on_hold', /on hold/],
+    ['verification_required', /verified/],
+    ['billing_error', /billing/],
+    ['model_not_found', /model/],
+  ]) {
+    for (const retries of [0, 2, 7]) assert.deepEqual(after(retries, failure), { act: 'stop', kind: 'error', why: failure }, `${failure} after ${retries}`);
+    const stopped = advance(run(), after(0, failure), NOW);
+    assert.match(stopWords(stopped, NOW), words, failure);
+    assert.match(stopRow(stopped, NOW, '/repo').why, words, failure);
+    assert.match(statusText(stopped, 0, NOW), words, failure);
+    assert.equal(advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }).why, undefined, 'a Go on forgets it');
+  }
+  // A request that the API refuses may be the turn's own: it keeps its four waits, and no hour is spent on it.
+  assert.deepEqual([0, 1, 2, 3].map(retries => after(retries, 'invalid_request').wait), RETRY_WAITS);
+  assert.deepEqual(after(4, 'invalid_request'), { act: 'stop', kind: 'error', why: 'invalid_request' });
+  assert.equal(stopWords(advance(run(), after(4, 'invalid_request'), NOW), NOW), 'the API refuses its request as invalid');
+  // Any other, and one that was not heard, may clear by itself.
+  for (const failure of ['rate_limit', 'overloaded', 'server_error', 'max_output_tokens', 'cloud_credential_error', 'unknown', null, undefined]) {
+    assert.deepEqual(after(4, failure), { act: 'retry', wait: 3_600_000 }, String(failure));
+    assert.deepEqual(after(10, failure), { act: 'stop', kind: 'error', why: 'outage' }, String(failure));
+  }
+});
+
+test('API errors: a 5-hour limit that the figures do not show as full is outlasted by the hourly tries (B3.70)', () => {
+  const opensIn = 4 * 60 + 58;
+  const limits = [{ kind: 'five_hour', percent: 99.6, resetsAt: NOW + opensIn * MIN }];
+  let now = run();
+  let minutes = 0;
+  while (minutes < opensIn) {
+    const step = decide(now, seen({ reason: 'error', answer: '', failure: 'rate_limit', limit: fullLimit(limits, NOW + minutes * MIN) }));
+    assert.equal(step.act, 'retry', `after ${minutes} minutes`);
+    now = advance(now, step, NOW + minutes * MIN);
+    minutes += step.wait / MIN;
+  }
+  assert.ok(now.retries <= 10, 'the window is open, and a try comes');
 });

@@ -8,8 +8,11 @@ import { PLANS_FOLDER, WORK_FOLDER, currentPhase, folderKey, itemsIn, namesNote,
 export const STALE_MS = 3 * 60_000;
 /** How far the session cap lies past the plan: written for an older dforge's reader alone, since no run stops at it (plan 2026-12-18-2202-cockpit-run-stops, D4). */
 export const MORE_SESSIONS = 3;
-/** How long after each API error in a row the turn is tried again; the error after the last one stops the run (D12). */
+/** How long after each of the first API errors in a row the turn is tried again (D12). */
 export const RETRY_WAITS = [1, 5, 15, 30].map(minutes => minutes * 60_000);
+/** From there on it is tried once an hour, so often: an outage in the night passes, and so does a 5-hour limit that the figures did not show (plan 2026-12-22-2351-runs-and-sessions, D2). */
+const HOUR_MS = 3_600_000;
+const HOURLY_TRIES = 6;
 const STATES = ['running', 'waiting', 'stopped', 'finished'];
 const REASON = 200;
 const STATUS_REASON = 100;
@@ -169,6 +172,26 @@ const IDLE_CUTS = 2;
 const WAITED = ['five_hour', 'seven_day'];
 const CONTEXT_EXCEEDED = 'model_context_window_exceeded';
 
+// What no waiting mends, as the host names a failure (ModelApiError): the first one stops the run, with its cause (plan 2026-12-22-2351-runs-and-sessions, D2, D3).
+const HOPELESS = {
+  authentication_failed: 'the login has run out or was refused: /login',
+  oauth_org_not_allowed: "the login's organization has no access: /login",
+  account_on_hold: 'the account is on hold',
+  verification_required: 'the account has to be verified first',
+  billing_error: 'the account has a billing problem',
+  model_not_found: 'its model was not found: /model',
+};
+/** Why API errors stopped a run, by its `why`. A request the API refuses may be the turn's own: it gets the four waits, and no hour. */
+const API_STOPS = { ...HOPELESS, invalid_request: 'the API refuses its request as invalid', outage: 'only API errors for nearly seven hours' };
+
+// A turn that failed on the API: tried again, or the stop that says why it is not.
+function failed(run, failure) {
+  if (Object.hasOwn(HOPELESS, failure ?? '')) return { act: 'stop', kind: 'error', why: failure };
+  const isRefused = failure === 'invalid_request';
+  const wait = RETRY_WAITS[run.retries] ?? (!isRefused && run.retries < RETRY_WAITS.length + HOURLY_TRIES ? HOUR_MS : undefined);
+  return wait === undefined ? { act: 'stop', kind: 'error', why: isRefused ? failure : 'outage' } : { act: 'retry', wait };
+}
+
 // A full limit stops the run; it waits for a reset ahead of the plan's own windows, one not taken up already (D7).
 function limitStop(run, { kind, resetsAt }) {
   const isWaited = WAITED.includes(kind) && typeof resetsAt === 'number' && !(resetsAt <= (run.takenUp ?? -Infinity));
@@ -236,8 +259,7 @@ export function decide(run, seen) {
     if (seen.limit !== null) return limitStop(run, seen.limit);
     if (seen.isMoved) return MOVED;
     if (isFull) return contextStop(run);
-    const wait = RETRY_WAITS[run.retries];
-    return wait === undefined ? { act: 'stop', kind: 'error' } : { act: 'retry', wait };
+    return failed(run, seen.failure);
   }
   const { stop, isHanded } = endOf(seen.answer);
   // Phases are left and none can be built (plan 2026-12-22-0422-runs-to-the-end, D2): the next session would find nothing to do.
@@ -753,6 +775,7 @@ export function stopWords(run, now) {
   if (run.kind === 'note') return `its handoff note lacks ${run.reason}`;
   if (run.kind === 'progress' && run.why === 'cuts') return `phase ${run.phase} filled three sessions`;
   if (run.kind === 'progress' && Object.hasOwn(PROGRESS, run.why ?? '')) return PROGRESS[run.why];
+  if (run.kind === 'error' && Object.hasOwn(API_STOPS, run.why ?? '')) return API_STOPS[run.why];
   if (run.kind !== 'limit') return STOPS[run.kind] ?? 'unknown';
   const name = limitName(run);
   if (typeof run.resetsAt !== 'number') return `${name} reached`;
