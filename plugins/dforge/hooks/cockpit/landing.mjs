@@ -486,19 +486,22 @@ const FILES = 20;
  * under `skills`, for a session that was cleared for one line has read none;
  * what speaks against the landing and the owner has not read on the card,
  * `doubts`; that the default branch, `into`, `hasMoved`; the `others` that lie
- * uncommitted where the plan was built. The landing after a run has asked all
- * but the last itself, and its prompt names its own rules.
+ * uncommitted where the plan was built. `isLate`: the look took too long, so the
+ * session looks itself. The landing after a run has asked all but the last
+ * itself, and its prompt names its own rules.
  */
-export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false }) {
+export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false, isLate = false }) {
   const loose = others.length === 0 ? [] : [`Not committed where it was built, and so not in the branch: ${others.slice(0, FILES).join(', ')}${others.length > FILES ? `, and ${others.length - FILES} more` : ''}. Name that in your message and leave it as it is; it holds nothing up.`];
   const isIn = branch === null || into === null ? '' : `\`git merge-base --is-ancestor ${branch} ${into}\` or `;
+  const bringUp = `first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`;
   const rows = isAfterRun
     ? loose
     : [
         `Read \`${skills}/planning/worktree.md\`, "Close it", first, and look before each step: a Close that broke off may have done a part.`,
         ...(landing === 'pr-merged' ? [`Write its Landed line only when, after the pull, ${isIn}\`gh pr view${branch === null ? '' : ` ${branch}`}\` says that it is merged; else write nothing and say so.`] : []),
+        ...(isLate && landing !== 'pr-merged' ? [`The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, ${bringUp}`] : []),
         ...(doubts.length === 0 ? [] : [`The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`]),
-        ...(hasMoved ? [`${into} has commits that the branch lacks: first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`] : []),
+        ...(hasMoved ? [`${into} has commits that the branch lacks: ${bringUp}`] : []),
         ...loose,
         ...(isPart ? [`It is a part of a design: when it is the last one to land, take "The last part to land" of \`${skills}/planning/parts.md\` too.`] : []),
       ];

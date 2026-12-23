@@ -35,7 +35,7 @@ export const NO_REMOTE: string
 export function baseWhy(plan: Plan, copy: Copy | null, on: string | null): string | null
 export function neverLands(plan: Plan): string | null
 /** What the cockpit sees of a branch as a Close begins. */
-export type CloseLooks = { branch?: string | null; into?: string | null; doubts?: readonly string[]; hasMoved?: boolean; others?: readonly string[]; isPart?: boolean; isAfterRun?: boolean }
+export type CloseLooks = { branch?: string | null; into?: string | null; doubts?: readonly string[]; hasMoved?: boolean; others?: readonly string[]; isPart?: boolean; isAfterRun?: boolean; isLate?: boolean }
 export function closeLookWords(given: CloseLooks & { landing: 'merge' | 'pr' | 'pr-merged'; skills: string }): string
 export function isLandingStep(line: unknown): boolean
 export function isEvidence(report: string, path: string): boolean
