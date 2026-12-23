@@ -42,7 +42,7 @@
 <every step of the build or of Verify that deletes, overwrites for good, pays or sends something out, one a line, in one of the two forms below; "None." when there is none. The owner's answer ends the line, ` — approved` or ` — rejected`; nobody else writes it. A step without its line does not run in an auto run. It runs once unless how often stands before its colon, `twice`, `3 times` or `as often as needed`: `` `npm run purge`, twice: ``>
 
 1. `<the exact command, as it will run, a key as its variable: $NAME>`: <what it touches>; at most <files, rows or money it may cost or delete>
-2. the tool `<its full name, as mcp__server__tool>` with `<words its input holds>`, 3 times: <what it touches>; at most <money>
+2. the tool `<its full name, as mcp__server__tool>` with `<words its input holds, an amount by its field: count: 1>`, 3 times: <what it touches>; at most <money>
 
 ## Phases
 
