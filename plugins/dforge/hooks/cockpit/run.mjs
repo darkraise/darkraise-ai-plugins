@@ -75,6 +75,9 @@ export function runFrom(value, now) {
   return value;
 }
 
+/** Whether a run is live, or stopped in a way that the cockpit carries on by itself: a limit's wait, a full context (plan 2026-12-18-2202-cockpit-run-stops, D6); false for none. */
+export const isUnderWay = run => run !== null && (run.state === 'running' || run.state === 'waiting' || (run.state === 'stopped' && run.auto === true));
+
 /** Whether a stopped run's last turn still runs in the session that holds it, by what that session last said. */
 export const isTurnElsewhere = (run, now) => run.state === 'stopped' && run.isTurnOn === true && now - run.stampedAt <= STALE_MS;
 

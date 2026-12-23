@@ -16,8 +16,12 @@ import {
   ownerKey,
   parseStart,
   placeOfPlan,
+  refuseBeside,
   refuseStart,
 } from '../../plugins/dforge/hooks/codex/run.mjs';
+import { timeWords } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { checkoutName, runsFile } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
+import { newRun } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CODEX = path.join(ROOT, 'plugins/dforge/hooks/codex');
@@ -864,6 +868,159 @@ test('hook.mjs: a record that another program has for itself is not taken for a 
   assert.deepEqual(fs.readdirSync(path.join(toyDir.data, 'runs')), ['S1.json']);
   assert.match(runsLog(toyDir), /S1\.json cannot be read and counts as none: E[A-Z]+/);
   assert.match(writes(toyDir, 'What phase are you on?') ?? '', /The run waits until they write go on/);
+});
+
+// ---- Beside an auto run of Claude Code's in the same checkout (plan 2026-12-22-2340-where-data-lives, D13: A3.12, B3.51) ----
+
+const HOUR = 3_600_000;
+const THEIRS = 'docs/dforge/work/2026-12-19-1000-other/plan.md';
+const STOP_FIRST = 'Stop it there first, with /dforge:cockpit stop, then send the line again.';
+/** The record of such a run as the cockpit keeps it, stamped at `now`. */
+const claudeRun = (now, over = {}) => ({ ...newRun({ plan: THEIRS, owner: 'c1', now, planned: 3, phasesDone: 0, head: 'abc1234', ownerFiles: [] }), sessions: [{ id: 'c0', startedAt: now - 2 * HOUR }, { id: 'c1', startedAt: now - HOUR }], ...over });
+const LIMIT = now => ({ state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, waitsIn: 'c1', resetsAt: now + HOUR + 20 * 60_000 });
+
+test('a Codex run does not start beside one of Claude Code that is on or goes on by itself: which, since when, and how to stop it', () => {
+  const now = Date.parse(NOW);
+  const says = over => refuseBeside({ record: claudeRun(now, over) }, now);
+  const since = `, since ${timeWords(now - 2 * HOUR, now)}`;
+  assert.equal(says(), `An auto run of ${THEIRS} is on in this checkout in Claude Code${since}. ${STOP_FIRST}`);
+  assert.equal(says({ state: 'waiting', waitingFor: 'you' }), says());
+  assert.equal(says({ sessions: [{ id: 'c1' }] }), says().replace(since, ''));
+  assert.equal(says(LIMIT(now)), `An auto run of ${THEIRS} is on in this checkout in Claude Code${since}: it waits for the 5-hour limit and goes on by itself in 1h20m. ${STOP_FIRST}`);
+  // A full context goes on by itself within the minute.
+  assert.equal(says({ state: 'stopped', kind: 'context', auto: true }), says());
+  // Stopped, its session may still be writing: what it changes until its turn ends would be nobody's.
+  assert.equal(says({ state: 'stopped', kind: 'owner', isTurnOn: true }), `The auto run of ${THEIRS} was stopped in Claude Code, and its last session still finishes its turn in this checkout. Send the line again once that has ended.`);
+  for (const [what, over] of [
+    ['stopped', { state: 'stopped', kind: 'owner' }],
+    ['finished', { state: 'finished' }],
+    ['of a session that is gone', { stampedAt: now - 4 * 60_000 }],
+    ['a wait of one that is gone', { ...LIMIT(now), stampedAt: now - 4 * 60_000 }],
+    ['a turn of one that is gone', { state: 'stopped', kind: 'owner', isTurnOn: true, stampedAt: now - 4 * 60_000 }],
+    ['no record at all', { sessions: 'none' }],
+  ]) assert.equal(says(over), null, what);
+  assert.equal(refuseBeside({ record: null }, now), null);
+});
+
+test('a record that cannot be read counts as a live run for three minutes after it was last written: a live one is stamped each minute', () => {
+  const now = Date.parse(NOW);
+  const path = 'D:/repo/.dforge/runs/main.json';
+  const says = writtenAt => refuseBeside({ path, writtenAt }, now);
+  assert.equal(says(now - 60_000), `${path} cannot be read and was written a moment ago, so an auto run of Claude Code may be on in this checkout. Three minutes will tell: send the line again then.`);
+  assert.equal(says(now - 4 * 60_000), null);
+});
+
+test('a start refused beside a run of Claude Code binds nothing, and makes a run in hand wait; what the plan itself refuses comes first', () => {
+  const beside = { record: claudeRun(Date.parse(NOW)) };
+  const why = refuseBeside(beside, Date.parse(NOW));
+  const start = over => decidePrompt({ input: input({ prompt: `Auto run ${PLAN_PATH} (dforge:handoff).` }), run: null, owner: null, plan: planText(), note: null, reportExists: false, now: NOW, planPath: PLAN_PATH, beside, ...over });
+  assert.deepEqual([start().run, start().owner, ctx(start().answer), start().log], [null, null, `Auto run not started: ${why}`, `Auto run not started: ${why}`]);
+  const inHand = start({ run: bound() });
+  assert.deepEqual([inHand.run.state, ctx(inHand.answer)], ['waiting', `Auto run not started: ${why} The auto run of ${PLAN_PATH} waits until the owner writes go on.`]);
+  assert.equal(ctx(start({ plan: planText({ approved: '-' }) }).answer), 'Auto run not started: Not approved.');
+});
+
+/** A path as the disk names it, forward slashes. */
+const real = at => fs.realpathSync.native(at).replace(/\\/g, '/');
+/** What the cockpit keeps of the runs in the checkout at `root`, whose main checkout is at `main`: the file's path. */
+function keepsRuns(root, text, main = root) {
+  const file = runsFile(real(main), checkoutName(real(main), real(root)));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}
+const live = () => JSON.stringify({ run: claudeRun(Date.now()), aside: {} });
+const HELD_BACK = /^Auto run not started: An auto run of \S+2026-12-19-1000-other\/plan\.md is on in this checkout in Claude Code, since \d\d:\d\d/;
+
+test('hook.mjs reads what the cockpit keeps of the auto runs in the checkout before it starts one (D13)', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(toyDir.dir, '.git'));
+  const file = keepsRuns(toyDir.dir, live());
+  assert.match(startsRun(toyDir) ?? '', HELD_BACK);
+  assert.deepEqual([fs.existsSync(sessionFile(toyDir)), fs.existsSync(path.join(toyDir.data, 'plans'))], [false, false]);
+  assert.match(runsLog(toyDir), /S1 UserPromptSubmit Auto run not started: An auto run of /);
+  // Zeros, as a power cut leaves them: fresh ones count as a live run, and once nobody has written there for three minutes nobody is at work.
+  fs.writeFileSync(file, '\0'.repeat(400));
+  assert.match(startsRun(toyDir) ?? '', /^Auto run not started: .*main\.json cannot be read and was written a moment ago/);
+  const then = new Date(Date.now() - 4 * 60_000);
+  fs.utimesSync(file, then, then);
+  assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
+  // Dismissed: the file is there and holds none. A run set aside is a stopped one.
+  fs.writeFileSync(file, JSON.stringify({ run: null, aside: { [THEIRS]: claudeRun(Date.now(), { state: 'stopped', kind: 'owner' }) } }));
+  assert.match(startsRun(toyDir, 'S2') ?? '', /hooks hold this auto run/);
+});
+
+test('hook.mjs: a record in the middle of its writing is read once it is whole (D13)', async t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(toyDir.dir, '.git'));
+  const whole = JSON.stringify({ run: claudeRun(Date.now(), { state: 'stopped', kind: 'owner' }), aside: {} });
+  const file = keepsRuns(toyDir.dir, whole.slice(0, 200));
+  const { isOver } = await holder(process.execPath, ['-e', "console.log('half'); setTimeout(() => require('node:fs').writeFileSync(process.argv[1], process.argv[2]), 300)", file, whole]);
+  assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
+  await isOver;
+});
+
+test('hook.mjs: each checkout is asked for its own runs, wherever its main one keeps them (D2, D13)', async t => {
+  const starts = (name, make) => t.test(name, () => {
+    const toyDir = toy();
+    try {
+      const { root = toyDir.dir, main = root, others = [] } = make(toyDir);
+      for (const other of others) keepsRuns(other, live(), main);
+      assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/, 'beside a run of another checkout');
+      keepsRuns(root, live(), main);
+      assert.match(startsRun(toyDir, 'S2') ?? '', HELD_BACK, 'beside one of its own');
+    } finally {
+      fs.rmSync(toyDir.dir, { recursive: true, force: true });
+    }
+  });
+  /** The toy as a linked worktree of the repository whose shared git folder is `common`, as git makes one. */
+  const linked = (toyDir, common) => {
+    const own = path.join(common, 'worktrees/toy');
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(toyDir.dir, '.git'), `gitdir: ${own.replace(/\\/g, '/')}\n`);
+  };
+  await starts('a linked worktree', toyDir => {
+    const main = path.join(toyDir.dir, 'elsewhere');
+    linked(toyDir, path.join(main, '.git'));
+    return { main, others: [main] };
+  });
+  await starts('a worktree of a bare repository', toyDir => {
+    const main = path.join(toyDir.dir, 'shop.git');
+    linked(toyDir, main);
+    return { main };
+  });
+  await starts('a submodule, or a git folder kept elsewhere', toyDir => {
+    fs.mkdirSync(path.join(toyDir.dir, 'kept'), { recursive: true });
+    fs.writeFileSync(path.join(toyDir.dir, '.git'), 'gitdir: ./kept\n');
+    return {};
+  });
+  await starts('no repository', () => ({}));
+  await starts('a docs/dforge that is a repository of its own', toyDir => {
+    fs.mkdirSync(path.join(toyDir.dir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(toyDir.dir, 'docs/dforge/.git'), { recursive: true });
+    return {};
+  });
+});
+
+test('hook.mjs: a plan in a folder of its repository is held back by the run of that checkout', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  const inner = path.join(toyDir.dir, 'packages/shop/docs/dforge/work/2026-12-19-0900-toy');
+  fs.cpSync(toyDir.folder, inner, { recursive: true });
+  fs.mkdirSync(path.join(toyDir.dir, '.git'));
+  keepsRuns(toyDir.dir, live());
+  assert.match(writes(toyDir, 'Auto run packages/shop/docs/dforge/work/2026-12-19-0900-toy/plan.md (dforge:handoff).') ?? '', HELD_BACK);
+});
+
+test('hook.mjs: a .git that leads nowhere holds no start back, and says so in the log', t => {
+  const toyDir = toy();
+  t.after(() => fs.rmSync(toyDir.dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(toyDir.dir, '.git'), 'nothing of git\n');
+  assert.match(startsRun(toyDir) ?? '', /hooks hold this auto run/);
+  assert.match(runsLog(toyDir), /error: .*which checkout/);
 });
 
 test('hook.mjs without PLUGIN_DATA exits 0 and prints nothing', () => {

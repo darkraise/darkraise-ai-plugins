@@ -5,12 +5,16 @@
 // `items` is the text of the plan's deferred.md, null for none, `reportError` is why the report that is there cannot be read (null when it
 // can), `answer` what the hook prints (null for nothing), `run` the session's
 // file, `owner` the plan's owner record and `log` the line for runs.log (null
-// for none).
+// for none). A start line also gets `planPath`, and `beside`, what the cockpit
+// keeps of the auto run in that checkout (refuseBeside).
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
+import { timeWords } from '../cockpit/claims.mjs';
 import { itemsPath, parseItems } from '../cockpit/deferred.mjs';
+import { withoutControls } from '../cockpit/meter.mjs';
 import { currentPhases, parseHandoff, parsePlan, placeOf, settledPhases, stuckOf, stuckWords, withItems } from '../cockpit/model.mjs';
+import { STALE_MS, isLimitWait, isTurnElsewhere, isUnderWay, limitWaitWords, runFrom } from '../cockpit/run.mjs';
 
 /**
  * The plan's path in the owner's start line, `Auto run <plan> (dforge:handoff).`, the prompt's first line, also
@@ -63,6 +67,25 @@ export function refuseStart(planText, planPath, reportExists = false) {
   return null;
 }
 
+/**
+ * Why no run starts beside one of Claude Code's in the same checkout (plan 2026-12-22-2340-where-data-lives, D13); null when
+ * none is in the way. `beside`: the `record` that the cockpit keeps of it, null for none; or, for a file that cannot be
+ * read, its `path` and when it was last `writtenAt`. Whoever has a run in hand stamps that file each minute, so what has
+ * stood there longer is nobody's.
+ */
+export function refuseBeside({ record = null, path = null, writtenAt = null }, now) {
+  if (path !== null) return Math.abs(now - writtenAt) <= STALE_MS ? `${path} cannot be read and was written a moment ago, so an auto run of Claude Code may be on in this checkout. Three minutes will tell: send the line again then.` : null;
+  const run = runFrom(record, now);
+  if (run === null) return null;
+  const plan = withoutControls(run.plan);
+  if (isTurnElsewhere(run, now)) return `The auto run of ${plan} was stopped in Claude Code, and its last session still finishes its turn in this checkout. Send the line again once that has ended.`;
+  if (!isUnderWay(run)) return null;
+  const startedAt = run.sessions[0]?.startedAt;
+  const since = Number.isFinite(startedAt) ? `, since ${timeWords(startedAt, now)}` : '';
+  const waits = isLimitWait(run) ? `: it ${limitWaitWords(run, now).join(' and ')}` : '';
+  return `An auto run of ${plan} is on in this checkout in Claude Code${since}${waits}. Stop it there first, with /dforge:cockpit stop, then send the line again.`;
+}
+
 const NOTHING = run => ({ answer: null, run, owner: null, log: null });
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
 
@@ -98,9 +121,9 @@ function letGo(run, { plan, reportExists, reportError = null }) {
 const WAITING = 'The owner wrote during the auto run: answer them. The run waits until they write go on; if they ask to stop it, stop it as codex-run.md says.';
 
 /** UserPromptSubmit: the owner's start line binds this session; another prompt of theirs is D4's. */
-export function decidePrompt({ input, run, owner, plan, note, reportExists, reportError = null, now, planPath = null }) {
+export function decidePrompt({ input, run, owner, plan, note, reportExists, reportError = null, now, planPath = null, beside = {} }) {
   if (input.agent_id) return NOTHING(run);
-  if (parseStart(input.prompt) !== null && planPath !== null) return start({ input, owner, plan, note, reportExists, now, planPath, run });
+  if (parseStart(input.prompt) !== null && planPath !== null) return start({ input, owner, plan, note, reportExists, now, planPath, beside, run });
   if (!isOwn(input, run)) return NOTHING(run);
   const taken = superseded(run, owner);
   if (taken !== null) return taken;
@@ -117,8 +140,8 @@ export function decidePrompt({ input, run, owner, plan, note, reportExists, repo
   return { answer: context('UserPromptSubmit', WAITING), run, owner: null, log: 'waiting: the owner wrote' };
 }
 
-function start({ input, owner, plan, note, reportExists, now, planPath, run }) {
-  const why = refuseStart(plan, planPath, reportExists);
+function start({ input, owner, plan, note, reportExists, now, planPath, beside, run }) {
+  const why = refuseStart(plan, planPath, reportExists) ?? refuseBeside(beside, Date.parse(now));
   if (why !== null) {
     // The owner wrote: the run this session has in hand waits for them, and is not sent on over their words.
     const waits = isOwn(input, run) && isOn(run);
