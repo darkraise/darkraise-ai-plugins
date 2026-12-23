@@ -6,10 +6,10 @@ second knows what the file says, and no more. Both go by this page.
 
 ## Look first
 
-Run this with the idea's words and the files it touches; a search from the root skips
-what Git ignores:
+Run this at the root of the main checkout, with the idea's words and the files it
+touches; a plain search skips what Git ignores:
 
-`grep -rnE '<them>' docs/dforge/work --include={design,verify,deferred}.md`
+`git grep --no-index -nE '<them>' -- 'docs/dforge/work/*/design.md' 'docs/dforge/work/*/verify.md' 'docs/dforge/work/*/deferred.md'`
 
 When the idea has a design that is not planned, or only in part, or `done but for` an
 ask, go on with that one. What an earlier design refused stays refused until there is

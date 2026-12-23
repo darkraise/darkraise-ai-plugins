@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -221,6 +222,29 @@ test('contract: what a design settles is not asked again, and each of its asks a
   assert.match(part, /under Decided is settled: ask none of it again/);
   assert.match(part, /Each line under Open gets settled/);
   assert.match(part, /Each ask of the design ends in a phase, in the plan's "Out of scope" with the reason, or in another part/);
+});
+
+// Told to search, real planners wrote "nothing left" over an open finding they had not looked for: the command stands there, and prints it.
+// It is typed into the host's shell. `grep --include={…}` printed nothing in dash, which reads as "nothing left" too, and PowerShell stopped at the braces.
+test('contract: its look prints what is open from before, in every shell here, also where Git ignores the folder', t => {
+  const [, look] = /skips what Git ignores: `([^`]+)`/.exec(contract());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dforge-look-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q'], { cwd: dir, timeout: 30_000 });
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'docs/dforge/\n');
+  const open = ['one/deferred.md', 'one/design.md', 'two/verify.md'].map(name => `docs/dforge/work/${name}`);
+  for (const name of [...open, 'docs/dforge/work/two/plan.md']) {
+    fs.mkdirSync(path.join(dir, path.dirname(name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), '# a\n\n- src/export.js\n');
+  }
+  const powershell = ['-NoProfile', '-NonInteractive', '-Command'];
+  for (const [shell, ...args] of [[process.env.DR_TEST_BASH ?? 'bash', '-c'], ['sh', '-c'], ['pwsh', ...powershell], ['powershell', ...powershell]]) {
+    const { error, stdout, stderr } = spawnSync(shell, [...args, look.replace('<them>', 'import|export')], { cwd: dir, encoding: 'utf8', timeout: 30_000 });
+    if (error?.code === 'ENOENT') continue;
+    assert.deepEqual(stdout.split(/\r?\n/).filter(Boolean).sort(), open.map(name => `${name}:3:- src/export.js`), `${shell}: ${stderr}`);
+  }
+  // Where the folder is not, as in a worktree of a project that ignores it, it prints nothing either.
+  assert.match(contract(), /Run this at the root of the main checkout/);
 });
 
 test('planning: what a plan has to say before the owner leaves it to a run', async () => {
@@ -1382,9 +1406,6 @@ test('D20, D21: the design file, and its statuses where both skills read them', 
 
 test('D22: a session looks for a design before it plans or talks, and for a plan in the other worktrees', () => {
   // Said once, in the contract that both skills read first.
-  // Claude Code's search from the root of this repository found none of its designs: Git ignores them.
-  // Told to search, real planners wrote "nothing left" over an open finding they had not looked for: the command stands there, and prints it.
-  assert.match(contract(), /a search from the root skips what Git ignores: `grep -rnE '<them>' docs\/dforge\/work --include=\{design,verify,deferred\}\.md`/);
   // The end of a design tells its open asks once: after that only this look meets them.
   assert.match(contract(), /a design that is not planned, or only in part, or `done but for` an ask, go on with that one/);
   assert.match(contract(), /What an earlier design refused stays refused[^.]*\. What a `deferred\.md` there, or a report's Low findings, leave open/);
