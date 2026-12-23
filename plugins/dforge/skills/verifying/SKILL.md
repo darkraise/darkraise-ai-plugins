@@ -11,8 +11,8 @@ them.
 ## 1. Review
 
 Write the diff to a file: `git diff --output=<file> <base>..HEAD -- ':!docs/dforge'`
-(the `**From:**` line or the Log has the base). A plan with a `**Design:** … · part`
-line takes [parts.md](../planning/parts.md)'s "Before its Verify" first: it merges the
+(base: the `**From:**` line or the Log). A plan with a `**Design:** … · part` line
+takes [parts.md](../planning/parts.md)'s "Before its Verify" first: it merges the
 default branch in and names the base. One reviewer reads up to about 3,000 changed
 lines; more are split by area among reviewers dispatched in one message.
 
@@ -24,13 +24,13 @@ Each reviewer gets [reviewer.md](reviewer.md), the plan's path, the diff file an
 its part. Then one judge (`dforge:judge-opus`) rules on the findings, by "The judge"
 there. Until each has answered, change no file of the checkout but in `evidence/`,
 not through a shell either. Fix each confirmed Blocker, High and Medium finding,
-commit, and send the fix's diff to the judge once. List each confirmed Low finding in
-the report and leave it.
+commit, and send the diff to the judge once, a red gate's fix with it. List each
+confirmed Low finding in the report and leave it.
 
 ## 2. Gates
 
 Run each gate the plan names once, within its budget, and go by its own exit code,
-never by a pipe's. The report has a row for each, by its name there.
+not a pipe's. The report has a row for each, by its name there.
 
 - One marked `heavy` waits its turn among all sessions here: run it by
   [commands.md](../using-dforge/commands.md)'s "A heavy one".
@@ -77,7 +77,7 @@ ask about each in the message, above `## Next`.
 End the report and the message with `## Next`: a numbered list, not bullets, of at
 most three lines, the recommended one first, each `<n>. <step> — <why> · ` and then
 the exact prompt or command that starts it, in backticks; the first step begins
-`**Recommended:**`. Draw them in this order from what only the owner can settle to
+`**Recommended:**`. Draw them, in order, from what only the owner can settle to
 close the plan (a row left open, an `Owner choice`); a fix worth making before it
 lands (a confirmed Low that changes what the owner sees or reads); the next piece (the
 design's next part, another open plan or design, a follow-up from "Not in scope,
