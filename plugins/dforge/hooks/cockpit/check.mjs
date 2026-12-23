@@ -228,18 +228,18 @@ function phaseWhy({ phases }, left) {
   ];
 }
 
-// What a row says against the items beside the report.
-function itemWhy({ n, label, result, items = [] }, left) {
+// What a row says against the items beside the report. With the owner here they are asked about it, and no judge is.
+function itemWhy({ n, label, result, items = [] }, left, isOwnerHere) {
   const standing = left.filter(one => one.dropped === null);
   if (result === 'done and checked') {
     const open = standing.find(one => !['your check', 'later'].includes(one.kind) && one.affects?.asks.includes(n));
     return open === undefined ? [] : [`row ${label} says "done and checked", and item ${open.n} says that asked ${n} waits for it: one of the two is wrong, and the branch is kept until they agree`];
   }
-  const own = result === 'not verified' ? standing.filter(one => items.includes(one.n) && one.kind === 'your check' && one.judged === null) : [];
+  const own = result === 'not verified' && !isOwnerHere ? standing.filter(one => items.includes(one.n) && one.kind === 'your check' && one.judged === null) : [];
   return [...items.filter(k => !left.some(one => one.n === k)).map(k => `row ${label} names item ${k}, and deferred.md has no item of that number: write it there, "## ${k}. <what>"`), ...own.map(one => unjudged(one.n))];
 }
 
-function verifyProblems(text, plan, left) {
+function verifyProblems(text, plan, left, isOwnerHere) {
   const { report, at, items, gatesAt, headAt, reviewAt, reviewLines, uiAt, ui } = readReport(text);
   const isLanding = plan !== null && isToLand(plan);
   if ('error' in report) return [{ at, words: `${report.error} that can be read: write "| # | Asked | Result | Evidence or what is missing |", one row an ask` }];
@@ -247,7 +247,7 @@ function verifyProblems(text, plan, left) {
     ...reportProblems(report, plan?.askNumbers ?? []).map(words => (words.startsWith('No gate') ? { at: gatesAt, words: `${words}: under "## Gates" a row for each, or one that says none` } : { at, words })),
     ...(plan === null || !hasGates(report) ? [] : gatesWithoutRow(plan, report)).map(name => ({ at: gatesAt, words: `No row for the gate "${name}": one row a gate of the plan, by the name it has there` })),
     ...(plan === null ? [] : phaseWhy(plan, left)).map(words => ({ at, words })),
-    ...(left === null ? [] : items.flatMap(one => itemWhy(one.row, left).map(words => ({ at: one.at, words })))),
+    ...(left === null ? [] : items.flatMap(one => itemWhy(one.row, left, isOwnerHere).map(words => ({ at: one.at, words })))),
     ...(plan === null ? [] : uiProblems(plan, report, ui, uiAt)),
     ...gateProblems(plan, report, isLanding).map(words => ({ at: gatesAt, words })),
     // Only a plan that lands is held to these.
@@ -261,17 +261,18 @@ function verifyProblems(text, plan, left) {
 const NUMBERED = /^#{2,6}\s+\W{0,4}(?:item\s+)?\W{0,2}\d/i;
 
 // An item that is not read is on no list of the owner's (plan 2026-12-22-2350-what-lands, D11).
-function itemProblems(text) {
+function itemProblems(text, isOwnerHere) {
   const rows = linesOf(text);
   const items = readItems(text);
   const unread = rows.flatMap((line, at) => (NUMBERED.test(line) && !isItemHead(line) ? [{ at, words: `an item that is not read: write "## ${/\d+/.exec(line)[0]}. <what>", and its lines under it` }] : []));
   const first = rows.findIndex(line => line.trim() !== '' && !/^#\s/.test(line));
   if (items.length + unread.length === 0) return first < 0 || /^\W*(?:none|nothing)\b/i.test(rows[first]) ? [] : [{ at: first, words: 'No item is read here: write "## 1. <what>", one heading an item, and its lines under it' }];
+  const isWaitedFor = affects => affects !== null && affects.phases.length + affects.asks.length > 0;
   const told = ({ n, kind, affects, judged, dropped }, k) => [
     ...(items.findIndex(one => one.item.n === n) < k ? [`a second item ${n}: number it on from the last, for a number names one item`] : []),
     ...(dropped === null && kind === null ? [`item ${n} has no kind that is read: write "- Kind: ", then one of ${ITEM_KINDS.join(', ')}, alone`] : []),
     ...(dropped === null && kind !== 'later' && affects === null ? [`item ${n} does not say what waits for it: write "- Affects: phases 5, 6; asked 2", "- Affects: asked 2, no later phase" or "- Affects: nothing"`] : []),
-    ...(dropped === null && kind === 'your check' && judged === null ? [unjudged(n)] : []),
+    ...(dropped === null && kind === 'your check' && judged === null && isWaitedFor(affects) && !isOwnerHere ? [unjudged(n)] : []),
   ];
   return [...unread, ...items.flatMap(({ at, item }, k) => told(item, k).map(words => ({ at, words })))];
 }
@@ -283,11 +284,12 @@ const LONGEST = 300;
  * right form, by line from 1. For a report, `plan`: the one it answers, and
  * `items`: those of the deferred.md beside it, each null when it is not known.
  * For a plan, `known`: the items there are, their numbers by the piece whose
- * list holds them; `isOwnerHere`: also the answers it lacks, marked `isOwners`,
- * which nobody is told in a run (D15).
+ * list holds them. `isOwnerHere`: also the answers a plan lacks, marked
+ * `isOwners`, which nobody is told in a run (D15), and no word of a judge that a
+ * run needs for what it leaves to them.
  */
 export function problemsOf(kind, text, { plan = null, known = null, items = null, isOwnerHere = false } = {}) {
-  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : kind === 'deferred' ? itemProblems(text) : verifyProblems(text, plan, items);
+  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : kind === 'deferred' ? itemProblems(text, isOwnerHere) : verifyProblems(text, plan, items, isOwnerHere);
   return found.sort((a, b) => a.at - b.at).map(({ at, words, ...of }) => ({ line: at + 1, words: cutTo(words, LONGEST), ...of }));
 }
 
