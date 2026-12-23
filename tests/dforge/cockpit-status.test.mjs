@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ICONS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
-import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
+import LAYOUT from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { statusOf } from '../../plugins/dforge/hooks/cockpit/status.mjs';

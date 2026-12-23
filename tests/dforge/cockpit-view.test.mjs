@@ -1,6 +1,6 @@
 // The cockpit's cards as runs: every card is compared, text and colour, with the pictures that
-// plugins/dforge/hooks/cockpit/mock.fixture.mjs gives (the plugin's tests read it too). layout.fixture.mjs says
-// which generator writes them.
+// plugins/dforge/hooks/cockpit/mockups.fixture.mjs gives (the plugin's tests read it too), which says what
+// generator writes them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -11,8 +11,7 @@ import { NO_AGENTS, addAgent, addUse, agentTotals } from '../../plugins/dforge/h
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { ICONS, SETS, iconsOf, setOn } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
-import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
-import { mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
+import LAYOUT, { mockOf } from '../../plugins/dforge/hooks/cockpit/mockups.fixture.mjs';
 import { parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { PALETTES, paint, paletteFor } from '../../plugins/dforge/hooks/cockpit/palette.mjs';
 import { repoFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
@@ -1376,11 +1375,13 @@ test('an icon is one sign: two cells as a picture, one in the other sets, and th
   assert.equal(iconsOf()('plans'), '📋', 'the picture when no set is named');
 });
 
-test('every colour the cards name is in both palettes, as a hex colour', () => {
+test('every colour the cards name is in both palettes, as a hex colour, and none that no picture names', () => {
   for (const palette of [PALETTES.dark, PALETTES.light]) for (const color of Object.values(palette)) assert.match(color, /^#[0-9a-f]{6}$/);
   assert.deepEqual(Object.keys(PALETTES.dark), Object.keys(PALETTES.light));
   const named = new Set(RECORDS.flatMap(one => [one.color, ...cellsOf(one).flatMap(([, look]) => look.split(' '))]));
   for (const name of named) if (name && !/^(d|bold|#.*|on:.*)$/.test(name)) assert.ok(name in PALETTES.dark, name);
+  const drawn = new Set(JSON.stringify(LAYOUT).match(/[a-z]+(?:-[a-z0-9]+)?/g));
+  assert.deepEqual(Object.keys(PALETTES.dark).filter(name => !drawn.has(name)), [], 'nothing draws these');
   assert.equal(paletteFor('light-daltonized'), PALETTES.light);
   for (const theme of ['dark', 'auto', null]) assert.equal(paletteFor(theme), PALETTES.dark);
 });

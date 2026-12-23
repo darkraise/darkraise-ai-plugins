@@ -6,7 +6,7 @@ import {
   mergedItems, paneOf, picks, putLanding, real, record, rowText, run, runsIn, setOptions, setRuns, told, turn, world,
 } from './register.fixture'
 import { ICONS } from './icons.mjs'
-import LAYOUT from './layout.fixture.mjs'
+import LAYOUT from './mockups.fixture.mjs'
 
 type Size = { columns?: number; isFullscreen?: boolean; given?: Given; open?: string; band?: Record<string, unknown> }
 /** The terminal as the tests make it narrower and wider: the host places an asked pane from 110 columns, one that nobody asked for from 144, and none on the main screen. */

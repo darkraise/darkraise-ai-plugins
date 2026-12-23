@@ -6,7 +6,7 @@ import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFi
 import { ICONS } from './icons.mjs'
 import { landingName } from './landing.mjs'
 // The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
-import { mockOf } from './mock.fixture.mjs'
+import { mockOf } from './mockups.fixture.mjs'
 import { cellWidth } from './meter.mjs'
 import { APP, PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'

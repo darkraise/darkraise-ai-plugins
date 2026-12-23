@@ -11,7 +11,7 @@ import {
   inSettings, past, CSV, mainStep, MINUTE, turn, changed, next, changes, starts, commits, setOptions, optionsSet, setRuns, setFetched, fetchedOf,
   IN_PIECE, DONE_PLAN, FROM_MAIN, FINISHED_REPORT, defers, put, pressKey, inWorktree, placedAt, WORKTREE, cardText, passes, expectCard, buttonsOf, itemRowsOf, SESSION_REPO, clearedTo, inAutomatic, fetchSwitch,
 } from './register.fixture'
-import { mockOf } from './mock.fixture.mjs'
+import { mockOf } from './mockups.fixture.mjs'
 import type { KeptBranch } from './register.fixture'
 
 
