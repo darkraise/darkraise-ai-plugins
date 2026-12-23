@@ -1167,6 +1167,19 @@ test('start: a store and a settings file of zeros at once: the pane opens and go
   expect(w.said()).toEqual([])
 })
 
+test('start: all that the cockpit keeps is zeros, the store too: the pane opens, each file is told of once, and an auto run starts from nothing (A3, R7)', async ($, on) => {
+  const w = world(on, { files: { [D1]: UNMARKED }, status: CLEAN })
+  for (const path of [SETTINGS, COCKPIT, RUNS, COPY]) put(w, path, ZEROS, NOW - HOUR)
+  w.isStoreBroken = true
+  await startsSlowly($, w)
+  expect([w.isPaneUp, await ticks(w), await shownTitle(await paneOf($))]).toEqual([true, true, 'Export orders to CSV'])
+  await w.clock.advance(MINUTE)
+  expect(w.logs.map(one => one.split(' cannot be read')[0]).sort()).toEqual([COCKPIT, RUNS, SETTINGS].sort())
+  await starts($, w)
+  await w.clock.advance(5000)
+  expect([inFile(w), w.prompts.length, asides(w)]).toEqual([[[D1, 'running']], 1, [[`${RUNS}.broken-<then>-s1`, ZEROS]]])
+})
+
 test('start: with no home folder the pane opens and goes on, and nothing is said', async ($, on) => {
   const w = world(on, { env: {} })
   await sessionStart($, START)
