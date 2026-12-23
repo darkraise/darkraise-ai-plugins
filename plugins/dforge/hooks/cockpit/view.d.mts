@@ -6,6 +6,7 @@ import type { IconsOfSet } from './icons.mjs'
 import type { Choice, Current, Handoff, LandsBy, Phase, Plan, Report, Stands } from './model.mjs'
 import type { RepoReading, RepoState } from './repo.mjs'
 import type { Run as RunRecord } from './run.mjs'
+import type { StatusFacts } from './status.mjs'
 
 /**
  * Some cells of a row; with `button`, the button of that label, drawn in their place, `at` telling it from another of the same label.
@@ -26,7 +27,7 @@ export type ContextReading = { tokens?: number; window: number; compactAt?: numb
 export type AutoRun = 'offer' | { record: RunRecord; isElsewhere: boolean; isTurnRunning: boolean; canGoOn: boolean; retryAt?: number | null; isAside?: boolean }
 
 /** What stands beside a handoff note: the one Resume on show, one told from another, or that the run uses it. */
-export type NoteEnd = 'main' | { at: string } | 'used' | null
+export type NoteEnd = 'main' | { at: string } | 'used' | 'here' | null
 /** The step an answer ended with; without `canResume` it is only to copy. */
 export type NextStep = { text: string; isAsking: boolean; canResume: boolean }
 
@@ -66,12 +67,13 @@ export type Hand = { words?: string | null; isWriting?: boolean; lacks?: string 
 export function contextCard(input: { context: ContextReading | null; effective: number; hand?: Hand | null; spent?: TokenCounts | null }, width: number, ic?: IconsOfSet): Card
 export function shellsCard(input: CockpitShells & { kept: number; now: number; isCollapsed: boolean }, width: number, ic?: IconsOfSet): Card | null
 export function agentsCard(input: { totals: AgentTotals; now: number; kept?: number; isAlone?: boolean; isCollapsed?: boolean }, width: number, ic?: IconsOfSet): Card
-export function plansCard(input: { plan: Plan | null; path: string; note: Handoff | null; error: string | null; last: Plan | null; isNoteStale?: boolean; report?: Report | null; reportPath?: string | null; run?: AutoRun | null; choices?: readonly Choice[]; now?: number; isCollapsed?: boolean; isLeft?: boolean; stands?: Stands; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; worktree?: WorktreeView | null; land?: LandView | null; landing?: LandingView | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
-export function runButtons(run: AutoRun): string[]
+/** What stands in Plans beside the plan's own facts (status.d.mts). */
+export type PlansFacts = StatusFacts & { isNoteStale?: boolean; reportPath?: string | null; isCollapsed?: boolean; noteEnd?: NoteEnd; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[] }
+export function plansCard(input: PlansFacts, width: number, ic?: IconsOfSet): Card
 export function leftWords(plan: Plan): string
 export function askFocus(ask: CockpitAsk): string
 export function askRows(ask: CockpitAsk, width: number): Run[][]
-export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number): Card
+export function noPlansCard(input: { oldPlans: number; others?: number; next?: NextStep | null; landings?: readonly OtherLanding[]; deferred?: DeferredCount | null }, width: number, ic?: IconsOfSet): Card
 export function handoffPages(n: number): number
 export function handoffsCard(input: { notes: readonly Pick<CockpitNote, 'path' | 'name' | 'step' | 'plan' | 'mtimeMs' | 'isQuestions'>[]; page: number; usedPlan: string | null; canResume: boolean; now: number }, width: number): Card
 /** What the main checkout's Plans shows under a worktree's folder (plan 2026-12-21-2012-worktrees, D3): its run, its session, none, or its report. */
