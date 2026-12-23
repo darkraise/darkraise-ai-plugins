@@ -639,6 +639,9 @@ test("a run remembers whose each file was, with the commit from which on it may 
   // A record from before this version has the list of today alone.
   const { theirs: _, ...older } = begun;
   assert.deepEqual([theirFiles(older), theirFiles({ ...older, ownerFiles: [] })], [[{ since: null, files: ['config/key.ts'] }], []]);
+  // Its terminal was killed, and a commit has taken that file: it stays in the memory as the run goes on.
+  const { ownerFiles, theirs } = withOwnerEdits({ ...older, state: 'stopped', kind: 'closed' }, []);
+  assert.deepEqual([ownerFiles, theirs], [[], [{ since: null, files: ['config/key.ts'] }]]);
 });
 
 test("a file of the owner's that is committed or put away since is theirs no longer", () => {

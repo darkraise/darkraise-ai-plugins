@@ -4001,13 +4001,15 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const edited = withOwnerEdits(answered, changes, await headAt($, at, null))
   // The plan kept to follow the run stays the owner's to it, uncommitted or not (D2).
   const going = edited.then === undefined ? edited : withThen(edited, edited.then)
+  // Today's list and the memory of it go on record together: a commit of the run is held against the second.
+  const whose = { ownerFiles: going.ownerFiles, theirs: going.theirs }
   // What a refused clear puts back: with a list in the record Go on would not ask again, so the answer takes its place.
   const undone = before.leftFiles === undefined ? before : answered
   // A hand-off's note says that nothing was left: the files the owner calls the run's are named as the last session's all the same.
   const from: CockpitRun = isAnswered && due.left!.length > 0 ? { ...going, kind: 'closed' } : going
   if (due.kind === 'here') {
     if (!isHeld(before, at)) return
-    const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' && isAskedRun(now, due) ? advance({ ...now, ownerFiles: going.ownerFiles }, { act: 'here' }, time) : undefined), PATIENT_WAITS, true)
+    const run = await changeRun($, at, (now, time) => (now?.state === 'stopped' && isAskedRun(now, due) ? advance({ ...now, ...whose }, { act: 'here' }, time) : undefined), PATIENT_WAITS, true)
     if (!isLive(run)) return
     ended = null
     isResetTold = false
@@ -4028,7 +4030,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     at,
     (now, time) => {
       hasClaimed = !isOver() && now?.state === 'stopped' && isAskedRun(now, due) && (isHeld(now, at) || !isTurnElsewhere(now, time)) && (!isAuto || isSameStop(now, before))
-      return hasClaimed ? { ...undone, ownerFiles: going.ownerFiles, state: 'running', owner: current, stampedAt: time } : undefined
+      return hasClaimed ? { ...undone, ...whose, state: 'running', owner: current, stampedAt: time } : undefined
     },
     PATIENT_WAITS,
     !isAuto,

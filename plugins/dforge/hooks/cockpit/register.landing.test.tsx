@@ -516,28 +516,46 @@ for (const [name, refs, why] of [
   })
 }
 
-test("landing by itself: a commit's hold on the owner's file is remembered over a stop, and what they changed meanwhile counts from there on (D3.03)", async ($, on) => {
+/** A run beside a changed file of the owner's stops; a commit of its took that one, and the owner changes another, which the run had made. Then they go on by the press `key`. */
+async function goesOnBeside($: any, on: any, key: string, act: (w: World) => void = () => {}) {
   const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000, status: uncommitted('config/key.ts') })
   const git = branchIs(w)
   await turn($, w, 'Auto run stopped: look at the export.', 'answer', () => (w.status = uncommitted('src/half.ts')))
-  // A commit of the run took the first file; the owner changes one that the run had made.
   w.status = uncommitted('src/half.ts', 'src/export.ts')
   w.detect = detect({ revision: 'c0c1c2c3' })
+  act(w)
   const pane = await asked($, w)
-  await pane.press({ key: 'run-fresh' })
+  await pane.press({ key })
   await w.clock.advance(SETTLE)
-  expect(record(w).theirs).toEqual([{ since: 'a1b2c3d4e5f60718', files: ['config/key.ts'] }, { since: 'c0c1c2c3', files: ['src/export.ts'] }])
-  const inner = w.onProc!
-  // What the branch holds of the owner's second file is from before their change.
-  w.onProc = argv => (argv.includes('--name-only') && argv.at(-1) === 'c0c1c2c3' ? { exitCode: 0, stdout: '', stderr: '' } : inner(argv))
-  git.files = ['src/export.ts', 'config/key.ts']
-  await turn($, w, 'Verified.', 'answer', () => {
-    w.status = CLEAN
-    put(w, D1, LANDS('merge'), NOW + 1000)
-    put(w, REPORT, GREEN, NOW + 1000)
+  return { w, git }
+}
+const BOTH_THEIRS = [{ since: 'a1b2c3d4e5f60718', files: ['config/key.ts'] }, { since: 'c0c1c2c3', files: ['src/export.ts'] }]
+
+for (const [way, key] of [
+  ['a fresh session', 'run-fresh'],
+  ['the same session', 'run-here'],
+] as const) {
+  test(`landing by itself: a commit's hold on the owner's file is remembered over a stop, and what they changed meanwhile counts from there on, in ${way} (D3.03)`, async ($, on) => {
+    const { w, git } = await goesOnBeside($, on, key)
+    expect(record(w).theirs).toEqual(BOTH_THEIRS)
+    const inner = w.onProc!
+    // What the branch holds of the owner's second file is from before their change.
+    w.onProc = argv => (argv.includes('--name-only') && argv.at(-1) === 'c0c1c2c3' ? { exitCode: 0, stdout: '', stderr: '' } : inner(argv))
+    git.files = ['src/export.ts', 'config/key.ts']
+    await turn($, w, 'Verified.', 'answer', () => {
+      w.status = CLEAN
+      put(w, D1, LANDS('merge'), NOW + 1000)
+      put(w, REPORT, GREEN, NOW + 1000)
+    })
+    await w.clock.advance(SETTLE)
+    expect([closes(w), told(w)]).toEqual([[], NOT_LANDED(SWEPT)])
   })
-  await w.clock.advance(SETTLE)
-  expect([closes(w), told(w)]).toEqual([[], NOT_LANDED(SWEPT)])
+}
+
+test("landing by itself: what the owner changed over a stop is on record before the conversation is cleared: a terminal closed just then forgets none of it (D3.03)", async ($, on) => {
+  let atClear: unknown = null
+  await goesOnBeside($, on, 'run-fresh', w => (w.onClear = async () => void (atClear = record(w).theirs)))
+  expect(atClear).toEqual(BOTH_THEIRS)
 })
 
 /** A run whose sessions write files themselves: `earlier` in its first one, `last` in the one that reports; `left` is uncommitted as it ends. */
