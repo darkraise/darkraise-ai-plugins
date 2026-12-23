@@ -376,8 +376,7 @@ export function withOwnerEdits(run, now, head = null) {
   // A folder too big to list is named for the files in it: either way it is the same change.
   const isHeld = path => now.some(one => one === path || isIn(path, one) || isIn(one, path));
   const still = run.ownerFiles.filter(isHeld);
-  if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
-  const edited = unknownFiles(run, now);
+  const edited = run.leftFiles === undefined ? [] : unknownFiles(run, now);
   return { ...run, ownerFiles: [...still, ...edited], theirs: withTheirs(theirFiles(run), head, edited) };
 }
 
