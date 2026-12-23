@@ -875,6 +875,34 @@ test('UX-1: the command opens with focus, closes, answers its usage, and says wh
   expect((await $.command.run(run())).text).toBe('Cockpit waiting: the terminal is too narrow')
 })
 
+test('UX-1: /cockpit is the short form of the command, which the engine runs in the middle of a turn: it takes the same words, says at once what is to be read, and leaves the turn alone', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT } })
+  const words = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
+  expect(w.commands).toEqual({ cockpit: { name: 'cockpit', description: expect.any(String), argumentHint: words, immediate: true } })
+  await says($, w, 'busy')
+  await mainStep($)
+  const read = { nonsense: `Usage: /cockpit ${words}`, resume: 'Not resumed: this session is still working.', handoff: 'Not handed off: this session is still working.' }
+  const seen = { settings: 'Cockpit opened.', deferred: 'Cockpit opened.', run: 'Cockpit opened.', '': 'Cockpit closed.' }
+  for (const [args, said] of Object.entries({ ...read, ...seen })) expect([args, await answered($, args, true)]).toEqual([args, said])
+  expect(w.logs).toEqual(Object.values(read))
+  await turnEnd($, TURN)
+  await says($, w, 'idle')
+  await w.clock.advance(5 * SETTLE)
+  expect([w.clearCalls, w.prompts, w.killed, record(w)]).toEqual([0, [], [], null])
+})
+
+test("UX-1: a /cockpit of another's stays theirs, also one that came since the last start: nothing is said of it, and the long form works", async ($, on) => {
+  on('command.run', { command: 'cockpit' }, () => ({ text: 'theirs' }))
+  const w = await runSession($, on, { takenNames: ['cockpit'] })
+  expect([await answered($, 'stop', true), await answered($, '')]).toEqual(['theirs', 'Cockpit opened.'])
+  w.takenNames = []
+  await sessionStart($, START)
+  expect(await answered($, 'nonsense', true)).toStartWith('Usage: ')
+  w.takenNames = ['cockpit']
+  await sessionStart($, START)
+  expect([await answered($, 'stop', true), w.logs, w.toasts]).toEqual(['theirs', [], []])
+})
+
 test('UX-1: a pane opened at start and still waiting for room is not closed by the command', async ($, on) => {
   const w = world(on, { isPlaced: false })
   await sessionStart($, START)

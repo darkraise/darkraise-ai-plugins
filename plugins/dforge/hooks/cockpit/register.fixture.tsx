@@ -206,6 +206,11 @@ export type World = {
   /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
   terms: string[]
+  /** The slash commands the mod registered, by name, and the names that another command holds: the engine refuses those. */
+  commands: Record<string, any>
+  takenNames: string[]
+  /** A main turn runs: from its first request to its end. */
+  isInTurn: boolean
 }
 
 export const PLAN_TEXT = `# Export orders to CSV
@@ -505,6 +510,9 @@ export function world(on: any, given: Given = {}): World {
     cockpitSays: null,
     logs: [],
     terms: [],
+    commands: {},
+    takenNames: [],
+    isInTurn: false,
     ...given,
     files,
     restsUntil: 0,
@@ -518,6 +526,7 @@ export function world(on: any, given: Given = {}): World {
   if (given.options !== undefined) setOptions(w, given.options)
   if (w.fetchedAt !== null && !('/repo/.git/FETCH_HEAD' in files)) files['/repo/.git/FETCH_HEAD'] = { text: 'a1b2c3d4\t\tbranch of https://github.com/acme/orders\n', mtimeMs: w.fetchedAt }
   clock = w.clock
+  latest = w
   for (const path of Object.keys(files)) for (let dir = path.replace(/\/[^/]*$/, ''); dir.length > 0; dir = dir.replace(/\/[^/]*$/, '')) w.dirs.add(dir)
   // The host's CLAUDE_CONFIG_DIR must not reach the mod: it would move the account file.
   mock.env(on, w.env)
@@ -598,8 +607,12 @@ export function world(on: any, given: Given = {}): World {
   // A compaction leaves a summary; a precompute's is kept for the next one.
   on('session.compact', () => (w.skipCompact ? { skip: 'skipped by the test' } : { messages: [{ role: 'user', text: 'summary', toolUses: [] }] }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
-  on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
+  on('turn.complete', (_: unknown, e: any) => {
+    if (e.agentId === undefined) w.isInTurn = false
+    return { text: e.answer }
+  })
   on('turn.step', async function* (_: unknown, e: any) {
+    if (e.agentId === undefined) w.isInTurn = true
     w.saidAtRequest.push(w.said().length)
     if (e.agentId === undefined && w.ttl !== null) w.expiresAt = w.clock.now() + w.life * 60_000
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: w.usage, stopReason: e.agentId === undefined ? w.stopReason : null }
@@ -784,6 +797,11 @@ export function world(on: any, given: Given = {}): World {
     if (!w.exitAnswer.isError) w.sessionRoot = '/repo'
     return w.exitAnswer
   })
+  on('command.register', (_: unknown, e: any) => {
+    if (w.takenNames.includes(e.name)) throw new Error(`$.command.register: "/${e.name}" refused: it is the user's /${e.name}`)
+    w.commands[e.name] = e
+    return { value: { command: e.name } }
+  })
   on('command.run', { command: 'cd' }, (_: unknown, e: any) => {
     w.cds.push(norm(e.args ?? ''))
     if (w.cdRefusal !== null) return { text: w.cdRefusal }
@@ -917,6 +935,7 @@ export async function stepTurn($: any, input: Record<string, unknown>) {
 }
 // The hooks start their readings from a timer and do not wait (D7): the clock lets them run.
 export let clock: World['clock']
+let latest: World
 export async function sessionStart($: any, input: Record<string, unknown>) {
   await $.session.start(input)
   await clock.advance(0)
@@ -1498,7 +1517,16 @@ export async function started($: any, on: any, given: Given = {}) {
   return w
 }
 
-export const answered = async ($: any, args: string) => ((await $.command.run(run(args))) as any).text
+/**
+ * What the owner reads at once of the cockpit's command. In the middle of a
+ * turn that is typed in its short form, for the engine holds the long one back
+ * to the turn's end; what a command answers there it prints only then too, so
+ * the words stand in a line of the cockpit's own.
+ */
+export const answered = async ($: any, args: string, isShort = latest.isInTurn) => {
+  const { text } = (await $.command.run({ ...run(args), ...(isShort ? { command: 'cockpit' } : {}) })) as any
+  return text === 'Answered above, as it was typed.' ? latest.logs.at(-1) : text
+}
 export async function asked($: any, w: World) {
   await answered($, 'run')
   await w.clock.advance(0)

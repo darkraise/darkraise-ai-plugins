@@ -58,6 +58,9 @@ type Card = { key: string; title: string; titleColor: string; icon: string; colo
 
 const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
+// Its short form, which the engine runs in the middle of a turn too: a command that comes from a Markdown file, as the long one does, it holds back to the turn's end.
+const SHORT = 'cockpit'
+const ARGUMENTS = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
 const COLUMNS = 56
 const POLL_MS = 1000
 const REPO_MS = 5000
@@ -2755,8 +2758,8 @@ type AskedRun = { plan: string; owner: string; sessions: number }
  * are its session's, by the owner's word, when that session left no list (D7).
  */
 type Wish =
-  // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run.
-  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true }
+  // `follows`: the cockpit starts it by itself, for the owner kept that plan to follow a run; `isTyped`: by the command, and so no part of the turn that it may have come in.
+  | { kind: 'start' | 'new'; plan: string; isPicked: boolean; old?: Old; follows?: true; isTyped?: true }
   | ({ kind: 'here' | 'fresh'; root: string; left: string[] | null; isAuto?: true } & AskedRun)
   | { kind: 'nudge'; root: string; owner: string }
   | ({ kind: 'resume' } & Resumed)
@@ -4826,6 +4829,7 @@ async function tellWaiting($: any, at: string, owner: string): Promise<void> {
 }
 
 const OPENED = 'Cockpit opened.'
+const CLOSED = 'Cockpit closed.'
 
 /** The question about a plan: a first start, or how the stopped `run` goes on; `open`: the uncommitted files that its session gave no list of. */
 async function askAbout($: any, at: string, path: string, plan: PlanAt | null, run: CockpitRun | null, ways: CockpitAsk['ways'], open: Uncommitted | null = null): Promise<CockpitAsk> {
@@ -4867,9 +4871,9 @@ async function runPlanned($: any, path: string): Promise<string> {
     why = codex === null || (await isBackground($)) ? cannot(facts!.building) : codex
   }
   if (why !== null) return NOT_STARTED_AS(why)
-  wish = { kind: 'start', plan: path, isPicked: true }
+  wish = { kind: 'start', plan: path, isPicked: true, isTyped: true }
   wake($)
-  return `Auto run starting: ${path}.`
+  return isTurnLive ? `The auto run of ${path} starts once this turn ends.` : `Auto run starting: ${path}.`
 }
 
 // ---- A plan in a worktree: its background session, this session moved in (plan 2026-12-21-2012-worktrees, D1-D3) ----
@@ -7151,7 +7155,8 @@ async function busyRefusal($: any, isBeforeNote = false): Promise<string | null>
   if (task !== undefined) return `a background command still runs (${nameOf(task.name)}).`
   // The command that asks may still stand in the box.
   const typed = (await $.prompt.read().catch(() => null))?.text.trim() ?? ''
-  return typed === '' || ['resume', 'handoff'].some(one => typed === `/${COMMAND} ${one}`) ? null : 'the input holds text you have not sent.'
+  const isAsking = (hasShort ? [COMMAND, SHORT] : [COMMAND]).some(name => ['resume', 'handoff'].some(one => typed === `/${name} ${one}`))
+  return typed === '' || isAsking ? null : 'the input holds text you have not sent.'
 }
 
 /** The auto run in the way of a Resume, in this checkout or held by this session (D2); null for none. */
@@ -7721,6 +7726,15 @@ async function onHand($: any): Promise<void> {
   if (why !== null) notHanded($, why)
 }
 
+/** Whether the short command is this plugin's here. */
+let hasShort = false
+/** Asks for the short command, so that a Stop of the owner's need not wait for the end of the turn that it is to stop. One that another command has by then stays that one's, and costs no more than the short form. */
+async function takeShort($: any): Promise<void> {
+  hasShort = await $.command
+    .register({ name: SHORT, description: 'Short for /dforge:cockpit, and heard at once, in the middle of a turn too', argumentHint: ARGUMENTS, immediate: true })
+    .then(() => true, () => false)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -7751,6 +7765,7 @@ export const register: Register = on => {
     })
     later($, () => landAgain($))
     later($, () => followAgain($))
+    later($, () => takeShort($))
     sessionId = ''
     wasPlaced = false
     settings = NOT_LOOKED
@@ -7791,7 +7806,7 @@ export const register: Register = on => {
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
-      if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
+      if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked && wish.isTyped !== true) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
       const unbegun = e.reason === 'aborted' ? dropStart('you interrupted the turn that makes its worktree') : null
       if (unbegun !== null) say($, unbegun)
@@ -8173,7 +8188,17 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: COMMAND }, async ($, e) => {
+  // What a command answers in the middle of a turn the engine prints only once that turn is over: whoever stops it, or is refused, reads so at once.
+  on('command.run', { command: SHORT }, async ($, e, next) => {
+    const isInTurn = isTurnLive
+    const ran = await next(e)
+    if (!hasShort || !isInTurn || ran.text === undefined || ran.text === OPENED || ran.text === CLOSED) return ran
+    say($, ran.text)
+    return { ...ran, text: 'Answered above, as it was typed.' }
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: [COMMAND, SHORT] }, async ($, e, next) => {
+    if (e.command === SHORT && !hasShort) return next(e)
     const args = (e.args ?? '').trim()
     // With the pane closed nothing has looked at the settings since the last step (plan 2026-12-22-2340-where-data-lives, D8).
     await loadOptions($).catch(() => undefined)
@@ -8202,11 +8227,11 @@ export const register: Register = on => {
     const planned = typeof written === 'string' ? await planHere($, written) : null
     if (planned !== null && planned.folder !== null) return { text: `Auto run not started: ${elsewhereWords(written!, planned.folder)}` }
     if (planned !== null) return { text: await runPlanned($, planned.plan).catch((error: unknown) => NOT_STARTED_AS(whyNot(error))) }
-    if (args !== '') return { text: 'Usage: /dforge:cockpit [settings | run [<plan>] | stop | resume | handoff | deferred]' }
+    if (args !== '') return { text: `Usage: /${e.command} ${ARGUMENTS}` }
 
     if (await isPlaced($)) {
       await $.ui.close({ id: PANE })
-      return { text: 'Cockpit closed.' }
+      return { text: CLOSED }
     }
 
     await showView($, 'cards')
