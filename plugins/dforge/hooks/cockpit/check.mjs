@@ -209,12 +209,12 @@ function reviewProblems({ review, head }, lines, heading) {
   const lacks = REVIEW_LINES.filter(name => lines.get(name).said === null);
   const reviewed = lines.get('Reviewed');
   const open = lines.get('Confirmed and not fixed');
-  // Of the grades that have to be fixed it names none, or it begins as if there were none.
-  const isLoose = review.open && (/^\W*(?:no|none|nothing)\b/i.test(review.open) || (/\blows?\b/i.test(review.open) && !/\b(?:blocker|high|medium)/i.test(review.open)));
+  // It names none of the grades that have to be fixed, or begins as if there were none.
+  const isLoose = review.open && (/^\W*(?:no|none|nothing)\b/i.test(review.open) || !/\b(?:blocker|high|medium)/i.test(review.open));
   return [
     ...(lacks.length === 0 ? [] : [{ at: heading, words: `the review has lines of its own, and ${lacks.length === 1 ? 'this one is' : 'these are'} missing here: write what is so, as ${lacks.map(name => REVIEW_FORMS[name]).join(', ')}${review.read === null || review.open === null ? '; without it the branch is kept' : ''}` }]),
     ...(reviewed.said === null || review.read !== null ? [] : [{ at: reviewed.at, words: isReadByNobody(reviewed.said) ? `nobody but its builder has read this change, and so the branch is kept: unless the project's rules want it so, have a reviewer read it (dforge:verifying, §1) and name the commit here, ${REVIEWED}` : `"${cutTo(reviewed.said, SAID)}" names no commit that a reviewer has read: write ${REVIEWED}, the last commit they read before who they are; without it the branch is kept` }]),
-    ...(isLoose ? [{ at: open.at, words: '"**Confirmed and not fixed:**" is for Blocker, High and Medium: a Low goes on its own line below, and this one says "none", alone, when nothing else is left' }] : []),
+    ...(isLoose ? [{ at: open.at, words: '"**Confirmed and not fixed:**" names each Blocker, High or Medium that is left, with its grade, or says "none", alone; a Low goes on its own line below' }] : []),
     ...(review.read === null || head === null || isSameCommit(review.read, head) ? [] : [{ at: reviewed.at, words: `the review read ${review.read} and the report is for ${head}: have the judge read what came between, once, and name that commit here, or the branch is kept, unless only the default branch was merged in` }]),
   ];
 }
