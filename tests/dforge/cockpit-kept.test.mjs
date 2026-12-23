@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, keptText, olderCockpit, parseKept, runsFromFile, runsToFile, withOlderCockpit } from '../../plugins/dforge/hooks/cockpit/kept.mjs';
-import { asideKey, asideRuns, runKey, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import {
+  asideWords, brokenName, checkoutName, cockpitFile, cockpitFrom, copyFile, goneWords, isInUse, isLeft, isOnlyStamped, joinRuns, keptText, lostWords, olderCockpit, parseKept, runsFile,
+  runsFromFile, runsToFile, runsUnreadWords, splitRuns, standIn, withOlderCockpit,
+} from '../../plugins/dforge/hooks/cockpit/kept.mjs';
+import { STALE_MS, advance, asideKey, asideRuns, runFrom, setAside, takeBack } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { OPTION_KEYS, differWords, givenOptions, optionsFrom, unreadWords, withGiven } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
 
 test('parseKept: an object, and null for whatever a cut or another program can leave', () => {
@@ -45,7 +48,6 @@ test('runsFromFile, runsToFile: a checkout\'s file is the map that the rules of 
   const file = { run: RUN, aside: { [OTHER.plan]: OTHER } };
   const runs = runsFromFile(file, root);
   assert.deepEqual(runs, { [root]: RUN, [asideKey(root, OTHER.plan)]: OTHER });
-  assert.equal(runKey(runs, root, 1000), root);
   assert.deepEqual(runsToFile(runs, root), file);
   // Set aside and taken back by those rules, the file follows.
   const swapped = runsToFile(setAside({ [root]: RUN }, root, OTHER), root);
@@ -60,10 +62,187 @@ test('runsFromFile: no run, and a file that holds something else, are no runs', 
   assert.deepEqual(asideRuns(runsFromFile({ run: 7, aside: ['x'] }, '/repo'), '/repo'), {});
 });
 
+test('runsFile, copyFile: a file for each checkout, with its copy beside it that no checkout can go by', () => {
+  assert.equal(runsFile('/srv/shop', 'csv-1a2b3c4d'), '/srv/shop/.dforge/runs/csv-1a2b3c4d.json');
+  assert.equal(copyFile('/srv/shop/.dforge/runs/main.json'), '/srv/shop/.dforge/runs/main.last.json');
+});
+
+test('isOnlyStamped: the minute\'s stamp, of the run or one set aside, is no change of the file; anything else is', () => {
+  const file = { run: RUN, aside: { [OTHER.plan]: OTHER } };
+  assert.equal(isOnlyStamped(file, { run: { ...RUN, stampedAt: 9 }, aside: { [OTHER.plan]: { ...OTHER, stampedAt: 9 } } }), true);
+  assert.equal(isOnlyStamped(file, { ...file, run: { ...RUN, state: 'waiting' } }), false);
+  assert.equal(isOnlyStamped(file, { ...file, run: null }), false);
+  assert.equal(isOnlyStamped({}, { run: null, aside: {} }), false);
+});
+
+test('standIn: the run of a copy counts as on in another session while the file it stands in for is under three minutes old (D6)', () => {
+  const at = 10_000_000;
+  for (const run of [RUN, { ...RUN, state: 'waiting' }, OTHER, { ...RUN, state: 'finished' }]) {
+    assert.deepEqual([standIn(run, at, at + STALE_MS).state, runFrom(standIn(run, at, at + STALE_MS), at + STALE_MS).state], ['running', 'running'], run.state);
+    assert.equal(standIn(run, at, at + STALE_MS + 1), run);
+  }
+  assert.equal(runFrom(standIn(RUN, at, at + STALE_MS + 1), at + STALE_MS + 1).kind, 'closed', 'then it reads as what it is: one that nobody stamps');
+  // A clock that was set back since makes no dead session live for ever.
+  assert.equal(standIn(RUN, at, at - STALE_MS - 1), RUN);
+});
+
 test('brokenName: beside the file, by the time and the session, so that no two sessions take one name', () => {
   const at = new Date(2026, 11, 3, 9, 5, 7).getTime();
   assert.equal(brokenName('/home/dev/.darkraise/dforge/settings.json', at, '1a2b3c4d-5e6f-7a8b'), '/home/dev/.darkraise/dforge/settings.json.broken-20261203-090507-1a2b3c4d');
   assert.notEqual(brokenName('/a.json', at, 's1'), brokenName('/a.json', at, 's2'));
+});
+
+// ---- The runs that a session of an older dforge keeps in its profile's store (D12) ----
+
+const NOW = 1_797_000_000_000;
+const ROOT = 'D:/Repo';
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+const live = (over = {}) => ({ ...RUN, stampedAt: NOW - 30_000, ...over });
+const stopped = (over = {}) => ({ ...OTHER, stampedAt: NOW - 20 * MINUTE, ...over });
+const plan = name => `docs/dforge/work/${name}/plan.md`;
+const joined = (file, stored, over) => joinRuns(file, stored, ROOT, NOW, over);
+/** What a change of joined runs makes of the file and takes from the store: `change` gets the runs. */
+const changes = (file, stored, change) => {
+  const all = joined(file, stored);
+  const { file: next, taken, spent, lost } = splitRuns(all, change(all.runs), ROOT, NOW);
+  return { ...next, taken: [...taken, ...spent].map(one => one.key), lost };
+};
+
+test('joinRuns: with nothing in the store the runs are the file\'s, whatever another checkout has there', () => {
+  const file = { run: live(), aside: { [plan('b')]: stopped() } };
+  assert.deepEqual(joined(file, {}).runs, runsFromFile(file, ROOT));
+  assert.deepEqual(joined(file, { 'D:/Repo-2': live({ plan: plan('c') }), 'D:/Repo-2#aside:x': stopped(), '/repo': live() }).runs, runsFromFile(file, ROOT));
+  assert.deepEqual(joined(file, { [ROOT]: 'damaged', 'd:/repo': { plan: 7 } }).runs, runsFromFile(file, ROOT));
+});
+
+test('joinRuns: a store\'s run and those set aside show, in whatever spelling of the checkout they were kept', () => {
+  const [run, aside] = [stopped({ plan: plan('a') }), stopped({ plan: plan('b') })];
+  assert.deepEqual(joined({}, { 'd:/repo': run, [`D:/Repo#aside:${plan('b')}`]: aside }).runs, { [ROOT]: run, [asideKey(ROOT, plan('b'))]: aside });
+  assert.deepEqual(joinRuns({}, { '/srv/repo': live() }, '/srv/Repo', NOW).runs, {}, 'two folders, not on Windows');
+});
+
+test('joinRuns: of several that stand as the checkout\'s run the live one is it, the file\'s before the store\'s, else the latest; a stopped one shows as set aside', () => {
+  const [a, b] = [plan('a'), plan('b')];
+  const of = (file, stored, over) => {
+    const { runs } = joined({ run: file }, stored, over);
+    return [runs[ROOT]?.plan, Object.keys(asideRuns(runs, ROOT))];
+  };
+  assert.deepEqual(of(stopped({ plan: a }), { 'd:/repo': live({ plan: b }) }), [b, [a]], 'the live one');
+  assert.deepEqual(of(live({ plan: a }), { [ROOT]: live({ plan: b, stampedAt: NOW }) }), [a, []], 'of two live ones the file\'s, and the other is none set aside');
+  assert.deepEqual(of(live({ plan: a }), { [ROOT]: stopped({ plan: b, stampedAt: NOW }) }), [a, [b]]);
+  assert.deepEqual(of(stopped({ plan: a, stampedAt: NOW - 5 }), { 'd:/repo': stopped({ plan: b, stampedAt: NOW - 9 }) }), [a, [b]], 'the latest');
+  assert.deepEqual(of(stopped({ plan: a, stampedAt: NOW - 9 }), { 'd:/repo': stopped({ plan: b, stampedAt: NOW - 5 }) }), [b, [a]]);
+  assert.deepEqual(of(stopped({ plan: a, stampedAt: NOW - 5 }), { 'd:/repo': live({ plan: b, stampedAt: NOW - STALE_MS - 1 }) }), [a, [b]], 'a live one that nobody stamps is a stopped one');
+  assert.deepEqual(of('damaged', { 'd:/repo': stopped({ plan: b }) }), [b, []]);
+  assert.deepEqual(of(null, { 'd:/repo': stopped({ plan: a, stampedAt: 1 }), 'D:/Repo': stopped({ plan: b, stampedAt: 2 }) }), [b, [a]], 'two spellings in one store');
+  assert.deepEqual(of({ ...live({ plan: a }), state: 'finished' }, { [ROOT]: stopped({ plan: b, stampedAt: NOW }) }), [b, []], 'a finished one is nothing set aside');
+});
+
+test('joinRuns: the run that this process holds is never stale, and none of the store\'s takes its place', () => {
+  const slept = live({ stampedAt: NOW - 60 * MINUTE });
+  const stored = { [ROOT]: stopped({ stampedAt: NOW - 59 * MINUTE }) };
+  assert.equal(joined({ run: slept }, stored).runs[ROOT].plan, OTHER.plan);
+  assert.equal(joined({ run: slept }, stored, true).runs[ROOT], slept);
+});
+
+test('joinRuns: of two of one plan the live one counts, else the later, wherever the two stand', () => {
+  const at = stampedAt => stopped({ stampedAt });
+  assert.deepEqual(joined({ run: at(5) }, { [ROOT]: at(4) }).runs, { [ROOT]: at(5) });
+  assert.deepEqual(joined({ run: at(4) }, { [ROOT]: at(5) }).runs, { [ROOT]: at(5) });
+  assert.deepEqual(joined({ run: null, aside: { [OTHER.plan]: at(5) } }, { [ROOT]: at(4) }).runs, { [asideKey(ROOT, OTHER.plan)]: at(5) });
+  assert.deepEqual(joined({ run: null, aside: { [OTHER.plan]: at(5) } }, { [ROOT]: { ...live(), plan: OTHER.plan } }).runs[ROOT].state, 'running');
+  assert.deepEqual(joined({}, { [`${ROOT}#aside:${OTHER.plan}`]: at(4), [`d:/repo#aside:${OTHER.plan}`]: at(6) }).runs, { [asideKey(ROOT, OTHER.plan)]: at(6) });
+});
+
+test('splitRuns: a change of the file\'s own run leaves the store alone, and what it holds stays out of the file', () => {
+  const stored = { [ROOT]: stopped({ plan: plan('b') }), [`${ROOT}#aside:${plan('c')}`]: stopped({ plan: plan('c') }) };
+  const stamped = live({ stampedAt: NOW });
+  assert.deepEqual(changes({ run: live(), aside: {} }, stored, runs => ({ ...runs, [ROOT]: stamped })), { run: stamped, aside: {}, taken: [], lost: [] });
+});
+
+test('splitRuns: what a press does to a run of the store goes into the file, and the store gives it up: Go on, Dismiss, setting it aside, taking it back', () => {
+  const [b, c] = [plan('b'), plan('c')];
+  const [run, aside] = [stopped({ plan: b }), stopped({ plan: c })];
+  const stored = { 'd:/repo': run, [`${ROOT}#aside:${c}`]: aside };
+  const on = advance(run, { act: 'fresh' }, NOW, { session: 's9' });
+  assert.deepEqual(changes({}, stored, runs => ({ ...runs, [ROOT]: on })), { run: on, aside: {}, taken: ['d:/repo'], lost: [] });
+  assert.deepEqual(changes({}, stored, ({ [ROOT]: _, ...others }) => others), { run: null, aside: {}, taken: ['d:/repo'], lost: [] });
+  assert.deepEqual(changes({}, stored, runs => setAside(runs, ROOT, live())), { run: live(), aside: { [b]: run }, taken: ['d:/repo'], lost: [] });
+  assert.deepEqual(changes({ run: { ...live(), state: 'finished' } }, { [`${ROOT}#aside:${c}`]: aside }, runs => takeBack(runs, ROOT, c)), { run: aside, aside: {}, taken: [`${ROOT}#aside:${c}`], lost: [] });
+  assert.deepEqual(changes({}, stored, ({ [asideKey(ROOT, c)]: _, ...others }) => others), { run: null, aside: {}, taken: [`${ROOT}#aside:${c}`], lost: [] });
+});
+
+test('splitRuns: into a file that holds a run the store\'s goes in its place when that is the one shown, and the file\'s own is set aside', () => {
+  const [a, b] = [stopped({ plan: plan('a'), stampedAt: NOW - 9, then: 'x', auto: true }), stopped({ plan: plan('b'), stampedAt: NOW - 5 })];
+  const { then, auto, ...old } = a;
+  const on = { ...b, state: 'running' };
+  assert.deepEqual(changes({ run: a }, { [ROOT]: b }, runs => ({ ...runs, [ROOT]: on })), { run: on, aside: { [a.plan]: old }, taken: [ROOT], lost: [] });
+  // Left alone, neither moves: a change of something else keeps the file's run where it is.
+  const c = stopped({ plan: plan('c') });
+  assert.deepEqual(changes({ run: a, aside: { [c.plan]: c } }, { [ROOT]: b }, ({ [asideKey(ROOT, c.plan)]: _, ...others }) => others), { run: a, aside: {}, taken: [], lost: [] });
+  // The file's own, shown as set aside, is dismissed there.
+  assert.deepEqual(changes({ run: a }, { [ROOT]: b }, ({ [asideKey(ROOT, a.plan)]: _, ...others }) => others), { run: null, aside: {}, taken: [], lost: [] });
+  // A finished one goes, as at any start.
+  assert.deepEqual(changes({ run: { ...a, state: 'finished' } }, { [ROOT]: b }, runs => ({ ...runs, [ROOT]: on })), { run: on, aside: {}, taken: [ROOT], lost: [] });
+});
+
+test('splitRuns: of two of one plan the later stays, and the other is named, unless it is the same run a few sessions back', () => {
+  const [early, late] = [stopped({ stampedAt: NOW - 9, owner: 'p1', sessions: [{ id: 'p1' }] }), stopped({ stampedAt: NOW - 5, owner: 'p2', sessions: [{ id: 'p2' }] })];
+  const on = { ...late, state: 'running' };
+  assert.deepEqual(changes({ run: early }, { [ROOT]: late }, runs => ({ ...runs, [ROOT]: on })), { run: on, aside: {}, taken: [ROOT], lost: [early] });
+  const same = { ...late, sessions: [{ id: 'p1' }, { id: 'p2' }] };
+  assert.deepEqual(changes({ run: early }, { [ROOT]: same }, runs => ({ ...runs, [ROOT]: { ...same, state: 'running' } })).lost, []);
+  // One that is set aside meets an earlier one of its plan there; and one that gives way finds its own place taken.
+  const aside = { [OTHER.plan]: early };
+  assert.deepEqual(changes({ run: null, aside }, { [ROOT]: late }, runs => setAside(runs, ROOT, live())), { run: live(), aside: { [OTHER.plan]: late }, taken: [ROOT], lost: [early] });
+  const c = stopped({ plan: plan('c'), stampedAt: NOW - 3 });
+  assert.deepEqual(changes({ run: late, aside }, { [ROOT]: c }, runs => ({ ...runs, [ROOT]: { ...c, state: 'running' } })), { run: { ...c, state: 'running' }, aside: { [OTHER.plan]: late }, taken: [ROOT], lost: [early] });
+});
+
+test('splitRuns: what the store holds and nobody needs any more goes along: a record that the file has too at once, one that a later stands before after a day', () => {
+  const file = { run: stopped({ stampedAt: NOW - 5 }) };
+  const goes = (stampedAt, over = {}) => {
+    const { taken, lost } = changes(file, { [ROOT]: stopped({ stampedAt, ...over }) }, runs => runs);
+    return [taken, lost.length];
+  };
+  assert.deepEqual(goes(NOW - 5), [[ROOT], 0], 'the same record');
+  assert.deepEqual(goes(NOW - 6), [[], 0]);
+  assert.deepEqual(goes(NOW - DAY, { owner: 'else' }), [[ROOT], 1], 'and named as it goes');
+  assert.deepEqual(goes(NOW - DAY), [[ROOT], 0], 'the same run, earlier');
+});
+
+test('isInUse: a record that another session stamped within three minutes, in whatever state; none set aside', () => {
+  const one = (record, over = {}) => ({ at: 'store', key: ROOT, isAside: false, record, ...over });
+  for (const state of ['running', 'waiting', 'stopped', 'finished']) assert.equal(isInUse(one(live({ state })), NOW, 'me'), true, state);
+  assert.equal(isInUse(one(live({ stampedAt: NOW - STALE_MS - 1 })), NOW, 'me'), false);
+  assert.equal(isInUse(one(live({ owner: 'me' })), NOW, 'me'), false, 'this session\'s own, from before it loaded this version');
+  assert.equal(isInUse(one(live(), { isAside: true }), NOW, 'me'), false);
+  assert.equal(isInUse(one(live(), { at: 'file' }), NOW, 'me'), false);
+  assert.equal(isInUse(undefined, NOW, 'me'), false);
+});
+
+test('isLeft: by itself the cockpit moves no record of another session within a day of its stamp, for that session may only be asleep; a press moves all but one in use', () => {
+  const one = (stampedAt, over = {}) => ({ at: 'store', key: ROOT, isAside: false, record: stopped({ stampedAt }), ...over });
+  const says = from => [isLeft(from, NOW, 'me', false), isLeft(from, NOW, 'me', true)];
+  assert.deepEqual(says(one(NOW - MINUTE)), [true, true]);
+  assert.deepEqual(says(one(NOW - 4 * MINUTE)), [true, false]);
+  assert.deepEqual(says(one(NOW - DAY + 1)), [true, false]);
+  assert.deepEqual(says(one(NOW - DAY)), [false, false]);
+  assert.deepEqual(says(one(NOW - MINUTE, { isAside: true })), [true, false], 'one set aside is in nobody\'s hands');
+  assert.deepEqual(says(one(NOW - MINUTE, { at: 'file' })), [false, false]);
+  assert.deepEqual(says({ ...one(NOW), record: live({ owner: 'me' }) }), [false, false]);
+  assert.deepEqual(says(undefined), [false, false]);
+});
+
+test('the words of a run\'s file: which one, what stands in for it and since when, and what became of a run', () => {
+  const at = new Date(2026, 11, 23, 14, 5).getTime();
+  const path = '/srv/shop/.dforge/runs/main.json';
+  assert.equal(runsUnreadWords(path, at, at + 60_000), `${path} cannot be read. The auto runs of this checkout are shown as /srv/shop/.dforge/runs/main.last.json has them, from 14:05.`);
+  assert.equal(runsUnreadWords(path, at, at + DAY), `${path} cannot be read. The auto runs of this checkout are shown as /srv/shop/.dforge/runs/main.last.json has them, from 14:05 on Dec 23.`);
+  assert.equal(runsUnreadWords(path, null, at), `${path} cannot be read, nor its copy, /srv/shop/.dforge/runs/main.last.json. Until it can be, or you start an auto run here, no earlier one of this checkout is known.`);
+  assert.equal(goneWords(path), `${path} had gone, as \`git clean -fdx\` takes it. The auto run goes on, and its record was written anew.`);
+  assert.equal(lostWords({ ...stopped({ stampedAt: at }), sessions: [{ id: 'a' }, { id: 'b' }] }, at), `two auto runs of ${OTHER.plan} were on record for this checkout. The later one counts; the other, last at work at 14:05 in its session 2, is gone.`);
 });
 
 test('asideWords: names the file and where what stood in it is', () => {
