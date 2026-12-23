@@ -800,14 +800,16 @@ test('check: deferred.md: a heading that is no item, a number given twice, a kin
   assert.deepEqual(told(item(1, { kind: 'whatever', affects: '', state: 'State: dropped — no' })), [], 'one that is over');
   assert.deepEqual(told(item(1, { kind: 'later', affects: '' })), [], 'nothing waits for what was put off');
   // The kind is the run's own word until a judge has confirmed it (E3.48).
-  const [unjudged, ...rest] = told(item(1, { kind: 'your check', judged: null }));
+  const [unjudged, ...rest] = told(item(1, { kind: 'your check', affects: 'asked 2', judged: null }));
   assert.match(unjudged, /^1: item 1 is "your check", and no judge has confirmed it: at Verify .* write "- Judged: dforge:judge-opus"; without it the branch is kept/);
   assert.deepEqual(rest, []);
+  assert.deepEqual(told(item(1, { kind: 'your check', affects: 'nothing', judged: null })), [], 'a look that nothing waits for costs no judge');
+  assert.deepEqual(problemsOf('deferred', item(1, { kind: 'your check', affects: 'asked 2', judged: null }), { isOwnerHere: true }), [], 'nor one that the owner puts off themselves');
   assert.match(checkWords('docs/dforge/work/x/deferred.md', problemsOf('deferred', '## 3) a\n')), /does not read these lines of docs\/dforge\/work\/x\/deferred\.md[^]*- line 1: an item that is not read/);
 });
 
 test('check: a report is held against the phases of its plan and the items beside it (C3.80, D3.21, E3.48)', () => {
-  const told = ({ phases = '### Phase 1: a (done)\n', rows, items = null }) => said('verify', reportText({ gates: GREEN, ...(rows ? { rows } : {}) }), { plan: parsePlan(planOf({ ...LANDING_PLAN, phases })), items: items === null ? null : parseItems(items) });
+  const told = ({ phases = '### Phase 1: a (done)\n', rows, items = null, ...given }) => said('verify', reportText({ gates: GREEN, ...(rows ? { rows } : {}) }), { plan: parsePlan(planOf({ ...LANDING_PLAN, phases })), items: items === null ? null : parseItems(items), ...given });
   assert.deepEqual(told({}), []);
   assert.deepEqual(told({ items: item(1, { affects: 'nothing' }) }), []);
   assert.match(told({ phases: '### Phase 1: a (done)\n\n### Phase 2: b\n\n### Phase 3: c (building from a817a595)\n' })[0], /^phases 2-3 of the plan are neither "\(done\)" nor "\(deferred <n>\)": build them, or mark them as they are/);
@@ -819,7 +821,9 @@ test('check: a report is held against the phases of its plan and the items besid
   const OPEN = [DONE, '| 2 | b | not verified | no phone here; item 1 |'];
   assert.deepEqual(told({ rows: OPEN, items: item(1, { kind: 'your check' }) }), []);
   assert.match(told({ rows: OPEN, items: item(2) })[0], /^row 2 names item 1, and deferred\.md has no item of that number/);
-  assert.match(told({ rows: OPEN, items: item(1, { kind: 'your check', judged: null }) })[0], /^item 1 is "your check", and no judge has confirmed it/);
+  const UNJUDGED = item(1, { kind: 'your check', judged: null });
+  assert.match(told({ rows: OPEN, items: UNJUDGED })[0], /^item 1 is "your check", and no judge has confirmed it/, 'a row waits for it, whatever its Affects line says');
+  assert.deepEqual(told({ rows: OPEN, items: UNJUDGED, isOwnerHere: true }), [], 'the owner is asked about that row, and presses');
   // An item that says the opposite of its row.
   assert.match(told({ items: item(1, { affects: 'asked 2' }) })[0], /^row 2 says "done and checked", and item 1 says that asked 2 waits for it: one of the two is wrong, and the branch is kept until they agree/);
   assert.deepEqual(told({ items: item(1, { affects: 'asked 2', kind: 'your check' }) }), []);

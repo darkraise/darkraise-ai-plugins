@@ -1032,23 +1032,28 @@ test('deferred: with the Plans card hidden the command says where to show it (D1
 })
 
 test("check: deferred.md is read as it is written, and a report is held against the items beside it (C3.50, E3.48)", async ($, on) => {
-  const plan = BUILT(STUDIO(PLAN_TEXT))
-  const w = await runSession($, on, { files: { [PIECE_PLAN]: plan } })
+  const w = await runSession($, on, { files: { [PIECE_PLAN]: BUILT(STUDIO(PLAN_TEXT)), [D1]: LANDS('merge', UNMARKED) } })
   const writes = async (file: string, text: string) => {
     const path = `${WORK}/${PIECE}/${file}`
     w.onRun = () => put(w, path, text)
     const called: any = await $.tool.call({ tool: 'Write', tool_use_id: `i${file}${text.length}`, file_path: `/repo/${path}`, content: text })
     return (called.context ?? []).join('\n')
   }
-  expect(await writes('deferred.md', PHONE)).toBe('')
-  expect(await writes('deferred.md', PHONE.replace('## 1. look', '### 1. look'))).toContain('- line 3: an item that is not read: write "## 1. <what>"')
-  expect(await writes('deferred.md', PHONE.replace(/Judged: .*\n/, ''))).toContain('item 1 is "your check", and no judge has confirmed it')
-  // The report that lands by it is told too: the item may be of an earlier session's.
+  const WAITS = PHONE.replace('Affects: nothing', 'Affects: asked 5')
+  const UNJUDGED = WAITS.replace(/Judged: .*\n/, '')
   const open = FINISHED_REPORT.replace('| 5 | Excel opens the file | done and checked | e |', '| 5 | Excel opens the file | not verified | item 1 |')
+  expect(await writes('deferred.md', WAITS.replace('## 1. look', '### 1. look'))).toContain('- line 3: an item that is not read: write "## 1. <what>"')
+  expect(await writes('verify.md', open)).toContain('row 5 names item 1, and deferred.md has no item of that number')
+  // With the owner here they are asked about the row: no judge is.
+  expect([await writes('deferred.md', UNJUDGED), await writes('verify.md', open)]).toEqual(['', ''])
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await writes('deferred.md', UNJUDGED)).toContain('item 1 is "your check", and no judge has confirmed it')
+  // The report that lands by it is told too: the item may be of an earlier session's.
   expect(await writes('verify.md', open)).toContain('item 1 is "your check", and no judge has confirmed it')
-  expect(await writes('verify.md', open.replace('| item 1 |', '| item 2 |'))).toContain('row 5 names item 2, and deferred.md has no item of that number')
-  expect(await writes('deferred.md', PHONE)).toBe('')
-  expect(await writes('verify.md', open)).toBe('')
+  expect([await writes('deferred.md', WAITS), await writes('verify.md', open)]).toEqual(['', ''])
 })
 
 test('deferred: a Takes line that names no item there is told as it is written (D15)', async ($, on) => {
