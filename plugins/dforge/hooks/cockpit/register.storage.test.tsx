@@ -712,6 +712,21 @@ test('runs: a turn that cleans the record away is judged all the same, and the n
   expect([w.clears, record(w).owner, record(w).state, w.logs]).toEqual([2, 'n2', 'running', [WENT]])
 })
 
+for (const [name, breaks, said] of [
+  ['taken away by Git', cleans, () => WENT],
+  ['cut short', (w: World) => put(w, RUNS, ZEROS), () => anew(RUNS, 'n1')],
+] as [string, (w: World) => void, () => string][]) {
+  test(`runs: a record ${name} while the conversation is cleared for a first start: the run starts all the same, and the owner is told (D7, R4)`, async ($, on) => {
+    const w = await runSession($, on)
+    w.onClear = async () => breaks(w)
+    await picks($, w, 'Auto run')
+    const ends = turn($, w, 'The cockpit starts it.')
+    await waited(w, ends)
+    await w.clock.advance(5000)
+    expect([w.clears, w.prompts.length, inFile(w), record(w)?.owner, told(w)]).toEqual([1, 1, [[D1, 'running']], 'n1', [said()]])
+  })
+}
+
 test('runs: a record that another session writes in the place of one that has gone is left alone (D7, R4)', async ($, on) => {
   const w = await started($, on)
   cleans(w)
