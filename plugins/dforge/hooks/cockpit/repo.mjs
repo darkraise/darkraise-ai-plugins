@@ -181,9 +181,10 @@ export function fetchHeadPaths({ gitdir, commondir, worktrees }) {
  * one not there), the newest good time the cockpit kept (a failed fetch empties
  * the file), this session's own fetch, the clock and the fetch shown last: the
  * last good one, a failure since then, and git's words when the failure is this
- * session's (D4, D5). An empty file under 60 s old that is not this session's
- * is a fetch still running elsewhere (`busyAt`): no failure, and a failure
- * already shown stays, its words too (follow-up F2, D1).
+ * session's (D4, D5). An empty file that is not this session's and younger
+ * than the longest a fetch of any cockpit runs is a fetch still running
+ * elsewhere (`busyAt`): no failure, and a failure already shown stays, its
+ * words too (follow-up F2, D1).
  */
 export function fetchFrom(stats, kept, own, now, shown = null) {
   const times = isFull => stats.filter(one => one && Number.isFinite(one.mtimeMs) && (one.size > 0) === isFull).map(one => one.mtimeMs);
@@ -206,8 +207,10 @@ export function fetchFrom(stats, kept, own, now, shown = null) {
   return { goodAt, failedAt: stays?.at ?? null, busyAt, isRunning, ...(stays?.own ? { own: stays.own } : {}) };
 }
 
+// The most that the host gives a program, and nobody waits for a fetch. One that is cut brings nothing and the
+// next begins anew: one of 33 s, cut at 4 s, brought nothing in two tries (plan 2026-12-22-2352-removing-pressing-showing, D4a).
 /** The longest a fetch runs before the cockpit gives it up (D5). */
-export const FETCH_TIMEOUT_MS = 60_000;
+export const FETCH_TIMEOUT_MS = 10 * 60_000;
 
 /**
  * Why a fetch failed, in git's words: the first line of its error output that
@@ -215,7 +218,7 @@ export const FETCH_TIMEOUT_MS = 60_000;
  * dropped; or, when `$.process.run` rejected, the clock's answer (D5).
  */
 export function fetchWords(result, askpass) {
-  if ('rejectedAfterMs' in result) return result.rejectedAfterMs >= FETCH_TIMEOUT_MS ? 'no answer in 60 s' : 'git could not start';
+  if ('rejectedAfterMs' in result) return result.rejectedAfterMs >= FETCH_TIMEOUT_MS ? `no answer in ${FETCH_TIMEOUT_MS / 60_000} minutes` : 'git could not start';
   const line = String(result.stderr ?? '')
     .split(/\r?\n/)
     .map(one => one.trim())

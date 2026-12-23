@@ -979,7 +979,7 @@ async function isFetchDue($: any, at: string, fetch: Fetch, common: string | nul
 // Git's words in English, whatever language the host speaks: `trackFrom` reads `ahead`, `behind` and `gone`, `fetchWords` drops `fatal: ` (review F1).
 const GIT_LOCALE = { LC_ALL: 'C', LANGUAGE: 'C' }
 
-/** `git fetch --quiet` of the branch's remote, one at a time, 60 s at most, never asking a password (D5); then the repository is read again. */
+/** `git fetch --quiet` of the branch's remote, one at a time, never asking a password (D5); then the repository is read again. */
 async function fetchNow($: any, at: string): Promise<void> {
   const startedAt = (fetchTriedAt = await $.clock.now())
   const common = await commonOf($, at)
