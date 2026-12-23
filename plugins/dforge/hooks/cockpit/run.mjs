@@ -661,8 +661,15 @@ export function standsWords({ stands, worktree, branch = null, path }) {
 const BLOCKED = ' is being built in this checkout. Build this one in a worktree, or finish or close that one first.';
 const blockedWords = blocker => (blocker === null ? null : `"${withoutControls(blocker)}"${BLOCKED}`);
 
-/** A refusal as the pane and the command say it: a second start also names what did not happen (U3). */
-export const refusalWords = why => (why.endsWith(BLOCKED) ? `Auto run not started: ${why}` : why);
+/**
+ * What a press beside an auto run of the plan in Codex is refused with (plan 2026-12-22-2340-where-data-lives, D13): `line`, the plan's
+ * own Run line. Nothing stamps it, so one that a dead session left stands for good, and the next press goes all the same.
+ * `isResume`: in the words of a Resume.
+ */
+export const codexWords = (line, isResume = false) => `${isResume ? 't' : 'T'}he plan's Run line says "${withoutControls(line)}". If that run is over, press again to ${isResume ? 'resume' : 'start'} all the same.`;
+
+/** A refusal as the pane and the command say it: a second start, and one beside Codex, also name what did not happen (U3). */
+export const refusalWords = why => (why.endsWith(BLOCKED) || why.startsWith("The plan's Run line") ? `Auto run not started: ${why}` : why);
 
 /** Why no session can build a plan here, however it is started; null when one can. */
 export const cannotBuild = plan => (plan.isClosed ? 'It is closed.' : (standsWords(plan) ?? blockedWords(plan.blocker ?? null)));
