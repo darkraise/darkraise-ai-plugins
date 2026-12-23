@@ -568,8 +568,8 @@ test('D16: the worktree is closed from the main checkout, and nothing in it goes
   assert.match(closing, /The owner picks how/);
   // A design.md that was talked on here while its plan was built there: before anything is moved, deleted or copied over it.
   // One real session skipped it as the first sentence of a long step: it is the first of a list, and a command.
-  assert.match(closing, / 3\. In order: - `[^`]+` the plan's folder here with the worktree's: what changed here beside the plan stays, as `<name>\.main\.md`\. Name it\. - Move the plan's files here aside/);
-  const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', 'aside', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
+  assert.match(closing, / 3\. In order: - `[^`]+` the plan's folder here with the worktree's: what changed here beside the plan stays, as `<name>\.main\.md`\. Name it\. - Move the plan's files here to `<folder>\.aside`, those alone/);
+  const steps = ['Take the Worktree, Branch and Landing lines out', 'commit all the plan\'s files', '`git -C <worktree>`', '`<folder>.aside`', '`git merge dforge', '`git merge --abort`', 'put the copies back', '`git ls-files --others', '`git worktree remove', '`git branch -d'].map(step => closing.indexOf(step));
   assert.ok(steps.every((at, index) => at > (steps[index - 1] ?? -1)), String(steps));
   assert.match(closing, /On their word/);
   // Phase 5's pr drive (plan 2026-12-21-2012-worktrees): the Worktree and Branch lines go at step 1, so the main checkout sees a pull request (D3); only the Landing line waits for the copy.
@@ -615,7 +615,7 @@ test('asked 1: Where first, a line to start there', () => {
   assert.match(closing, /each `docs\/dforge\/work\/\*\/design\.md` of the worktree whose `\*\*Follows:\*\*` names this plan too, with its folder/);
   // Verify review F1: the four landings D4 names, and the line a pull request's second Close takes.
   for (const landing of ['`merge`', '`pull request, before the push`', '`pull request, merged`', '`leave the branch`', "`Close …: pull request, merged.`"]) assert.ok(closing.includes(landing), landing);
-  inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` in place of the merge)']);
+  inOrder(closing, ['`pull request, before the push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull request, merged.` line)', '`pull request, merged` (the others, `git pull` for the merge, if `gh pr view` says MERGED)']);
   // Verify review F2: a stacked part built without a worktree lands in the default branch, not its parent's.
   assert.match(closing, /the branch its `\*\*From:\*\*` line names, in an older plan its Log, or for a stacked part the default branch/);
   for (const rel of ['skills/using-dforge/SKILL.md', 'skills/verifying/SKILL.md']) assert.doesNotMatch(read(rel), /ExitWorktree/, rel);
@@ -987,7 +987,7 @@ test('D16: a start that failed leaves nothing behind that stops the next one, an
 
 test('D16: after a squashed pull request the branch goes only when its last commit is what was merged', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
-  assert.match(closing, /`git branch -D` then, once the merged pull request's last commit is the branch's/);
+  assert.match(closing, /After a squash `-d` refuses and Remove keeps it: `git branch -D` then, once the merged pull request's last commit is the branch's/);
 });
 
 test('D16: the build rule and an auto run have a way on for a lost worktree and for an unlanded branch', () => {
@@ -1424,7 +1424,7 @@ test('D16: a worktree takes the note along, and the note behind goes last', () =
   assert.ok(making.includes('`**From:** <branch> at <sha7>`'));
   assert.match(making, /`<commit>` is on a branch another open plan names[^.]*carries that plan's commits/);
   assert.match(making, /its own ports, database and data folder/);
-  assert.match(making, /only one checkout runs it at a time/);
+  assert.match(making, /name what cannot be doubled: one checkout at a time\./);
   assert.match(making, /default branch/);
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
   assert.match(closing, /A plan built on `dforge\/<piece>` without a worktree/);
@@ -1826,7 +1826,7 @@ test('worktrees: a session in the worktree never moves itself or merges; Merge, 
 // Plan 2026-12-21-2012-worktrees, D7, D9 (asked 2): the Remove press is the owner's word, and the README names the presses and what they run.
 test('worktrees: Remove is the owner\'s word in Close it, and the README names every press and the commands the cockpit runs', () => {
   const closing = flatText('skills/planning/worktree.md').split('## Close it')[1];
-  assert.match(closing, /On their word, which with the cockpit is its Remove press that removes both, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
+  assert.match(closing, /On their word, with the cockpit its Remove press, `git worktree remove <folder>` and `git branch -d dforge\/<piece>`/);
   const readme = flatText('README.md');
   for (const part of ['[ Merge ]', 'request ]`', '`[ It is merged ]`', '[ Leave ]', '`[ Remove ]`', '`Keep it`', '`Force remove`', '[ Run in background ]', '`claude stop <id>`', '`git worktree move`', '`git worktree remove <folder>`', '`git branch -D dforge/<name>`', 'you paste nothing', 'over 75% of the handoff budget']) assert.ok(readme.includes(part), part);
 });
