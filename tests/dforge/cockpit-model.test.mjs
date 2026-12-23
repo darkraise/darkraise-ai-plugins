@@ -955,7 +955,7 @@ test('notes: of plans, of a folder with none, the questions ones and those in a 
 test('whereOf: each part of the line by its kind, a missing one not guessed', () => {
   const where = line => whereOf(`# X handoff 1 — 2026-12-20\n**Where:** ${line}\n**Resume:** with dforge:handoff.\n`);
   const none = { folder: null, branch: null, isDetached: false, commit: null };
-  assert.deepEqual(where('D:/Repositories/darkraise-games/plant-tycoon · main · 3372efbd7'), { folder: 'D:/Repositories/darkraise-games/plant-tycoon', branch: 'main', isDetached: false, commit: '3372efbd7' });
+  assert.deepEqual(where('D:/Repositories/some-games/tower-shop · main · 12ab34cd5'), { folder: 'D:/Repositories/some-games/tower-shop', branch: 'main', isDetached: false, commit: '12ab34cd5' });
   assert.deepEqual(where('`D:\\work\\shop\\` · `dforge/x` · `abc1234`'), { folder: 'D:/work/shop', branch: 'dforge/x', isDetached: false, commit: 'abc1234' });
   assert.deepEqual(where('/srv/shop · detached · abc1234'), { folder: '/srv/shop', branch: null, isDetached: true, commit: 'abc1234' });
   assert.deepEqual(where('abc1234'), { ...none, commit: 'abc1234' });
