@@ -2315,8 +2315,8 @@ export const IMPORTS: Record<string, string> = {
 /** A plan that its worktree has built, its report and its item there; the main checkout's copy is from before. */
 export const THERE = (text: string) => WT_MAIN(text).replace('**Branch:** dforge/export-csv', `${FROM_MAIN('dforge/export-csv')}\n**Lands by:** merge`)
 export const IN_TREE = { [`${WORKTREE}/${D1}`]: THERE(BUILT(PLAN_TEXT)), [`${WORKTREE}/${REPORT}`]: GAP_REPORT, [`${WORKTREE}/${ITEM_FILE}`]: DEFERRED([1, 'the column order', 'not done']), [D1]: THERE(UNMARKED), [`${WORKTREE}/.git`]: 'gitdir: /repo/.git/worktrees/export-csv\n', '/repo/.git/worktrees/export-csv/commondir': '../..\n' }
-export type KeptBranch = { tip?: string; folder?: string; files?: Record<string, string> }
-/** What git says of the branches of dforge's that have not landed; `asked`: what it was asked. */
+export type KeptBranch = { tip?: string; folder?: string; files?: Record<string, string>; isFetched?: boolean }
+/** What git says of the branches of dforge's that the default branch here does not hold, `isFetched`: origin's as last fetched does; `asked`: what it was asked. */
 export function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
   const asked: string[] = []
   for (const branch of Object.keys(branches)) put(w, `/repo/.git/refs/heads/${branch}`, 'x\n')
@@ -2324,6 +2324,7 @@ export function gitKeeps(w: World, branches: Record<string, KeptBranch>) {
   w.onProc = argv => {
     asked.push(argv.slice(1).join(' '))
     const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' })
+    if (argv[1] === 'for-each-ref' && argv[2]!.startsWith('--merged=')) return ok(Object.entries(branches).filter(([, one]) => one.isFetched).map(([branch]) => `${branch}\n`).join(''))
     if (argv[1] === 'for-each-ref') return ok(Object.entries(branches).map(([branch, { folder = '' }]) => `${branch}\t${tipOf(branch)}\t${folder}\n`).join(''))
     if (argv[1] === 'diff') return ok(Object.keys(Object.entries(branches).find(([branch]) => argv.some(one => one.endsWith(`/${branch}`)))?.[1].files ?? {}).map(path => `${path}\0`).join(''))
     if (argv[1] !== 'show') return undefined

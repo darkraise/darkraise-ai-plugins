@@ -1234,6 +1234,16 @@ function removalRows(removals, width) {
   return rows;
 }
 
+// The left-over branches that have a row of their own.
+const STRAYS_SHOWN = 4;
+/** The `dforge/` branches that are in no default branch and in no other card (plan 2026-12-22-2352-removing-pressing-showing, D7, WT4m), by the default branches that git was asked of: the one here, origin's as last fetched, or both. */
+function strayRows({ base, isHere, isFetched, branches }, width) {
+  const where = isHere ? `${base} here${isFetched ? ' or as last fetched' : ''}` : `origin/${base} as last fetched`;
+  const rows = saidRows('▸ ', tone('green'), `not in ${where}:`, width);
+  for (const { branch, hasWorktree } of branches.slice(0, STRAYS_SHOWN)) rows.push(...wrapWhole(`${branch}${hasWorktree ? ', in a worktree' : ''}`, width - 4).map((one, index) => [run(`${index === 0 ? '  ' : '    '}${one}`)]));
+  return branches.length > STRAYS_SHOWN ? [...rows, [dim(`  and ${branches.length - STRAYS_SHOWN} more`)]] : rows;
+}
+
 // ---- Repo ----
 
 const CHANGE_PARTS = {
@@ -1285,7 +1295,7 @@ function fetchParts(repo, now, width) {
  * its upstream, the changes by state and the last fetch. `state` is repoFrom's;
  * `failed` keeps the reading, stale.
  */
-export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [] }, width) {
+export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [], strays = null }, width) {
   if (state === 'none' || repo === null) return card('repo', 'none', [[dim('Not a git repository.')]], width);
   const name = [run('⬢ ', tone('blue')), run(repo.name, { bold: true })];
   if (state === 'untrusted') return card('repo', 'not read', [name, ...wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)])], width);
@@ -1303,7 +1313,8 @@ export function repoCard({ repo, failed, state, now = 0, worktree = null, remova
   else rows.push(...wrapParts([where, ...track], width), ...wrapParts(below, width));
   rows.push(...failure);
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
-  if (removals.length > 0) rows.push(rule('blue', width), ...removalRows(removals, width));
+  const last = [...removalRows(removals, width), ...(strays === null ? [] : strayRows(strays, width))];
+  if (last.length > 0) rows.push(rule('blue', width), ...last);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
   return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);
 }

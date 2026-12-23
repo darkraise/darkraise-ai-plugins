@@ -1149,6 +1149,19 @@ const SEEN = {
 };
 const NO_MAIN = staysWords({ base: 'main', hasRemote: true, isAsked: true });
 
+test('WT4m: the branches of dforge that are in no default branch stand under the landed worktrees, by the words git was asked (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)', () => {
+  const branches = [`dforge/${LONG_WP}`, 'dforge/2026-12-19-1336-parallel-bg-sessions', 'dforge/2026-12-18-0800-prices', 'dforge/2026-12-02-0900-bag', 'dforge/2026-12-01-1415-dates', 'dforge/2026-11-30-1000-first'].map((branch, index) => ({ branch, hasWorktree: index === 1 }));
+  const removals = [{ piece: WP, branch: `dforge/${WP}`, step: { kind: 'listed' } }];
+  const main = (over, width) => repoCard({ ...CLEAN, failed: false, now: NOW, ...over }, width);
+  assertState('WT4m', width => ({
+    cards: [main({ removals, strays: { base: 'main', isHere: true, isFetched: true, branches } }, width), main({ strays: { base: 'main', isHere: true, isFetched: false, branches: [{ branch: 'dforge/2026-12-02-0900-bag', hasWorktree: true }] } }, width)],
+  }));
+  const words = (over, width = 52) => main({ strays: { base: 'trunk', isHere: true, isFetched: true, branches: branches.slice(2, 3), ...over } }, width).rows.slice(-2).map(text);
+  assert.deepEqual(words({}), ['▸ not in trunk here or as last fetched:', '  dforge/2026-12-18-0800-prices']);
+  assert.deepEqual(words({ isHere: false }), ['▸ not in origin/trunk as last fetched:', '  dforge/2026-12-18-0800-prices'], 'no such branch here');
+  assert.deepEqual(main({ strays: null }, 52).rows.length, main({}, 52).rows.length, 'none');
+});
+
 test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', () => {
   const main = (removals, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals }, width);
   const one = step => width => ({ cards: [main([{ piece: WP, branch: `dforge/${WP}`, step }], width)] });
