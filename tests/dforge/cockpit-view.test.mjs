@@ -1296,6 +1296,20 @@ test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', 
   assertState('WT4l', one({ kind: 'failed', words: `fatal: working trees containing submodules cannot be moved or removed. By hand: git worktree remove --force .claude/worktrees/${WP}` }));
 });
 
+test('WT4: while one worktree is looked at or removed the buttons of the others are words, for a press on them does nothing; else each names its worktree (plan 2026-12-22-2352-removing-pressing-showing, D3)', () => {
+  const [listed, kept, active] = [WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'];
+  const row = (piece, step) => ({ piece, branch: `dforge/${piece}`, step });
+  const runs = (step, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals: [row(listed, { kind: 'listed' }), row(kept, { kind: 'kept', why: NO_MAIN }), row(active, step)] }, width).rows.flat();
+  const buttons = (step, width) => runs(step, width).filter(one => one.button).map(one => [one.button, one.at]);
+  for (const [, width] of SIZES) {
+    assert.deepEqual(buttons({ kind: 'held', session: null }, width), [['Remove', listed], ['OK', kept], ['Retry', undefined], ['Keep it', undefined]]);
+    for (const step of [{ kind: 'reading' }, { kind: 'removing' }]) {
+      assert.deepEqual(buttons(step, width), []);
+      assert.deepEqual(runs(step, width).filter(one => ['Remove', 'OK'].includes(one.text)).map(one => one.dim), [true, true]);
+    }
+  }
+});
+
 // ---- Runs to the end (plan 2026-12-22-0422-runs-to-the-end): its UI section's DF1-DF12 ----
 
 const DP = '2026-12-22-0930-export-csv';

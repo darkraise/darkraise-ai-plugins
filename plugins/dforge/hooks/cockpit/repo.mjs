@@ -95,8 +95,8 @@ export const committedFrom = stdout => [...new Set(String(stdout).split('\0').fi
  * worktree remove`, the second, take untracked files along with no word.
  */
 export const SEES_ALL = ['-c', 'status.showUntrackedFiles=normal'];
-/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. */
-export const LOOSE_FILES = [...SEES_ALL, 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
+/** The first: what a worktree holds that no commit has, each name whole and as the disk has it; submodules as `git worktree remove` asks for them. It only looks, so it leaves the index as it is (A3.211). */
+export const LOOSE_FILES = [...SEES_ALL, '--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--ignore-submodules=none'];
 
 /** What that prints: the untracked and the changed paths, and those git ignores, a folder with its slash. */
 export function statusFrom(stdout) {
@@ -119,10 +119,14 @@ export const NAMED = 20;
 const OF_MANY = 3;
 // What an install or a build makes again, by its name: at the top of a checkout only, for further down it may be the owner's.
 const MADE = /^(?:node_modules|\.next|\.turbo|\.cache|\.venv|__pycache__|coverage|dist|build|target)\/$/;
-// What sorts a name with others of its kind: what stands behind its last dot, or all of a folder's.
+// What is written by hand, `.env.local` and the like too: it stands ahead of the rarest.
+const BY_HAND = '.env';
+// What sorts a name with others of its kind: what stands behind its last dot, all of a folder's or a `.env…`'s, and of one with no dot its folder, for an install writes fifteen of those at once (husky's).
 function kindOf(name) {
-  const last = name.slice(name.lastIndexOf('/', name.length - 2) + 1);
-  return last.endsWith('/') ? last : last.slice(Math.max(0, last.lastIndexOf('.')));
+  const at = name.lastIndexOf('/', name.length - 2) + 1;
+  const last = name.slice(at);
+  if (last.endsWith('/') || last.startsWith(BY_HAND)) return last;
+  return last.includes('.') ? last.slice(last.lastIndexOf('.')) : name.slice(0, at);
 }
 // From the top down, then by name.
 const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
@@ -130,21 +134,23 @@ const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
 /**
  * The ignored entries as a Remove lists them (D1): `made`, what an install or a
  * build makes again; the `named` of the others, all of them while they are
- * twenty at most, else the rarest kinds first, so that a `.env` does not stand
- * behind 2,000 object files; and how many are left, by the first folder they
- * stand in, '' for the top.
+ * twenty at most, else up to ten `.env…` and then the rarest kinds first, so
+ * that neither stands behind 2,000 object files; and how many are left, by the
+ * first folder they stand in, '' for the top.
  */
 export function ignoredIn(names) {
   const made = names.filter(one => MADE.test(one)).sort();
   const others = names.filter(one => !MADE.test(one)).map(name => ({ name, depth: name.slice(0, -1).split('/').length })).sort(byPlace);
   if (others.length <= NAMED) return { made, named: others.map(one => one.name), more: [] };
+  // Ten of the twenty at most go to these ahead of all: what there is only one of keeps its room.
+  const named = others.filter(one => kindOf(one.name).startsWith(BY_HAND)).slice(0, NAMED / 2).map(one => one.name);
   const kinds = new Map();
   for (const one of others) {
+    if (named.includes(one.name)) continue;
     const kind = kindOf(one.name);
     if (!kinds.has(kind)) kinds.set(kind, []);
     kinds.get(kind).push(one);
   }
-  const named = [];
   const left = new Map();
   for (const kind of [...kinds.values()].sort((a, b) => a.length - b.length || byPlace(a[0], b[0]))) {
     const room = NAMED - named.length;

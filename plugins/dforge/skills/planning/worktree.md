@@ -26,7 +26,7 @@ line of `git worktree list`.
    copied note's `**Where:**` line anew.
 3. Run the project's install there, finished before the turn ends, and copy the
    ignored files the plan names. Give the worktree its own ports, database and data
-   folder; name what cannot be doubled: only one checkout runs it at a time.
+   folder; name what cannot be doubled: one checkout at a time.
 4. Delete the handoff note in the checkout you came from, its
    `.gitignore` as work-folder.md says.
 5. With the cockpit none: it moves this session in or starts the
@@ -45,11 +45,12 @@ a later step fails, take back the lines, the folder (`git worktree remove --forc
 The owner picks how. A session in the main checkout closes it, told `Close <the plan's
 absolute path in the worktree>: <landing>.`: `merge`; `pull request, before the
 push` (step 1, then `git push -u origin dforge/<piece>` and the `Close …: pull
-request, merged.` line); `pull request, merged` (the others, `git pull` in place of
-the merge); or `leave the branch` (step 1). Until the merge the copy here keeps its
-lines. A session in the worktree never moves itself or merges: with the cockpit
-the owner presses Merge, Pull request or Leave, else it gives the line. The prompt is
-their word: `**Closed:** <date> — landed on the owner's word`.
+request, merged.` line); `pull request, merged` (the others, `git pull` for the
+merge, if `gh pr view` says MERGED); or `leave the branch` (step 1). Until the merge
+the copy here keeps its lines. A session in the worktree never moves itself or
+merges: with the cockpit the owner presses Merge, Pull request or Leave, else it
+gives the line. The prompt is their word: `**Closed:** <date> — landed on the owner's
+word`.
 
 1. Ask before a note in the worktree goes. Take the Worktree, Branch and Landing
    lines out of the live plan. When Git ignores its folder the Landing line stays
@@ -64,10 +65,10 @@ their word: `**Closed:** <date> — landed on the owner's word`.
 3. In order:
    - `git diff --no-index --name-status` the plan's folder here with the worktree's:
      what changed here beside the plan stays, as `<name>.main.md`. Name it.
-   - Move the plan's files here aside, those alone that the branch brings (`git diff
-     --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`. On success
-     delete them. When it does not succeed, `git merge --abort` if one is in
-     progress, put the copies back, name what stood in its way and stop.
+   - Move the plan's files here to `<folder>.aside`, those alone that the branch brings
+     (`git diff --name-only HEAD...dforge/<piece>`), then `git merge dforge/<piece>`.
+     On success delete them. When it does not succeed, `git merge --abort` if one is
+     in progress, put the copies back, name what stood in its way and stop.
    - Copy over the plan's files that the branch did not bring: all when Git ignores
      them. If the plan came from yet another checkout, its copy there too. Copy each
      `docs/dforge/work/*/design.md` of the worktree whose `**Follows:**` names this
@@ -78,15 +79,15 @@ their word: `**Closed:** <date> — landed on the owner's word`.
    - A plan with a `**Design:**` line: now do parts.md's "The last part to land".
 4. Name to the owner the other files only the worktree holds, one by one: `git
    ls-files --others -- ':!<folder>'`, run there, with a `:!` for each folder the
-   install made. On their word, which with the cockpit is its Remove press that
-   removes both, `git worktree remove <folder>` and `git branch -d dforge/<piece>`.
+   install made. On their word, with the cockpit its Remove press, `git worktree
+   remove <folder>` and `git branch -d dforge/<piece>`.
    Never force a removal unless they know what it takes.
 
-After a squash `-d` refuses: `git branch -D` then, once the merged pull request's
-last commit is the branch's.
+After a squash `-d` refuses and Remove keeps it: `git branch -D` then, once the
+merged pull request's last commit is the branch's.
 
-A plan built on `dforge/<piece>` without a worktree closes the same way in its own
-checkout, on its branch, its files committed, its lines kept until it landed. A
+A plan built on `dforge/<piece>` without a worktree closes the same way in its
+checkout on its branch, its files committed, its lines kept till it landed. A
 pull request: the push. Else `git switch` to the branch its `**From:**` line names,
 in an older plan its Log, or for a stacked part the default branch; the merge, or
-`git pull`; the `**Landed:**` line in place of the Branch line; `git branch -d`.
+`git pull`; the `**Landed:**` line for the Branch line; `git branch -d`.

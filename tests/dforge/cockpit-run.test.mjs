@@ -301,11 +301,17 @@ test('advance keeps the count of sessions, the last hand-off\'s phases and head,
 
 test('D8: a stored record is checked, and a running one with an old stamp reads as a closed session', () => {
   assert.deepEqual(runFrom(run(), NOW), run());
-  for (const bad of [null, 'x', {}, [], { ...run(), state: 'flying' }, { ...run(), sessions: 'no' }, { ...run(), plan: 7 }]) assert.equal(runFrom(bad, NOW), null);
+  for (const bad of [null, 'x', {}, [], { ...run(), state: 7 }, { ...run(), sessions: 'no' }, { ...run(), plan: 7 }]) assert.equal(runFrom(bad, NOW), null);
   assert.equal(runFrom(run(), NOW + STALE_MS).state, 'running');
   const closed = runFrom(run(), NOW + STALE_MS + 1);
   assert.deepEqual([closed.state, closed.kind], ['stopped', 'closed']);
   assert.equal(runFrom(run({ state: 'finished' }), NOW + STALE_MS + 1).state, 'finished');
+});
+
+test('a run in a state that a later dforge gave it is on while its session stamps it, and closed after that (A3.42)', () => {
+  const later = run({ state: 'paused', until: NOW + 9 });
+  assert.deepEqual(runFrom(later, NOW), { ...later, state: 'running' });
+  assert.deepEqual(runFrom(later, NOW + STALE_MS + 1), { ...later, state: 'stopped', kind: 'closed' });
 });
 
 test('D12: how a stopped run goes on', () => {

@@ -230,7 +230,7 @@ describe('heavy runs', { concurrency: 4 }, () => {
     fs.writeFileSync(held, '');
     const run = m.start('echo ran', { env: { DFORGE_HEAVY_WAIT: '0.02' } });
     assert.equal(await run.ended, 0, run.said);
-    assert.match(run.said, /heavy: waited 0\.02 minutes and runs beside another run: a check that fails now is run once more\r?\nheavy: starts\r?\n/);
+    assert.match(run.said, /heavy: waited 0\.02 minutes and runs beside another run: a check that fails now is run once more, alone\r?\nheavy: starts\r?\n/);
     assert.deepEqual(m.names(), [path.basename(held)]);
   });
 

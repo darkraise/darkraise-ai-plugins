@@ -18,7 +18,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond,
 } from './register.fixture'
 
 
@@ -909,7 +909,8 @@ test('run: U2 and U3 count down to the next try, until a prompt the owner types 
   expect(await row()).toEqual(['▲ auto run · session 1 of 3 [Stop]', '  API error, tries again in 15m'])
   await w.clock.advance(5 * 60_000)
   expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
-  await w.clock.advance(9 * 60_000 + 30_000)
+  await w.clock.advance(9 * 60_000)
+  await eachSecond(w, 30_000)
   expect([(await row())[1], w.line]).toEqual(['  API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
   const before = w.prompts.length
   await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)

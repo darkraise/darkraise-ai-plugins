@@ -46,8 +46,11 @@ your rights and in your permission mode:
 - It stops commands that a finished session left running. On your press it
   removes a landed worktree, its background sessions and its branch.
 - It holds a few rules itself. While a judge reads, the session's editing tools
-  are refused; in a run, a step of the plan's Approvals that you rejected, that is
-  used up or that is typed otherwise. It knows a command by its text alone.
+  are refused. In a run it refuses a step of the plan's Approvals that you rejected,
+  that is used up or that is typed otherwise; `git push`, `gh pr create`,
+  `gh pr merge`, `gh release create` and `npm publish` where the Approvals do not name
+  them; and a question dialog while nobody is at the prompt. It knows a command by its
+  text alone.
 
 A heavy check runs through `hooks/heavy.mjs`, a program that a session starts: it
 runs the one command it is given, and ends that with all it started when its time
