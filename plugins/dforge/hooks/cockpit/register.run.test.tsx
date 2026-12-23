@@ -21,7 +21,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, NO_STEP, NEXT_START,
 } from './register.fixture'
 
 
@@ -2072,7 +2072,8 @@ test('old run: aside and back', async ($, on) => {
   await settles($, w, 'The cockpit starts it.')
   expect(w.asks.length).toBe(1)
   expect([w.clears, runsOf(w)[ASIDE], record(w)?.plan, record(w)?.state, record(w)?.sessions.map((one: any) => one.id), record(w)?.cap, record(w)?.leftFiles]).toEqual([2, undefined, SECOND, 'running', ['g1', 'gone', 'n2'], 5, undefined])
-  expect(prompts(w).at(-1)).toMatch(new RegExp(`^Build ${SECOND} as an auto run .*\\nThese files have uncommitted changes of the owner's, made outside the run: src/a.ts\\.`))
+  const [first, approved, theirs] = prompts(w).at(-1)!.split('\n')
+  expect([first!.startsWith(`Build ${SECOND} as an auto run `), approved, theirs]).toEqual([true, NO_STEP, expect.stringMatching(/^These files have uncommitted changes of the owner's, made outside the run: src\/a\.ts\./)])
   // Its own commits end where it was set aside; the new run's commit is not its work, and its head is the commit it came back at.
   expect(prompts(w).at(-1)).toContain('ended early. Commits after aaa up to a1b2c3d4e5f60718 and every other uncommitted change are its work')
   expect(prompts(w).at(-1)).toContain('This run was set aside at a1b2c3d4e5f60718: the commits after it, up to b0b, are another plan\'s, made meanwhile.')
@@ -2348,7 +2349,7 @@ test('way on: after the stop, a typed turn in its session that hands off gets th
   const pane = await asked($, w)
   await pane.press({ key: 'run-fresh' })
   await w.clock.advance(SETTLE)
-  expect([record(w).state, record(w).sessions.length, w.clears, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', 2, 2, NEXT_PROMPT])
+  expect([record(w).state, record(w).sessions.length, w.clears, prompts(w).at(-1)!.split('\n')[0]]).toEqual(['running', 2, 2, NEXT_START])
 })
 
 for (const [what, kind, answer, want] of [
@@ -2381,7 +2382,7 @@ for (const [what, atStop, afterStop, isClean] of [
     await pane.press({ key: 'run-fresh' })
     await w.clock.advance(SETTLE)
     const prompt = prompts(w).at(-1)!
-    expect([record(w).state, prompt.split('\n')[0], prompt.includes('ended early'), prompt.split('\n').at(-1)]).toEqual(['running', NEXT_PROMPT, !isClean, SESSION_DONE])
+    expect([record(w).state, prompt.split('\n')[0], prompt.includes('ended early'), prompt.split('\n').at(-1)]).toEqual(['running', NEXT_START, !isClean, SESSION_DONE])
   })
 }
 
