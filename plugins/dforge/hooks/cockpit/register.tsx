@@ -1967,6 +1967,7 @@ function forgetWork(): void {
   left = []
   openCalls.clear()
   isHalted = false
+  cutShort = null
   if (!isRunsClear) atWork.clear()
   isListed = false
   newReport = null
@@ -5276,10 +5277,13 @@ const NOT_COUNTED = "dforge: this use of an approved step could not be counted, 
 
 /** The owner stopped a landing of this session: until their next press, or word with no turn running, no turn here lands, nor one that a command it left behind wakes (plan 2026-12-22-2350-what-lands, D8). */
 let isHalted = false
+/** The landing that their interrupt ended, as long as that holds, and how far that end is: a stop of theirs that waited behind its turn is answered with it. */
+let cutShort: { own: OwnLanding; end: Promise<void> } | null = null
 const HALTED = 'dforge: the owner stopped this landing: land nothing. Put back what you moved aside, abort a merge in progress, say so in one line and end the turn.'
 
 /** That stop holds no longer, after a fresh load of the plugin neither. */
 function liftHalt($: any): void {
+  cutShort = null
   if (!isHalted) return
   isHalted = false
   later($, () => keepLanding($))
@@ -6247,8 +6251,14 @@ function judgedIn(own: OwnLanding, reason: string, answer: string): number {
 
 /** A main turn of the landing's session ended: judged in its time. */
 async function heardLanding($: any, own: OwnLanding, reason: string, answer: string): Promise<void> {
+  // They stopped it as this turn ended.
+  if (ownLanding !== own) return
   // At once: a prompt that was in the queue begins its turn right behind the owner's Escape.
-  if (reason === 'aborted') return endLanding($, own, notLanded(INTERRUPTED), { isLeft: true })
+  if (reason === 'aborted') {
+    const end = endLanding($, own, notLanded(INTERRUPTED), { isLeft: true }).catch(() => undefined)
+    cutShort = { own, end }
+    return end
+  }
   const wait = judgedIn(own, reason, answer)
   own.ended = { reason, answer, dueAt: (await $.clock.now()) + wait }
   if (own.isTaken) return judgeLanding($, own)
@@ -6365,6 +6375,14 @@ async function stopOthers($: any): Promise<string | null> {
   return said.length === 0 ? null : said.join(' ')
 }
 
+/** What a stop of the owner's says of a landing of this session that is over. */
+function stoppedSaid(own: OwnLanding): string {
+  // Its last turn may have done it before the word came.
+  const isDone = own.view.state === 'landed' || own.view.state === 'pull request'
+  const said = isDone ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
+  return `${said}${isTurnLive ? ' This session still finishes its turn.' : ''}${noLongerFollows(own.then ?? undefined, '')}`
+}
+
 /** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8): the words of it, null with none in hand. */
 async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promise<string | null> {
   const of = ownLanding ?? (held === null ? null : { at: held.root, path: held.plan })
@@ -6372,13 +6390,17 @@ async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promis
   if (only !== undefined && (of === null || of.at !== (await currentRoot($)) || (await readRun($, of.at).catch(() => null))?.plan !== of.path)) return null
   runEnd.isTheirs = true
   const own = ownLanding
-  if (own === null) return only === undefined ? stopOthers($) : null
+  if (own === null) {
+    if (only !== undefined) return null
+    const cut = cutShort
+    cutShort = null
+    // Till that end is told, the landing's file still says that it is on.
+    await cut?.end
+    return (await stopOthers($)) ?? (cut === null ? null : stoppedSaid(cut.own))
+  }
   isHalted = true
   await endLanding($, own, notLanded(YOU_STOPPED), { isLeft: true, isSaid: true })
-  // Its last turn may have done it before the word came.
-  const isDone = own.view.state === 'landed' || own.view.state === 'pull request'
-  const said = isDone ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
-  return `${said}${isTurnLive ? ' This session still finishes its turn.' : ''}${noLongerFollows(own.then ?? undefined, '')}`
+  return stoppedSaid(own)
 }
 
 // ---- The Deferred list: what the runs left to the owner, picked and planned (plan 2026-12-22-0422-runs-to-the-end, D14) ----
@@ -7070,7 +7092,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   if (isLive(kept) && kept.owner === run?.owner) run = await changeRun($, at, change, BUSY_WAITS, true)
   // It may have finished since the first look, and its landing begun.
   over ||= await ends()
-  if (!hasRun) return over || 'No auto run here.'
+  if (!hasRun) return over || 'No auto run and no landing is on here.'
   if (notDone !== null) {
     await showRunRow($)
     if (only === 'stop' && over !== '') return over
