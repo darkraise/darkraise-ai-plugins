@@ -262,10 +262,10 @@ const WINDOWED = ['five_hour', 'seven_day'];
 // Its last figure is of the window before: the host tells the next one with the next reply.
 const hasReset = (limit, now) => typeof limit.resetsAt === 'number' && limit.resetsAt <= now;
 
-// How long before its reset a limit runs out at the pace so far: 0 when it lasts, null when nobody can say.
+// How long before its reset a limit runs out at the pace so far, in words: none when it lasts, to the minute; null when nobody can say.
 function earlyBy({ kind, percent, resetsAt }, now) {
   const forecast = limitForecast(kind, percent, resetsAt, now);
-  return typeof forecast === 'number' ? resetsAt - now - forecast : forecast === 'pace' ? 0 : null;
+  return typeof forecast === 'number' ? duration(resetsAt - now - forecast) : forecast === 'pace' ? '' : null;
 }
 
 // One rate limit: its bar, then its time, that of the five hours always and that of the week only as it warns. Colour, mark
@@ -282,7 +282,7 @@ function limitRows(limit, now, width) {
   const early = earlyBy(limit, now);
   if (limit.kind !== 'five_hour' && heat !== 'red' && !early) return [bar];
   if (early === null) return [bar, [lead, dim(`${left} left`)]];
-  const pace = early === 0 ? run('on pace', tone('green')) : run(`runs out ${duration(early) || 'just'} early`, tone(heat === 'red' ? 'red' : 'orange'));
+  const pace = early === '' ? run('on pace', tone('green')) : run(`runs out ${early} early`, tone(heat === 'red' ? 'red' : 'orange'));
   return [bar, [lead, dim(`${left} left  `), pace]];
 }
 
