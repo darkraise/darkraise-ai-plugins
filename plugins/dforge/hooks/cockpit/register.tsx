@@ -13,8 +13,8 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, baseWhy, coversTip, endOfLanding, isEvidence, isOnOwners, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, neverLands, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
-import type { Landing } from './landing.mjs'
+import { LANDINGS_FOLDER, NO_REMOTE, answersChanged, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isOnOwners, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, neverLands, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
+import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
@@ -942,8 +942,9 @@ async function keepFetch($: any, at: string, common: string, time: number): Prom
 // A path that is never there: git and ssh ask it for a password, cannot start it, and stop (D5, evidence/nopass/try.sh).
 const askpassOf = ($: any) => `${slash($.plugin.root)}/no-askpass-by-design`
 
-/** landing.md of this plugin, whole: a session that was cleared finds another version's by its name. */
-const rulesOf = ($: any) => `${slash($.plugin.root)}/skills/verifying/landing.md`
+/** The skills of this plugin by their whole path: a session that was cleared finds another version's by a file's name. */
+const skillsOf = ($: any) => `${slash($.plugin.root)}/skills`
+const rulesOf = ($: any) => `${skillsOf($)}/verifying/landing.md`
 
 /**
  * Whether a fetch may start now (D5): on, Repo open (checked by the caller),
@@ -5023,6 +5024,8 @@ async function buildRefusal($: any, mainRoot: string): Promise<string | null> {
 
 /** Sends a Close prompt into this session, which then carries it out; why not, null once it went. The cockpit's own, with `isOwn`, is never left in the input: nobody is there to send it. */
 async function sendClose($: any, text: string, isOwn = false): Promise<string | null> {
+  const copy = closeOf(text)?.landing === 'pr' ? await $.vcs.detect({ path: await currentRoot($) }).catch(() => null) : null
+  if (copy !== null && !copy.remote) return `${NO_REMOTE}.`
   const uncleared = await clearPastLine($)
   if (uncleared !== null) return uncleared
   await heardClose($, text)
@@ -5108,8 +5111,9 @@ async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
   return mergeClaimWords(claim)
 }
 
-/** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6). */
-let closing: { mainRoot: string; main: string; isTold: boolean } | null = null
+/** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6). `at`, `path`: where the plan was built, and its path there. */
+type Closing = { mainRoot: string; main: string; at: string; path: string; landing: 'merge' | 'pr' | 'pr-merged'; isTold: boolean }
+let closing: Closing | null = null
 /** The merge claim this turn holds, and the version it stands at. */
 let mergeHeld: { file: string; version: number } | null = null
 
@@ -5121,7 +5125,8 @@ async function heardClose($: any, text: string): Promise<void> {
   const mainRoot = await mainRootOf($, here)
   const at = close.plan.indexOf('/docs/dforge/')
   if (at === -1 || folderKey(here) !== folderKey(mainRoot)) return
-  closing = { mainRoot, main: `${mainRoot}/${close.plan.slice(at + 1)}`, isTold: false }
+  const path = close.plan.slice(at + 1)
+  closing = { mainRoot, main: `${mainRoot}/${path}`, at: close.plan.slice(0, at), path, landing: close.landing, isTold: false }
 }
 
 /** Whether the closing's plan has landed: its main copy has its Landed line. */
@@ -5163,11 +5168,44 @@ async function takeMerge($: any): Promise<void> {
   await tellWhere($)
 }
 
-/** Once a Close: where this session stands, whatever folder a cd left its shell in (phase 5's pr drive). */
+/** Once a Close, pressed or typed: where this session stands, whatever folder a cd left its shell in (phase 5's pr drive), its rules, and what the cockpit sees of the branch (plan 2026-12-22-2350-what-lands, D7). */
 async function tellWhere($: any): Promise<void> {
   if (closing === null || closing.isTold) return
-  closing = { ...closing, isTold: true }
-  await tell($, closeWhereWords(closing.mainRoot))
+  const now = { ...closing, isTold: true }
+  closing = now
+  const looks = await within($, closeLooks($, now).catch(() => null), HOOK_LIST_MS)
+  await tell($, [closeWhereWords(now.mainRoot), closeLookWords({ ...looks, landing: now.landing, skills: skillsOf($) })].filter(Boolean).join(' '))
+}
+
+/** A plan whose files Git took off the disk with its branch, as they stand at that branch's last commit; null when git does not have them. */
+async function onItsBranch($: any, mainRoot: string, path: string, branch: string): Promise<Live | null> {
+  const [text, report] = await Promise.all([path, placeOf(path).report].map(file => gitAt($, mainRoot, ['show', `refs/heads/${branch}:${file}`])))
+  if (text!.exitCode !== 0) return null
+  return { plan: parsePlan(text!.stdout), report: report!.exitCode === 0 ? parseReport(report!.stdout) : null, items: [] }
+}
+
+/** What the cockpit sees of the branch as a Close begins: what the landing after a run asks before its prompt goes out, for whoever lands it. What the card has told its owner is not asked of them again. */
+async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Promise<CloseLooks> {
+  if (ownLanding?.isSent === true) return { isAfterRun: true, others: ownLanding.loose }
+  const [record, here] = [await landingAt($, mainRoot, path), await landingPlan($, { at, path, mainRoot })]
+  const live = here ?? (record?.branch ? await onItsBranch($, mainRoot, path, record.branch) : null)
+  if (live === null) return {}
+  const { plan } = live
+  const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
+  const into = copy?.defaultBranch || plan.from?.branch || null
+  const known = { branch: plan.branch, into, isPart: plan.isPart }
+  if (landing === 'pr-merged' || plan.branch === null || into === null) return known
+  const place = { at, path, mainRoot, into, by: landing === 'merge' ? 'merge' : 'pull request', known: [] } as const
+  // Where another branch is out nothing that lies here is of that plan's build.
+  const [tip, loose, waits] = [await tipOf($, place, plan), here === null ? null : await looseAt($, place), await builtNext($, at, path, plan.branch)]
+  const told = toldIn(record, await $.clock.now())
+  const doubts = [
+    tip !== null && isReadable(live.report) && !(await isCovered($, place, live, tip)) ? NOT_COVERED : null,
+    plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
+    waits === null ? null : waitsWords(waits),
+    loose === null || loose.missing.length === 0 ? null : missingWords(loose.missing),
+  ].filter((one): one is string => one !== null && !(told !== null && 'why' in told && told.why === one))
+  return { ...known, doubts, hasMoved: await hasMoved($, place, plan), others: loose?.others ?? [] }
 }
 
 /** At each later step of that turn the claim is stamped anew. */
@@ -5343,14 +5381,18 @@ async function stepLanding($: any): Promise<void> {
 }
 
 /** The last commit of a plan's branch; null when git cannot say. */
-async function tipOf($: any, own: OwnLanding, plan: Plan): Promise<string | null> {
+async function tipOf($: any, own: Pick<OwnLanding, 'mainRoot'>, plan: Plan): Promise<string | null> {
   if (plan.branch === null) return null
   const ran = await gitAt($, own.mainRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${plan.branch}`])
   return ran.exitCode === 0 ? ran.stdout.trim() || null : null
 }
 
+const NOT_COVERED = "its report does not cover the branch's last commit"
+const waitsWords = (title: string): string => `"${title}" is approved and still to be built on its branch`
+const missingWords = (files: readonly string[]): string => `${firstOf(files)} ${files.length === 1 ? 'is' : 'are'} not committed where it was built`
+
 /** Whether the report was written for the branch's last commit, `tip`, or only the plan's folder changed since (D8). */
-async function isCovered($: any, own: OwnLanding, { report }: Live, tip: string): Promise<boolean> {
+async function isCovered($: any, own: Pick<OwnLanding, 'mainRoot' | 'path'>, { report }: Live, tip: string): Promise<boolean> {
   const head = isReadable(report) ? (report as GoodReport).head : null
   if (head === null || tip.startsWith(head)) return head !== null
   const ran = await gitAt($, own.mainRoot, ['diff', '--name-only', '--no-renames', '-z', head, tip])
@@ -5382,7 +5424,7 @@ async function sweptUp($: any, own: OwnLanding, tip: string): Promise<string | n
  * needs, since a session of the run wrote it or the report rests on it;
  * `others`, for the owner may work beside a run. Null when it cannot be read.
  */
-async function looseAt($: any, own: OwnLanding): Promise<{ missing: string[]; others: string[] } | null> {
+async function looseAt($: any, own: Pick<OwnLanding, 'at' | 'path' | 'known'>): Promise<{ missing: string[]; others: string[] } | null> {
   const wrote = [...changedIn(own.at), ...changedIn(own.at, runFiles.files)]
   const files = await ownerFilesAt($, own.at, own.path, [...own.known, ...wrote])
   if (files === null) return null
@@ -5412,7 +5454,7 @@ async function inItsWay($: any, { at, path, mainRoot }: Pick<OwnLanding, 'at' | 
   const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot)
   if (main !== null) return reasonOf(main)
   const waits = plan.branch === null ? null : await builtNext($, at, path, plan.branch)
-  return waits === null ? null : `"${waits}" is approved and still to be built on its branch`
+  return waits === null ? null : waitsWords(waits)
 }
 
 /** The title of another plan, approved and not begun, whose Branch line names `branch` in the checkout at `at`; null for none. One in hand there is a build, which keeps the checkout by itself. */
@@ -5444,14 +5486,14 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (way !== null) return notLanded(way)
   if ((report as GoodReport).head === null) return toMend('its report names no commit')
   const tip = await tipOf($, own, plan)
-  if (tip === null || !(await isCovered($, own, live, tip))) return toMend("its report does not cover the branch's last commit")
+  if (tip === null || !(await isCovered($, own, live, tip))) return toMend(NOT_COVERED)
   const unread = await unreviewed($, own, report as GoodReport, tip)
   if (unread !== null) return toMend(unread)
   const swept = await sweptUp($, own, tip)
   if (swept !== null) return notLanded(swept)
   const loose = await looseAt($, own)
   if (loose === null) return notLanded('what is uncommitted where it was built cannot be read')
-  if (loose.missing.length > 0) return toMend(`${firstOf(loose.missing)} ${loose.missing.length === 1 ? 'is' : 'are'} not committed where it was built`)
+  if (loose.missing.length > 0) return toMend(missingWords(loose.missing))
   own.loose = loose.others
   const inUse = (await runRefusal($, await currentRoot($))) ?? (isInMain(own) ? await hereRefusal($, own, plan) : null)
   return inUse === null ? null : notLanded(inUse)
@@ -5465,7 +5507,7 @@ async function hereRefusal($: any, own: OwnLanding, plan: Plan): Promise<string 
 }
 
 /** Whether the default branch has something the plan's lacks, as far as git here knows (D9): for a pull request the remote's alone counts. */
-async function hasMoved($: any, own: OwnLanding, plan: Plan): Promise<boolean> {
+async function hasMoved($: any, own: Pick<OwnLanding, 'mainRoot' | 'by' | 'into'>, plan: Plan): Promise<boolean> {
   const refs = [...(own.by === 'merge' ? [`refs/heads/${own.into}`] : []), `refs/remotes/origin/${own.into}`]
   const ran = await Promise.all(refs.map(ref => gitAt($, own.mainRoot, ['merge-base', '--is-ancestor', ref, `refs/heads/${plan.branch}`])))
   return ran.some(one => one.exitCode === 1)
