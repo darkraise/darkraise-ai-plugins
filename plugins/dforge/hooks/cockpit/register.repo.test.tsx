@@ -223,12 +223,12 @@ test("Fetch remote: a failure keeps the last good age; no start, and an exit wit
   expect(await repoRows(pane)).toContain('  git ended with code 1')
 })
 
-test('Fetch remote: a young empty FETCH_HEAD from elsewhere holds a due fetch back; once filled, none is due for 15 minutes (F2, D1)', HALF_HOUR, async ($, on) => {
+test('Fetch remote: an empty FETCH_HEAD from elsewhere holds a due fetch back for ten minutes; once filled, none is due for 15 (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', HALF_HOUR, async ($, on) => {
   const w = world(on, { ...BEHIND_MAIN, fetchedAt: NOW - 14 * MINUTE })
   setOptions(w, { fetch: true })
   const pane = await opened($)
   await w.clock.advance(50_000)
-  emptied(w)
+  emptied(w, NOW - 8 * MINUTE)
   await w.clock.advance(30_000)
   expect(w.fetches.length).toBe(0)
   expect(await repoRows(pane)).toContain('◷ fetched 15m ago')
@@ -252,10 +252,10 @@ test("Fetch remote: this session's fetch of a remote with no refs ends well, and
   expect(await repoRows(pane)).not.toContain('×')
 })
 
-test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or ten minutes old, the longest a fetch of the cockpit runs (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a, H3.200)', HALF_HOUR, async ($, on) => {
+test('Fetch remote: turned on beside a young empty FETCH_HEAD from elsewhere, it waits until the file is filled or a minute old, for one that failed there leaves the same (F2, D1; plan 2026-12-22-2352-removing-pressing-showing, D4a)', HALF_HOUR, async ($, on) => {
   const w = world(on, BEHIND_MAIN)
   const pane = await inSettings($)
-  emptied(w, NOW - 10 * MINUTE + 20_000)
+  emptied(w, NOW - 40_000)
   await pane.press({ key: 'option-fetch' })
   await w.clock.advance(10_000)
   expect(w.fetches.length).toBe(0)

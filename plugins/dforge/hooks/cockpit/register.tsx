@@ -983,10 +983,11 @@ const rulesOf = ($: any) => `${skillsOf($)}/verifying/landing.md`
  * run's record is read anew, since the drawn one may lag a tick.
  */
 async function isFetchDue($: any, at: string, fetch: Fetch, common: string | null): Promise<boolean> {
-  // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1).
-  if (fetchOwn.isRunning || fetch.busyAt !== null || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1), but for a minute alone: one that failed there leaves the same empty file, and the owner waits (plan 2026-12-22-2352-removing-pressing-showing, D4a).
+  if (fetchOwn.isRunning || (fetch.busyAt !== null && !isFetchAsked) || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  const now = await $.clock.now()
   const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchOwn.common === common ? fetchTriedAt : 0)
-  if (!isFetchAsked && (await $.clock.now()) - last < FETCH_EVERY_MS) return false
+  if (isFetchAsked ? now - (fetch.busyAt ?? 0) < MINUTE_MS : now - last < FETCH_EVERY_MS) return false
   // Another session may have turned it off since the last look (plan 2026-12-22-2340-where-data-lives, D8).
   if (!(await loadOptions($)).fetch) return false
   // Where nobody can tell whether a run is on, one may be.
@@ -6743,6 +6744,7 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
   const list = await read($, removalsAtom)
   const busy = list.find(one => one.step.kind === 'reading' || one.step.kind === 'removing')
   if (busy !== undefined) return
+  if (label === 'OK' && at !== undefined) return void (await setRemoval($, at, () => null))
   if (label === 'Remove' && at !== undefined) {
     const one = list.find(row => row.piece === at)
     if (one === undefined) return
@@ -6753,10 +6755,10 @@ async function pressRemove($: any, label: string, at?: string): Promise<void> {
     await setRemoval($, at, row => ({ ...row, step, shown: step.kind === 'seen' ? step.seen : null }))
     return ringOnKeep($, at)
   }
-  const active = list.find(one => one.step.kind !== 'listed')
+  // The other buttons are of the one that is asked about: one whose branch was kept has its OK alone, and may stand before it.
+  const active = list.find(one => one.step.kind !== 'listed' && one.step.kind !== 'kept')
   if (active === undefined) return
   if (label === 'Keep it') return void (await setRemoval($, active.piece, row => ({ ...row, step: { kind: 'listed' }, shown: null })))
-  if (label === 'OK') return void (await setRemoval($, active.piece, () => null))
   const isForce = label === 'Force remove' || (label === 'Retry' && active.shown !== null && active.shown.status.length > 0)
   await removeNow($, active, isForce).catch(async (error: unknown) => setRemoval($, active.piece, row => ({ ...row, step: seeFailed(error) })))
   await ringOnKeep($, active.piece)

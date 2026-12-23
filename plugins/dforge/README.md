@@ -133,7 +133,7 @@ nothing: its untracked and changed files; dforge's own files there that the main
 checkout lacks or has in an older form; its ignored entries with their size, and
 last those that a build makes again (`node_modules`, `dist` and the like); its
 background sessions; and its branch. Of each sort twenty are named at most: where
-Git ignores more, the rarest kinds are, and the others are counted by folder.
+Git ignores more, each `.env` and the rarest kinds, the others counted by folder.
 When Git does not answer, or a session you have open stands in the folder, the
 card says that in place of a list. The keys stand on `Keep it` then, which takes the
 press back. The second press, `Remove`, or `Force remove` when untracked or changed

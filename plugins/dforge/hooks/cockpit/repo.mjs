@@ -119,10 +119,14 @@ export const NAMED = 20;
 const OF_MANY = 3;
 // What an install or a build makes again, by its name: at the top of a checkout only, for further down it may be the owner's.
 const MADE = /^(?:node_modules|\.next|\.turbo|\.cache|\.venv|__pycache__|coverage|dist|build|target)\/$/;
-// What sorts a name with others of its kind: what stands behind its last dot, or all of a folder's.
+// What is written by hand, `.env.local` and the like too: it stands ahead of the rarest.
+const BY_HAND = '.env';
+// What sorts a name with others of its kind: what stands behind its last dot, all of a folder's or a `.env…`'s, and of one with no dot its folder, for an install writes fifteen of those at once (husky's).
 function kindOf(name) {
-  const last = name.slice(name.lastIndexOf('/', name.length - 2) + 1);
-  return last.endsWith('/') ? last : last.slice(Math.max(0, last.lastIndexOf('.')));
+  const at = name.lastIndexOf('/', name.length - 2) + 1;
+  const last = name.slice(at);
+  if (last.endsWith('/') || last.startsWith(BY_HAND)) return last;
+  return last.includes('.') ? last.slice(last.lastIndexOf('.')) : name.slice(0, at);
 }
 // From the top down, then by name.
 const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
@@ -130,9 +134,9 @@ const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
 /**
  * The ignored entries as a Remove lists them (D1): `made`, what an install or a
  * build makes again; the `named` of the others, all of them while they are
- * twenty at most, else the rarest kinds first, so that a `.env` does not stand
- * behind 2,000 object files; and how many are left, by the first folder they
- * stand in, '' for the top.
+ * twenty at most, else each `.env…` and then the rarest kinds first, so that
+ * neither stands behind 2,000 object files; and how many are left, by the first
+ * folder they stand in, '' for the top.
  */
 export function ignoredIn(names) {
   const made = names.filter(one => MADE.test(one)).sort();
@@ -146,7 +150,7 @@ export function ignoredIn(names) {
   }
   const named = [];
   const left = new Map();
-  for (const kind of [...kinds.values()].sort((a, b) => a.length - b.length || byPlace(a[0], b[0]))) {
+  for (const [, kind] of [...kinds].sort(([a, x], [b, y]) => b.startsWith(BY_HAND) - a.startsWith(BY_HAND) || x.length - y.length || byPlace(x[0], y[0]))) {
     const room = NAMED - named.length;
     const shown = kind.length <= room ? kind.length : Math.min(room, OF_MANY);
     kind.forEach(({ name }, at) => {
