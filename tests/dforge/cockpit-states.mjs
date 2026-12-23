@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { choicesOf, parseHandoff, parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 
+/** A run's look as the pictures name it: its colour or "d" for dim, "bold". */
+export const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : ''].filter(Boolean).join(' ');
+
 const fixture = name => fs.readFileSync(fileURLToPath(new URL(`fixtures/cockpit/${name}`, import.meta.url)), 'utf8');
 export const D1 = fixture('export-csv.md');
 export const D1u = D1.replace(/ \(done\)/g, '');
@@ -254,9 +257,10 @@ const onBranch = (branch, ahead, behind) => ({ name: 'acme/orders', branch, trac
 const SESSION = { account: ACCOUNT, engine: ENGINE, hasReply: true, context: { tokens: 240_000, window: M }, effective: 50, repo: onBranch('main', 2, 5) };
 const at = (tokens, effective = 50, window = M) => ({ context: { tokens: tokens * 1000, window }, effective });
 const limits = (h5, d7) => ({ limits: [{ kind: 'five_hour', percent: h5, resetsAt: NOW + 5_880_000 }, { kind: 'seven_day', percent: d7, resetsAt: NOW + 300_000_000 }] });
-const due = words => ({ hand: { words, isWriting: false, lacks: null } });
-const WRITING = { hand: { words: null, isWriting: true, lacks: null } };
-const lacks = words => ({ hand: { words: null, isWriting: false, lacks: words } });
+const hand = over => ({ hand: { words: null, isWriting: false, lacks: null, hasButton: true, ...over } });
+const due = words => hand({ words });
+const WRITING = hand({ isWriting: true, hasButton: false });
+const lacks = words => hand({ lacks: words });
 const sends = (text, over = {}) => ({ next: { text, isAsking: false, canResume: true, ...over } });
 /** What the session waits for (waitingOf): its counts, then the longest by its name. */
 const waits = (counts, name, age, kind = counts[0][0]) => ({ waiting: { counts, kept: 0, shown: [{ kind, name, age }] } });

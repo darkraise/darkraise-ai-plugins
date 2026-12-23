@@ -6,7 +6,7 @@ import { MOST_WAKES, nameOf, waitAge } from './agents.mjs';
 import { pickKey } from './deferred.mjs';
 import { iconsOf } from './icons.mjs';
 import { goOnPrompt } from './landing.mjs';
-import { cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, stackedRuns, track, withoutControls } from './meter.mjs';
+import { ageOf, agoText, cellWidth, duration, kTokens, limitForecast, limitLabel, runsCut, runsWidth, stackedRuns, track, withoutControls } from './meter.mjs';
 import { buildingPhases, currentPhase, currentPhases, phaseWords, pieceName, placeOf, reportProblems, reportSummary, sessionOf, settledPhases, stuckOf } from './model.mjs';
 import { CHANGE_STATES, NAMED } from './repo.mjs';
 import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, retryWords, sessionWords, stopWords, waitWords } from './run.mjs';
@@ -22,12 +22,12 @@ const BRANCH_HEAD = 49;
 /** Where the counting of a folder's files ends. */
 export const FOLDER_COUNTED = 1000;
 
-const run = (text, look = {}) => ({ text, ...look });
-const dim = text => run(text, { dim: true });
-const tone = color => ({ color });
-const loud = color => ({ color, bold: true });
-// As the terminal draws a button; `at` tells one of several with the same label.
-const button = (label, at) => run(`[ ${label} ]`, { button: label, ...(at === undefined ? {} : { at }) });
+export const run = (text, look = {}) => ({ text, ...look });
+export const dim = text => run(text, { dim: true });
+export const tone = color => ({ color });
+export const loud = color => ({ color, bold: true });
+/** As the terminal draws a button; `at` tells one of several with the same label. */
+export const button = (label, at) => run(`[ ${label} ]`, { button: label, ...(at === undefined ? {} : { at }) });
 
 /** Words wrapped greedily to `width` cells, a word longer than the row cut. */
 export function wrap(text, width) {
@@ -68,8 +68,8 @@ export function shortPath(path, width) {
   return cellWidth(kept) <= width ? kept : runsCut([{ text: kept }], width).map(one => one.text).join('');
 }
 
-// A name kept to `width` cells by cutting its front: what tells it apart is at its end.
-function endOf(name, width) {
+/** A name kept to `width` cells by cutting its front: what tells it apart is at its end. */
+export function endOf(name, width) {
   if (cellWidth(name) <= width) return name;
   const chars = [...name];
   let end = '';
@@ -213,8 +213,8 @@ export function heatOf(share) {
 
 const percentOf = share => Math.round(share * 100);
 
-// A bar's cells: the filled ones in its colour, the rest dim, `┃` at `mark`. Its first run says what it shows, for a surface that draws a bar as something else (plan 2026-12-23-0010-cockpit-layout, Interfaces).
-function barRuns(share, color, width, mark = null) {
+/** A bar's cells: the filled ones in its colour, the rest dim, `┃` at `mark`. Its first run says what it shows, for a surface that draws a bar as something else (plan 2026-12-23-0010-cockpit-layout, Interfaces). */
+export function barRuns(share, color, width, mark = null) {
   const cells = width > 0 ? track(share, width, mark === null ? [] : [{ at: mark, glyph: '┃', name: 'yellow' }]) : [];
   const lookOf = cell => (cell.kind === 'fill' ? tone(color) : cell.kind === 'mark' ? loud(cell.mark) : { dim: true });
   return cells.map((cell, index) => run(cell.text, { ...lookOf(cell), kind: 'bar', ...(index === 0 ? { share, ...(mark === null ? {} : { mark }) } : {}) }));
@@ -431,8 +431,8 @@ const RUNNING_SHOWN = 3;
 const HUES = ['blue', 'orange', 'green', 'magenta', 'cyan'];
 const KIND = 26;
 
-// A name at the left, cut for what stands at the right end of the row.
-function spread(left, right, width) {
+/** A name at the left, cut for what stands at the right end of the row. */
+export function spread(left, right, width) {
   const cut = runsCut(left.map(clean), Math.max(0, width - runsWidth(right) - 1));
   return [...cut, run(' '.repeat(Math.max(0, width - runsWidth(cut) - runsWidth(right))), { kind: 'gap' }), ...right];
 }
@@ -664,9 +664,6 @@ const othersRows = (n, width) => wrapParts([[run(`+${counted(n, 'other handoff')
 const LISTED = 5;
 /** How many pages the list of `n` handoffs has. */
 export const handoffPages = n => Math.max(1, Math.ceil(n / LISTED));
-
-/** How long ago, in its largest unit alone; null for under a minute. */
-const ageOf = ms => /^\d+[dhm]/.exec(duration(ms))?.[0] ?? null;
 
 /**
  * The list of handoffs in the place of the plan (D8), five to a page: each
@@ -1305,9 +1302,6 @@ function trackParts(repo) {
   if (track.behind > 0) parts.push([run(`↓${track.behind} `, loud('yellow')), run('behind')]);
   return parts.length > 0 ? parts : [[run('✓ ', tone('green')), run('up to date')]];
 }
-
-// "2h", "just now" under a minute.
-const agoText = ms => (ms < 60_000 ? 'just now' : `${ageOf(ms)} ago`);
 
 // The last fetch (D4, D5): its age, or fetching…, and under the rows a failure
 // since the last good one: this session's with git's words on two rows at most,

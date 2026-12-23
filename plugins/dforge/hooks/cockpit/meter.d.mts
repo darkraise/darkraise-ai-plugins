@@ -7,6 +7,8 @@ export type TrackPart = { text: string; kind: 'fill' | 'empty' | 'mark'; mark?: 
 export function kTokens(n: number): string
 export function bar(share: number, width: number): string
 export function duration(ms: number): string
+export function ageOf(ms: number): string | null
+export function agoText(ms: number): string
 export function limitLabel(kind: string): string
 export function track(share: number, width: number, marks: TrackMark[]): TrackPart[]
 export function stackedRuns(values: number[], width: number): number[]
