@@ -55,6 +55,7 @@ import {
   pasteLine,
   planAt,
   recordsAt,
+  rulesAgain,
   setAside,
   standsRefusal,
   standsWords,
@@ -377,6 +378,20 @@ test("D7: the first prompt names the approved steps not used up, and that every 
   assert.equal(rows(undefined).length, 2);
   const long = `node drop.mjs ${'x'.repeat(900)}`;
   assert.ok(rows([line(1, { command: long })])[1].includes(`\`${long}\``), 'a command is never cut');
+});
+
+// Plan 2026-12-22-2351-runs-and-sessions, D6: what held for the whole session stood in its first prompt alone.
+test('rulesAgain: after a compaction the session of a run hears its rules, the approvals left, whose files are whose and how it ends (B3.46)', () => {
+  const [mine, approvals, at] = [run({ ownerFiles: ['src/a.ts'] }), [{ n: 1, command: 'npm run purge', tool: 'Bash', words: [], times: 2, left: 1 }], 'C:/p/skills'];
+  const ENDS = "Your last message ends with the note's `Continue from …` line after dforge:handoff, or with `Auto run stopped: <reason>`; the one that follows Verify's report needs neither.";
+  const [first, ...rest] = rulesAgain(mine, { approvals, skills: at }).split('\n');
+  assert.equal(first, `This is an auto run of ${PLAN}, and nobody is at the prompt: ask nothing. ${RUN_RULES} The skills' files are in \`C:/p/skills\`: read no other version's.`);
+  // Word for word as its first prompt had them.
+  assert.deepEqual(rest, [...freshPrompt(mine, NOTE, false, approvals).split('\n').slice(1), ENDS]);
+  assert.equal(rest.length, 3);
+  assert.deepEqual(rulesAgain(run()).split('\n').length, 2, 'no file of the owner, no approval known');
+  // The owner wrote into its turn: somebody is there.
+  assert.match(rulesAgain(run(), { isAlone: false }), new RegExp(`^This is an auto run of ${PLAN}\\. No session of a run`));
 });
 
 test('D13: past 100 files the prompt names their folders', () => {

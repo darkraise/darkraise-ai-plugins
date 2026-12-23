@@ -79,6 +79,8 @@ export function isPathIn(path: string, files: readonly string[]): boolean
 export function withDeed(run: Run, deed: NonNullable<Run['did']>[number]): Run
 export function advance(run: Run, step: Step | OwnerStep, now: number, at?: { session?: string; phasesDone?: number; head?: string | null; why?: string | null }): Run
 export function goOn(run: Run, seen: { isTurnRunning: boolean; isSessionOpen: boolean }): 'unstop' | { here: boolean; fresh: true } | null
+/** What a run's session hears again after a compaction: `isAlone`, its owner has not written into its turn. */
+export function rulesAgain(run: Run, over?: { approvals?: readonly (Approval & { left: number | null })[] | null; skills?: string | null; isAlone?: boolean }): string
 export function freshPrompt(run: Run, note: string | null, isClean?: boolean, approvals?: readonly (Approval & { left: number | null })[] | null, branch?: string | null, built?: { on: string; before: string | null } | null, skills?: string | null): string
 export function noteHead(text: string | null | undefined): string | null
 export function isCleanStop(input: { note: string | null; head: string | null; building: readonly number[]; leftFiles: readonly string[] | undefined; ownerFiles: readonly string[] }): boolean
