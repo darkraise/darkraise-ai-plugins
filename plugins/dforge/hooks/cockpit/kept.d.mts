@@ -38,4 +38,5 @@ export function goneWords(path: string): string
 export function lostWords(run: CockpitRun, now: number): string
 export function brokenName(path: string, now: number, session: string): string
 export function asideWords(path: string, aside: string): string
+export function olderUnreadWords(error: unknown, folder: string): string
 export function cockpitUnreadWords(path: string): string

@@ -373,7 +373,7 @@ function askWhy(plan, report, items, isLanding) {
     if (report.unread.includes(row.label)) return false;
     return row.result === 'done and checked' || (isLanding && row.result === 'not verified' && row.items !== undefined && row.items.every(isTheirs));
   };
-  const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => row.n ?? `"${row.label}"`))];
+  const open = [...new Set(report.rows.filter(row => !isMet(row)).map(row => (row.isLine || row.n === null ? `"${row.label}"` : row.n)))];
   if (open.length > 0) return `${list(open)} ${open.length === 1 ? 'is' : 'are'} not done`;
   if (isLanding && plan.askNumbers.length === 0) return "the plan's asks cannot be read";
   const missing = asksWithoutRow(plan.askNumbers, report);

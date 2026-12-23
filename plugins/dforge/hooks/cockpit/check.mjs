@@ -183,7 +183,10 @@ function designProblems(text) {
 
 const ROW_WORDS = {
   number: ({ row }) => `"${row.label}" names no ask: begin the row with the ask's number`,
-  twice: ({ row }) => `a second row "${row.label}": one row an ask, or ${row.n}a and ${row.n}b for its parts`,
+  twice: ({ row }) => {
+    const name = row.isLine ? /^A\d+/.exec(row.label)[0] : row.n;
+    return `a second row "${row.label}": one row an ask, or ${name}a and ${name}b for its parts`;
+  },
   result: ({ said }) => `"${said}" is no result: write "done and checked", "not verified" or "gap" alone, the rest under the evidence`,
 };
 

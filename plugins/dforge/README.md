@@ -395,13 +395,15 @@ stays beside it as `<file>.broken-<when>-<session>`, which you can delete.
 
 Up to dforge 6.16 each Claude profile kept its settings, runs, picks and sizes in a
 store of its own; they go over by themselves, the settings at the profile's next
-start. A session that you opened before the update still keeps its runs in that
-store, and sees none of the newer sessions': end such sessions once the update is
-in. Until then a newer one shows their run, starts none beside it, and reaches it
-with a Stop alone. A run whose own terminal loads the update while it is on ends
-with it, this once, and Go on takes it up. Whoever goes back to 6.16 finds the settings
-as they stood before the update, and none of the runs, picks and sizes that went over:
-those wait in `.dforge/` for the newer version.
+start. Where that store cannot be read a `dforge:` line names it: nothing goes
+over, no run in it is seen, and each start asks it again. A session that you opened
+before the update still keeps its runs in that store, and sees none of the newer
+sessions': end such sessions once the update is in. Until then a newer one shows
+their run, starts none beside it, and reaches it with a Stop alone. A run whose own
+terminal loads the update while it is on ends with it, this once, and Go on takes it
+up. Whoever goes back to 6.16 finds the settings as they stood before the update, and
+none of the runs, picks and sizes that went over: those wait in `.dforge/` for the
+newer version.
 
 ### Resume
 

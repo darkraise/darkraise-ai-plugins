@@ -721,6 +721,24 @@ test('D10: each ending', () => {
   assert.equal(outcomeOf(parsePlan(planOf()), { error: 'x' }, []), null);
 });
 
+test('D10: an acceptance line among the asks keeps the branch by its own name, never by the number of an ask', () => {
+  const end = (rows, items) => {
+    const { kind, why } = outcome({ rows, items });
+    return why === null ? kind : [kind, why];
+  };
+  const TWO = '| 2 | b | done and checked | t |';
+  const line = (label, result = 'done and checked', evidence = 't') => `| ${label} | c | ${result} | ${evidence} |`;
+  assert.equal(end([DONE, TWO, line('A1'), line('A2'), line('A7')]), 'land');
+  for (const result of ['gap', 'not verified', 'half met']) assert.deepEqual(end([DONE, TWO, line('A1'), line('A2', result)]), ['kept', 'ask "A2" is not done'], result);
+  assert.deepEqual(end([DONE, TWO, line('A2', 'gap'), line('A7', 'gap')]), ['kept', 'asks "A2", "A7" are not done']);
+  assert.deepEqual(end([DONE, '| 2 | b | gap | t |', line('A1', 'gap'), line('A2')]), ['kept', 'asks 2, "A1" are not done']);
+  assert.equal(end([DONE, TWO, line('A2', 'not verified', 'item 1')], item(1, { kind: 'your check' })), 'land', "one that waits for the owner's own check alone");
+  // What landed before goes on landing: an ask that has the line of its number alone, and asks that are called so themselves.
+  assert.equal(end([DONE, line('A2')]), 'land');
+  assert.equal(end([line('A1'), line('A2')]), 'land');
+  assert.deepEqual(end([line('A1'), line('A2', 'gap')]), ['kept', 'ask 2 is not done']);
+});
+
 // ---- phases and open items against a clean report (plan 2026-12-22-2350-what-lands, D1, D1a) ----
 
 const builtSo = (phases, items = '', by = 'merge') => {
@@ -1115,6 +1133,10 @@ test('check: a report is held against the phases of its plan and the items besid
   assert.match(told({ items: item(1, { affects: 'asked 2' }) })[0], /^row 2 says "done and checked", and item 1 says that asked 2 waits for it: one of the two is wrong, and the branch is kept until they agree/);
   assert.deepEqual(told({ items: item(1, { affects: 'asked 2', kind: 'your check' }) }), []);
   assert.deepEqual(told({ items: item(1, { affects: 'asked 2', state: 'State: dropped — settled: yes' }) }), []);
+  // An acceptance line among the asks says nothing of an ask that has its own row, and a second one is told by its own name.
+  const LINE = '| A2 UI | c | done and checked | t |';
+  assert.deepEqual(told({ rows: [...OPEN, LINE], items: item(1, { affects: 'asked 2' }) }), []);
+  assert.deepEqual(told({ rows: [DONE, '| 2 | b | done and checked | t |', LINE, LINE] }), ['a second row "A2 UI": one row an ask, or A2a and A2b for its parts']);
 });
 
 test('check: no approval text freezes it', () => {
