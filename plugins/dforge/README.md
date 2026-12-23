@@ -467,7 +467,8 @@ them to the next session, `Mine` leaves them alone. Once you commit or
 stash a file of yours, Go on lets the run change it. A run asks nothing: where a choice
 is yours it takes the option it would recommend, writes it in the plan's log,
 and the report opens with
-every choice, why, and what it affected. It works in your permission mode, so
+every choice, why, and what it affected. A question dialog that its session opens
+all the same is refused at once, unless you typed in that turn. It works in your permission mode, so
 in a mode that asks, it waits for you at each prompt. `default` and
 `acceptEdits` ask even when a session reads dforge's own skill files, unless a
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under

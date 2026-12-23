@@ -4,9 +4,9 @@ import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR, LONG,
-  passes, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith,
-  clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next,
-  writesWhole, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded,
+  passes, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL,
+  turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf,
+  next, writesWhole, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -481,4 +481,66 @@ test('branch: a hand-off with nothing committed yet goes on, and the next sessio
   await handsOffOn($, w, 'main', PLAN_TEXT, 0)
   expect([record(w).state, record(w).sessions.length]).toEqual(['running', 2])
   expect(prompts(w).at(-1)).toContain('what is built of it stands on main, the default branch. Make `dforge/2026-12-10-export-csv` from the present commit')
+})
+
+// ---- Nobody is at the prompt (B3.72) ----
+
+/** The model calls the question dialog, which its owner would answer. */
+const asksDialog = async ($: any, w: World): Promise<any> => {
+  w.dialog = { answers: { 'Comma or semicolon?': 'Comma' } }
+  return $.tool.call({ tool: 'AskUserQuestion', tool_use_id: `q${set_stepNo(stepNo + 1)}`, questions: [{ question: 'Comma or semicolon?', header: 'Delimiter', multiSelect: false, options: [] }] })
+}
+const NOT_ASKED = "dforge: this is an auto run and nobody is at the prompt, so the question was not asked. Take the option you would recommend and write it in the plan's Log as an Owner choice, or defer it as an item, as dforge:handoff's auto-run.md says; then go on."
+
+test('asks: a dialog in a run\'s own turn is refused at once with what to do, though its record cannot be read (B3.72)', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect((await asksDialog($, w)).deny).toBe(NOT_ASKED)
+  const files = ['.dforge/runs/main.json', '.dforge/runs/main.last.json'].map(path => [path, w.files[`/repo/${path}`]!.text] as const)
+  for (const [path] of files) put(w, path, '\0\0\0', w.clock.now())
+  expect((await asksDialog($, w)).deny).toBe(NOT_ASKED)
+  for (const [path, text] of files) put(w, path, text, w.clock.now())
+  // The turn goes on with it, and the run with the turn.
+  await turnEnd($, { ...TURN, answer: 'It takes the comma.' })
+  expect([record(w).state, w.notices]).toEqual(['running', []])
+})
+
+test('asks: after a fresh load of the plugin in the middle of a run\'s turn too (B3.72, B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await loadsAnew($, w)
+  expect((await asksDialog($, w)).deny).toBe(NOT_ASKED)
+})
+
+test('asks: a turn that the owner typed into, a run they stopped and a session with no run keep the dialog (B3.72)', async ($, on) => {
+  const w = await started($, on)
+  const isAsked = async () => (await asksDialog($, w)).deny === undefined
+  await ownerTypes($, 'which delimiter do we use?')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await isAsked()).toBe(true)
+  await turnEnd($, { ...TURN, answer: 'Comma.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  // "go on" is the run's word: the turn it starts asks nobody, until the owner stops the run in it.
+  await ownerTypes($, 'go on')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await isAsked()).toBe(false)
+  expect(await answered($, 'stop')).toBe('Auto run stopped. This session still finishes its turn.')
+  expect(await isAsked()).toBe(true)
+  await turnEnd($, { ...TURN, answer: 'Done.' })
+  await says($, w, 'idle')
+  await says($, w, 'busy')
+  await mainStep($)
+  expect(await isAsked()).toBe(true)
+})
+
+test('asks: in the landing after a run a dialog is refused with how a landing ends (B3.72)', async ($, on) => {
+  const w = await endsRun($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  expect((await asksDialog($, w)).deny).toBe('dforge: the cockpit sent this landing and nobody is at the prompt, so the question was not asked. When the branch cannot land without the answer, land nothing and end with `Not landed: <why>`.')
 })

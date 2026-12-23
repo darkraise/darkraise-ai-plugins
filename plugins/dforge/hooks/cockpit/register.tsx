@@ -3314,7 +3314,8 @@ async function followAgain($: any, tries = 3): Promise<void> {
     return
   }
   follow($, at, id, run.plan)
-  isRunsTurn = isAtWork && (isKnown ? known!.isRunsTurn : isLive(run))
+  // One that a Stop came to in its turn is the run's to that turn's end.
+  isRunsTurn = isAtWork && (isLive(run) || (isKnown && known!.isRunsTurn))
   const now = await $.clock.now()
   idleSince = now
   if (isKnown) {
@@ -3998,6 +3999,9 @@ function notStarted($: any, why: string): void {
 }
 const NO_CHANGES = 'the uncommitted changes cannot be read, and a run has to know which are yours.'
 const UNREAD = 'the question was not in the words the cockpit reads.'
+// What the model reads for a dialog with nobody at the prompt: in a turn of an auto run, and of the landing after it (plan 2026-12-22-2351-runs-and-sessions, D4).
+const NOT_ASKED = "dforge: this is an auto run and nobody is at the prompt, so the question was not asked. Take the option you would recommend and write it in the plan's Log as an Owner choice, or defer it as an item, as dforge:handoff's auto-run.md says; then go on."
+const NOT_ASKED_LANDING = 'dforge: the cockpit sent this landing and nobody is at the prompt, so the question was not asked. When the branch cannot land without the answer, land nothing and end with `Not landed: <why>`.'
 // What the model reads after the pick (D4): what the cockpit does next, so that it says no more.
 const PICKED = {
   auto: 'dforge: the cockpit starts this auto run once your turn ends, or tells the owner itself why it could not. End the turn now, in one line that says no more than that.',
@@ -7134,7 +7138,12 @@ export const register: Register = on => {
   // The start question (D14): the pick is read from the dialog's own result.
   // One that the owner leaves open is closed before the prompt cache expires.
   // A start dialog that offers what cannot be carried out goes back to the model first, with the words to ask in (D1).
+  // One of a run's own turn is not opened at all: it would stand there till the morning. By what this process knows alone, for a record that cannot be read must not let it through.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    if (e.agentId === undefined && next.origin?.plugin === 'engine' && isRunsTurn && !hasOwnerTyped) {
+      if (ownLanding?.isSent === true) return { deny: NOT_ASKED_LANDING }
+      if (isRunOn) return { deny: NOT_ASKED }
+    }
     const isMain = isTerminal && e.agentId === undefined && next.origin?.plugin === 'engine'
     if (isMain) {
       const sent = await sendBack($, e).catch(() => null)
