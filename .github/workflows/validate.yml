@@ -40,9 +40,10 @@ jobs:
   # change can reach dagents, and the Windows portability slice. The nightly
   # schedule and a dispatch run the full scope: every Windows shard, dagents
   # included, and then release dispatches release.yml with the validated
-  # commit. A green push slice of main releases too, unless the last full run
-  # of main failed. A nightly run whose commit a full run already validated, or that
-  # only release commits follow, runs nothing.
+  # commit. A green push slice of main releases too, while the last full run of
+  # main is green; one that was cancelled does not count. A nightly run whose
+  # commit a full run already validated, or that only release commits follow,
+  # runs nothing.
   # A record dispatch runs only the record jobs: every other job needs scope.
   scope:
     if: ${{ !inputs.record }}
@@ -134,12 +135,17 @@ jobs:
 
       # dforge 6 is skills and agents plus the cockpit mod: validate it and
       # test the mod; its text and parser tests run with the other node suites.
-      # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for 414 tests on 2026-12-17).
+      # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for
+      # 414 tests on 2026-12-17) and 360 s on 2026-12-22, so the step warns once
+      # they take three quarters of the limit.
       - name: Validate dforge
         timeout-minutes: 8
         run: |
           timeout 60s "$CLAUDE" plugin validate plugins/dforge
+          SECONDS=0
           timeout 360s "$CLAUDE" plugin test plugins/dforge
+          [ "$SECONDS" -le 270 ] || printf '::warning::'
+          echo "claude plugin test plugins/dforge took ${SECONDS}s of its 360s limit"
 
   # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
   # they run split over these jobs, which start beside validate.
@@ -502,11 +508,13 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: node scripts/test-all.mjs --platform-only --plugin dagents
-      # The line dforge gives macOS in place of timeout, on the perl it ships.
-      - name: dforge perl limit
+      # Every node suite of dforge: the line it gives macOS in place of timeout,
+      # its program for heavy commands and its Codex hooks meet a Mac nowhere
+      # else, and a green push of main releases.
+      - name: dforge node tests
         if: ${{ !cancelled() }}
         timeout-minutes: 2
-        run: node --test --test-name-pattern "D14" tests/dforge/skills.test.mjs
+        run: node --test tests/dforge/*.test.mjs
       # flock comes last: every step above must take the lock directory, as a
       # stock macOS does; the core tests then check both lock kinds. They run
       # in a full run only: Linux runs them on every push.
@@ -661,7 +669,7 @@ jobs:
           if-no-files-found: error
 
   # ci-scope.mjs releases a run of main in which every job it runs passed: a
-  # full run, or a push slice while the last full run of main is not red. The
+  # full run, or a push slice while the last full run of main is green. The
   # dispatch carries the commit, and release.mjs releases nothing if main
   # moved past it.
   release:

@@ -97,5 +97,4 @@ was interrupted, whatever the note says: follow reconcile.md first.
 In an auto run follow [auto-run.md](auto-run.md), both ways.
 
 After the last phase, this session or a fresh one from its note runs Verify:
-dforge:verifying deletes the note once the report is written. Closing a plan
-deletes any note still there.
+dforge:verifying deletes the note once the report is written.

@@ -75,6 +75,11 @@ A few aimed shots narrow a bug faster than a large gallery. Once it is found,
 keep the smallest deterministic capture that shows it as the game's regression
 check.
 
+A picture that the owner asks to see stands in the message itself, not as a path
+alone: `![<what it shows>](<its absolute path, / not \>)`, between `<` and `>` when it
+holds a space, and under it the path and what it shows in words (dforge:ui, "What the
+owner asks to see").
+
 ## What a run proves
 
 That the process ended as recorded, the manifest is valid, the pictures were

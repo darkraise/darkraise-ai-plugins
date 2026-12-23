@@ -71,9 +71,10 @@ answers its default without reading `~/.dagents/config.json`. Installation and u
 disposable profiles, caches and Git repositories; they must never modify your
 installed plugins or call a paid model.
 
-CI runs at two scopes. Each push runs the Linux suites and one Windows job,
+CI runs at two scopes. Each push runs the Linux suites, one Windows job,
 `node scripts/test-all.mjs --slice`, which runs dforge's Node suites and the
-workflow guard's (`windowsSlice` in `scripts/test-shards.mjs`). The Linux suites
+workflow guard's (`windowsSlice` in `scripts/test-shards.mjs`), and one macOS
+job with dforge's Node suites and dagents' smoke suite. The Linux suites
 run as three jobs beside `validate`, and dagents' as two beside
 `validate-dagents`; every job runs on GitHub's hosted runners. The full run comes
 nightly at 02:17 UTC+7, and on `gh workflow run validate.yml -f scope=full`: the
@@ -81,9 +82,10 @@ Linux suites and every Windows shard, 3 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
 without running it), each uploading its JUnit timings as an artifact, plus
 the core Node tests on macOS. A push to `main` whose every job passed
-releases the plugins it changed, unless the last completed full run of
-`main` failed: a red full run holds every release back until a full run
-passes, which then releases (dispatch one to clear it sooner). A full run of
+releases the plugins it changed, but only while the last full run of `main`
+is green: a red one holds every release back until a full run passes, which
+then releases (dispatch one to clear it sooner). A cancelled one does not
+count: the one before it does. A full run of
 `main` where every job passed releases too. A suite that fails on Windows
 only in a full run joins `windowsSlice`, so the next push catches it. A
 manual `release.yml` dispatch without `validated` releases `main` as it is,
@@ -100,7 +102,9 @@ expected reason, then make it pass. Put each test at the lowest layer that can
 fail for the change. dagents' shell suites live in
 `tests/dagents/*.test.sh` and print one `ok` or `FAIL` line per check,
 ending with a `N passed, M failed` line; dforge 6's text checks are
-`tests/dforge/skills.test.mjs`.
+`tests/dforge/skills.test.mjs`. A check on a skill's words says in its title what
+reads them or what goes wrong without them, and matches the few words that carry
+it, not the whole sentence, which the next edit rewords.
 
 ## Pull requests
 

@@ -2,8 +2,10 @@
 
 Plan, mock up, build and verify. dforge puts the effort at the two ends of a
 piece of work: a good plan going in, a verified result coming out. The build
-between them is the session's, under a short set of rules. No scripts and no
-ledgers: the skills are plain Markdown and work in any agent that reads skills.
+between them is the session's, under a short set of rules. No ledgers, and no scripts
+but one small program for [heavy checks](#heavy-checks): the skills are plain Markdown
+and can be read by any agent that takes skills; whole pieces of work went through in
+Claude Code's terminal and in Codex.
 On Claude Code a [cockpit](#cockpit) shows the plan in hand, and can run it
 from session to session on its own.
 
@@ -13,9 +15,9 @@ from session to session on its own.
 |---|---|---|
 | First, when what to build is not settled | `dforge:brainstorming` | Talk the idea through: the code read first, a plain opinion, questions in rounds with a recommended answer each, the real ways with the smallest one among them. It ends with the numbered asks, in chat and in a short `design.md`, or with "not worth building": a `design.md` there is by then stays, marked dropped with the reason. |
 | Plan | `dforge:planning` | Read the code; write one short plan: the owner's asks, numbered; design decisions with recommendations; questions for the owner; phases, each with a check of a minute at most; acceptance per ask; the gates the changed files call for. One reviewer reads it through every lens (requirements, design, feasibility, verification, plus risk and UI when they apply), one judge rules on the findings, and a further round goes only to a lens the judge names; the owner approves once. |
-| UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. |
-| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log. |
-| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
+| UI mockup | `dforge:ui` | When there is a user interface: mockups of each screen in each state, with the interactions written beside them, approved with the plan, and a way to drive the finished app without a person. A picture you ask to see stands in the message itself, where the host can draw one. |
+| Build | rules in `dforge:using-dforge` | Phase by phase: test first where cheap, the general behaviour, the simplest code, only what the phase needs, short checks, long commands in the background, decisions noted in the plan's log, and one commit a phase, of its own files, with a subject of 72 characters at most. |
+| Verify | `dforge:verifying` | Independent review of the diff against the plan and a judge, fixing what is Medium or worse and listing the rest; the plan's gates once, beside the review, and what CI runs left to CI; every UI flow driven in the running app and compared with its mockup, once more by an agent that drove none of them; a report that gives every asked item a row: done and checked, not verified, or a gap, and the next step, with the prompt that starts it. |
 
 Also `dforge:debugging` (root cause before a fix) and `dforge:handoff`: a long
 build runs as a chain of fresh sessions, each ending with a handoff note next to
@@ -33,16 +35,26 @@ and time and a short name, such as `2026-05-02-0930-export`:
 
 | File | What it is |
 |---|---|
-| `design.md` | What a talk settled. Its `**Status:**` line says whether it is planned: `not planned`, `planned — plan.md`, `partly planned — 1 of 3 parts`, `built without a plan — <commit>` or `dropped — <why>`. |
+| `design.md` | What a talk settled. Its `**Status:**` line says how far it is: `not planned`, `planned — plan.md`, `partly planned — 1 of 3 parts`, `done — <date>`, `done but for asks 5, 8`, `built without a plan — <commit>` or `dropped — <why>`. |
 | `plan.md` | The plan, and the state of its build. |
 | `handoff.md` | The note for the next session. Git never sees it: a `.gitignore` beside it hides both. |
 | `verify.md` | The report. |
-| `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you). |
-| `mockups/`, `evidence/` | The approved screens; drive scripts and screenshots. |
+| `deferred.md` | What an auto run [left to you](#what-a-run-leaves-to-you), and what you put off yourself. |
+| `mockups/`, `evidence/` | The approved screens; what reviewers found, the output of long checks, drive scripts and screenshots. |
 
 A plan from before this layout stays in `docs/dforge/plans` with its files beside
 it until it is closed; nothing is moved. A `HANDOFF.md` at the root is still read,
 and replaced by a note in a folder at the next handoff.
+
+Whether Git holds `docs/dforge` is yours to choose. Where it is ignored, every
+design, plan and report lies on this disk alone, and `git clean -fdX` deletes them
+all. `git init docs/dforge` gives the folder a history of its own, which `git clean`
+passes over unless `-f` is given twice, and a private remote there holds against a
+dead disk; dforge makes no commits in it, so ask for them in the project's
+`CLAUDE.md`. Where Git tracks the folder, closing a plan commits all of it, and the
+screenshots of a plan with screens, megabytes at times, stay in the project's history
+and in its pull requests: `docs/dforge/**/evidence/` in `.gitignore` leaves them out
+and keeps the texts.
 
 A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
@@ -79,7 +91,9 @@ its turn ends the cockpit moves this session into the worktree, and it asks ther
 how to build the plan; you open nothing. Without the cockpit it builds nothing
 itself and gives you the line to start there, `cd '<the worktree>'; claude 'Ask how
 <the plan> is built (dforge:planning §5).'`, which starts the host's plain `claude`
-in PowerShell and in bash; the session it opens asks how to build it. The plan
+in PowerShell and in bash; the session it opens asks how to build it. A session under
+a profile of its own (`CLAUDE_CONFIG_DIR`) sets it in the line: a plain `claude` opens
+your default one, with another account. The plan
 and its note live there from then on, and the copy in the main checkout only says
 where. Remove a worktree through dforge: `git worktree remove` by hand takes an
 ignored note with it and says nothing. Once you accept the report you choose a
@@ -149,12 +163,15 @@ names the parts you can plan next.
 
 A design too big for one plan is split into parts, each a plan of its own that
 lands and is useful alone. Its roadmap names each part's asks, the areas it
-changes, the parts it `Depends on` and its folder; a part is planned in your main
+changes, the parts it `Depends on` and its folder. The reviewer and the judge read
+such a design once, before its first part is planned; a part is planned in your main
 checkout and starts once the parts it depends on have their reports. A part made
 while the part it depends on has a report but has not landed is stacked on that
 part's branch and lands after it, into the default branch. Before its Verify a
-part merges the default branch in and is reviewed against it, and the last part
-to land runs the plans' Gates once on the default branch.
+part merges the default branch in and is reviewed against it. The last part to land
+runs the plans' Gates once on the default branch and looks up each ask of the design
+in the parts' reports: the design is then `done`, or `done but for` the asks it tells
+you of.
 
 A plan can stop for you to use the product, where later phases depend on what you
 find: a phase `Try it — <what>` whose first step is a stop line that says what to
@@ -176,6 +193,19 @@ merges them one by one, checks the merged code after each and once more at the
 end, and removes the worktrees. Where the
 host has no such agents, or there is any doubt, it builds them in order. Agents
 use the session's own model, unless the plan names another.
+
+### Heavy checks
+
+Two suites at once on one machine make each other fail at their time limits. So a gate
+that the plan marks `heavy`, because it fills the machine or measures time, waits its
+turn. A small program, `hooks/heavy.mjs`, holds it back until no earlier heavy command
+is left, in any session, project or profile, of Claude Code or of Codex, and then runs
+it in the shell it was typed in, with its own output and exit code. No session asks
+another for quiet, and the wait is in the background. After 15 minutes a command runs
+beside the other and says so; a check that fails then is run once more. After 45
+minutes of its own it is ended, with all it started. The turns are small files in
+`~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
+Node 18 or newer: without it a gate runs as it is.
 
 ## Games
 
@@ -632,9 +662,9 @@ run: when a turn ends with a phase or the report left, they send the session
 on; after a compaction they restate its rules; after 20 turn ends in a row with
 no phase done and no note rewritten, they stop it with `Auto run stopped: no
 progress`. They run only once you trust them in Codex's start screen, after
-every install or update of dforge, and need Node on the `PATH`. `codex exec`
-never asks: there they run once trusted in the start screen, or, for
-automation that vets them, with `--dangerously-bypass-hook-trust`. An
+every install or update of dforge, and need Node 18 or newer on the `PATH`.
+`codex exec` never asks: there they run once trusted in the start screen, or,
+for automation that vets them, with `--dangerously-bypass-hook-trust`. An
 update during a run stops them until you trust them again: then send the start
 line again. When the hooks do not answer, the session's first message says so,
 and the run goes by its rules alone, which may stop after a phase or two. Each
@@ -693,3 +723,8 @@ still read as plans: give their asks and acceptance to `dforge:verifying`.
 dforge 6.1 adds a new [cockpit](#cockpit), and a later release an
 [auto run](#auto-run) that relays between sessions, with none of 5.x's
 machinery behind them.
+
+API keys that the cockpit of 5.4 to 5.11 saved are still in
+`~/.dforge/api-keys.json`, others as `DFORGE_*_API_KEY` in your shell profile.
+dforge 6 reads neither and has no button that removes them: delete both, and revoke
+the keys you no longer use.

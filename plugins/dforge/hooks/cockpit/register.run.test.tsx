@@ -64,7 +64,7 @@ for (const surface of SURFACES) {
     await spawns($, w, 'a', 'Build phase 3')
     await w.clock.advance(5000)
     await spawns($, w, 'b', 'Build phase 4')
-    await w.clock.advance(315_000)
+    await passes(w, 315_000)
     await $.tool.run({ tool: 'Bash', tool_use_id: 'u2', command: 'b1', run_in_background: true } as any)
     await w.clock.advance(5000)
     await leaves($, w, [{ id: 'a', type: 'subagent', status: 'running', description: 'Build phase 3' }, background('b1', 'npm run build')])
