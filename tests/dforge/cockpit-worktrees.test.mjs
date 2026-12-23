@@ -341,8 +341,17 @@ test('ignoredIn: a `.env` has a name however many others are as rare and stand h
   // Each name of the sort is a kind of its own: the `.env` of twelve packages do not lose their room to as many `.env.local`.
   const packages = Array.from({ length: 12 }, (_, i) => `packages/p${String(i).padStart(2, '0')}`);
   const all = ignoredIn(packages.flatMap(one => [`${one}/.env`, `${one}/.env.local`]).concat('local.db'));
-  assert.deepEqual(all.named, [...packages.map(one => `${one}/.env`), 'packages/p00/.env.local', 'packages/p01/.env.local', 'packages/p02/.env.local', 'local.db']);
-  assert.deepEqual(all.more, [{ folder: 'packages/', count: 9 }]);
+  const both = packages.slice(0, 5).flatMap(one => [`${one}/.env`, `${one}/.env.local`]);
+  assert.deepEqual(all.named, [...both, 'local.db', ...packages.slice(5).map(one => `${one}/.env`), 'packages/p05/.env.local', 'packages/p06/.env.local']);
+  assert.deepEqual(all.more, [{ folder: 'packages/', count: 5 }]);
+});
+
+test('ignoredIn: ten places at most go to `.env…` ahead of all, so that what there is only one of has a name beside them (F3.59)', () => {
+  for (const count of [10, 20, 60]) {
+    const envs = Array.from({ length: count }, (_, i) => `packages/p${String(i).padStart(2, '0')}`).flatMap(one => [`${one}/.env`, `${one}/.env.local`]);
+    const { named } = ignoredIn([...envs, 'Dữ liệu/', 'local.db']);
+    assert.deepEqual([named.slice(0, 10), named.slice(10, 12)], [envs.slice(0, 10), ['Dữ liệu/', 'local.db']], `${count}`);
+  }
 });
 
 test("Remove's two questions, put to a real git: every name as it is, and no untracked file goes unasked, whatever the owner's setting (A2, A3.15, F3.58)", () => {
