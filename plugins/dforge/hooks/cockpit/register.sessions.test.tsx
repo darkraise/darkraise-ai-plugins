@@ -1606,12 +1606,14 @@ test('resume: the list: a new conversation with two notes shows both with a butt
 test('RM-4: the ring stands on the first button of the list that Handoffs opened', async ($, on) => {
   const { w, pane } = await panedWith($, on, { files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [PIECE_NOTE]: { text: NOTE_TEXT, mtimeMs: NOW - 2 * HOUR } } })
   const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'settings-back' })
   await pane.press({ key: 'plan-next' })
   await pane.press({ key: 'handoffs' })
   expect((await rowText(pane, 'plans'))[0]).toBe('2 handoffs here')
   // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
   if (rings().length === 0) return
-  expect(rings()).toEqual([`resume-${NOTE}`])
+  expect(rings()).toEqual(['settings-back', 'pane-settings', `resume-${NOTE}`])
 })
 
 test('RM-19: the note that a conversation went on from is in use there, by a press or by its line, until it is written anew', async ($, on) => {
