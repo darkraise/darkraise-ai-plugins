@@ -868,13 +868,13 @@ export default {
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Run every suite","yellow bold"],[" · 3m20s","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"agents","title":"Agents","titleColor":"green","icon":"🤖","color":"green","head":[["Build phase 3","green bold"],[" · 1h02m","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["only watching","d"]],"collapsed":true,"rows":[]},
-   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the integration stack …","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the integration stack…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
   ],
   "40": [
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Run every suite","yellow bold"],[" · 3m20s","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"agents","title":"Agents","titleColor":"green","icon":"🤖","color":"green","head":[["Build phase 3","green bold"],[" · 1h02m","d"]],"collapsed":true,"rows":[]},
    {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["only watching","d"]],"collapsed":true,"rows":[]},
-   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the in…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"shells","title":"Shells","titleColor":"yellow","icon":"💻","color":"yellow","head":[["Bring the i…","yellow bold"],[" · 1h12m +4","d"]],"collapsed":true,"rows":[]}
   ]
  },
  "P1": {
@@ -1420,12 +1420,12 @@ export default {
  "C7": {
   "56": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],["⚡ medium","yellow"],["   ",""],["📡 remote off","d"]],[["📁 D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@ex…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@e…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[["📁 ~/.claude","d"]]]}
   ],
   "40": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],["⚡ medium","yellow"]],[["📡 remote off","d"]],[["📁 D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.t…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[["📡 remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"👤","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[["📁 ~/.claude","d"]]]}
   ],
   "card 110": [
@@ -1587,12 +1587,12 @@ export default {
  },
  "D1G": {
   "56": [
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.wor…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.wo…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"],[" · ","d"],["Max","#ffaf5f bold"]],"collapsed":true,"rows":[]}
   ],
   "40": [
-   {"kind":"card","key":"account","title":"a.very.long.address.f…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"]],"collapsed":true,"rows":[]}
+   {"kind":"card","key":"account","title":"a.very.long.address.…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["▲ 7d 96%","red bold"]],"collapsed":false,"rows":[[["Opus 5.5","cyan bold"]],[["7d  ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","red"],["▱","d"],["  ▲ 96%","red bold"]],[["    ",""],["4d21h left  ","d"],["runs out 4d18h early","red"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for…","titleColor":"","icon":"👤","color":"#ffaf5f","head":[["stale","yellow bold"]],"collapsed":true,"rows":[]}
   ]
  },
  "D1H": {

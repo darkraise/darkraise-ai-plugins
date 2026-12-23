@@ -1631,12 +1631,12 @@ export default {
  "C7 nerd": {
   "56": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],[" medium","yellow"],["   ",""],[" remote off","d"]],[[" D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@exa…","titleColor":"","icon":"","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],[" remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.the.worst.case@ex…","titleColor":"","icon":"","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"],["   ",""],[" remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[[" ~/.claude","d"]]]}
   ],
   "40": [
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"","color":"gray","head":[["no claude.ai login","d"]],"collapsed":false,"rows":[[["Sonnet 5.5","cyan bold"],["   ",""],[" medium","yellow"],["   ",""],[" remote off","d"]],[[" D:/work/.claude-api","d"]],[["spend ","gray bold"],["▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰","yellow"],["▱▱▱▱▱▱▱▱","d"],["    64%","yellow bold"]]]},
-   {"kind":"card","key":"account","title":"a.very.long.address.for.th…","titleColor":"","icon":"","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[[" remote on","green"]],[["no usage limits on this account","d"]]]},
+   {"kind":"card","key":"account","title":"a.very.long.address.for.t…","titleColor":"","icon":"","color":"#ffaf5f","head":[["Team","#ffaf5f bold"]],"collapsed":false,"rows":[[["model after the first request","d"]],[[" remote on","green"]],[["no usage limits on this account","d"]]]},
    {"kind":"card","key":"account","title":"Account","titleColor":"gray","icon":"","color":"gray","head":[],"collapsed":false,"rows":[[["model after the first request","d"]],[[" ~/.claude","d"]]]}
   ],
   "card 110": [
