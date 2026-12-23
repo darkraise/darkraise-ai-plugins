@@ -491,6 +491,30 @@ for (const [name, act, why] of [
   })
 }
 
+test("landing by itself: words of the owner's in the main checkout's copy keep each run's landing from beginning, for nobody has pressed again over them; their press then lands (plan 2026-12-22-2352-removing-pressing-showing, D6)", async ($, on) => {
+  const more = 'your copy of the plan in the main checkout says more: "7. Leave out the test orders."'
+  const w = await reportsThere($, on, one => put(one, D1, one.files[`/repo/${D1}`]!.text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000))
+  expect(told(w)).toEqual(NOT_LANDED(more))
+  // They go on building, by a second run, and it reports too.
+  const built = w.files[`${WORKTREE}/${D1}`]!.text
+  put(w, `${WORKTREE}/${D1}`, built.replace('### Phase 4: Download button (done)', '### Phase 4: Download button'), NOW + 700_000)
+  delete w.files[`${WORKTREE}/${REPORT}`]
+  await picks($, w, 'Auto run')
+  await turn($, w, 'The cockpit starts it.')
+  await turn($, w, 'Verified.', 'answer', () => {
+    put(w, `${WORKTREE}/${D1}`, built, NOW + 800_000)
+    put(w, `${WORKTREE}/${REPORT}`, GREEN, NOW + 800_000)
+  })
+  await w.clock.advance(SETTLE)
+  expect([closes(w), told(w)]).toEqual([[], NOT_LANDED(more)])
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(READ_AGAIN)
+  expect(await cardText(pane, 'plans')).toContain(`▲ not landed ${more}`)
+  await pressKey(pane, w, 'land-merge')
+  expect(closes(w)).toEqual([LAND('merge')])
+})
+
 test("landing by itself: it waits for another session's landing, looks each minute, never takes it over, and lands once that is over (DF3, D8)", async ($, on) => {
   const w = await endsRun($, on, { act: w => claimsIt(w) })
   expect([closes(w), told(w)]).toEqual([[], { state: 'waiting', why: 'session 7c1d0e2a is landing here' }])

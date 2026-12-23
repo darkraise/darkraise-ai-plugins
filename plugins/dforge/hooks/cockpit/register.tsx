@@ -5018,14 +5018,17 @@ async function moreHere($: any, mainRoot: string, folder: string, path: string):
 
 /** What the owner was last told of it, by the copy it stands in: pressed again while that says the same, the plan lands. */
 let toldMore: { copy: string; said: string } | null = null
-/** Those lines while nobody was told of them; they count as told from here on. */
-async function untoldMore($: any, mainRoot: string, folder: string, path: string): Promise<string[]> {
-  const copy = `${mainRoot}/${path}`
+/** Those lines, which count as told from here on. */
+async function tellMore($: any, mainRoot: string, folder: string, path: string): Promise<string[]> {
   const more = await moreHere($, mainRoot, folder, path)
-  const said = more.join('\n')
-  if (more.length === 0 || (toldMore?.copy === copy && toldMore.said === said)) return []
-  toldMore = { copy, said }
+  if (more.length > 0) toldMore = { copy: `${mainRoot}/${path}`, said: more.join('\n') }
   return more
+}
+/** The same, but nothing when the owner was told of them before. */
+async function untoldMore($: any, mainRoot: string, folder: string, path: string): Promise<string[]> {
+  const before = toldMore
+  const more = await tellMore($, mainRoot, folder, path)
+  return before?.copy === `${mainRoot}/${path}` && before.said === more.join('\n') ? [] : more
 }
 /** Why a press does not land that plan yet; null when the copy says no more, or the owner was told. */
 async function moreRefusal($: any, mainRoot: string, folder: string, path: string): Promise<string | null> {
@@ -5417,7 +5420,8 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (tip === null || !(await isCovered($, own, live, tip))) return "its report does not cover the branch's last commit"
   const run = await runRefusal($, await currentRoot($))
   if (run !== null) return run
-  if (!isInMain(own)) return (await closeRefusal($, own.mainRoot)) ?? moreWords(await untoldMore($, own.mainRoot, own.at, own.path))
+  // Whoever was told of the owner's words before: nobody has pressed again over them here.
+  if (!isInMain(own)) return (await closeRefusal($, own.mainRoot)) ?? moreWords(await tellMore($, own.mainRoot, own.at, own.path))
   const branch = await readBranch($, own.mainRoot)
   if (branch !== plan.branch) return `this checkout is on ${withoutControls(branch ?? 'a detached head')}, not on ${withoutControls(plan.branch)}`
   return buildRefusal($, own.mainRoot)
