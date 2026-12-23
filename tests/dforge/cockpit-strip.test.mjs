@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { ICONS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
+import { iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
 import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
 import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { glanceOf } from '../../plugins/dforge/hooks/cockpit/status.mjs';

@@ -8,7 +8,7 @@ import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
 import { cellWidth } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { parsePlan, parseReport } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { statusOf } from '../../plugins/dforge/hooks/cockpit/status.mjs';
-import { BG, CHANGED, CHECKED, classOf, CLEAN_REPORT, closedAs, D1, D1u, D3a, DF_CI, DF_CLEAN, DF_GAP, DF_RED, did, DONE_4, FAILED_GATE, HALF, LAND, LEFT_OUT, local, NOTE, NOW, PARALLEL, PATH, phased, PLANS, REPORT_TEXT, running, sessions, STUCK, WP, WT_PATH } from './cockpit-states.mjs';
+import { BG, CHANGED, CHECKED, classOf, closedAs, D1, D1u, D3a, DF_CLEAN, DF_GAP, did, DONE_4, FAILED_GATE, HALF, LAND, LEFT_OUT, local, NOW, PARALLEL, phased, PLANS, REPORT_TEXT, running, sessions, STUCK, WP, WT_PATH } from './cockpit-states.mjs';
 
 // ---- Every state against its picture ----
 
