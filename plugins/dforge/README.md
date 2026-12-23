@@ -60,8 +60,9 @@ A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
 `Continue <the plan's path>`: the next one finds the commits, the uncommitted
 files and the processes that were left, tells you, and finishes the phase. A plan
-is closed by a clean report, or by you: accept the report or give the plan up,
-and the session writes a `**Closed:**` line in it.
+is closed by a clean report, or once its branch has landed where it is to land, or
+by you: accept the report or give the plan up, and the session writes a
+`**Closed:**` line in it.
 
 A plan's `**Branch:**` line says where it is built, from the moment its build
 starts. Git has a branch in one worktree at a time, so a plan that was copied into
@@ -321,8 +322,9 @@ nothing is refused. The card shows those of a plan with `×`.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
-asked item done and checked and every gate passed, and the cockpit no longer
-shows it; only while its auto run goes on does it stay. A stopped run whose plan
+asked item done and checked and every gate passed; one whose branch is to land
+stays open until it has. The cockpit no longer shows a closed one; only while its
+auto run goes on does it stay. A stopped run whose plan
 is closed or has a report that can be read goes by itself, a finished one once
 its plan is closed, and a `dforge:` line says so; a run that goes on ends with
 its turn when you close its plan. With no open plan the card says `No plan.` For a plan built on another
