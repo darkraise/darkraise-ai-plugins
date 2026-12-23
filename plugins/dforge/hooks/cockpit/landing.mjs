@@ -228,11 +228,11 @@ const textsIn = value => (typeof value === 'object' && value !== null ? Object.v
 const fieldsIn = (value, name) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, one]) => [...(key === name ? [String(one)] : []), ...fieldsIn(one, name)]) : []);
 
 const FIELD = /^"?([\w.-]+)"?:\s*(.*)$/;
-// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
+// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount, and each field of that name has to hold it: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
 function isHeld(input, word) {
   const [, name, value] = FIELD.exec(word) ?? [];
   const fields = name === undefined ? [] : fieldsIn(input, name);
-  return fields.length > 0 ? fields.includes(value) : textsIn(input).some(one => one.includes(word));
+  return fields.length > 0 ? fields.every(one => one === value) : textsIn(input).some(one => one.includes(word));
 }
 
 // Whether a call's tool is the one a line names: by its whole name, or by the short one that a server's tool ends in.

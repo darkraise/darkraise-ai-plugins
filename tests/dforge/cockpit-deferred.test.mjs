@@ -285,8 +285,8 @@ test("a word of a tool's line may be a whole field, the amount: another amount i
   const PAIR = '`sword` and `count: 1`';
   const starts = [[PAIR, { prompt: 'a sword', count: 1 }], [PAIR, { prompt: 'a sword', count: '1' }], [PAIR, { prompt: 'a sword', options: { count: 1 } }], ['`"count": 1`', { count: 1 }], ['`quality: low`', { quality: 'low' }], ['`note: paid`', { text: 'the note: paid' }], ['`https://a.b/c`', { url: 'https://a.b/c?x' }]];
   for (const [words, input] of starts) assert.deepEqual(with_(words, input), { use: 0 }, JSON.stringify(input));
-  // Neither a longer number nor a text that says it stands for the field.
-  const refusals = [[PAIR, { prompt: 'a sword', count: 40 }], [PAIR, { prompt: 'a sword', count: 10 }], [PAIR, { prompt: 'a sword, count: 1', count: 40 }], [PAIR, { prompt: 'a sword' }], [PAIR, { prompt: 'a shield', count: 1 }], ['`quality: low`', { quality: 'lowest' }]];
+  // Neither a longer number, nor a text that says it, nor another field of that name deeper in the call stands for the field.
+  const refusals = [[PAIR, { prompt: 'a sword', count: 40 }], [PAIR, { prompt: 'a sword', count: 10 }], [PAIR, { prompt: 'a sword, count: 1', count: 40 }], [PAIR, { prompt: 'a sword' }], [PAIR, { prompt: 'a shield', count: 1 }], [PAIR, { prompt: 'a sword', count: 1, batch: [{ count: 1 }, { count: 30 }] }], ['`quality: low`', { quality: 'lowest' }]];
   for (const [words, input] of refusals) assert.match(with_(words, input).refuse, /line 1 .*differs from this call: its input must hold `/, JSON.stringify(input));
 });
 
