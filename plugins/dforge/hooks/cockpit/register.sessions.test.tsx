@@ -1377,6 +1377,8 @@ test('resume: goes on from a note of a checkout in another spelling, of one work
   setRuns(w, { '/repo': { ...OLD_RUN, plan: D1 } })
   await leaves($, w, [WATCH])
   await w.clock.advance(MINUTE)
+  // The pane is closed: the session's start has said that the note waits (B3.58).
+  expect(w.logs.splice(0)).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
   expect(await resumes($, w)).toBe(`Clearing, then: ${ROW.replace('/repo/', 'D:/repo/')}`)
   expect([w.clears, w.logs, runsOf(w)]).toEqual([1, [], { '/repo': { ...OLD_RUN, plan: D1 } }])
   // The command is answered while the engine says that the session is busy with it.

@@ -19,7 +19,7 @@ import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, g
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
@@ -6633,6 +6633,28 @@ async function askResume($: any): Promise<string> {
   return why === null ? `Clearing, then: ${due.target.text}` : `Not resumed: ${why}`
 }
 
+/** For a session that starts with the pane closed, where nothing else shows it: what waits in this checkout, in one line (plan 2026-12-22-2351-runs-and-sessions, D7). Nothing once it is at work: its first prompt may well be that handoff's. `isRead`: its start has read the folders. */
+async function sayWaiting($: any, isRead: boolean): Promise<void> {
+  if (!isRead) await readFiles($, true)
+  const line = await waitsHere($, await currentRoot($))
+  const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  if (line !== null && wish === null && !isBusy() && (state ?? doing).status === 'idle') say($, line)
+}
+
+/** The handoffs that wait at `at`, else a phase that is marked as being built there; what an auto run is on with waits for nobody. */
+async function waitsHere($: any, at: string): Promise<string | null> {
+  const run = await readRun($, at)
+  const isFree = (plan: string | null) => run === null || !isUnderWay(run) || run.plan !== plan
+  const n = ((await read($, snapshotAtom))?.notes ?? []).filter(one => isFree(one.plan)).length
+  if (n > 0) return `${n === 1 ? '1 handoff waits' : `${n} handoffs wait`} here · /dforge:cockpit ${isTerminal ? 'resume' : `shows ${n === 1 ? 'it' : 'them'}`}`
+  for (const { path, plan, isClosed } of foundHere?.root === at ? foundHere.found : []) {
+    const building = buildingPhases(plan.phases)
+    if (isClosed || building.length === 0 || !isFree(path) || (await standsAt($, at, plan, await branchAt($, at))) !== 'here') continue
+    return `${phaseWords(building)} of "${titleOf(plan.title)}" ${building.length === 1 ? 'is' : 'are'} marked as being built here · say Continue ${pieceName(path)}`
+  }
+  return null
+}
+
 /** The list of handoffs, in the Plans card (D8). */
 async function openList($: any): Promise<string> {
   const options = await read($, optionsAtom)
@@ -6914,6 +6936,7 @@ export const register: Register = on => {
     const opened = isDue ? await openPane($, false).catch(() => null) : null
     // A session with no surface has no terminal to widen (D10).
     if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
+    if (isInteractive && opened?.isPlaced !== true) $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
     return started
   })
 
