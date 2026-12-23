@@ -524,13 +524,20 @@ test('a gate that did not run, was cut off, is red at the base too or passed on 
 
 test('a gate that failed by the work has no button, whatever stands around it (E3.117)', () => {
   const FAILED = ['open', 'the gate "The types" failed'];
+  const plan = parsePlan(planOf(LANDING_PLAN));
+  const offered = cell => {
+    const report = REPORT({ gates: ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`] });
+    return landingOffer(plan, report, landingNow(plan, report, []), []);
+  };
   for (const cell of ['fail', '**fail**', 'failed', 'fail (also at base: no)', 'failed, not at base', 'fail: A1 (also at base: yes), B2 (also at base: no)', 'fail at base ca36f304 too: no', 'fail (at base: no)', 'fails at base ca36f304']) {
     assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], FAILED, cell);
+    assert.equal(offered(cell), null, cell);
     assert.deepEqual(cellSaid(cell), [], cell);
   }
   // One that begins with another word and speaks of a failure counts as one, and its session is told: the last is a real one, and all was well.
   for (const cell of ['2 tests failed', '12 pass, 2 fail', '❌ broken', 'every line met in its last run; the first runs that failed are in first-run/']) {
     assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], FAILED, cell);
+    assert.equal(offered(cell), null, cell);
     assert.match(cellSaid(cell)[0], /begin it with "pass", "fail", "not run: <why>" or "on CI"/, cell);
   }
   for (const cell of ['', '—', '-']) assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['open', 'no result for the gate "The types"'], `"${cell}"`);

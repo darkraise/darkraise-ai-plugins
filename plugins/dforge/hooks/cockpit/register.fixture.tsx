@@ -1247,7 +1247,7 @@ export const moved = (w: World, to: string) => {
 /** The folder's listings, the store's reads and the repository's over some time. */
 export async function readsOver(w: World, ms: number) {
   const [calls, gets] = [w.calls.length, w.storeGets]
-  await w.clock.advance(ms)
+  await eachSecond(w, ms)
   const since = w.calls.slice(calls)
   return { lists: since.filter(call => call === `list /repo/${FOLDER}`).length, gets: w.storeGets - gets, status: since.filter(call => call === 'vcs.status').length }
 }

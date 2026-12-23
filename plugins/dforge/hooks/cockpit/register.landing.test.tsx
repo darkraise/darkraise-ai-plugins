@@ -700,8 +700,10 @@ for (const [name, main, changes, why] of [
   ['is on another branch', { branch: 'fix/tax' }, [], 'the main checkout is on fix/tax, not main'],
   ['is free', {}, [], null],
 ] as [string, Record<string, unknown>, string[], string | null][]) {
-  test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'it is told as the run starts'} (A3.210)`, async ($, on) => {
+  test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'the question says so, and the transcript as the run starts'} (A3.210)`, async ($, on) => {
     const w = await standsThere($, on, main, changes)
+    const rows = (await askText(await asked($, w))).join(' ')
+    expect([rows.includes('[Start]'), rows.includes(why === null ? 'will not land by itself' : WONT(why))]).toEqual([true, why !== null])
     expect(await answered($, `run ${WORKTREE}/${D1}`)).toContain('Auto run starting')
     await w.clock.advance(2 * SETTLE)
     expect([record(w)?.state ?? recordAt(w, WORKTREE)?.state, WONT_START(w)]).toEqual(['running', [why]])
@@ -833,8 +835,6 @@ for (const [name, given, why] of [
   })
 }
 
-/** A run that stopped in a process which is gone, its last session's files uncommitted, goes on here and reports; `left` is uncommitted then. */
-async function goesOnFromGone($: any, on: any, leftFiles: string[], left: string[], files: Record<string, string> = {}) {
 const LOCK = 'package-lock.json'
 for (const [name, wrote, view, notices] of [
   ['is what the branch needs once a session of the run wrote it: nothing is sent', [LOCK], TO_MEND(`${LOCK} is not committed where it was built`), []],
@@ -847,6 +847,8 @@ for (const [name, wrote, view, notices] of [
   })
 }
 
+/** A run that stopped in a process which is gone, its last session's files uncommitted, goes on here and reports; `left` is uncommitted then. */
+async function goesOnFromGone($: any, on: any, leftFiles: string[], left: string[], files: Record<string, string> = {}) {
   const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), ...files }, status: uncommitted('config/key.ts', ...leftFiles) })
   setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['config/key.ts'], leftFiles: ['config/key.ts', ...leftFiles] } })
   putLanding(w)

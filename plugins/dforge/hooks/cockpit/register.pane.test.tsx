@@ -17,7 +17,7 @@ import {
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
   manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf, KEEPS_FETCH,
+  pickedOf, KEEPS_FETCH, eachSecond,
 } from './register.fixture'
 
 
@@ -1482,7 +1482,7 @@ test('UX-2: a switch of branch shows within 5 seconds in an idle pane, and a pla
   put(w, PIECE_PLAN, STUDIO(PLAN_TEXT))
   await w.clock.advance(10_000)
   const before = w.calls.length
-  await w.clock.advance(20_000)
+  await eachSecond(w, 20_000)
   const asked = w.calls.slice(before).filter(call => call === 'vcs.detect').length
   expect([await headline(pane, 'plans'), asked <= 1]).toEqual(['2 of 4 phases · approved 2026-12-17', true])
 })
@@ -1493,7 +1493,7 @@ test('D24: an idle minute lists two folders and the open pieces alone; the rest 
   expect(await place(pane)).toBe('1 of 3')
   await w.clock.advance(70_000)
   let from = w.calls.length
-  await w.clock.advance(60_000)
+  await eachSecond(w, MINUTE)
   const idle = listsOf(w, from)
   expect([idle.length <= 60, idle.filter(one => /closed|idea/.test(one))]).toEqual([true, []])
   expect(w.calls.slice(from).filter(call => call.startsWith('read '))).toEqual([])
