@@ -230,10 +230,10 @@ export function verdictOf(record, text, { tool, tool_use_id: _, agentId: __, ...
   return refused(approved[0].line, `is used up, ${kept[approved[0].index].used} of ${approved[0].line.times}: a use that was cut off counts too, so look at what it did and never repeat it.`);
 }
 
-// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused.
+// A call that is no line's own: one that holds a line's command, or calls its tool with other words, is refused. A text in the shell that only names the command looks the same (plan 2026-12-22-2350-what-lands, D13).
 function besideLine(lines, command, tool) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, line.command));
-  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`.`);
+  if (held !== undefined) return refused(held, `is run alone, exactly as it stands: \`${held.command}\`. A text that only names it goes into a file with the Write tool, a commit message with \`git commit -F <file>\`.`);
   const named = lines.find(line => isTool(line, tool));
   if (named === undefined) return null;
   return refused(named, named.words.length === 0 ? 'names no words that the input must hold, so it approves no call of this tool.' : `differs from this call: its input must hold ${named.words.map(word => `\`${word}\``).join(' and ')}.`);
