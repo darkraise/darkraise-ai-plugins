@@ -711,6 +711,14 @@ a build in hand, and for an item that a plan which is not finished waits with: t
 its session what you decide. An item of the kind `later`, put off with you or found on the
 way, is on the list as soon as its plan is drafted, and can be planned at any time.
 
+A `design.md` in `docs/dforge/work/` whose `**Status:**` begins with `not planned` or
+`partly planned` shows in Plans too: with no open plan the three newest with a `Plan`
+each, beside an open plan one row that counts them, whose `Show` opens their list.
+`Plan` sends `Plan <design.md> with dforge:planning.` as `Plan them` sends its prompt,
+and is refused as that is; of a design in parts it names the first part whose needs
+have a folder. A design without that line is not shown, and none is in a linked
+worktree. `Close list` or Escape brings the plan back.
+
 ### After a run's report
 
 dforge:planning asks how the branch lands, and the plan's `**Lands by:**` line has
