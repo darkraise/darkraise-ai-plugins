@@ -1526,7 +1526,7 @@ test('asked 1: a Codex auto run', async () => {
     'The report (dforge:verifying) ends the run',
     '`finished <YYYY-MM-DD HH:MM>`',
     'With no such line the hooks did not answer: say so once, in your first message',
-    'not trusted (Codex asks in its start screen after an install or update of dforge; `codex exec` never asks), no Node, or an error in `<PLUGIN_DATA>/runs.log`',
+    'not trusted (Codex asks in its start screen after an install or update of dforge; `codex exec` never asks), no Node 18 or newer, or an error in `<PLUGIN_DATA>/runs.log`',
     'The run then goes by these rules alone',
     'A dforge update during a run stops the hooks until they are trusted again: then the owner sends the start line again',
   ]);
@@ -1573,7 +1573,7 @@ test('asked 1, 2: the README says how a Codex auto run starts, keeps going, wait
     '`**Run:** auto run in Codex since …`',
     '(`hooks/codex/hooks.json`)',
     'after 20 turn ends in a row with no phase done and no note rewritten',
-    "They run only once you trust them in Codex's start screen, after every install or update of dforge, and need Node on the `PATH`",
+    "They run only once you trust them in Codex's start screen, after every install or update of dforge, and need Node 18 or newer on the `PATH`",
     // F2: a plain `codex exec` runs them once they are trusted; the bypass is for automation only.
     '`codex exec` never asks: there they run once trusted in the start screen, or, for automation that vets them, with `--dangerously-bypass-hook-trust`',
     'An update during a run stops them until you trust them again: then send the start line again',
@@ -1594,7 +1594,7 @@ test('asked 1, 2: the README says how a Codex auto run starts, keeps going, wait
   // asked 2: the parallel paragraph's Codex sentence.
   assert.match(readme, /The session makes a worktree a phase under `\.claude\/worktrees\/`, on a `dforge-phase\/` branch, and starts one sub-agent a phase in it, with none of the conversation; in Codex these are its own sub-agents, started in one turn/);
   const root = fs.readFileSync(path.join(PLUGIN, '../../README.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(root, /in Codex, the hooks of an \[auto run\]\(plugins\/dforge\/README\.md#auto-run-in-codex\) need Node on PATH/);
+  assert.match(root, /in Codex, the hooks of an \[auto run\]\(plugins\/dforge\/README\.md#auto-run-in-codex\) need Node 18 or newer on PATH/);
 });
 
 test('the README, the command and the hooks file tell of Resume (plan 2026-12-20-1505-resume-button)', () => {

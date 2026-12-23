@@ -205,7 +205,7 @@ another for quiet, and the wait is in the background. After 15 minutes a command
 beside the other and says so; a check that fails then is run once more. After 45
 minutes of its own it is ended, with all it started. The turns are small files in
 `~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
-Node: without it a gate runs as it is.
+Node 18 or newer: without it a gate runs as it is.
 
 ## Games
 
@@ -619,9 +619,9 @@ run: when a turn ends with a phase or the report left, they send the session
 on; after a compaction they restate its rules; after 20 turn ends in a row with
 no phase done and no note rewritten, they stop it with `Auto run stopped: no
 progress`. They run only once you trust them in Codex's start screen, after
-every install or update of dforge, and need Node on the `PATH`. `codex exec`
-never asks: there they run once trusted in the start screen, or, for
-automation that vets them, with `--dangerously-bypass-hook-trust`. An
+every install or update of dforge, and need Node 18 or newer on the `PATH`.
+`codex exec` never asks: there they run once trusted in the start screen, or,
+for automation that vets them, with `--dangerously-bypass-hook-trust`. An
 update during a run stops them until you trust them again: then send the start
 line again. When the hooks do not answer, the session's first message says so,
 and the run goes by its rules alone, which may stop after a phase or two. Each

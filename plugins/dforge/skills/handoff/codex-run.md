@@ -65,7 +65,7 @@ the start line beside it: `dforge's Codex hooks hold this auto run …`, or
 `Auto run not started: <reason>`, which starts nothing: say why and end. With
 no such line the hooks did not answer: say so once, in your first message,
 with the likely cause: not trusted (Codex asks in its start screen after an
-install or update of dforge; `codex exec` never asks), no Node, or an error in
-`<PLUGIN_DATA>/runs.log`. The run then goes by these rules alone. A dforge
+install or update of dforge; `codex exec` never asks), no Node 18 or newer, or an
+error in `<PLUGIN_DATA>/runs.log`. The run then goes by these rules alone. A dforge
 update during a run stops the hooks until they are trusted again: then the
 owner sends the start line again.
