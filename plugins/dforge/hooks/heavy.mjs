@@ -35,7 +35,7 @@ const tickets = () => quietly(() => readdirSync(folder), () => []).flatMap(name 
   const [, number, pid] = /^(\d+)-(\d+)\.json$/.exec(name) ?? [];
   return pid === undefined ? [] : [{ path: join(folder, name), number: Number(number), pid: Number(pid) }];
 }).sort((a, b) => a.number - b.number || a.pid - b.pid);
-const write = () => writeFileSync(ticket, JSON.stringify({ session: process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_THREAD_ID, folder: process.cwd(), command, since: new Date() }));
+const write = () => writeFileSync(ticket, JSON.stringify({ session: process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_THREAD_ID, folder: process.cwd(), command, since: new Date() }), { mode: 0o600 });
 
 // Number 0 says that its owner still picks one: who looks meanwhile waits for the pick, so that no two both find themselves first.
 function take() {

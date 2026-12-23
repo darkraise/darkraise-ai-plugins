@@ -290,6 +290,8 @@ describe('heavy runs', { concurrency: 4 }, () => {
     const [ticket, ...rest] = inside().filter(name => !folders.includes(name));
     assert.match(ticket, /^\.darkraise\/dforge\/heavy\/\d+-\d+\.json$/);
     assert.deepEqual(rest, []);
+    // The command may hold a key, and a run that was killed leaves its ticket until the next one looks.
+    if (!WINDOWS) assert.equal(fs.statSync(path.join(home, ticket)).mode & 0o777, 0o600);
     const { folder, command } = JSON.parse(fs.readFileSync(path.join(home, ticket), 'utf8'));
     assert.deepEqual([fs.realpathSync(folder), command], [fs.realpathSync(m.dir), m.job('a')]);
     m.go('a');
