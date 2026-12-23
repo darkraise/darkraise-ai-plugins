@@ -606,12 +606,14 @@ the session asks you about before it lands anything. A plan with no landing line
 its branch.
 
 You can end a landing while it goes on: with `/dforge:cockpit stop`, also from another
-session in the main checkout, with Escape, a no at its permission prompt, `/clear`, or
-a prompt of your own. Nothing is sent after that, and a merge or a push that its turn
-still tries is refused; the branch is kept, and the buttons wait for you. A landing
-that stands at a permission prompt says so in the card, and after a minute in a
-notification. A plan kept to follow the run starts when the landing has ended; when you
-ended it, `/dforge:cockpit run <plan>` starts that plan.
+session in the main checkout, with Escape, a no at its permission prompt or `/clear`.
+Nothing is sent after that, and a merge or a push that its turn still tries is refused;
+the branch is kept, and the buttons wait for you. A prompt of your own ends a landing
+that still waits. Typed while its turn runs it only keeps the cockpit from sending more:
+that turn may still merge or push, so stop it or press Escape first. A landing that
+stands at a permission prompt says so in the card, and after a minute in a notification.
+A plan kept to follow the run starts when the landing has ended; when you ended it,
+`/dforge:cockpit run <plan>` starts that plan.
 
 ### Auto run in Codex
 
