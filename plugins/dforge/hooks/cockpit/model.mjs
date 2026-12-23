@@ -936,19 +936,25 @@ function gateResult([name = '', , result = '']) {
 }
 
 // What may stand behind a pass, as test runners and sessions count: nothing else is taken for one, since nobody is there to read it (D8).
-const COUNTED = 'fail|error|skip|cancel|todo|warning';
+const COUNTED = 'fail|error|skip|cancel|todo|warning|output';
 const ALL_WELL = [
   /^\d+ (?:suites?|files?|checks?|jobs?)$|^(?:suites?|files?|checks?|jobs?):? \d+$/,
   new RegExp(`^(?:0|no|zero|none) (?:new )?(?:${COUNTED})\\w*$|^(?:${COUNTED})\\w*:? 0$`),
-  /^all(?: \d+)?(?: tests?)?(?: pass(?:ed)?| green)?$/,
-  /^exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^at [0-9a-f]{7,40}$/,
+  /^all(?: \d+)?(?: tests?)?(?: pass(?:ed)?| green)?$|^(?:every|all) jobs?(?: pass(?:ed)?| green)?$/,
+  /^(?:each |both )?exit(?: code)? 0$|^\d+(?:\.\d+)? ?(?:ms|s|min)$|^(?:at|on|for) [0-9a-f]{7,40}$/,
+  /^both(?: runs)?$|^before$|^(?:again )?after (?:the |both |all )?fix(?:es)?$/,
+  // The file that has its output.
+  /^(?:[\w.-]+\/)*[\w.-]+\.(?:txt|log|md|json)$/,
+  // A run of CI by its number: sessions name its commit with `on`, `at` or `for` (plan 2026-12-22-2350-what-lands, D4).
+  /^run #?\d+(?: of (?:pr|pull request) #\d+)?(?: (?:on|at|for) [0-9a-f]{7,40})?$|^(?:pr|pull request) #\d+$/,
   // What a landing writes that brought the branch up to date (D9).
   /^(?:again )?after (?:the merge|merging [\w/.-]+|(?:the )?[\w/.-]+ (?:was )?merged(?: in)?)$/,
 ];
 const TESTS = /^([1-9]\d*) tests?$|^tests?:? ([1-9]\d*)$/;
 const PASSES = /^([1-9]\d*) (?:tests? )?pass(?:ed|ing)?$|^pass(?:ed|ing)?:? ([1-9]\d*)$/;
+const COUNT = /^([1-9]\d*)$/;
 const OF = /^([1-9]\d*) ?(?:of|\/) ?(\d+)(?: tests?)?(?: pass(?:ed)?)?$/;
-const IN_DOUBT = /\b(?:new|but|except|also|plus|not|fail\w*|broke\w*|cancel\w*|skip\w*)\b/;
+const IN_DOUBT = /\b(?:new|but|except|also|plus|not|fail\w*|broke\w*|cancel\w*|skip\w*|timed out|time ?out|cut|hung|killed)\b/;
 
 // Whether a gate's cell says that all of it passed: `pass`, `pass, known failures only` with their names, and the counts a session writes behind it, `pass (3 tests, 0 fail)` (D8).
 function isPassed(said) {
@@ -959,20 +965,48 @@ function isPassed(said) {
   // The names of what passed, behind the whole count of them.
   const named = /^\(([1-9]\d*) ?(?:of|\/) ?(\d+): ([^()]*)\)$/.exec(rest);
   if (named !== null) return named[1] === named[2] && !IN_DOUBT.test(named[3]);
-  const parts = rest.split(/[(),;:—–]|\band\b/).map(part => part.trim());
+  // `29,410` is one number; a count may name the commit it was taken at.
+  const parts = rest.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').split(/[(),;:—–]|\band\b/).map(part => part.trim().replace(/(?:^again|(?<=\d)) at [0-9a-f]{7,40}$/, ''));
   const counts = pattern => parts.flatMap(part => pattern.exec(part)?.slice(1).filter(Boolean) ?? []);
-  const [tests, passes] = [counts(TESTS), counts(PASSES)];
+  const [tests, passes] = [counts(TESTS), [...counts(PASSES), ...counts(COUNT)]];
   if (tests.length > 0 && passes.some(n => n !== tests[0])) return false;
   return parts.every(part => {
     const whole = OF.exec(part);
-    return part === '' || (whole !== null ? whole[1] === whole[2] : TESTS.test(part) || PASSES.test(part) || ALL_WELL.some(one => one.test(part)));
+    return part === '' || (whole !== null ? whole[1] === whole[2] : TESTS.test(part) || PASSES.test(part) || COUNT.test(part) || ALL_WELL.some(one => one.test(part)));
   });
 }
-const gateRow = cells => {
-  const result = gateResult(cells);
-  const said = plain(cells[2]);
-  return { name: plain(cells[0]), result, ...(result === 'pass' && !isPassed(said) ? { said } : {}) };
+
+// What is neither a pass nor a failure of the work (plan 2026-12-22-2350-what-lands, D4): the gate did not run or was cut off, the base is red too, a test passed on its second run.
+const NO_VERDICT = /^(?:(?:could|did)(?: not|n't)|not (?:run|started|finished|applicable)|skipped|cut|timed out|hung|killed)\b/i;
+const AT_BASE = /\b(?:also (?:\w+ )?at (?:the )?base|at (?:the )?base(?: \w+)? too)\b(?:\W*(no\b))?/gi;
+const isAtBase = said => {
+  const found = [...said.matchAll(AT_BASE)];
+  return found.length > 0 && found.every(match => match[1] === undefined);
 };
+const RETRIED = /^pass on retry: \S/i;
+// A cell speaks of a failure with these words, but for the ones that say there is none.
+const hasFailed = said => /\b(?:fail|broke|crash|error|red\b)|[❌✗✘]/i.test(said.replace(/\b(?:0|no|none|zero) (?:\w+ )?(?:fail|error)\w*|^known failures only\b/gi, ''));
+
+/** Whether two names of a commit, each cut anywhere, are of one. */
+export const isSameCommit = (a, b) => a.startsWith(b) || b.startsWith(a);
+// The commit that a named run of CI was for.
+const runCommit = said => (/\brun #?\d/i.test(said) ? /\b(?:on|at|for) ([0-9a-f]{7,40})\b/i.exec(said)?.[1] : undefined);
+
+// One gate of a report. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are.
+function gateRow(cells) {
+  const row = { name: plain(cells[0]), result: gateResult(cells) };
+  // The name of a test keeps its underscores.
+  const words = (cells[2] ?? '').replace(/[`*]/g, '').replace(/^_+|_+$/g, '').trim();
+  const said = isPlaceholder(words) ? '' : words;
+  if (row.result === 'pass') {
+    if (!isPassed(said)) return { ...row, said, ...(RETRIED.test(said) ? {} : { isUnread: true }) };
+    const commit = runCommit(said);
+    return commit === undefined ? row : { ...row, commit };
+  }
+  if (row.result !== 'fail') return row;
+  if (NO_VERDICT.test(said) || isAtBase(said)) return { ...row, said };
+  return hasFailed(said) ? row : { ...row, said, isUnread: true };
+}
 
 // The commit a report was written for, on a line above its first section; null when none stands there. `at`: that line, else the first.
 function headOf(rows) {

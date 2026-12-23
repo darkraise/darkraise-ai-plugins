@@ -1,5 +1,5 @@
 import type { Item } from './deferred.mjs'
-import type { LandsBy, Plan, Report } from './model.mjs'
+import type { GateRow, GoodReport, LandsBy, Plan, Report } from './model.mjs'
 import type { LandingView, OtherLanding } from './view.mjs'
 
 /** A line of a plan's Approvals. `times`: null for as often as needed. `words`: what a tool's input must hold. */
@@ -24,6 +24,8 @@ export function withUse<T extends Landing>(record: T, index: number): T
 export function approvalsLeft(record: Landing | null, text: string): (Approval & { at: number; left: number | null })[]
 export function verdictOf(record: Landing | null, text: string, call: { tool: string; [field: string]: unknown }): { use: number } | { refuse: string } | null
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
+export function cutTo(text: string, most: number): string
+export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null
 export function landingOffer(plan: Plan, report: Report | null, view: LandingView | null, items: readonly Item[]): 'land' | 'pull request' | null

@@ -306,8 +306,9 @@ test('Lands by, From, Pull request and Takes are read from the top of a plan', (
   assert.equal(of('**Takes:** x 1\n').takes, 'x 1');
 });
 
-const REPORT = ({ head = 'a817a595', rows = ['| 1 | a | done and checked | t |', '| 2 | b | done and checked | t |'], gates = ['| Unit tests | x | pass | |'] } = {}) =>
-  parseReport(`# Verification: x\n\n**Plan:** p · **Branch:** b · **Head:** ${head} · **Date:** d\n\n## Asked items\n\n| # | Asked | Result | Evidence |\n|---|---|---|---|\n${rows.join('\n')}\n\n## Gates\n\n| Gate | Command | Result | Time |\n|---|---|---|---|\n${gates.join('\n')}\n`);
+const reportText = ({ head = 'a817a595', rows = ['| 1 | a | done and checked | t |', '| 2 | b | done and checked | t |'], gates = ['| Unit tests | x | pass | |'] } = {}) =>
+  `# Verification: x\n\n**Plan:** p · **Branch:** b · **Head:** ${head} · **Date:** d\n\n## Asked items\n\n| # | Asked | Result | Evidence |\n|---|---|---|---|\n${rows.join('\n')}\n\n## Gates\n\n| Gate | Command | Result | Time |\n|---|---|---|---|\n${gates.join('\n')}\n`;
+const REPORT = given => parseReport(reportText(given));
 
 test('a plan in the main checkout stays open until it lands, when a From line and a landing line say so; any other closes as before', () => {
   const closed = (top, report = REPORT()) => isClosed(parsePlan(planOf({ top })), report);
@@ -385,6 +386,85 @@ test('D8: a pass lets a branch land with counts behind it that say all passed; w
   assert.deepEqual(said('verify', text('pass: run 7, every job green'), { plan: parsePlan(planOf({ gates: GATES })) }), [], 'a plan with nothing to land');
 });
 const D_NO_GATES = '# T\n\n**Asked:** 1. a\n\n## Phases\n\n### Phase 1: a\n';
+
+// ---- a gate's cell that is neither a pass nor a failure of the work (plan 2026-12-22-2350-what-lands, D4) ----
+
+const cellOf = (cell, over = {}) => outcome({ gateRows: ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`], ...over });
+const LANDING_PLAN = { top: '**Branch:** dforge/csv\n**From:** main at abc1234\n**Lands by:** merge\n', gates: GATES };
+const cellSaid = cell => {
+  const plan = parsePlan(planOf(LANDING_PLAN));
+  return said('verify', reportText({ gates: ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`] }), { plan }).filter(words => words.includes('"The types"'));
+};
+
+test('a gate that did not run, was cut off, is red at the base too or passed on a second run keeps the branch in its own words, with its buttons (E3.116, E3.117, E3.119, D3.46)', () => {
+  // The last eight are cells of real reports.
+  for (const cell of ['not run: no docker here', '**not run** (the docker daemon was not there)', 'could not start', "couldn't start: the port is taken", 'cut off at 300 s', 'timed out', 'did not finish', 'skipped: no phone here',
+    'fail (also at base: yes)', 'fail (Also at the base: yes)', 'pass on retry: exports a big file',
+    'fail: 9 tests (A10 ×7, A25, the guard-isolation hook suites). Also at base: yes, the same 9 at `e4039826`', 'fail: 460 pass, 452 fail. Also at base: yes, the same counts', 'dforge 66 pass. dflow 11 pass and 32 fail: the known Windows path failures (also at base: yes)',
+    'fail: 7 tests, 6 pass, 1 fail. Also fails at the base commit ebe1027', 'fail: 9 of 656. A10 ×7, A25. All 9 fail at base `ca36f304` too: yes. The dforge suite passes', 'not run to the end: 28 of 160 jobs in 40 min. 4 suites failed on Windows-only paths', 'not applicable: no parser changed']) {
+    const words = cell.replace(/[`*]/g, '');
+    const { kind, why } = cellOf(cell);
+    assert.deepEqual([kind, why], ['kept', `the gate "The types": ${words.length > 80 ? `${words.slice(0, 80)}…` : words}`], cell);
+    // No verdict is no pass for a plan that lands nothing either.
+    if (!cell.startsWith('pass')) for (const by of ['keep', null]) assert.equal(cellOf(cell, { by }).kind, 'kept', `${by}: ${cell}`);
+    const plan = parsePlan(planOf(LANDING_PLAN));
+    const report = REPORT({ gates: ['| Unit tests | x | pass | |', `| The types | x | ${cell} | |`] });
+    assert.equal(landingOffer(plan, report, landingNow(plan, report, []), []), 'land', cell);
+    assert.deepEqual(cellSaid(cell), [], `${cell}: an honest cell is not to be taken back`);
+  }
+  assert.equal(cellOf('pass on retry: exports a big file', { by: 'keep' }).kind, 'closed', 'as any pass with more behind it');
+});
+
+test('a gate that failed by the work has no button, whatever stands around it (E3.117)', () => {
+  for (const cell of ['fail', '**fail**', 'failed', 'fail (also at base: no)', 'failed, not at base', 'fail: A1 (also at base: yes), B2 (also at base: no)', 'fail at base ca36f304 too: no', '2 tests failed', '12 pass, 2 fail', '❌ broken']) {
+    assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['open', 'the gate "The types" failed'], cell);
+    assert.deepEqual(cellSaid(cell), [], cell);
+  }
+  for (const cell of ['', '—', '-']) assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['open', 'no result for the gate "The types"'], `"${cell}"`);
+  assert.match(cellSaid('')[0], /No result for the gate "The types": write "pass"/);
+});
+
+test('a cell that says neither pass nor fail is told as one that cannot be read, never as a failure, and its session at the write (E3.116)', () => {
+  for (const cell of ['success, inside 48 hours', 'on `1076601fe`: pass, no warning, 212 passed', '✅ pass', '3/3 pass', 'met: 54 targets, exit 0', 'at the M8 close']) {
+    const words = cell.replace(/`/g, '');
+    assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['kept', `the result of the gate "The types" cannot be read: "${words}"`], cell);
+    const [told, ...others] = cellSaid(cell);
+    assert.match(told, /^".+" for the gate "The types": begin it with "pass", "fail", "not run: <why>" or "on CI"/, cell);
+    assert.deepEqual(others, []);
+  }
+});
+
+test('a pass that was cut off is none, also behind "known failures only" (E3.116, D3.46)', () => {
+  for (const cell of ['pass, known failures only; the last 4 timed out', 'pass, known failures only (2 cut off)', 'pass, known failures only: A10 hung', 'pass, known failures only; one was killed', 'pass (cut at 60 s)']) assert.deepEqual([cellOf(cell).kind, cellOf(cell).why], ['kept', 'the result of the gate "The types" says more than "pass"'], cell);
+});
+
+test('a run of CI that is named counts, for its own commit alone (E3.137)', () => {
+  // The report is for a817a595. Sessions write `on`, `at` and `for`, and the commit before the run.
+  for (const cell of ['pass (run 51019646113 on a817a595)', 'pass (run 51019646113 at a817a595)', 'pass: run 51019646113 for a817a595', 'pass (run 51019646113 on `a817a595aa11`, PR #98)', 'pass on a817a595 (run 50887228238, every job green)', 'pass: run 50717542039 of PR #106 at a817a59, every job green', 'pass (run 51019646113)']) {
+    assert.equal(cellOf(cell).kind, 'land', cell);
+    assert.deepEqual(cellSaid(cell), [], cell);
+  }
+  const other = 'pass (run 51019646113 on c51edc42)';
+  assert.deepEqual([cellOf(other).kind, cellOf(other).why], ['kept', 'the gate "The types" passed on c51edc42, and the report is for a817a595']);
+  assert.match(cellSaid(other)[0], /the gate "The types" ran on c51edc42 and the report is for a817a595/);
+  // One that the plan does not name, such as the default branch's last full run, may be for any commit.
+  assert.equal(outcome({ gateRows: ['| Unit tests | x | pass | |', '| The types | x | pass | |', "| main's latest full run | x | pass (run 50545625790 at e91c1f2c) | |"] }).kind, 'land');
+  // What real cells go on with is told to go beside the command.
+  assert.match(cellSaid('pass: run 50448983748 on a817a595 (PR #98), every job green, the dagents jobs skipped by their path filter')[0], /"pass \(run <id> on <sha7>\)".*beside its command/);
+});
+
+test('the counts that sessions write behind a pass are taken as they come; what says that something was left out is not (E3.107)', () => {
+  for (const cell of ['pass', 'pass (212 tests, 0 fail)', 'pass (630)', 'pass, 548', 'pass: 284', 'pass, 22,754', 'pass, 29,410 of 29,410', 'pass, both runs', 'pass, 562, both runs', 'pass, 417 (after the fixes)', 'pass (before and after the fixes)', 'pass, both, again after the fixes', 'pass, each exit 0', 'pass, every job', 'pass, 422/422 (`evidence/gate-node.txt`)', 'pass, 475 of 475 at 82d03427 and again at e832cde4', 'pass: 481 at f1fc1166, 482 at 40f79faa', 'pass: no output']) {
+    assert.equal(cellOf(cell).kind, 'land', cell);
+    assert.deepEqual(cellSaid(cell), [], cell);
+  }
+  for (const cell of ['pass (0)', 'pass, 947, 3 skipped', 'pass, 3 new', 'pass after the fixes were confirmed', 'pass, both, but for A7', 'pass (212 of 213)', 'pass, 475 of 476 at 82d03427', 'pass (212 tests, 211)', 'pass (212 tests, 211 at 82d03427)']) assert.equal(cellOf(cell).kind, 'kept', cell);
+});
+
+test('what the check quotes of a long cell leaves room for the right form', () => {
+  const [told] = cellSaid(`pass: run 50249918348 for a817a595 (PR #95): the Linux suites (3/3), the Windows slice, macOS smoke, twins, release check; dagents and record jobs skipped by their filters, ${'x'.repeat(300)}`);
+  assert.match(told, /beside its command$/);
+});
 
 const outcome = ({ by = 'merge', gates = GATES, rows, gateRows = ['| Unit tests | x | pass | |', '| The types | x | pass, known failures only | |'], items = '' } = {}) =>
   outcomeOf(parsePlan(planOf({ top: by === null ? '' : `**Lands by:** ${by}\n`, gates })), REPORT({ ...(rows ? { rows } : {}), gates: gateRows }), parseItems(items));

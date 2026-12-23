@@ -5,7 +5,7 @@
 // Pure: the mod reads and writes the file.
 import { MERGE_STALE_MS, keyName } from './claims.mjs';
 import { withoutControls } from './meter.mjs';
-import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isToLand, linesOf, parsePlan, section } from './model.mjs';
+import { asksWithoutRow, codeSpans, folderKey, gatesHeld, hasGates, headingAt, isSameCommit, isToLand, linesOf, parsePlan, section } from './model.mjs';
 
 /** Where those files stand, under the owner's home: every profile sees them. */
 export const LANDINGS_FOLDER = '.darkraise/dforge/landings';
@@ -252,33 +252,45 @@ function askWhy(plan, report, items, isLanding) {
 
 /** How much of a line is said again. */
 const SAID = 80;
+export const cutTo = (text, most) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const quoted = name => `the gate "${name}"`;
 
-// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row, one left to CI that the plan runs here.
+// Why the gates keep the plan open, null when they do not: a failed one, one of the plan's with no row or no result, one left to CI that the plan runs here.
 function gateWhy(plan, report) {
   if (!hasGates(report)) return 'no gate read';
   const { rows, missing } = gatesHeld(plan, report);
-  const failed = rows.find(row => row.result === 'fail');
-  if (failed !== undefined) return `${quoted(failed.name)} failed`;
+  const failed = rows.find(row => row.result === 'fail' && !row.said);
+  if (failed !== undefined) return failed.said === '' ? `no result for ${quoted(failed.name)}` : `${quoted(failed.name)} failed`;
   if (missing.length > 0) return `no row for ${quoted(missing[0].name)}`;
   const left = rows.find(row => row.result === 'ci' && row.gate?.isCi !== true);
   return left === undefined ? null : `${quoted(left.name)} was left to CI, and the plan does not leave it there`;
 }
 
-// What cannot be read of the gates, on either side: nothing lands by itself with it, and the owner who has looked may still press.
-function gateDoubt(plan, report) {
-  const [unread] = plan.gatesUnread ?? [];
-  if (unread !== undefined) return `a line of the plan's Gates names no gate: "${unread.length > SAID ? `${unread.slice(0, SAID)}…` : unread}"`;
-  const loose = report.gateRows.find(row => row.said !== undefined);
-  return loose === undefined ? null : `the result of ${quoted(loose.name)} says more than "pass"`;
+// What a gate says in place of a pass, in its own words where they are one of the forms the report has for it.
+function doubtOf({ name, result, said, isUnread }) {
+  if (isUnread !== true) return `${quoted(name)}: ${cutTo(said, SAID)}`;
+  return result === 'pass' ? `the result of ${quoted(name)} says more than "pass"` : `the result of ${quoted(name)} cannot be read: "${cutTo(said, SAID)}"`;
+}
+
+/** The plan's gates that a run of CI for another commit than the report's `head` answers: it proves only its own. */
+export const ranElsewhere = (plan, report) => (report.head === null ? [] : gatesHeld(plan, report).rows.filter(row => row.gate !== null && row.commit !== undefined && !isSameCommit(row.commit, report.head)));
+
+// What neither passed nor failed, or cannot be read of the gates on either side: nothing lands by itself with it, and the owner who has looked may still press. A pass with more behind it holds only a landing.
+function gateDoubt(plan, report, isLanding) {
+  const [unread] = isLanding ? (plan.gatesUnread ?? []) : [];
+  if (unread !== undefined) return `a line of the plan's Gates names no gate: "${cutTo(unread, SAID)}"`;
+  const loose = report.gateRows.find(row => row.said !== undefined && (isLanding || row.result === 'fail'));
+  if (loose !== undefined) return doubtOf(loose);
+  const [elsewhere] = isLanding ? ranElsewhere(plan, report) : [];
+  return elsewhere === undefined ? null : `${quoted(elsewhere.name)} passed on ${elsewhere.commit}, and the report is for ${report.head}`;
 }
 
 /**
  * What the end of a report does with the plan's branch (D8, D10): 'land' as its
  * line says, `isOnCi` while a gate still runs there; 'closed' when it is clean
- * and nothing lands; 'kept' when an ask is not done, or a gate cannot be read;
- * 'open' when a gate is not passed. `why` says what kept it. Null for no report, or one that cannot be
- * read: it ends nothing.
+ * and nothing lands; 'kept' when an ask is not done, or a gate has no verdict
+ * or cannot be read; 'open' when a gate failed or is missing. `why` says what
+ * kept it. Null for no report, or one that cannot be read: it ends nothing.
  */
 export function outcomeOf(plan, report, items) {
   if (report === null || 'error' in report) return null;
@@ -289,7 +301,7 @@ export function outcomeOf(plan, report, items) {
   if (gate !== null) return end('open', gate);
   const ask = askWhy(plan, report, items, isLanding);
   if (ask !== null) return end('kept', ask);
-  const doubt = isLanding ? gateDoubt(plan, report) : null;
+  const doubt = gateDoubt(plan, report, isLanding);
   if (doubt !== null) return end('kept', doubt);
   const onCi = report.gateRows.find(row => row.result === 'ci');
   if (onCi === undefined) return end(isLanding ? 'land' : 'closed');
