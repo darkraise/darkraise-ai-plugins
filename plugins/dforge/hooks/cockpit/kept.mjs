@@ -196,11 +196,14 @@ export function splitRuns({ file, runs, origins, hidden }, next, root, now) {
   return { file: runsToFile(left, root), taken, spent, lost: lost.filter(was => !kept.some(one => isSame(one, was) || isEarlier(was, one))) };
 }
 
-/** Whether a joined run, by whence it is, is one that a session of an older dforge has in hand: stamped there within three minutes, in whatever state, and not by `session`. */
-export const isInUse = (from, now, session) => from?.at === 'store' && !from.isAside && from.record.owner !== session && Math.abs(now - from.record.stampedAt) <= STALE_MS;
+/** Whether something of a run may go on in the session that stamped it: it builds, finishes its turn, waits to go on by itself, or lands what it finished. */
+const goesOn = ({ state, isTurnOn, auto }) => state !== 'stopped' || isTurnOn === true || auto === true;
+
+/** Whether a joined run, by whence it is, is one that a session of an older dforge has in hand: something of it goes on there, and another session than `session` stamped it within three minutes. */
+export const isInUse = (from, now, session) => from?.at === 'store' && !from.isAside && goesOn(from.record) && from.record.owner !== session && Math.abs(now - from.record.stampedAt) <= STALE_MS;
 
 /** Whether the cockpit leaves a joined run where it stands: one in use there; and, but at a press of the owner's, any that another session stamped within a day, for it may only be asleep. */
-export const isLeft = (from, now, session, isPress) =>
+export const staysThere = (from, now, session, isPress) =>
   from?.at === 'store' && from.record.owner !== session && (isInUse(from, now, session) || (!isPress && now - from.record.stampedAt < DAY_MS));
 
 const two = n => String(n).padStart(2, '0');
