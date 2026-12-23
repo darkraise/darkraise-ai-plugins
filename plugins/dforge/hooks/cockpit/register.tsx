@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, unknownFiles, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, unknownFiles, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -3263,16 +3263,23 @@ function isLeftHalf(shownRun: CockpitShownRun | null, shown: CockpitShown, start
 
 /** A stop, told: a native notification where a channel sends one, and its row in the transcript, which says how to go on (D1); a stop the cockpit carries on by itself is nobody's news, but for a limit's wait, whose row says when (D6, D7). */
 async function tellStop($: any, run: CockpitRun, at: string, text: string): Promise<void> {
-  if (run.auto !== true) await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+  if (run.auto !== true) await notify($, text, at, run.plan)
   const row = stopRow(run, await $.clock.now(), at)
   if (row !== null) await appendStop($, row)
 }
 
 /** A native notification, or a line in the transcript where no channel sends one (D9, D4). */
-async function tellOwner($: any, text: string): Promise<void> {
-  const sent = await $.ui.notify(text, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+async function tellOwner($: any, text: string, at: string, plan: string): Promise<void> {
   // The engine draws `dforge: ` ahead of a log line: the status words lose their own.
-  if (!sent?.isSent) say($, text.replace(/^dforge /, ''))
+  if (!(await notify($, text, at, plan))) say($, text.replace(/^dforge /, ''))
+}
+
+const NOTICE_TITLE = 60
+/** A native notification, headed with the plan and the folder that it speaks of: its owner may have several terminals open (plan 2026-12-22-2351-runs-and-sessions, D7). Whether a channel sent it. */
+async function notify($: any, text: string, at: string, plan: string): Promise<boolean> {
+  const title = `dforge · ${cutText(await thenTitle($, at, plan), NOTICE_TITLE)} · ${at.split('/').pop()}`
+  const sent = await $.ui.notify(text, { title, key: 'auto-run' }).catch(() => null)
+  return sent?.isSent === true
 }
 
 /** Each minute: the run this process follows, and what it owes to any. */
@@ -3369,7 +3376,7 @@ async function followAgain($: any, tries = 3): Promise<void> {
 /** A run whose conversation a new process opened, a while later: nobody stamped it since, so the process that built it is gone, and its owner is told. */
 async function tellClosed($: any, at: string, seen: CockpitRun): Promise<void> {
   const closed = await changeRun($, at, (now, time) => (isLive(now) && now.owner === seen.owner && now.stampedAt === seen.stampedAt ? advance(now, { act: 'stop', kind: 'closed' }, time) : undefined), PATIENT_WAITS)
-  if (closed?.kind === 'closed' && closed.owner === seen.owner) await tellOwner($, statusText(closed, 0, closed.stampedAt))
+  if (closed?.kind === 'closed' && closed.owner === seen.owner) await tellOwner($, statusText(closed, 0, closed.stampedAt), at, closed.plan)
 }
 
 /** Keeps a change of a record that the disk would not take: `beat` writes it, and so does every other change of the record. */
@@ -3459,14 +3466,14 @@ async function beat($: any): Promise<void> {
   if (run === null || run.owner !== owner) return letGo($)
   if (!isBusy()) await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS)
   await showRun($, run)
-  if (run.state === 'running') await tellAgents($)
+  if (run.state === 'running') await tellAgents($, at, run.plan)
   // A take-up in hand is not begun again.
   if (run.state === 'stopped' && run.auto === true) {
     if (acting === null) await carryOn($)
   }
   else if (run.state === 'stopped' && run.kind === 'limit' && typeof run.resetsAt === 'number' && run.resetsAt <= (await $.clock.now()) && !isResetTold) {
     isResetTold = true
-    await tellOwner($, resetWords(run))
+    await tellOwner($, resetWords(run), at, run.plan)
   }
   if (wish !== null || ended !== null) wake($)
 }
@@ -3478,13 +3485,13 @@ async function beat($: any): Promise<void> {
  * host says busy for an agent alone, and a command has had its time by then;
  * a try after an API error is told of elsewhere.
  */
-async function tellAgents($: any): Promise<void> {
+async function tellAgents($: any, at: string, plan: string): Promise<void> {
   if (isAgentsTold || isTurnLive || retryTimer !== null || (await $.clock.now()) - idleSince < LONG_WAIT_MS) return
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   if ((state ?? doing).status !== 'busy') return
   isAgentsTold = true
   const agents = agentTotals(await agentsNow($)).running.map(() => ({ kind: 'agent' }))
-  await tellOwner($, `dforge auto run has waited for ${workWords(left.length > 0 ? left : agents) || 'an agent'} for over an hour`)
+  await tellOwner($, `dforge auto run has waited for ${workWords(left.length > 0 ? left : agents) || 'an agent'} for over an hour`, at, plan)
 }
 
 const askedRun = (run: CockpitRun): AskedRun => ({ plan: run.plan, owner: run.owner, sessions: run.sessions.length })
@@ -3601,7 +3608,7 @@ async function endRun($: any, why: End, ending: Ending = {}): Promise<void> {
   // The owner hears of it before the files are listed: what they change from here on is theirs. A stop the cockpit carries on by itself is nobody's news (D6).
   const text = await showRun($, run)
   if (run.state === 'stopped') await tellStop($, run, at, text)
-  else await tellOwner($, text)
+  else await tellOwner($, text, at, run.plan)
   if (run.state === 'stopped') await keepLeft($, at, owner, LIST_MS, PATIENT_WAITS).catch(() => undefined)
   if (run.state === 'stopped' && run.auto === true) await carryOn($).catch(() => undefined)
 }
@@ -3621,12 +3628,12 @@ async function oweEnd($: any, end: End, { base = {}, keep = run => run, choices 
   owe($, at, owner, since, (run, now) => advance(keep(run), why, now, base))
   isRunOn = false
   const { act, ...words } = why
-  const told = { ...words, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
+  const told = { ...words, plan, state: act === 'finish' ? 'finished' : 'stopped' } as CockpitRun
   const text = statusText(told, choices, since)
   linesDrawn = linesBegun
   showLine($, text)
   if (act === 'stop') await tellStop($, told, at, text)
-  else await tellOwner($, text)
+  else await tellOwner($, text, at, plan)
   if (act === 'stop') await listOwed($, at, owner, plan)
   await showRunRow($).catch(() => undefined)
 }
@@ -4019,7 +4026,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
     const [since, why] = [await $.clock.now(), whyNot(error)]
     owe($, at, left, since, (run, now) => putBack(run, now, why))
     letGo($)
-    await tellOwner($, words(why))
+    await tellOwner($, words(why), at, from.plan)
     // A run put back as it was keeps the list it had; one that stops here gets its own.
     if (undone === undefined && putBack(from, since, why) !== null) await listOwed($, at, left, from.plan)
     await showRunRow($).catch(() => undefined)
@@ -4094,7 +4101,7 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
     say($, words)
     const now = await readRun($, due.root)
     if (now?.auto !== true) return
-    await $.ui.notify(words, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+    await notify($, words, due.root, due.plan)
     const plain = await plainStop($, due.root, now, why)
     if (plain !== null && held !== null) await showRun($, plain)
   }
@@ -4656,7 +4663,7 @@ async function tellWaiting($: any, at: string, owner: string): Promise<void> {
   waitTimer = null
   const run = await readRun($, at)
   if (held?.owner !== owner || doing.status !== 'waiting' || !isLive(run) || run.owner !== owner) return
-  await tellOwner($, await showRun($, asDoing(run, await $.clock.now()) ?? run))
+  await tellOwner($, await showRun($, asDoing(run, await $.clock.now()) ?? run), at, run.plan)
 }
 
 const OPENED = 'Cockpit opened.'
@@ -5668,7 +5675,7 @@ async function endLanding($: any, own: OwnLanding, view: LandingView | null, isL
     return live === null ? next : seenNow(next, live.plan, live.report, live.items, now)
   }).catch(() => null)
   const told = toldIn(record, now) ?? view
-  if (told !== null) await tellOwner($, landingWords(own.title, told))
+  if (told !== null) await tellOwner($, landingWords(own.title, told), own.at, own.path)
   if (own.then === null || isLeft) return
   wish = { kind: 'start', plan: own.then, isPicked: false, follows: true }
   $.ui.log(`the landing has ended; the auto run of ${own.then}, kept to follow it, starts.`)

@@ -443,7 +443,8 @@ plan, with `a` (Auto run) in the Plans card, or with `/dforge:cockpit run`. The
 last two ask first, and name the plan, the branch, the permission mode and your
 uncommitted changes. As a run starts, one line in its transcript says how its branch
 lands, which approved steps it may take, on which model it builds and how much of
-the 7-day limit is used. `/dforge:cockpit run <plan>`, the first prompt of a
+the 7-day limit is used. Leave the checkout alone while the run builds in it: a file
+you change there goes into its commits, or stops it. `/dforge:cockpit run <plan>`, the first prompt of a
 `Background` line, starts that plan's run as the `Auto run` answer does, or says
 why it cannot (`Auto run not started: Not approved.`). A whole path into another
 checkout starts nothing here: the line names that folder. A plan with a phase marked building gets no first run: the
@@ -489,9 +490,9 @@ in a mode that asks, it waits for you at each prompt. `default` and
 rule such as `Read(~/.claude/plugins/cache/darkraise/**)` allows it. Under
 `bypassPermissions` only its rules stop a push.
 
-The Plans card and a line under the prompt say what it is doing; a notification
-says when it stops, finishes, has waited on you for a minute, or has waited for an
-agent of its own for over an hour. What you must
+The Plans card and a line under the prompt say what it is doing; a notification,
+headed with the plan and the folder, says when it stops, finishes, has waited on you
+for a minute, or has waited for an agent of its own for over an hour. What you must
 read of a pick, a start, a refusal, a Stop, a Go on or a Dismiss is a `dforge:`
 line in the transcript, never a toast; a press the pane refuses shows as a row
 there until the next press. Typing in a run's session never stops it: when a
