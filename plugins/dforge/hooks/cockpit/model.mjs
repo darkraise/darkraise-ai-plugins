@@ -1101,7 +1101,9 @@ export function asksWithoutPart(rows, askNumbers) {
 }
 
 // A part's number or label, as its name begins: "8 The list", "A1 Bugs", "A — the cockpit", "Part 2: the store".
-const PART = /^(?:[Pp]art\s+)?([A-Za-z]{0,2}\d{1,3}[a-z]?|[A-Z])(?!\w|\.\d)/;
+const PART = /^(?:[Pp]art\s+)?([A-Za-z]{0,2}\d{1,3}[a-z]?(?!\w|\.\d)|[A-Z](?=[—–]|[-:.)]?(?:\s|$)))/;
+// A capital letter with a blank behind it is a word as well, "A settings page": a label only beside parts that all have one.
+const MAYBE = /^[A-Z]\s+(?![\s—–:.-])/;
 
 /**
  * What a design says of its planning (plan 2026-12-23-0010-cockpit-layout,
@@ -1118,10 +1120,15 @@ export function designOf(text) {
   const heads = cellsOf(body.find(isTableRow) ?? '').map(cell => plain(cell).toLowerCase());
   const [part, folder, needs] = ['part', 'folder', 'depends on'].map(one => heads.indexOf(one));
   if (part < 0 || folder < 0) return { name, isPlanned, parts: null };
-  const all = tablesIn(body)[0].map(({ cells }, index) => {
-    const label = plain(cells[part]);
+  const [table] = tablesIn(body);
+  const labels = table.map(({ cells }) => plain(cells[part]));
+  // Struck out a part keeps its label; two with the same letter have none.
+  const marks = labels.map(one => PART.exec(one.replaceAll('~~', ''))?.[1]);
+  const isEach = marks.length > 1 && !marks.includes(undefined) && new Set(marks).size === marks.length;
+  const all = table.map(({ cells }, index) => {
+    const label = labels[index];
     const isLeft = isPlaceholder(plain(cells[folder])) && !(cells[part] ?? '').includes('~~');
-    return { label, id: PART.exec(label)?.[1] ?? String(index + 1), isLeft, needs: (cells[needs] ?? '').replace(/\([^()]*\)/g, ' ').split(/\W+/) };
+    return { label, id: (isEach || !MAYBE.test(label) ? PART.exec(label)?.[1] : null) ?? String(index + 1), isLeft, needs: (cells[needs] ?? '').replace(/\([^()]*\)/g, ' ').split(/\W+/) };
   });
   const left = all.filter(one => one.isLeft);
   const ids = new Set(left.map(one => one.id));

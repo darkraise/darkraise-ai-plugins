@@ -1470,7 +1470,7 @@ test('the handoff prompt stands alone on its line, whole, under a dim line that 
 });
 
 test('stopRows: why the run stopped, dim, then the way on in the suggestion color; the way alone where there is no why (plan 2026-12-18-2202-cockpit-run-stops, D1)', () => {
-  const way = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+  const way = 'Go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop';
   assert.deepEqual(stopRows('Auto run stopped: two sessions in a row finished no phase.', way), [
     { text: 'Auto run stopped: two sessions in a row finished no phase.', dim: true },
     { text: way, color: 'suggestion' },

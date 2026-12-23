@@ -946,17 +946,20 @@ export function stopWords(run, now) {
 
 // The way on that every stop but yours and a wait shows (plan 2026-12-18-2202-cockpit-run-stops, D1).
 const WITH_RUN = 'go on with /dforge:cockpit run';
-const KEYS = '/dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+// By their commands, which are heard in every seat: the card has the key of its own button alone.
+const KEYS = '/dforge:cockpit run · Dismiss: /dforge:cockpit stop';
 const WAY = `Go on: ${KEYS}`;
 // The two stops of `branch` ask something of the owner first, or of the next session (plan 2026-12-22-2351-runs-and-sessions, D3).
 const isAway = run => run.kind === 'branch' && run.why === 'away';
-const goOnWords = run => (isAway(run) ? ` · switch to ${withoutControls(run.stray.plan)}, then ${WITH_RUN}` : ` · ${WITH_RUN}`);
+// A run whose phases wait for an item stops again until its owner has said what becomes of that.
+const decideWords = run => (run.kind === 'stuck' ? `say what you decide on ${run.reason.split(/ needs? /).at(-1)}, then ` : '');
+const goOnWords = run => (isAway(run) ? ` · switch to ${withoutControls(run.stray.plan)}, then ${WITH_RUN}` : ` · ${decideWords(run)}${WITH_RUN}`);
 const strayRow = (run, why) =>
   isAway(run)
     ? { why, way: `Switch to ${withoutControls(run.stray.plan)}, then go on: ${KEYS}` }
     : { why: `${why} To build on there, write **Branch:** ${branchWords(run.stray.on)} under the plan's Approved line first.`, way: `Go on, and the next session makes the plan's branch from them: ${KEYS}` };
 /** The row under a later hand-off while the run in the checkout stays stopped (D1). */
-export const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+export const EARLIER = `Auto run stopped earlier. Go on with it: ${KEYS}`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const two = n => String(n).padStart(2, '0');
 
@@ -975,13 +978,14 @@ export function clockWords(at, now) {
  */
 export function stopRow(run, now, root) {
   if (run.state !== 'stopped' || run.kind === 'cleared' || run.kind === 'closed') return null;
-  if (isLimitWait(run)) return { why: `Auto run waits for the ${limitName(run)}: it goes on by itself at ${clockWords(run.resetsAt, now)}, unless you type here.`, way: 'Go on now: /dforge:cockpit run, or press a in the cockpit · Stop: x' };
+  if (isLimitWait(run)) return { why: `Auto run waits for the ${limitName(run)}: it goes on by itself at ${clockWords(run.resetsAt, now)}, unless you type here.`, way: 'Go on now: /dforge:cockpit run · Stop: /dforge:cockpit stop' };
   if (run.auto === true) return null;
   if (run.kind === 'owner') return { why: '', way: 'Auto run stopped by you. Go on: /dforge:cockpit run' };
   if (run.kind === 'session') return { why: '', way: WAY };
   // A limit's countdown would be wrong a minute later.
   const why = `Auto run stopped: ${run.kind === 'limit' ? `${limitName(run)} reached` : stopWords(run, now)}.`;
   if (run.kind === 'branch' && run.stray) return strayRow(run, why);
+  if (run.kind === 'stuck') return { why, way: `First ${decideWords(run)}go on: ${KEYS}` };
   return { why, way: run.kind === 'moved' ? `Go on from ${withoutControls(root)}: /dforge:cockpit run` : WAY };
 }
 

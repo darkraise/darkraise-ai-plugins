@@ -18,7 +18,7 @@ const asides = (w: World) => Object.entries(w.files).filter(([path]) => path.inc
 const leaves = (w: World, options: Record<string, unknown>) => put(w, SETTINGS, JSON.stringify(options))
 const ZEROS = '\0'.repeat(64)
 const UNREAD = `${SETTINGS} cannot be read. Until it can be, or you change a setting, the defaults hold.`
-const storeUnread = (where = OLD_STORE) => `${where} cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.`
+const storeUnread = (where = OLD_STORE) => `${where} cannot be read. Until it can be, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start tries again. If you delete it, you go on without them.`
 const notChanged = (why: string) => `nothing was changed: ${SETTINGS} could not be written (${why}). Ask again.`
 /** Past every wait of a reading, a writing over and a disk that refuses. */
 const PATIENCE = 12_000

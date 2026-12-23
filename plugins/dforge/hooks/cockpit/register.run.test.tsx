@@ -2472,7 +2472,7 @@ test("way on: a limit wait's row names the clock time it goes on at, and no othe
   const when = new Date(resetsAt)
   const time = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
   const at = new Date(w.clock.now()).toDateString() === when.toDateString() ? time : `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][when.getDay()]} ${time}`
-  const go = 'Go on now: /dforge:cockpit run, or press a in the cockpit · Stop: x'
+  const go = 'Go on now: /dforge:cockpit run · Stop: /dforge:cockpit stop'
   expect(stopRowsOf(w)).toEqual([[`Auto run waits for the 5-hour limit: it goes on by itself at ${at}, unless you type here.\n${go}`, go]])
   expect([w.notices, w.said().length]).toEqual([[], 1])
 })

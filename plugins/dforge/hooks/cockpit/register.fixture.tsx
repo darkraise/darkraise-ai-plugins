@@ -2011,8 +2011,8 @@ export const LIVE_THERE = { ...OLD_RUN, owner: 'theirs', state: 'running', kind:
 
 // ---- Plan 2026-12-18-2202-cockpit-run-stops, Phase 6: the way on after a stop (D1, D3) ----
 
-export const WAY = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d'
-export const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run, or press a in the cockpit · Dismiss: d'
+export const WAY = 'Go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop'
+export const EARLIER = 'Auto run stopped earlier. Go on with it: /dforge:cockpit run · Dismiss: /dforge:cockpit stop'
 export const SESSION_DONE = "The owner went on after the stop this run's last session asked for: what it asked of them is done."
 export const GO_ON = ' · go on with /dforge:cockpit run'
 export const bare = (text: string) => text.replace(/\\/g, '/').replace(/(^|\s)[A-Za-z]:(?=\/)/g, '$1')

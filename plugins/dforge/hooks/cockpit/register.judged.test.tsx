@@ -903,7 +903,7 @@ test('branch: somebody switched the checkout while a phase was built: the run st
   expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'branch', 1, 1])
   const line = `dforge auto run stopped: ${AWAY} · switch to ${HERE}, then go on with /dforge:cockpit run`
   expect([w.line, w.notices]).toEqual([line, [line]])
-  const way = `Switch to ${HERE}, then go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d`
+  const way = `Switch to ${HERE}, then go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop`
   expect(stopRowsOf(w)).toEqual([[`Auto run stopped: ${AWAY}.\n${way}`, way]])
   // Nothing goes on from here; from the plan's own branch it does, and looks for the commits first.
   expect(await answered($, 'run')).toBe(`Built on ${HERE}: start it there.`)

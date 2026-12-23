@@ -250,7 +250,7 @@ test('the words of a run\'s file: which one, what stands in for it and since whe
 test('olderUnreadWords: the file as the host names it, else the folder that it stands in (A3)', () => {
   const FOLDER = '/home/dev/.claude/plugins/store/';
   const words = said => olderUnreadWords(new Error(said), FOLDER);
-  const rest = "cannot be read. Until it can be, or you delete it, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start asks for it again.";
+  const rest = "cannot be read. Until it can be, what it holds of this profile's settings, picks and runs from dforge 6.16 or older is not taken over, and each start tries again. If you delete it, you go on without them.";
   // The host's own words: of zeros, of a file cut to nothing, of a list, and of one that another program holds.
   const file = 'C:\\Users\\Ann is here\\.claude\\plugins\\store\\dforge_darkraise-928d457ff48c.json';
   for (const why of ["malformed (JSON Parse error: Unrecognized token '\\')", 'malformed (JSON Parse error: Unexpected EOF)', 'malformed (the JSON is not an object)', 'unreadable (EBUSY)']) {

@@ -6572,9 +6572,9 @@ async function landAfter($: any, at: string, run: CockpitRun, end: typeof runEnd
   if (end.isTheirs || !isOpen) return NOTHING_AFTER
   if (!isToLand(plan)) {
     const why = await landsNot($, at, run.plan, plan)
-    // One that its line keeps lands nothing, and says so where the run has changed that line.
+    // One that its line keeps lands nothing, and what keeps it is told where the run has changed that line.
     const view = why === null ? landingNow(plan, report, items, null, record?.landsBy) : toMend(why)
-    if (view?.state !== 'not landed') return NOTHING_AFTER
+    if (view === null || (view.state !== 'not landed' && (record === null || record.landsBy === plan.landsBy))) return NOTHING_AFTER
     // On a branch of the owner's there is none to land, by a press or a session.
     return { isOn: false, kept: plan.from === null ? `"${titleOf(plan.title)}" is not landed: ${why}.` : landingWords(plan.title, view, namedPath(place)) }
   }

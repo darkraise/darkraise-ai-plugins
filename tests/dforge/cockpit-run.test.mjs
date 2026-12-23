@@ -120,7 +120,9 @@ test('decide: a run stops when no phase left can be built, and says what they ne
   assert.deepEqual(decide(run(), seen({ stuck, hasReport: true, answer: READY })), { act: 'finish' });
   const stopped = advance(run(), want, NOW);
   assert.deepEqual([stopped.state, stopped.kind, stopWords(stopped, NOW)], ['stopped', 'stuck', stuck]);
-  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${stuck} · go on with /dforge:cockpit run`);
+  assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${stuck} · say what you decide on item 1, then go on with /dforge:cockpit run`);
+  // Behind the plan kept to follow it, "it" would be that one.
+  assert.equal(statusText(stopped, 0, NOW, null, 'Import orders'), `dforge auto run stopped: ${stuck} · then "Import orders" · say what you decide on item 1, then go on with /dforge:cockpit run`);
   assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true }, 'the session has handed off');
   assert.doesNotMatch(freshPrompt(stopped, NOTE, true), /item 1/, "none of the plan's words");
 });
@@ -1245,7 +1247,7 @@ test("freshPrompt: clean at Go on: the note's head is the head, no phase is buil
   assert.equal(isCleanStop({ ...clean, note: null }), false, 'no note');
 });
 
-const WAY = 'Go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d';
+const WAY = 'Go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop';
 
 test('stopRow: every stop leaves its row, the way on under why; none for a clear, a closed session or a renewal (D1)', () => {
   const at = (over = {}) => stopRow(run({ state: 'stopped', ...over }), NOW, 'D:/work/shop');
@@ -1259,6 +1261,10 @@ test('stopRow: every stop leaves its row, the way on under why; none for a clear
   assert.equal(at({ kind: 'closed' }), null);
   assert.equal(at({ kind: 'context', auto: true, renewed: true }), null);
   assert.deepEqual(at({ kind: 'context' }), { why: 'Auto run stopped: its context is full.', way: WAY });
+  // Without the owner's word on the item the next session stops again.
+  for (const needs of ['item 1', 'items 1 and 3', 'what was left out']) {
+    assert.deepEqual(at({ kind: 'stuck', reason: `phases 5 and 6 need ${needs}` }), { why: `Auto run stopped: phases 5 and 6 need ${needs}.`, way: `First say what you decide on ${needs}, then go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop` });
+  }
   // A limit's row names no countdown: a transcript row does not change.
   for (const resetsAt of [NOW + 7_800_000, NOW - 1, undefined]) assert.deepEqual(at({ kind: 'limit', limit: 'five_hour', resetsAt }), { why: 'Auto run stopped: 5-hour limit reached.', way: WAY });
   assert.deepEqual(at({ kind: 'limit', limit: 'spend_limit', resetsAt: NOW + 1000 }), { why: 'Auto run stopped: usage limit reached.', way: WAY });
@@ -1269,7 +1275,7 @@ test('stopRow: a limit wait names the clock time it goes on at, a 7-day one its 
   const today = new Date(NOW);
   const at = (hours, minutes, days = 0) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hours, minutes).getTime();
   const wait = (kind, resetsAt) => stopRow(run({ state: 'stopped', kind: 'limit', limit: kind, resetsAt, auto: true, waitsIn: 's1' }), at(12, 0), 'D:/work/shop');
-  const GO = 'Go on now: /dforge:cockpit run, or press a in the cockpit · Stop: x';
+  const GO = 'Go on now: /dforge:cockpit run · Stop: /dforge:cockpit stop';
   assert.deepEqual(wait('five_hour', at(14, 5)), { why: 'Auto run waits for the 5-hour limit: it goes on by itself at 14:05, unless you type here.', way: GO });
   const day = new Date(at(9, 0, 6)).toLocaleDateString('en-US', { weekday: 'short' });
   assert.deepEqual(wait('seven_day', at(9, 0, 6)), { why: `Auto run waits for the 7-day limit: it goes on by itself at ${day} 09:00, unless you type here.`, way: GO });
@@ -1635,7 +1641,7 @@ test('branch: a hand-off on another branch than the plan names starts no next se
   const why = 'the checkout is on main, and the plan is built on feat/csv';
   assert.equal(stopWords(stopped, NOW), why);
   assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · switch to feat/csv, then go on with /dforge:cockpit run`);
-  assert.deepEqual(stopRow(stopped, NOW, '/repo'), { why: `Auto run stopped: ${why}.`, way: 'Switch to feat/csv, then go on: /dforge:cockpit run, or press a in the cockpit · Dismiss: d' });
+  assert.deepEqual(stopRow(stopped, NOW, '/repo'), { why: `Auto run stopped: ${why}.`, way: 'Switch to feat/csv, then go on: /dforge:cockpit run · Dismiss: /dforge:cockpit stop' });
   assert.deepEqual(goOn(stopped, { isTurnRunning: false, isSessionOpen: true }), { here: false, fresh: true });
   assert.match(freshPrompt(stopped, NOTE, true), /\nThis checkout stood on main as the last session handed off, and the plan is built on feat\/csv: the run stopped for it\. Look first where that session's commits are\. Those that went to main you bring over with git cherry-pick, and you change nothing on main\./);
   assert.equal(advance(stopped, { act: 'fresh' }, NOW, { session: 's2' }).stray, undefined, 'a Go on forgets it');
@@ -1655,7 +1661,7 @@ test('branch: commits on the default branch with no Branch line stop the run at 
   assert.equal(statusText(stopped, 0, NOW), `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`);
   assert.deepEqual(stopRow(stopped, NOW, '/repo'), {
     why: `Auto run stopped: ${why}. To build on there, write **Branch:** main under the plan's Approved line first.`,
-    way: "Go on, and the next session makes the plan's branch from them: /dforge:cockpit run, or press a in the cockpit · Dismiss: d",
+    way: "Go on, and the next session makes the plan's branch from them: /dforge:cockpit run · Dismiss: /dforge:cockpit stop",
   });
   const prompt = freshPrompt(stopped, NOTE, true, null, 'dforge/csv', { on: 'main', before: 'aaa1111bbb' });
   assert.equal(prompt.split('\n')[1], 'Before anything else, ahead of "Resume": the plan has no "**Branch:**" line, and what is built of it stands on main, the default branch. Make `dforge/csv` from the present commit, switch to it, and write under the plan\'s "**Approved:**" line `**Branch:** dforge/csv` and `**From:** main at aaa1111`: what is built comes along and lands with the branch. Leave main as it is.');

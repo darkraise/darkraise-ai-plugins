@@ -749,7 +749,7 @@ Code session by a line that names it (`Continue …`, `Build …`), or the plan'
 changed since: another session may have gone on with it then, so the run stays stopped
 and tells you; a full context goes on once in a fresh session by itself, and a second in
 a row stops. At every stop the row under the stop
-says how to go on: `/dforge:cockpit run`, or `a` in the cockpit. Plans adds the latest things that the run did by itself
+says how to go on: `/dforge:cockpit run`. Plans adds the latest things that the run did by itself
 before: tried again, was asked for its closing line, was sent back for its note, went
 on; or why it did not go on by itself. `x` (Stop) or `/cockpit stop` starts no further
 session and lets the turn in hand end; `/dforge:cockpit stop`, typed in that turn, is
@@ -758,8 +758,8 @@ run's next step, because the disk refuses its record, the plan's file stays lock
 nothing has moved for some minutes, it stops the run and tells you; a start, a Stop or
 a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a
 stopped run up again, in the same conversation when it is still open or in a fresh
-one, and `d` (Dismiss) forgets it, once a last turn that still runs in another session
-has ended. A session that ends
+one, and `d` (Dismiss) or `/dforge:cockpit stop` forgets it, once a last turn that still
+runs in another session has ended. A session that ends
 its turn on a command still running in the background is waited for, 50 minutes
 at most: then it is asked, once, and may say that it waits on. After its closing
 line or the report a command that is not its own, a server you started there,
