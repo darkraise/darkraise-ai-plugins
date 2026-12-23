@@ -13,7 +13,7 @@ import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStal
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
-import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, coversTip, endOfLanding, isEvidence, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
+import { LANDINGS_FOLDER, answersChanged, answersTaken, approvalsLeft, approvalsOf, baseWhy, coversTip, endOfLanding, isEvidence, isOnOwners, isSpent, landingFrom, landingName, landingNow, landingOffer, landingText, landingWords, neverLands, otherLandings, outcomeOf, seenNow, stamped, toldIn, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
@@ -4206,7 +4206,11 @@ async function startRun($: any, at: string, path: string, step: Step, old?: Old)
     putBack: () => null,
     words: NOT_STARTED_AS,
   })
-  if (isOn) return
+  if (isOn) {
+    const against = await landsNot($, at, path, plan.plan)
+    if (against !== null) say($, landsNotWords(plan.plan.title, against))
+    return
+  }
   // A refused clear leaves the checkout as it was: the old record back in its place.
   if (await (old === undefined ? unclaim($, at, current, null) : putBackAside($, at, current, old.plan))) await notStarted($, NOT_CLEARED)
 }
@@ -4493,6 +4497,7 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
     choices: run === null || plan === null ? [] : choicesOf(plan.text),
     unlisted: run === null || open === null ? null : unknownFiles(run, open.files),
     folders: open?.folders ?? {},
+    lands: run === null && plan !== null ? await landsNot($, at, path, plan.plan) : null,
   }
 }
 
@@ -4502,7 +4507,7 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
  */
 async function runPlanned($: any, path: string): Promise<string> {
   const facts = await questionFacts($, path)
-  const why = facts === null ? `${path} cannot be read.` : !isTerminal ? ONLY_TERMINAL : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal })
+  const why = facts === null ? `${path} cannot be read.` : !isTerminal ? ONLY_TERMINAL : facts.liveElsewhere !== null ? ON_ELSEWHERE : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal })
   if (why !== null) return `Auto run not started: ${why}`
   wish = { kind: 'start', plan: path, isPicked: true }
   wake($)
@@ -4558,7 +4563,8 @@ async function agentsListed($: any, maxAgeMs: number): Promise<unknown[] | null>
   return list
 }
 
-type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string }
+/** `lands`: that its branch will not land by itself, and why; empty for nothing known. */
+type Started = { isStarted: boolean; id: string | null; why: string | null; mode: string; worktree: string; lands: string }
 const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).map(line => line.trim()).find(line => line !== '' && !/^Starting background service/i.test(line)) ?? ''
 
 /**
@@ -4569,7 +4575,7 @@ const firstLine = (text: unknown): string => String(text ?? '').split(/\r?\n/).m
  */
 async function startBackground($: any, plan: string, worktree: string): Promise<Started> {
   const mode = backgroundArgv({ piece: '', mode: await permissionMode($), plan })[5]!
-  const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree })
+  const refused = (why: string, id: string | null = null): Started => ({ isStarted: false, id, why, mode, worktree, lands: '' })
   if (!isTerminal) return refused('this session has no terminal')
   if (String((await $.env.get('CLAUDE_JOB_DIR').catch(() => '')) || '') !== '') return refused('this session is itself a background session, and claude --bg from it reaches a hidden second service')
   const there = sessionsIn((await agentsListed($, 0)) ?? [], worktree)[0]
@@ -4580,7 +4586,9 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const id = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran?.stdout ?? ''))?.[1] ?? null
   if (ran?.exitCode === 0 && id !== null) {
     agentsSeen = null
-    return { isStarted: true, id, why: null, mode, worktree }
+    const live = await planText($, `${worktree}/${plan}`)
+    const against = live === null ? null : await landsNot($, worktree, plan, live)
+    return { isStarted: true, id, why: null, mode, worktree, lands: against === null ? '' : ` ${landsNotWords(live!.title, against)}` }
   }
   return refused(firstLine(ran?.stderr) || firstLine(ran?.stdout) || `claude --bg ended with ${ran?.exitCode ?? 'no exit code'}`)
 }
@@ -4588,7 +4596,7 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
 /** What the owner reads of a start: the session, where its run shows, how to see and stop it; or why nothing started. */
 const startedWords = (started: Started): string =>
   started.isStarted
-    ? `Background session ${started.id} started in ${started.worktree}, in ${started.mode} mode: its run shows in the Plans card; claude attach ${started.id} shows it, claude stop ${started.id} stops it.`
+    ? `Background session ${started.id} started in ${started.worktree}, in ${started.mode} mode: its run shows in the Plans card; claude attach ${started.id} shows it, claude stop ${started.id} stops it.${started.lands}`
     : `Background session not started: ${started.why}.`
 
 /** At the Stop of a turn whose pick left a start (D1, D2): what holds it once, the words the model goes on with; null when the worktree is not made. */
@@ -5260,7 +5268,13 @@ async function landAfter($: any, at: string, run: CockpitRun, isTheirs: boolean)
   const now = await $.clock.now()
   const record = await changeLanding($, file, one => (one === null ? undefined : seenNow(one, plan, report, items, now)))
   const isOpen = plan.landed === null && plan.closed === null && plan.pullRequest === null
-  if (isTheirs || !isOpen || !isToLand(plan)) return NOTHING_AFTER
+  if (isTheirs || !isOpen) return NOTHING_AFTER
+  if (!isToLand(plan)) {
+    const why = await landsNot($, at, run.plan, plan)
+    if (why === null) return NOTHING_AFTER
+    // On a branch of the owner's there is none to land, by a press or a session.
+    return { isOn: false, kept: plan.from === null ? `"${titleOf(plan.title)}" is not landed: ${why}.` : landingWords(plan.title, toMend(why), namedPath(place)) }
+  }
   const outcome = outcomeOf(plan, report, items)
   if (outcome?.kind === 'kept' || outcome?.kind === 'open') return { isOn: false, kept: landingWords(plan.title, { state: outcome.kind, why: outcome.why! }, namedPath(place)) }
   if (outcome === null) return NOTHING_AFTER
@@ -5391,6 +5405,33 @@ async function landWait($: any, mainRoot: string): Promise<string | null> {
   return claim === null ? null : landingHereWords(claim)
 }
 
+/** What stands in the way of a plan's landing whatever its report says (plan 2026-12-22-2350-what-lands, D11a): what its branch was made from, or will be, the main checkout of a worktree's, and another plan that is still to be built on that branch; null for nothing. The landing goes by it, and what is announced before a run. `on`: the branch out at `at`, for a plan with none yet. */
+async function inItsWay($: any, { at, path, mainRoot }: Pick<OwnLanding, 'at' | 'path' | 'mainRoot'>, plan: Plan, copy: any, on: string | null = null): Promise<string | null> {
+  const base = baseWhy(plan, copy, on)
+  if (base !== null) return base
+  const main = isInMain({ at, mainRoot }) ? null : await closeRefusal($, mainRoot)
+  if (main !== null) return reasonOf(main)
+  const waits = plan.branch === null ? null : await builtNext($, at, path, plan.branch)
+  return waits === null ? null : `"${waits}" is approved and still to be built on its branch`
+}
+
+/** The title of another plan, approved and not begun, whose Branch line names `branch` in the checkout at `at`; null for none. One in hand there is a build, which keeps the checkout by itself. */
+async function builtNext($: any, at: string, path: string, branch: string): Promise<string | null> {
+  const { found } = await plansIn($, at, (await listPieces($, at, true)).listings)
+  const one = found.find(({ path: other, plan, report }) => other !== path && plan.branch === branch && plan.approved !== null && !plan.marked && plan.closed === null && plan.landed === null && report === null)
+  return one === undefined ? null : titleOf(one.plan.title)
+}
+
+/** Why a plan's branch will not land by itself after its run, as things stand before it (D11a); null for nothing known, and where its owner was promised nothing: outside Git, kept by its line, or with none on a branch of theirs, where nobody asks. */
+async function landsNot($: any, at: string, path: string, plan: Plan): Promise<string | null> {
+  const mainRoot = await mainAt($, at)
+  const copy = await $.vcs.detect({ path: mainRoot }).catch(() => null)
+  const on = (await readBranch($, at)) ?? null
+  if (copy === null || plan.landsBy === 'keep' || (plan.landsBy === null && isOnOwners(plan, copy, on))) return null
+  return neverLands(plan) ?? inItsWay($, { at, path, mainRoot }, plan, copy, on).catch(() => null)
+}
+const landsNotWords = (title: string, why: string): string => `"${titleOf(title)}" will not land by itself after its report, as things stand: ${why}.`
+
 /** Why the branch does not land now (D8), each condition read anew; null when all of them hold. */
 async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string }) | null): Promise<LandingView | null> {
   if (live === null) return notLanded('its plan cannot be read')
@@ -5399,11 +5440,8 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (changed !== null) return notLanded(changed)
   const outcome = outcomeOf(plan, report, items)
   if (outcome?.kind !== 'land') return toMend(outcome?.why ?? 'its report cannot be read')
-  const copy = await $.vcs.detect({ path: own.mainRoot }).catch(() => null)
-  // With no remote nothing names a default branch: the one the plan's was made from is it, as landing.md says.
-  const wanted = copy?.defaultBranch || (copy === null || copy.remote ? null : plan.from?.branch)
-  if (!wanted) return notLanded('the default branch is not known here')
-  if (plan.from?.branch !== wanted) return notLanded(`its branch was made from ${withoutControls(plan.from?.branch ?? 'another')}, not from ${withoutControls(wanted)}`)
+  const way = await inItsWay($, own, plan, await $.vcs.detect({ path: own.mainRoot }).catch(() => null))
+  if (way !== null) return notLanded(way)
   if ((report as GoodReport).head === null) return toMend('its report names no commit')
   const tip = await tipOf($, own, plan)
   if (tip === null || !(await isCovered($, own, live, tip))) return toMend("its report does not cover the branch's last commit")
@@ -5415,13 +5453,12 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (loose === null) return notLanded('what is uncommitted where it was built cannot be read')
   if (loose.missing.length > 0) return toMend(`${firstOf(loose.missing)} ${loose.missing.length === 1 ? 'is' : 'are'} not committed where it was built`)
   own.loose = loose.others
-  const inUse = (await runRefusal($, await currentRoot($))) ?? (await checkoutRefusal($, own, plan))
+  const inUse = (await runRefusal($, await currentRoot($))) ?? (isInMain(own) ? await hereRefusal($, own, plan) : null)
   return inUse === null ? null : notLanded(inUse)
 }
 
-/** Why the checkout a landing is made in is not free for it: the main one for a worktree's plan, else this one, on the plan's branch. */
-async function checkoutRefusal($: any, own: OwnLanding, plan: Plan): Promise<string | null> {
-  if (!isInMain(own)) return closeRefusal($, own.mainRoot)
+/** Why this checkout is not free for the landing of a plan it built itself: it stands on another branch than the plan's, or another build is in hand. */
+async function hereRefusal($: any, own: OwnLanding, plan: Plan): Promise<string | null> {
   const branch = await readBranch($, own.mainRoot)
   if (branch !== plan.branch) return `this checkout is on ${withoutControls(branch ?? 'a detached head')}, not on ${withoutControls(plan.branch)}`
   return buildRefusal($, own.mainRoot)

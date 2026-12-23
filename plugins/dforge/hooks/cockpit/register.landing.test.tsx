@@ -9,7 +9,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  TIP, CLEAN, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
+  TIP, CLEAN, askText, inWorktree, recordAt, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, FINISHED_REPORT, BUILT, UNMARKED, OTHER, D1, REPORT, SECOND, detect, status, START, TURN, sessionStart, turnEnd, run,
   PANE, WIDTHS, merged, words, rowText, headline, label, place, expectCard, opened, start, DAY, passes, spawns, ends, background, leaves, moved, past,
   noted, CSV, mainStep, working, opens, DONE, shell, ownerTypes, READY, record, prompts, SETTLE, runSession, says, turn, builds, picks, started, answered,
   asked, CI, changed, named, RUN, paneOf, WORKTREE, stands, WORK, PIECE, PIECE_PLAN, PIECE_NOTE, STUDIO, ON, HERE, put, buttonsOf, sends, next, changes,
@@ -390,6 +390,7 @@ for (const [name, given, why, isMendable = false] of [
   ['git does not know the commit its review names', { refs: { unread: null } }, 'git cannot say what came after b0b1b2b3, which its review names', true],
   ["the branch was made from another of the owner's", { act: (w: World) => put(w, D1, LANDS('merge').replace('**From:** main', '**From:** feat/base'), NOW + 1001) }, 'its branch was made from feat/base, not from main'],
   ['the checkout is on another branch', { act: (w: World) => (w.detect = detect({ branch: 'main' })) }, `this checkout is on main, not on ${HERE}`],
+  ['another plan that is approved is still to be built on its branch', { act: (w: World) => put(w, SECOND, ON(HERE, PLAN_TEXT.replace('# Export orders to CSV', '# Other plan').replace(/ \(done\)/g, '')), NOW + 5) }, '"Other plan" is approved and still to be built on its branch'],
   ['another build is in hand here', { act: (w: World) => put(w, SECOND, ON(HERE, BUILT_OTHER), NOW + 5) }, 'this checkout has a build in hand: "Other plan"'],
 ] as [string, Record<string, unknown>, string, boolean?][]) {
   test(`landing by itself: ${name}: nothing is sent, and the row says why with the buttons (D8)`, async ($, on) => {
@@ -407,6 +408,90 @@ test('landing by itself: git is asked for the code after the review up to the la
   expect(closes(w)).toEqual([OWN_CLOSE()])
   expect(w.branch.logs).toEqual([`--no-merges --format=%h b0b1b2b3..${TIP} --ignore-missing --not refs/heads/main refs/remotes/origin/main -- . :(exclude)docs/dforge`])
 })
+
+// ---- What is known against the landing before the run begins (plan 2026-12-22-2350-what-lands, D11a) ----
+
+const LANDS_BY = (text: string, by = 'merge') => text.replace(/(\*\*Approved:\*\* \S+)/, `$1\n**Lands by:** ${by}`)
+const WONT = (why: string) => `▲ As things stand its branch will not land by itself: ${why}.`
+const WONT_LOG = (why: string) => `"${CSV}" will not land by itself after its report, as things stand: ${why}.`
+for (const [name, text, copy, why] of [
+  ['a merge beside a gate on CI', `${LANDS('merge', UNMARKED)}${ON_CI_GATE}`, {}, 'the gate "Lint" runs on CI, and a merge waits for none'],
+  ["a branch made from another of the owner's", LANDS('merge', UNMARKED).replace('**From:** main', '**From:** feat/base'), {}, 'its branch was made from feat/base, not from main'],
+  ['no landing line', LANDS(null, UNMARKED), {}, 'its plan has no "Lands by" line'],
+  ["a merge on a branch of the owner's", LANDS_BY(UNMARKED), {}, `it is built on ${HERE}, a branch of yours`],
+  ['no default branch that is known', LANDS('merge', UNMARKED), { defaultBranch: null }, 'the default branch is not known here'],
+  ['a branch made from the default one', LANDS('merge', UNMARKED), {}, null],
+  ['no branch yet, on the default one', LANDS_BY(UNMARKED), { branch: 'main' }, null],
+  ['a pull request beside a gate on CI', `${LANDS('pull request', UNMARKED)}${ON_CI_GATE}`, {}, null],
+  ["a branch to be kept, the owner's own", LANDS_BY(UNMARKED, 'keep'), {}, null],
+  ["no landing line, on a branch of the owner's, where none is asked for", UNMARKED, {}, null],
+] as [string, string, Record<string, unknown>, string | null][]) {
+  test(`start: ${name}: the question and the transcript ${why === null ? 'say nothing of the landing' : 'say that it will not land by itself, and why'} (A3.210)`, async ($, on) => {
+    const w = await runSession($, on, { files: { [D1]: text }, tokens: 100_000, detect: detect(copy) })
+    const pane = await asked($, w)
+    const rows = (await askText(pane)).join(' ')
+    expect([rows.includes('[Start]'), rows.includes('will not land by itself')]).toEqual([true, why !== null])
+    if (why !== null) expect(rows).toContain(WONT(why))
+    await pane.press({ key: 'run-start' })
+    await w.clock.advance(SETTLE)
+    expect([record(w)?.state, w.logs.filter(one => one.includes('will not land by itself'))]).toEqual(['running', why === null ? [] : [WONT_LOG(why)]])
+  })
+}
+
+test('start: the command says at once that a run of another session is on here, and starts nothing (A3.210)', async ($, on) => {
+  const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: OTHER('Other plan') }, tokens: 100_000 })
+  setRuns(w, { '/repo': { ...RUN, plan: SECOND, owner: 'other', stampedAt: w.clock.now() } })
+  expect(await answered($, `run ${D1}`)).toBe('Auto run not started: A run is on in another session.')
+  await w.clock.advance(2 * SETTLE)
+  expect([w.clears, w.logs, record(w).owner]).toEqual([0, [], 'other'])
+})
+
+/** The plan of a worktree, with what its landing goes by; the main checkout as `main` says. */
+async function standsThere($: any, on: any, main: Record<string, unknown> = {}, changes: string[] = []) {
+  const lined = (text: string) => text.replace('**Branch:** dforge/export-csv', '**Branch:** dforge/export-csv\n**From:** main at abc1234\n**Lands by:** merge')
+  on('vcs.status', { path: /./ }, (_: unknown, e: any) => (e.path.replace(/\\/g, '/').includes('/.claude/worktrees/') ? CLEAN : uncommitted(...changes)))
+  const w = await runSession($, on, { tokens: 100_000 })
+  inWorktree(w)
+  for (const at of ['/repo', WORKTREE]) w.files[`${at}/${D1}`] = { text: lined(WT_MAIN()), mtimeMs: NOW + 1 }
+  placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'main', ...main }))
+  return w
+}
+for (const [name, main, changes, why] of [
+  ['has an uncommitted change', {}, ['src/a.ts'], 'the main checkout has 1 uncommitted change: src/a.ts'],
+  ['is on another branch', { branch: 'fix/tax' }, [], 'the main checkout is on fix/tax, not main'],
+  ['is free', {}, [], null],
+] as [string, Record<string, unknown>, string[], string | null][]) {
+  test(`start: in a worktree whose main checkout ${name}: ${why === null ? 'nothing is said' : 'it is told as the run starts'} (A3.210)`, async ($, on) => {
+    const w = await standsThere($, on, main, changes)
+    expect(await answered($, `run ${WORKTREE}/${D1}`)).toContain('Auto run starting')
+    await w.clock.advance(2 * SETTLE)
+    expect([record(w)?.state ?? recordAt(w, WORKTREE)?.state, w.logs.filter(one => one.includes('will not land by itself'))]).toEqual(['running', why === null ? [] : [WONT_LOG(why)]])
+  })
+  test(`start: a background session for a plan whose main checkout ${name}: ${why === null ? 'nothing more is said' : 'the words of its start say it'} (A3.210)`, async ($, on) => {
+    const w = await standsThere($, on, main, changes)
+    placedAt(w, '/repo', detect({ mainRoot: '/repo', branch: 'main', ...main }))
+    const said = await answered($, `run ${D1}`)
+    expect([w.bgCalls.length, said.includes('Background session 5f3a9c1e started')]).toEqual([1, true])
+    expect(said.split('stops it.')[1]).toBe(why === null ? '' : ` ${WONT_LOG(why)}`)
+  })
+}
+
+for (const [name, text, built, said] of [
+  ["on a branch of the owner's", LANDS_BY(UNMARKED), LANDS_BY(ON(HERE, BUILT(PLAN_TEXT))), `"${CSV}" is not landed: it is built on ${HERE}, a branch of yours.`],
+  ['with no landing line', LANDS(null, UNMARKED), LANDS(null), KEPT_SAID('its plan has no "Lands by" line')],
+  ["with none on a branch of the owner's", UNMARKED, ON(HERE, BUILT(PLAN_TEXT)), null],
+] as [string, string, string, string | null][]) {
+  test(`landing by itself: a plan built ${name} lands nothing, and the run's end ${said === null ? 'has no word of it' : 'says so'} (A3.210)`, async ($, on) => {
+    const w = await started($, on, { files: { [D1]: text }, tokens: 100_000 })
+    branchIs(w)
+    await turn($, w, 'Verified.', 'answer', () => {
+      put(w, D1, built, NOW + 1000)
+      put(w, REPORT, GREEN, NOW + 1000)
+    })
+    await w.clock.advance(SETTLE)
+    expect([closes(w), w.notices]).toEqual([[], [`dforge auto run finished${said === null ? '' : `. ${said}`}`]])
+  })
+}
 
 test("landing by itself: commits after the report that touch only the plan's folder do not hold it (D8)", async ($, on) => {
   const w = await endsRun($, on, { refs: { tip: 'cccc0000', changed: [`${FOLDER}/2026-12-10-export-csv.verify.md`] } })

@@ -354,6 +354,32 @@ export function coversTip(head, tip, files, folder) {
   return tip.startsWith(head) || (files !== null && files.every(file => file.startsWith(`${folder}/`)));
 }
 
+// The default branch of the main checkout, `copy` as the engine reads it; null where it is not known. With no remote nothing names one: that which the plan's branch was made from is it, as landing.md says, else the one that is out, `on`.
+const defaultOf = (plan, copy, on) => copy?.defaultBranch || (copy === null || copy.remote ? null : (plan.from?.branch ?? on));
+
+/** Whether a plan is built on a branch of the owner's, of which nothing lands: one with no branch yet is, where such a one is out, and else gets its own (dforge:using-dforge's work-folder.md, "Start a build"). */
+export function isOnOwners(plan, copy, on) {
+  const built = plan.from === null ? (plan.branch ?? on) : null;
+  return built !== null && built !== defaultOf(plan, copy, on) && !built.startsWith('dforge/');
+}
+
+/** Why a plan's branch does not land by itself for what it was made from, or will be; null for nothing (plan 2026-12-22-2350-what-lands, D11a). */
+export function baseWhy(plan, copy, on) {
+  const wanted = defaultOf(plan, copy, on);
+  if (!wanted) return 'the default branch is not known here';
+  if (plan.landsBy === 'pull request' && !copy.remote) return 'there is no remote to push its branch to';
+  if (plan.from !== null) return plan.from.branch === wanted ? null : `its branch was made from ${withoutControls(plan.from.branch)}, not from ${withoutControls(wanted)}`;
+  if (isOnOwners(plan, copy, on)) return `it is built on ${withoutControls(plan.branch ?? on)}, a branch of yours`;
+  return plan.branch === null || plan.branch === wanted ? null : 'its plan has no "From" line';
+}
+
+/** Why a plan's own lines never land its branch by themselves, whatever its report says; null when they do. */
+export function neverLands(plan) {
+  if (plan.landsBy === null) return 'its plan has no "Lands by" line';
+  const onCi = plan.landsBy === 'merge' ? plan.gates.find(gate => gate.isCi) : undefined;
+  return onCi === undefined ? null : `${quoted(onCi.name)} runs on CI, and a merge waits for none`;
+}
+
 const EVIDENCE = ['Asked items', 'Gates', 'UI'];
 /** Whether the report's evidence, its rows on the asks, the gates and the screens, names the file or folder at `path` by its whole path (plan 2026-12-22-2350-what-lands, D6). What it only noticed is no evidence. */
 export function isEvidence(report, path) {

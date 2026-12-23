@@ -588,7 +588,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
   put(w, `${tree}/${second}`, ON('dforge/2026-12-18-0900-second', OTHER('Second piece').replace(' (done)', '')))
   linked(w, tree)
   w.sessionRoot = tree
-  w.detect = detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' })
+  w.detect = (path: string) => (norm(path).startsWith(tree) ? detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' }) : detect({ mainRoot: '/repo' }))
   await picks($, w, 'Auto run', {}, 'Build', `How should ${second} be built?`)
   await turn($, w, 'The cockpit starts it.')
   expect([w.toasts, w.clears, recordAt(w, tree)?.plan]).toEqual([[], 1, second])
@@ -599,9 +599,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
 test('one checkout, two spellings: a live run kept under the other blocks a start, and is stopped and dismissed under its own key', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
   w.stored.runs = { 'd:/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
-  await answered($, `run ${D1}`)
-  await w.clock.advance(SETTLE)
-  expect(w.logs).toEqual(['Auto run not started: A run is on in another session.'])
+  expect(await answered($, `run ${D1}`)).toBe('Auto run not started: A run is on in another session.')
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect(Object.entries(w.stored.runs as Record<string, any>).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
   // Its session says nothing more: three minutes on, it is dead.

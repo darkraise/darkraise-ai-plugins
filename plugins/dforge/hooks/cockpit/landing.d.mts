@@ -27,6 +27,10 @@ export function verdictOf(record: Landing | null, text: string, call: { tool: st
 export function outcomeOf(plan: Plan, report: Report | null, items: readonly Item[]): Outcome | null
 export function cutTo(text: string, most: number): string
 export function ranElsewhere(plan: Plan, report: GoodReport): GateRow[]
+type Copy = { defaultBranch?: string | null; remote?: string | null }
+export function isOnOwners(plan: Plan, copy: Copy | null, on: string | null): boolean
+export function baseWhy(plan: Plan, copy: Copy | null, on: string | null): string | null
+export function neverLands(plan: Plan): string | null
 export function isEvidence(report: string, path: string): boolean
 export function coversTip(head: string | null, tip: string | null, files: readonly string[] | null, folder: string): boolean
 export function landingNow(plan: Plan, report: Report | null, items: readonly Item[], before?: LandingView | null): LandingView | null

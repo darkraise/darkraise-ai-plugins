@@ -1601,8 +1601,10 @@ export function makesWorktree(w: World, text = UNMARKED, live = text) {
   w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(live), mtimeMs: NOW + builtNo }
 }
 export function stands(w: World, at: string) {
+  const [there, main] = [detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }), detect({ mainRoot: '/repo' })]
   w.sessionRoot = at
-  w.detect = at === WORKTREE ? detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }) : detect({ mainRoot: '/repo' })
+  // From a worktree the main checkout is asked about too (plan 2026-12-22-2350-what-lands, D11a).
+  w.detect = at === WORKTREE ? (path: string) => (norm(path).startsWith(WORKTREE) ? there : main) : main
 }
 export const losesWorktree = (w: World) => delete w.files[`${WORKTREE}/.git`]
 export const WHERE = `Where should ${D1} be built?`
