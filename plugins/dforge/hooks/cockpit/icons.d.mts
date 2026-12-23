@@ -7,3 +7,4 @@ export type IconsOfSet = (name: IconName) => string
 export const SETS: readonly IconSet[]
 export const ICONS: Readonly<Record<IconName, readonly [picture: string, nerd: string, plain: string, meaning: string]>>
 export function iconsOf(set?: IconSet): IconsOfSet
+export function setOn(isDesktop: boolean, set?: IconSet): IconSet

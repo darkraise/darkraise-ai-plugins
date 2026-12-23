@@ -57,6 +57,13 @@ export type CockpitNote = {
 }
 
 /**
+ * How the last press on `Copy prompt` or `Put in input` ended, in the desktop app (plan
+ * 2026-12-23-0011-cockpit-desktop, D5): `at` names the Resume it stands for, '' for the one on show. `did` for the
+ * two seconds that the button says so, else `why` it did not go, with the prompt itself.
+ */
+export type CockpitHanded = { at: string; line: string; did: 'copied' | 'filled' | null; why: string | null }
+
+/**
  * The next step an answer ended with (hooks/cockpit/model.mjs's promptForm), checked
  * as it was said: `plan` and `build` can be sent, `copy` is a line to paste.
  */
@@ -624,6 +631,7 @@ declare module 'claude-code' {
       leave: { piece: string; refusal: string | null } | null
       /** The folder that Copy was pressed for: null as its refusal for the two seconds that it reads Copied, else why it is not on the clipboard (plan 2026-12-23-0010-cockpit-layout, D16). */
       copied: { path: string; refusal: string | null } | null
+      handed: CockpitHanded | null
       /** The landed worktrees Repo lists, and the removal each is in (D7). */
       removals: Shaped<CockpitRemoval[]>
       strays: CockpitStrays | null

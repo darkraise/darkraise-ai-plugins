@@ -280,7 +280,7 @@ for (const surface of SURFACES) {
   test(`P2 on ${surface}: a phase building since before this session`, async ($, on) => {
     world(on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT }, startedAt: NOW })
     await sessionStart($, { ...START, surface })
-    await expectState($, surface, surface === 'terminal' ? 'P2r' : 'P2')
+    await expectState($, surface, 'P2r')
   })
 
   test(`P4 on ${surface}: closed with its report while its run is stopped, then on in another session`, async ($, on) => {
@@ -1578,14 +1578,14 @@ test('UX-9: Dismiss forgets the run, and a button does only what it says when th
   expect((await itemRowsOf(pane, 'plans-row-')).flat()).toContainEqual({ button: 'Auto run', runs: null })
 })
 
-test('the desktop offers no run, and shows a stopped one it cannot go on with', async ($, on) => {
+test('the desktop offers no run, and shows a stopped one it cannot go on with; the prompt of the note is there to take along', async ($, on) => {
   const w = world(on, { files: MIDWAY })
   const pane = await opened($, 'desktop')
   const buttons = async () => (await itemRowsOf(pane, 'plans-row-')).flat().flatMap(one => (Array.isArray(one) ? [] : [one.button]))
-  expect(await buttons()).toEqual([])
+  expect(await buttons()).toEqual(['Copy prompt', 'Put in input'])
   setRuns(w, { '/repo': { ...RUN, owner: 'else', state: 'stopped', kind: 'closed' } })
   await w.clock.advance(1000)
-  expect(await buttons()).toEqual(['Dismiss'])
+  expect(await buttons()).toEqual(['Dismiss', 'Copy prompt', 'Put in input'])
 })
 
 test("a run's hand-off past the budget: a session beside it is due its own, with no button", async ($, on) => {
