@@ -87,7 +87,8 @@ test('the step that tests the mod says how long it took, and warns past three qu
   const step = job('validate-dforge-mod').split(/\n {6}- /).find(text => text.startsWith("name: Test dforge's mod\n")) ?? '';
   const body = (/\n {8}run: \|\n((?: {10}.*(?:\n|$))+)/.exec(step)?.[1].replace(/^ {10}/gm, '') ?? '').replaceAll('${{ matrix.shard }}', '2/3');
   const limit = Number(/^timeout --kill-after=\d+s (\d+)s node scripts\/test-mod\.mjs plugins\/dforge --shard 2\/3$/m.exec(body)?.[1]);
-  assert.ok(limit > 0, `a limit around the tests: ${body}`);
+  assert.equal(limit, 360, `a shard has 360 s, and no limit is raised: tests that outgrow it are made cheaper, or spread over more jobs\n${body}`);
+  assert.match(readFileSync(new URL('../scripts/test-mod.mjs', import.meta.url), 'utf8'), /limit: \{ type: 'string', default: '360' \}/, "the script's own limit is the step's");
   // Its own lines, as GitHub runs them, with a `timeout` that starts nothing and moves bash's clock on: by a minute for what comes before the tests.
   const run = (seconds, status = 0) => spawnSync('bash', ['-ec', `timeout() { case "$*" in *test-mod*) SECONDS=$((SECONDS + ${seconds})); return ${status} ;; *) SECONDS=$((SECONDS + 60)) ;; esac; }\n${body}`], { encoding: 'utf8', timeout: 20_000 });
   const said = seconds => {
@@ -184,6 +185,8 @@ test('the release job needs every job and dispatches through ci-scope', () => {
   assert.match(block, /REPOSITORY: \$\{\{ github\.repository \}\}/);
   // A failed job still reaches release, which decides; a record dispatch skips it.
   assert.match(block, /if: \$\{\{ !cancelled\(\) && !inputs\.record \}\}/);
+  // With continue-on-error, on itself or on a step, a failed job tells release that it passed.
+  for (const name of needsOf('release')) assert.doesNotMatch(job(name), /continue-on-error/, name);
   assert.match(block, /actions: write/);
   assert.match(block, /node scripts\/ci-scope\.mjs release/);
   assert.match(block, /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
