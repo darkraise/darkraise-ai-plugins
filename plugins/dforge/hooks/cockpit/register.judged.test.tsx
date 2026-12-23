@@ -4,10 +4,10 @@ import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, REPORT_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, NOTE, REPORT, LIMITS, detect, CLEAN, setRuns, world, START, TURN,
-  sessionStart, turnEnd, run, HOUR, LONG, passes, spawns, stepNo, mainStep, MINUTE, DONE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE,
-  says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack,
-  MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told, LANDING_VIEW, endsRun,
-  lands, putLanded, set_stepNo,
+  sessionStart, turnEnd, run, HOUR, LONG, passes, spawns, ends, stepNo, mainStep, MINUTE, DONE, ownerTypes, NEXT_PROMPT, READY, record, prompts,
+  SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES,
+  diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told,
+  LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -61,6 +61,22 @@ const waits = async ($: any, on: any, left = 4 * MINUTE, given: Given = {}) => {
 }
 const PLAN_CHANGED = "the plan's text changed while it waited (you, or another session). Go on with /dforge:cockpit run, or press a in the cockpit."
 const NOT_BY_ITSELF = (why: string) => `the auto run did not go on by itself: ${why}`
+
+test('stood: a Go on by itself that you got ahead of is no news (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  let release = () => {}
+  w.onMode = () => {
+    w.onMode = null
+    w.hold = new Promise<void>(resolve => (release = resolve))
+  }
+  await passes(w, 5 * MINUTE)
+  expect(await answered($, 'stop')).toBe('Auto run stopped.')
+  w.hold = null
+  release()
+  await passes(w, SETTLE)
+  expect([record(w).kind, w.clears, w.notices]).toEqual(['owner', 1, []])
+  expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+})
 
 test('stood: a plan that somebody changed while the run waited is not gone on with by itself: told, and in the record (B3.60)', async ($, on) => {
   const w = await waits($, on)
@@ -513,6 +529,8 @@ test('branch: a session that committed on main with no Branch line stops the run
   await handsOffOn($, w, 'main')
   const why = 'its commits stand on main, and the plan has no Branch line'
   expect([record(w).state, record(w).kind, record(w).sessions.length, w.line]).toEqual(['stopped', 'branch', 1, `dforge auto run stopped: ${why} · go on with /dforge:cockpit run`])
+  // It handed off: what the next session does counts from here.
+  expect([record(w).phasesDone, record(w).head]).toEqual([2, 'c1c1c1c100000000'])
   expect(stopRowsOf(w)[0]![0]).toStartWith(`Auto run stopped: ${why}. To build on there, write **Branch:** main under the plan's Approved line first.\nGo on, and the next session makes the plan's branch from them: `)
   const pane = await asked($, w)
   expect((await askText(pane)).join(' ').replace(/\s+/g, ' ')).toContain("What is built stands on the default branch. A fresh session first makes the plan's branch from there and takes it along.")
@@ -671,6 +689,16 @@ test('agents: a run whose session waits for one for over an hour tells its owner
   await waitsForAgents($, w, [SHELL])
   await passes(w, 61 * MINUTE)
   expect(w.notices).toEqual([said, 'dforge auto run has waited for 1 agent, 1 shell for over an hour'])
+})
+
+test('agents: one that has just ended is waited for no more (B3.31)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await waitsForAgents($, w)
+  await passes(w, 59 * MINUTE)
+  await ends($, w, 'a1')
+  await says($, w, 'idle')
+  await passes(w, 1.5 * MINUTE)
+  expect([record(w).state, w.notices]).toEqual(['running', []])
 })
 
 test('agents: nothing is told of a run that waits for its owner, for its own command or for the API (B3.31)', LONG, async ($, on) => {
