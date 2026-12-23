@@ -10,8 +10,8 @@ const HOOKS = fileURLToPath(new URL('../../plugins/dforge/hooks/', import.meta.u
 /** The code of a file without its comments, so that a name in one is no use of it. */
 const codeOf = file => fs.readFileSync(file, 'utf8').replace(/^[ \t]*\/\*[^]*?\*\//gm, '').replace(/^[ \t]*\/\/.*$/gm, '');
 
-// Built before what draws from them (plan 2026-12-23-0010-cockpit-layout, phase 3): its phase 5 puts the card up and takes both out here.
-const AHEAD = ['cockpit/status.mjs: glanceOf', 'cockpit/strip.mjs: stripRows'];
+// Built before what draws from them (plan 2026-12-23-0010-cockpit-layout, phase 3): its phase 5 puts the card up and takes it out here.
+const AHEAD = ['cockpit/strip.mjs: stripRows'];
 
 test('each export of a module of the hooks is used by the plugin itself, not by a test alone (D3.200)', () => {
   const files = fs.readdirSync(HOOKS, { recursive: true }).map(name => String(name).replaceAll('\\', '/'))

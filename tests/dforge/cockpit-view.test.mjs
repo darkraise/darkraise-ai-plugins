@@ -10,7 +10,7 @@ import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
 import { NO_AGENTS, addAgent, addUse, agentTotals } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
-import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
+import { ICONS, SETS, iconsOf, setOn } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
 import LAYOUT from '../../plugins/dforge/hooks/cockpit/layout.fixture.mjs';
 import { PLANS_AS_TODAY, mockOf } from '../../plugins/dforge/hooks/cockpit/mock.fixture.mjs';
 import { parsePlan, parseReport, placeOf, stuckOf, stuckWords, withItems } from '../../plugins/dforge/hooks/cockpit/model.mjs';
@@ -41,12 +41,14 @@ import {
   headerRow,
   headKey,
   noPlansCard,
+  notFilledWords,
   plansCard,
   promptRows,
   RESUME_LINE,
   resumeRows,
   stopRows,
   repoCard,
+  rowsInApp,
   shellsCard,
   staysWords,
   wrap,
@@ -1696,4 +1698,61 @@ test('the mod draws its pane and its row in the transcript, and no third place w
   const heard = hooks.find(one => one.includes("component: 'UserMessage'")).split('\n  })')[0];
   assert.match(heard, /return next\(e\)$/);
   assert.doesNotMatch(heard, /ui\.resolve|return </);
+});
+
+// ---- What the desktop app is offered (plan 2026-12-23-0011-cockpit-desktop, D4, D5, D8) ----
+
+const NEEDS_TERMINAL = ['Auto run', 'Go on', 'Stop', 'Resume', 'Start', 'Go on here', 'Fresh session', "The run's work", 'Mine', 'Hand off', 'Run in background'];
+const asRuns = rows => rows.map(row => row.map(item => (Array.isArray(item) ? { text: item[0] } : { text: item.runs === null ? `[ ${item.button} ]` : item.runs.map(([text]) => text).join(''), button: item.button })));
+const textsOf = rows => rows.map(row => row.map(one => one.text).join('').trimEnd());
+const inApp = (state, columns, handed = null) => LAYOUT[state][columns].filter(one => one.kind !== 'header' && one.rows !== undefined).map(({ key, rows }) => ({ key, rows: rowsInApp(asRuns(rows), handed, columns - 4) }));
+
+test('the app: which buttons the states of the plan have there, in every card (D4)', () => {
+  const HAND = ['Copy prompt', 'Put in input'];
+  for (const [state, wanted] of Object.entries({
+    M1: ['Copy path'],
+    M2: ['Dismiss', ...HAND, 'Copy path'],
+    M3: [...HAND, 'Copy path'],
+    M4: ['Deferred', 'Merge', 'Pull request', 'Copy path'],
+    M5: [...HAND, ...HAND, 'Close list', 'Copy path'],
+    M6: ['Plan', 'Show', 'Copy path'],
+    M7: ['Copy path'],
+    WT1e: [],
+    WT2: ['Merge', 'Pull request'],
+    X5: ['Plan', 'Plan', 'Plan', 'Show'],
+    DF6: ['Merge', 'Pull request', 'Merge', 'Pull request', 'Dismiss'],
+    DF10: ['Pick', 'Pick', 'Pick', 'Plan them', 'Close list'],
+    R2: ['Back', 'Cancel'],
+  })) for (const columns of [56, 40]) assert.deepEqual(inApp(state, columns).flatMap(one => one.rows.flat()).flatMap(one => one.button ?? []), wanted, `${state}@${columns}`);
+});
+
+test('the app: in no state a button that needs a terminal, no blank row, none that only held a button, and every other word as it was (D4)', () => {
+  for (const [state, sizes] of Object.entries(LAYOUT)) for (const columns of ['56', '40']) for (const { rows } of (sizes[columns] ?? []).filter(one => one.rows !== undefined && !one.collapsed)) {
+    const before = asRuns(rows);
+    const after = rowsInApp(before, null, columns - 4);
+    const buttons = after.flat().map(one => one.button).filter(Boolean);
+    assert.deepEqual(buttons.filter(one => NEEDS_TERMINAL.includes(one)), [], state);
+    assert.ok(after.every(row => row.some(one => one.text.trim() !== '')), `${state}: a blank row`);
+    const words = all => all.flat().filter(one => one.button === undefined).map(one => one.text.trim()).filter(Boolean);
+    assert.deepEqual(words(after).join(' ').replaceAll('Stop it with /dforge:cockpit stop', '').split(/ +/).filter(Boolean), words(before).join(' ').split(/ +/).filter(Boolean), `${state}@${columns}`);
+  }
+});
+
+test('the app: Stop leaves its way by hand under the words of the run, a prompt that did not go stands whole under why (D4, D5)', () => {
+  const plans = (state, columns, handed) => textsOf(inApp(state, columns, handed).find(one => one.key === 'plans').rows);
+  for (const columns of [56, 40]) assert.deepEqual(plans('M1', columns).slice(1, 3), ['🚀 auto run 2 of 4', '   Stop it with /dforge:cockpit stop']);
+  const line = 'Continue from /repo/docs/dforge/work/2026-12-23-0011-export-csv/handoff.md: Phase 5, upload to the test account';
+  const from = rows => rows.slice(rows.findIndex(row => row.startsWith('📝')));
+  assert.deepEqual(from(plans('M2', 56, { at: '', line, did: null, why: 'Not copied: no clipboard here.' })), ['📝 handoff note 2  [ Copy prompt ]  [ Put in input ]', '× Not copied: no clipboard here.', line, 'Phase 5, upload to the test account']);
+  assert.deepEqual(from(plans('M2', 40, { at: '', line, did: 'filled', why: null })), ['📝 handoff note 2', `${' '.repeat(6)}[ Copy prompt ]  In your input`, 'Phase 5, upload to the test account']);
+  // One of another note says nothing here.
+  assert.equal(plans('M2', 56, { at: 'other.md', line, did: null, why: 'Not copied.' }).includes(line), false);
+});
+
+test('the app: each reason of the host for a prompt that is not in the input has its words (D5)', () => {
+  assert.deepEqual(['no_composer', 'dialog', 'unanswered', undefined].map(notFilledWords), ['Not put in: the app takes no text from here.', 'Not put in: a dialog is open, answer it first.', 'Look in your input: it may stand there.', undefined]);
+});
+
+test('the app: the Nerd Font set is drawn as pictures there, the two others as they are (D8)', () => {
+  assert.deepEqual([true, false].map(isDesktop => [...SETS, undefined].map(set => setOn(isDesktop, set))), [['picture', 'picture', 'plain', 'picture'], ['picture', 'nerd', 'plain', 'picture']]);
 });

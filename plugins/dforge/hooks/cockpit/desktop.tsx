@@ -1,5 +1,7 @@
-import { runsWidth } from './meter.mjs'
+import type { IconsOfSet } from './icons.mjs'
+import { kTokens, runsWidth } from './meter.mjs'
 import { paint } from './palette.mjs'
+import type { Glance } from './status.mjs'
 import type { Run } from './view.mjs'
 
 // How the desktop app draws the rows of view.mjs: the terminal's words in the
@@ -74,6 +76,8 @@ function appStack({ Box, palette }: any, key: string, row: readonly Run[]) {
 export function appRow(table: any, key: string, row: readonly Run[], drawButton: (one: Run) => unknown) {
   const { Box, Text } = table
   const kinds = row.map(one => one.kind)
+  // In one piece, so that what is selected has no break of ours in it.
+  if (kinds.includes('line')) return <Box key={key}><Text key={`${key}-line`} color={paint(table.palette, row[0]!.color)} wrap="wrap">{row[0]!.text}</Text></Box>
   if (kinds.includes('rule')) return <Box key={key} height={RULE} backgroundColor={table.palette.track} />
   if (kinds.includes('stack')) return appStack(table, key, row)
   const words = (part: string, runs: readonly Run[], size?: string) => (
@@ -121,6 +125,26 @@ export function appRow(table: any, key: string, row: readonly Run[], drawButton:
           {side('right', right, 0, right.every(one => one.dim) ? 'footnote' : undefined)}
         </Box>
       )}
+    </Box>
+  )
+}
+
+/** The minimized pane (D7): the plan with how far it is, how it stands, and the context; without a plan what `glanceOf` says in its place. No buttons: a click may not reach them. */
+export function appWidget(table: any, { title, figure, state, says, context }: Glance, ic: IconsOfSet) {
+  const { Box, Progress, Text } = table
+  const row = (key: string, ...runs: Run[]) => (
+    <Box key={key}>
+      <Text key={`${key}-words`} wrap="truncate-end">{runs.map((one, index) => appRun(table, `${key}-${index}`, one))}</Text>
+    </Box>
+  )
+  const size = context === null ? null : context.tokens === null ? 'no reading yet' : `${kTokens(context.tokens)}${context.line === null ? '' : ` of ${kTokens(context.line)}`}`
+  return (
+    <Box key="widget" flexDirection="column" paddingX="md" paddingY="sm" gap="xs">
+      {title !== null && figure === null && row('widget-plan', { text: title, bold: true })}
+      {title !== null && figure !== null && <Progress key="widget-progress" label={title} value={figure.done} max={figure.of} valueText={`${figure.done} of ${figure.of}`} color={table.palette.blue} />}
+      {state !== null && row('widget-state', { text: `${state.icon === '▸' ? state.icon : ic(state.icon)} ${state.words}`, ...state.look })}
+      {says !== null && row('widget-says', { text: says.words, ...says.look })}
+      {size !== null && row('widget-context', { text: 'Context ', dim: true }, { text: size })}
     </Box>
   )
 }

@@ -6,6 +6,7 @@ import { SETTINGS_FILE, checkoutName, cockpitFile, cockpitFrom, keptText, runsFi
 import { landingName } from './landing.mjs'
 // The approved pictures as data: every card, header, question and settings row of each state at 56 and 40.
 import { MOVED, mockOf } from './mock.fixture.mjs'
+import { cellWidth } from './meter.mjs'
 import { APP, PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE } from './run.mjs'
 
@@ -214,6 +215,9 @@ export type World = {
   cockpitSays: string | null
   /** What the mod put on a clipboard and on which surface, and what the engine answers it. */
   copies: { text: string; surface: string }[]
+  /** The texts given for the input; one is refused with `failFill`, as by another plugin: the host takes the reason from any other answer of a hook's. */
+  fills: string[]
+  failFill: boolean
   copyAnswer: unknown
   /** The lines the cockpit wrote into the transcript ($.ui.log), but the one with a run's terms that each start says: that stands in `terms`. */
   logs: string[]
@@ -530,6 +534,8 @@ export function world(on: any, given: Given = {}): World {
     asks: [],
     cockpitSays: null,
     copies: [],
+    fills: [],
+    failFill: false,
     copyAnswer: { value: { isCopied: true } },
     logs: [],
     terms: [],
@@ -593,6 +599,8 @@ export function world(on: any, given: Given = {}): World {
   on('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
   on('prompt.fill', (_: unknown, e: any) => {
     if (!w.hasBox) return { isFilled: false, cause: 'dialog' }
+    w.fills.push(e.text)
+    if (w.failFill) return { isFilled: false }
     w.draft = e.mode === 'append' ? w.draft + e.text : e.text
     return { isFilled: true, text: w.draft, cursor: w.draft.length }
   })
@@ -1106,15 +1114,22 @@ export const headerText = async (pane: any) => runsIn((await pane.find({ key: 'h
 /** What stands between the header's arrows; '' with none. */
 export const place = async (pane: any) => /◂ (.+) ▸/.exec(await headerText(pane))?.[1] ?? ''
 
-// The new pictures are of a terminal with somebody at the prompt. On the desktop no run starts and no conversation is cleared:
-// a row there ends without the button, one that has nothing else goes.
-const TERMINAL_ONLY = ['Auto run', 'Go on', 'Resume', 'Hand off']
-const onDesktop = (rows: any[][]): any[][] => rows.map(row => (TERMINAL_ONLY.includes(row.at(-1)?.button) ? withoutEnd(row.slice(0, -1)) : row)).filter(row => row.length > 0)
-const withoutEnd = (row: Cell[]): Cell[] => {
-  const last = row.at(-1)
-  if (last === undefined) return row
-  const text = last[0].trimEnd()
-  return text === '' ? withoutEnd(row.slice(0, -1)) : [...row.slice(0, -1), [text, last[1]]]
+// The pictures are of a terminal with somebody at the prompt. On the desktop no run starts, goes on or ends by a press, and no
+// conversation is cleared (plan 2026-12-23-0011-cockpit-desktop, D4, D5): what a row has there in the place of those buttons.
+export const TERMINAL_ONLY = ['Auto run', 'Go on', 'Stop', 'Start', 'Go on here', 'Fresh session', "The run's work", 'Mine', 'Hand off', 'Run in background']
+export const BY_HAND = 'Stop it with /dforge:cockpit stop'
+const HANDED: Item[] = ['Copy prompt', 'Put in input'].map(button => ({ button, runs: null }))
+const cellsOf = (row: any[]) => row.reduce((sum, one) => sum + (Array.isArray(one) ? cellWidth(one[0]) : one.runs === null ? cellWidth(`[ ${one.button} ]`) : cellWidth(one.runs.map(([text]: Cell) => text).join(''))), 0)
+export function onDesktop(rows: any[][]): any[][] {
+  return rows.flatMap(row => {
+    const has = (label: string) => row.some(one => one.button === label)
+    const own = row.filter(one => one.button !== 'Resume' && !TERMINAL_ONLY.includes(one.button)).map(one => (one.button === 'Copy' && one.runs === null ? { ...one, button: 'Copy path' } : one))
+    const words = own.filter(Array.isArray).map(([text]) => text).join('').trimEnd()
+    if (has('Stop')) return [own, [[BY_HAND, '']]]
+    // Beside its words where both fit in the cells of the row, else below them.
+    if (has('Resume')) return cellWidth(words) + 1 + cellsOf([...HANDED, ['  ', '']]) <= cellsOf(row) ? [[...own, ...HANDED]] : [own, HANDED]
+    return [own]
+  }).filter(row => !isBlank(row))
 }
 
 // The checkout of the pictures stands in a folder of its own, that of the tests in /repo: the blanks before Copy take the cells that are left.
@@ -1182,7 +1197,7 @@ async function expectAppCard(pane: any, box: any, mock: any, where: string, leav
   expect({ ...at, frame: box.props.borderStyle, color: box.props.borderColor, fill: box.props.backgroundColor }).toEqual({ ...at, frame: 'round', color: paint(APP, mock.color), fill: FILL })
   const headed = await pane.find({ key: `${key}-headline` })
   expect({ ...at, title: await label(pane, `${key}-title`), headline: headed === undefined ? [] : plainWords(runsIn(headed)) }).toEqual({ ...at, title: `${mock.collapsed ? '▸' : '▾'} ${mock.title}`, headline: plainWords(mock.head) })
-  const wanted: any[][] = mock.collapsed ? [] : inRepo(isNew ? onDesktop(mock.rows) : mock.rows).filter(row => !isBlank(row))
+  const wanted: any[][] = mock.collapsed ? [] : onDesktop(inRepo(mock.rows))
   const rows = (await appRowsOf(pane, `${key}-row-`)).filter(row => leave === undefined || !leave.test(row.join(' ')))
   expect({ ...at, rows }).toEqual({ ...at, rows: wanted.map(plainWords) })
   // A card that is still to move to the new layout says of no run what it is.
@@ -1375,7 +1390,7 @@ export async function leaves($: any, w: World, tasks: unknown[]) {
 /** A page of the desktop against its picture: the picture's words row by row, ◉ and ○ for the switches of a choice, in the app's elements. */
 async function expectAppPage(pane: any, mock: any[][], where: string, prefix: string) {
   const glyphs = (words: string[]) => words.map(one => one.replace('(•)', '◉').replace('( )', '○'))
-  expect({ where, rows: await appRowsOf(pane, prefix) }).toEqual({ where, rows: mock.filter(row => !isBlank(row)).map(plainWords).map(glyphs) })
+  expect({ where, rows: await appRowsOf(pane, prefix) }).toEqual({ where, rows: onDesktop(mock).map(plainWords).map(glyphs) })
   expectAppsOwn(await pane.find({ key: 'page' }), where)
   for (const card of CARD_KEYS) expect({ where, card, drawn: (await pane.find({ key: card })) !== undefined }).toEqual({ where, card, drawn: false })
   await expectNoClock(pane, where)

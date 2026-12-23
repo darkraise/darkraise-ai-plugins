@@ -34,3 +34,6 @@ export const ICONS = {
 
 /** The signs of one set by their names. The functions of a view take it last. */
 export const iconsOf = (set = 'picture') => name => ICONS[name][SETS.indexOf(set)];
+
+/** The set that a surface draws of the picked one: the app has a font of its own, where the signs of a Nerd Font are boxes (plan 2026-12-23-0011-cockpit-desktop, D8). */
+export const setOn = (isDesktop, set = 'picture') => (isDesktop && set === 'nerd' ? 'picture' : set);
