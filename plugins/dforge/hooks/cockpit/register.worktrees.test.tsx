@@ -1686,7 +1686,7 @@ test("worktrees: Remove's two questions to git see untracked files whatever the 
   await pressKey(pane, w, LOOK)
   await pressKey(pane, w, 'remove')
   const asked = w.procs.filter(one => /^git .*(?:status --porcelain|worktree remove)/.test(one.argv.join(' ')))
-  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', 'status', '--porcelain'], ['git', '-c', 'status.showUntrackedFiles=normal', 'status', '--porcelain'], ['git', '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove']])
+  expect(asked.map(one => one.argv.slice(0, 5))).toEqual([['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', '--no-optional-locks', 'status'], ['git', '-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove']])
   expect(w.procs.filter(one => 'GIT_CONFIG_COUNT' in one.env)).toEqual([])
 })
 
