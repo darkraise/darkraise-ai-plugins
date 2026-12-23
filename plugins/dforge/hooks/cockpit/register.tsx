@@ -3245,10 +3245,13 @@ function letGo($: any): void {
   if (modeWait === null) $.ui.status(undefined)
 }
 
-function follow($: any, at: string, owner: string, plan: string): void {
+/** `stop`: what the run goes on from, null at its start and at a hand-off. */
+function follow($: any, at: string, owner: string, plan: string, stop: CockpitRun | null): void {
   held = { root: at, owner, plan }
+  leftBefore = stop?.leftFiles ?? []
   const of = `${at}\n${plan}`
-  if (runFiles.of !== of) runFiles = { of, files: new Set() }
+  // A process that did not see the run's last session has the record's word for what it left.
+  if (runFiles.of !== of) runFiles = { of, files: new Set(leftBefore.filter(path => !isPathIn(path, stop!.ownerFiles)).map(path => `${at}/${path}`)) }
   isTakenUp = false
   ended = null
   hasOwnerTyped = false
@@ -3256,7 +3259,6 @@ function follow($: any, at: string, owner: string, plan: string): void {
   isRunOn = true
   quietSince = null
   leftList = null
-  leftBefore = []
   startBeat($)
 }
 
@@ -3878,8 +3880,7 @@ async function nextSession($: any, isOver: () => boolean, { at, from, note, join
     await showRunRow($).catch(() => undefined)
     return true
   }
-  follow($, at, session, run.plan)
-  if (from.state === 'stopped') leftBefore = from.leftFiles ?? []
+  follow($, at, session, run.plan, from.state === 'stopped' ? from : null)
   await showRun($, run)
   await drive($, freshPrompt(from, note, isClean, await approvedAt($, at, from.plan).catch(() => null), await branchToMake($, at, from)))
   return true
@@ -5489,7 +5490,7 @@ async function looseAt($: any, own: Pick<OwnLanding, 'at' | 'path' | 'known'>): 
   if (files === null) return null
   const report = await $.fs.read(`${own.at}/${placeOf(own.path).report}`).catch(() => '')
   // No code stands in dforge's own folder.
-  const isNeeded = (path: string) => !path.startsWith('docs/dforge/') && (wrote.some(one => isPathIn(one, [path])) || isEvidence(report, path))
+  const isNeeded = (path: string) => !path.startsWith('docs/dforge/') && (isPathIn(path, wrote) || wrote.some(one => isPathIn(one, [path])) || isEvidence(report, path))
   const loose = files.filter(path => !isPathIn(path, own.known))
   return { missing: loose.filter(isNeeded), others: loose.filter(path => !isNeeded(path)) }
 }

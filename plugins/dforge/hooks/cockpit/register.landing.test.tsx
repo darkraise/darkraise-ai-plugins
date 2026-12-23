@@ -18,7 +18,7 @@ import {
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
   HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
-  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked,
+  defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD,
 } from './register.fixture'
 
 
@@ -593,6 +593,56 @@ for (const [name, given, why] of [
     expect([closes(w), told(w), w.notices.at(-1)]).toEqual([[], TO_MEND(why), KEPT_SAID(why)])
   })
 }
+
+/** A run that stopped in a process which is gone, its last session's files uncommitted, goes on here and reports; `left` is uncommitted then. */
+async function goesOnFromGone($: any, on: any, leftFiles: string[], left: string[], files: Record<string, string> = {}) {
+  const w = await runSession($, on, { files: { [D1]: LANDS('merge', UNMARKED), ...files }, status: uncommitted('config/key.ts', ...leftFiles) })
+  setRuns(w, { '/repo': { ...DEAD, state: 'stopped', kind: 'closed', ownerFiles: ['config/key.ts'], leftFiles: ['config/key.ts', ...leftFiles] } })
+  putLanding(w)
+  branchIs(w)
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'Verified.', 'answer', () => {
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, GREEN, NOW + 1000)
+    w.status = uncommitted('config/key.ts', ...left)
+  })
+  await w.clock.advance(SETTLE)
+  return w
+}
+
+const BIG_GEN = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`src/gen/f${100 + i}.ts`, 'x']))
+for (const [name, leftFiles, left, files, why] of [
+  ['a file', [ZIP], [ZIP, 'notes.md'], {}, `${ZIP} is not committed where it was built`],
+  ['a folder too big to list', ['src/gen/'], ['src/gen/', 'notes.md'], BIG_GEN, 'src/gen/f100.ts, src/gen/f101.ts, src/gen/f102.ts, and 198 more are not committed where it was built'],
+] as [string, string[], string[], Record<string, string>, string][]) {
+  test(`landing by itself: ${name} that a session left in a process which is gone, and that no commit holds at the end: nothing is sent (E3.105)`, async ($, on) => {
+    const w = await goesOnFromGone($, on, leftFiles, left, files)
+    expect([closes(w), told(w)]).toEqual([[], TO_MEND(why)])
+  })
+}
+
+test('landing by itself: with all of that committed or put away the branch lands, beside what the owner had open and what they made since (E3.105, D3.18)', async ($, on) => {
+  const w = await goesOnFromGone($, on, [ZIP], ['notes.md'])
+  expect([closes(w), told(w)]).toEqual([[OWN_CLOSE()], LANDING_VIEW])
+})
+
+test('landing by itself: what no session of the run wrote holds nothing, though it lay there as the run stopped in this same process (D3.18)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+  branchIs(w)
+  await turn($, w, 'Auto run stopped: look at the export.', 'answer', () => (w.status = uncommitted('notes.md')))
+  expect(record(w).leftFiles).toEqual(['notes.md'])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  await turn($, w, 'Verified.', 'answer', () => {
+    put(w, D1, LANDS('merge'), NOW + 1000)
+    put(w, REPORT, GREEN, NOW + 1000)
+  })
+  await w.clock.advance(SETTLE)
+  expect([closes(w), told(w), w.logs.filter(one => one.includes('uncommitted'))]).toEqual([[OWN_CLOSE()], LANDING_VIEW, [LIES('notes.md')]])
+})
 
 test('landing by itself: any other file that lies uncommitted is named and holds nothing; what was the owner\'s is not even named (D3.18)', async ($, on) => {
   const report = GREEN.replace('## Review', '## Not in scope, noticed\n\n- src/gen/api.ts is new here.\n\n## Review')
