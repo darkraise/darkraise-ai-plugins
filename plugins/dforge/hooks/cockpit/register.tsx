@@ -4044,14 +4044,14 @@ async function grant($: any, due: Wish, step: Step): Promise<void> {
   const isAuto = 'isAuto' in due && due.isAuto === true
   const refuse = async (why: string): Promise<void> => {
     if (isOver()) return
-    if (!isAuto) return notStarted($, why)
-    // The cockpit's own Go on says why, and the stop is the owner's: nothing tries it again (D6). A run that stands from here on is told as any that stops, not in a line alone that scrolls away.
+    if (!isAuto || !('root' in due)) return notStarted($, why)
+    // The cockpit's own Go on says why, and the stop is the owner's: nothing tries it again (D6). A run that stands from here on is told as any that stops, not in a line alone that scrolls away; one that they stopped or took on themselves is no news.
     const words = `the auto run did not go on by itself: ${why}`
     say($, words)
-    await $.ui.notify(words, { title: 'dforge', key: 'auto-run' }).catch(() => null)
-    if (!('root' in due)) return
     const now = await readRun($, due.root)
-    const plain = now === null ? null : await plainStop($, due.root, now, why)
+    if (now?.auto !== true) return
+    await $.ui.notify(words, { title: 'dforge', key: 'auto-run' }).catch(() => null)
+    const plain = await plainStop($, due.root, now, why)
     if (plain !== null && held !== null) await showRun($, plain)
   }
   if (due.kind === 'nudge') return nudgeRun($, due, step)

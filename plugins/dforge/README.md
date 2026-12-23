@@ -509,8 +509,8 @@ on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. When the cockpit cannot take the run's next step, because its storage
-stays locked or nothing has moved for some minutes, it stops the run and tells
-you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
+or the plan's file stays locked, or nothing has moved for some minutes, it stops the
+run and tells you; a start, a Stop or a Dismiss that fails on the storage says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
 the same conversation when it is still open or in a fresh one, and `d`
 (Dismiss) forgets it, once a last turn that still runs in another session has
 ended. Folding the card keeps the three keys. A session that ends
