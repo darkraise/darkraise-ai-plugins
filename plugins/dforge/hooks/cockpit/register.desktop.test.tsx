@@ -5,7 +5,6 @@ import type { World } from './register.fixture'
 import {
   BY_HAND, CARD_KEYS, D1, DIRTY, HALF_BUILT, IN_PIECE, LAND, MIDWAY, NOTE, NOTE_TEXT, NOW, OTHER, PANE, PIECE, PLAN_TEXT, PLAN_THEM, ROADMAP, RUN, SECOND, STAND_IN, START, STEP, TERMINAL_ONLY, UNMARKED, answered, appRowsOf, appWords, asked, buttonsOf, cardText, childrenOf, clearedTo, defers, described, expectAppsOwn, expectNoClock, headline, inWorktree, itemRowsOf, itemsIn, landing, leaves, nodesIn, onDesktop, paneOf, panedWith, pickItem, plainWords, pressKey, prompts, put, rowText, run, sessionStart, setOptions, setRuns, spawns, stepTurn, withRun, world,
 } from './register.fixture'
-import { MOVED } from './mock.fixture.mjs'
 
 const DESIGN = IN_PIECE('2026-12-21-0900-nursery', 'design.md')
 const PLANS = { [D1]: PLAN_TEXT, [NOTE]: NOTE_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } }
@@ -43,7 +42,7 @@ test("the desktop's tree: bars and rules are Boxes, the bars in whole percent, r
   await busy($, on)
   const pane = await $.ui.mount({ ...PANE(), surface: 'desktop' })
   expectAppsOwn(await pane.find({ key: 'header' }), 'header')
-  for (const key of CARD_KEYS.filter(one => MOVED.has(one))) {
+  for (const key of CARD_KEYS) {
     const card = (await pane.find({ key }))!
     // The account's own colour stands on its frame alone.
     expectAppsOwn(key === 'account' ? { type: 'Box', children: childrenOf(card) } : card, key)

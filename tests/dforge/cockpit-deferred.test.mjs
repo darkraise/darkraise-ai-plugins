@@ -1419,7 +1419,7 @@ test('a branch that was not landed says how it goes on: by a prompt to copy wher
   const PROMPT = why => `Continue ${PLAN_AT}: ${why}`;
   const PRESS = 'To land it press Merge or Pull request in the cockpit.';
   const conflict = { state: 'not landed', why: 'main has a conflict in a.ts', isMendable: true };
-  assert.equal(heard(conflict), `"Export CSV" is not landed: main has a conflict in a.ts. Its branch is kept. To go on, say: ${PROMPT('main has a conflict in a.ts')}`);
+  assert.equal(heard(conflict), `"Export CSV" is not landed, its branch is kept. To go on, say: ${PROMPT('main has a conflict in a.ts')}`);
   for (const state of ['kept', 'open']) assert.equal(goOnPrompt({ state, why: 'the gate "Lint" failed' }, PLAN_AT), PROMPT('the gate "Lint" failed'), state);
   assert.equal(heard({ state: 'not landed', why: 'the main checkout is on fix/tax, not main' }), `"Export CSV" is not landed: the main checkout is on fix/tax, not main. Its branch is kept. ${PRESS}`);
   // What says "you" is no prompt: the session would take it for itself.

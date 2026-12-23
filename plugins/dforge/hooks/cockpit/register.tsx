@@ -801,13 +801,14 @@ let overs: { root: string; plans: Map<string, Over> } | null = null
 /** All the plans of the checkout when its folders were last read. */
 let foundHere: { root: string; found: Found[] } | null = null
 
+const HAS_REPORT = 'it has its report'
 /** The plans among these that are over, by path. A report that cannot be read ends nothing: Verify is owed. */
 const oversOf = (plans: readonly Pick<Found, 'path' | 'plan' | 'report' | 'isClosed'>[]): Map<string, Over> =>
   new Map(
     plans.flatMap(({ path, plan, report }) => {
       const isByLine = plan.closed !== null
       // A plan in a worktree is over at a clean report, though it stays open until it lands (plan 2026-12-21-2012-worktrees, D3).
-      return isByLine || isReadable(report) ? [[path, { title: titleOf(plan.title), why: isByLine ? 'its plan is closed' : 'it has its report', isClosed: isOver(plan, report) }] as const] : []
+      return isByLine || isReadable(report) ? [[path, { title: titleOf(plan.title), why: isByLine ? 'its plan is closed' : HAS_REPORT, isClosed: isOver(plan, report) }] as const] : []
     }),
   )
 const isReadable = (report: Report | null): boolean => report !== null && !('error' in report)
@@ -863,7 +864,9 @@ async function dropOver($: any, at: string, plans: ReadonlyMap<string, Over>, { 
   const tell = (plan: string, then = '') => say($, `the auto run of "${plans.get(plan)!.title}" is over: ${plans.get(plan)!.why}.${then}`)
   if (own !== null) {
     if (isHeld(own, at)) letGo($)
-    tell(own.plan, own.then === undefined || own.then === starts ? '' : ` "${await thenTitle($, at, own.then)}" no longer follows it.`)
+    const dropped = own.then === undefined || own.then === starts ? '' : ` "${await thenTitle($, at, own.then)}" no longer follows it.`
+    // Of one that finished with its report its owner has just been told that (plan 2026-12-23-0010-cockpit-layout, RM-22).
+    if (own.state !== 'finished' || dropped !== '' || plans.get(own.plan)!.why !== HAS_REPORT) tell(own.plan, dropped)
   }
   for (const plan of asides) tell(plan)
   await showRunRow($)
@@ -5655,6 +5658,8 @@ async function liveOf($: any, here: string, path: string): Promise<Live | null> 
 /** The files as last read, by their path, each while its time holds. */
 const landingsSeen = new Map<string, { mtimeMs: number; record: Landing }>()
 let landingsReadAt = 0
+/** The plan that was on show at that reading: the row of one that has just landed takes its place at once (plan 2026-12-23-0010-cockpit-layout, RM-25). */
+let landingsReadBeside: string | null = null
 
 /**
  * The landings of the other plans of a main checkout (D11), read each `everyMs`
@@ -5663,8 +5668,10 @@ let landingsReadAt = 0
  */
 async function readLandings($: any, everyMs = 0): Promise<void> {
   const now = await $.clock.now()
-  if (now - landingsReadAt < everyMs) return
+  const beside = (await read($, snapshotAtom))?.shown?.path ?? null
+  if (now - landingsReadAt < everyMs && beside === landingsReadBeside) return
   landingsReadAt = now
+  landingsReadBeside = beside
   const here = await currentRoot($)
   const folder = await landingsFolder($)
   // Where no plan has a file yet an idle pane lists nothing more than before.
@@ -5698,6 +5705,13 @@ async function readLandings($: any, everyMs = 0): Promise<void> {
     return last?.refusal ? { ...one, refusal: last.refusal } : one
   })
   if (!same(before, value)) await update($, landingsAtom, () => value)
+}
+
+/** The landings as they stand now, where a pane draws them: what the chat says of one, its row says in the same moment, not at the next look (plan 2026-12-23-0010-cockpit-layout, RM-20). */
+async function drawLandings($: any): Promise<void> {
+  if (!(await isPlaced($).catch(() => false))) return
+  await readWorktree($, true).catch(() => undefined)
+  await readLandings($).catch(() => undefined)
 }
 
 /** Dismiss on another plan's landing: its row goes until there is something new to tell (D11). */
@@ -6168,7 +6182,7 @@ async function closeLooks($: any, { at, path, mainRoot, landing }: Closing): Pro
   const told = card !== null && 'why' in card ? card.why : null
   const report = tip !== null && isReadable(live.report) ? (live.report as GoodReport) : null
   const doubts = [
-    report === null ? null : !(await isCovered($, place, live, tip!)) ? NOT_COVERED : report.review.read === null ? null : await unreviewed($, place, report, tip!),
+    report === null ? null : ((await uncovered($, place, live, tip!)) ?? (report.review.read === null ? null : await unreviewed($, place, report, tip!))),
     plan.from === null || plan.from.branch === into ? null : baseWhy(plan, copy, null),
     waits === null ? null : waitsWords(waits),
     // Made from another branch, what lies before it is not the default one's, and the line above has said so.
@@ -6386,6 +6400,7 @@ async function showLanding($: any, own: OwnLanding, view: LandingView, isFirst =
   const now = await $.clock.now()
   // One that has ended meanwhile keeps its end, in another session too.
   await changeLanding($, await landingFile($, own.mainRoot, pieceName(own.path)), one => (one === null || ownLanding !== own || (!isFirst && isStopped(one)) ? undefined : withLanding(one, own.view, now))).catch(() => undefined)
+  await drawLandings($)
 }
 
 /** The landing's session stands at a prompt of its own, or goes on from it (plan 2026-12-22-2350-what-lands, E3.153): every pane says so, and after a minute its owner is told. */
@@ -6429,7 +6444,7 @@ async function beatLanding($: any, own: OwnLanding): Promise<void> {
     // The session merged the default branch in: the report covers the branch's last commit no more (DF4).
     const live = own.view.state === 'landing' ? await landingPlan($, own) : null
     const tip = live === null ? null : await tipOf($, own, live.plan)
-    if (tip !== null && isReadable(live!.report) && ownLanding === own && !(await isCovered($, own, live!, tip))) await showLanding($, own, { state: 'moved', by: own.by, into: own.into })
+    if (tip !== null && isReadable(live!.report) && ownLanding === own && (await uncovered($, own, live!, tip)) !== null) await showLanding($, own, { state: 'moved', by: own.by, into: own.into })
     return
   }
   // A prompt that went in and began no turn is a turn that ended with no word.
@@ -6464,16 +6479,20 @@ async function tipOf($: any, own: Pick<OwnLanding, 'mainRoot'>, plan: Plan): Pro
   return ran.exitCode === 0 ? ran.stdout.trim() || null : null
 }
 
-const NOT_COVERED = "its report does not cover the branch's last commit"
+const NOT_COVERED = 'its report does not cover all that its branch has'
 const waitsWords = (title: string): string => `"${title}" is approved and still to be built on its branch`
 const missingWords = (files: readonly string[]): string => `${firstOf(files)} ${files.length === 1 ? 'is' : 'are'} not committed where it was built`
 
-/** Whether the report was written for the branch's last commit, `tip`, or only the plan's folder changed since (D8). */
-async function isCovered($: any, own: Pick<OwnLanding, 'mainRoot' | 'path'>, { report }: Live, tip: string): Promise<boolean> {
+/** Why the report does not stand for the branch up to its last commit, `tip`: the commits that it was written without, by their numbers, for the last one may be the report's own (plan 2026-12-23-0010-cockpit-layout, RM-21). Null when it was written for that one, or only the plan's folder changed since (D8). */
+async function uncovered($: any, own: Pick<OwnLanding, 'mainRoot' | 'path' | 'into'>, { report }: Live, tip: string): Promise<string | null> {
   const head = isReadable(report) ? (report as GoodReport).head : null
-  if (head === null || tip.startsWith(head)) return head !== null
+  if (head === null) return NOT_COVERED
+  if (tip.startsWith(head)) return null
   const ran = await gitAt($, own.mainRoot, ['diff', '--name-only', '--no-renames', '-z', head, tip])
-  return coversTip(head, tip, ran.exitCode === 0 ? ran.stdout.split('\0').filter(Boolean) : null, placeOf(own.path).folder)
+  if (coversTip(head, tip, ran.exitCode === 0 ? ran.stdout.split('\0').filter(Boolean) : null, placeOf(own.path).folder)) return null
+  const since = await gitAt($, own.mainRoot, unreadArgs(head, tip, own.into))
+  const commits = since.exitCode === 0 ? since.stdout.split('\n').filter(Boolean) : []
+  return commits.length === 0 ? NOT_COVERED : `its report does not cover ${firstOf(commits)}`
 }
 
 /** Why the review does not stand for the branch's last commit, `tip` (plan 2026-12-22-2350-what-lands, D3): code was committed after the one it read; null when none was. */
@@ -6574,7 +6593,9 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (way !== null) return notLanded(way)
   if ((report as GoodReport).head === null) return toMend('its report names no commit')
   const tip = await tipOf($, own, plan)
-  if (tip === null || !(await isCovered($, own, live, tip))) return toMend(NOT_COVERED)
+  if (tip === null) return toMend(`git finds no commit of its branch ${plan.branch}`)
+  const late = await uncovered($, own, live, tip)
+  if (late !== null) return toMend(late)
   const unread = await unreviewed($, own, report as GoodReport, tip)
   if (unread !== null) return toMend(unread)
   const swept = await sweptUp($, own, tip)
@@ -6737,6 +6758,7 @@ async function endLanding($: any, own: OwnLanding, view: LandingView | null, { i
   const waits = own.then !== null && (isLeft || own.isTaken) ? [await waitsToo($, own.at, own.then)] : []
   const words = [...(told === null ? [] : [landingWords(own.title, told, namedPath(own))]), ...waits]
   own.view = told ?? own.view
+  await drawLandings($)
   if (!isSaid && words.length > 0) await tellOwner($, words.join(' '), own.at, own.path)
   if (own.then === null || waits.length > 0) return
   wish = { kind: 'start', plan: own.then, isPicked: false, follows: true }
@@ -6772,22 +6794,24 @@ async function goneOn($: any, text: string): Promise<void> {
   if (own.ended !== null) await judgeLanding($, Object.assign(own, { ended: { ...own.ended, dueAt: 0 } }))
 }
 
-/** The landings that other sessions carry out in this main checkout, or that of the plan this worktree was made for, stopped by the command through their plans' files, which each reads before its next step: the words of it, null for none. */
-async function stopOthers($: any): Promise<string | null> {
+/** The landings that other sessions carry out in this main checkout, or that of the plan this worktree was made for, stopped by the command through their plans' files, which each reads before its next step: the words of it, null for none. `piece`: that plan's alone, for its button. */
+async function stopOthers($: any, piece: string | null): Promise<string | null> {
   const [here, folder, now] = [await currentRoot($), await landingsFolder($), await $.clock.now()]
   const main = await realOf($, await mainAt($, here))
   const files = ((await $.fs.list(folder).catch(() => [])) as { name: string; kind: string }[]).filter(one => one.kind === 'file' && one.name.endsWith('.json'))
   const said: string[] = []
   for (const file of files.map(one => `${folder}/${one.name}`)) {
     const seen = await readLanding($, file)
-    if (seen === null || folderKey(seen.root) !== folderKey(main)) continue
+    if (seen === null || folderKey(seen.root) !== folderKey(main) || (piece !== null && seen.piece !== piece)) continue
     const at = seen.worktree ? await realOf($, worktreeFolder({ worktree: seen.worktree }, main)) : main
     if (![main, at].some(one => folderKey(one) === folderKey(here))) continue
     let isOn = false
     await changeLanding($, file, one => ((isOn = isLandingOn(toldIn(one, now))) ? withLanding(one!, notLanded(YOU_STOPPED), now) : undefined)).catch(() => (isOn = false))
     if (isOn) said.push(`The landing of "${titleOf(seen.title)}" in another session is stopped: it takes no further step.`)
   }
-  return said.length === 0 ? null : said.join(' ')
+  if (said.length === 0) return null
+  await drawLandings($)
+  return said.join(' ')
 }
 
 /** Whether a landing's last turn had done it before the owner's word came. */
@@ -6810,22 +6834,23 @@ async function stopClose($: any): Promise<string | null> {
   return `${plan?.landed ? `Too late to stop the landing of "${title}": its plan says that it has landed.` : `The landing of "${title}" is stopped, its branch is kept.`} This session still finishes its turn.`
 }
 
-/** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8), or of one that they began; the words of it, null with none in hand. */
-async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promise<string | null> {
+/** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8), or of one that they began; the words of it, null with none in hand. `piece`: the plan beside whose landing they pressed Stop, and of that one alone. */
+async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined, piece: string | null = null): Promise<string | null> {
+  const isMeant = (one: { path: string } | null): boolean => one !== null && (piece === null || pieceName(one.path) === piece)
   const of = ownLanding ?? (held === null ? null : { at: held.root, path: held.plan })
   // A button is of the run that is drawn in this checkout, which may be another session's.
   if (only !== undefined && (of === null || of.at !== (await currentRoot($)) || (await readRun($, of.at).catch(() => null))?.plan !== of.path)) return null
-  runEnd.isTheirs = true
-  const own = ownLanding
+  const own = isMeant(ownLanding) ? ownLanding : null
+  if (piece === null || own !== null) runEnd.isTheirs = true
   if (own === null) {
     if (only !== undefined) return null
-    const theirs = await stopClose($)
+    const theirs = isMeant(closing) ? await stopClose($) : null
     if (theirs !== null) return theirs
-    const cut = cutShort
-    cutShort = null
+    const cut = cutShort !== null && isMeant(cutShort.own) ? cutShort : null
+    if (cut !== null) cutShort = null
     // Till that end is told, the landing's file still says that it is on.
     await cut?.end
-    const others = await stopOthers($)
+    const others = await stopOthers($, piece)
     if (others !== null || cut === null) return others
     // Landed by hand since, it is no landing that was stopped.
     return !isDone(cut.own) && (await hasLanded($, `${cut.own.mainRoot}/${cut.own.path}`)) ? null : stoppedSaid(cut.own)
@@ -7515,17 +7540,21 @@ let stoppedIn: { turn: number; till: number | null } | null = null
 /**
  * `/dforge:cockpit stop` (UX-4, UX-9): no further session starts, and a run
  * that is over is forgotten. A button does only what it says, `only`: the run
- * may have moved since it was drawn.
+ * may have moved since it was drawn. `landing`: the plan whose landing the Stop
+ * stood beside: that landing alone ends, in whichever session it is, and the
+ * finished run before it is dismissed with it (plan
+ * 2026-12-23-0010-cockpit-layout, D3).
  */
-async function stopRun($: any, only?: 'stop' | 'dismiss', isLong = false): Promise<string> {
+async function stopRun($: any, only?: 'stop' | 'dismiss', isLong = false, landing: string | null = null): Promise<string> {
   const last = isLong && !isTurnLive ? stoppedIn : null
   stoppedIn = null
   const isAgain = last !== null && last.turn === turnsBegun && (last.till === null || (await $.clock.now()) < last.till)
   if (isAgain && held !== null && (await readRun($, held.root).catch(() => null))?.state === 'stopped') return 'The auto run is stopped already. Give the command once more to dismiss it.'
-  const doingWhat = { isStop: only !== 'dismiss' }
-  return stopOrDismiss($, only, doingWhat).catch((error: unknown) => `Not ${doingWhat.isStop ? 'stopped' : 'dismissed'}: ${whyNot(error)}`)
+  const doingWhat = { isStop: only !== 'dismiss' || landing !== null }
+  return stopOrDismiss($, only, doingWhat, landing).catch((error: unknown) => `Not ${doingWhat.isStop ? 'stopped' : 'dismissed'}: ${whyNot(error)}`)
 }
 
+const NONE_ON = 'No auto run and no landing is on here.'
 const STILL_ON = 'Not dismissed: its last session still finishes its turn. Dismiss it once that ends.'
 
 /** The owner's Stop of a run that a session of an older dforge has in hand, written where that session reads it: nothing else is (plan 2026-12-22-2340-where-data-lives, D12). */
@@ -7546,16 +7575,18 @@ async function stopOlder($: any, key: string, change: (run: CockpitRun | null, n
 }
 
 /** `doingWhat` keeps which of the two it was about to do, for the words of a failure. */
-async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doingWhat: { isStop: boolean }): Promise<string> {
+async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doingWhat: { isStop: boolean }, landing: string | null): Promise<string> {
   const here = await currentRoot($)
   // The buttons are of the run drawn, this checkout's. The command means the one this session builds, or left behind when there is none here.
   const isHeldMeant = only === undefined && held !== null && held.root !== here && (isLive(await readRun($, held.root)) || (await readRun($, here)) === null)
   const at = isHeldMeant ? held!.root : here
   // The landing is the run's last step, and a pick its first: the same word ends them, whatever the record says.
-  const ends = async (): Promise<string> => [await stopLanding($, only), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
+  const ends = async (): Promise<string> => [await stopLanding($, landing === null ? only : undefined, landing), only === undefined ? dropStart('you stopped it') : null].filter(one => one !== null).join(' ')
   let over = await ends()
+  // It has ended since it was drawn, and the finished run is no landing.
+  if (landing !== null && over === '') return NONE_ON
   const andRun = (said: string): string => (over === '' ? said : `${over} ${said}`)
-  wish = null
+  if (landing === null) wish = null
   // A start that waits for the mode is stopped as well; a Dismiss is of the record alone.
   const hadWait = only !== 'dismiss' && modeWait !== null
   if (hadWait) dropModeWait($, 'you stopped it')
@@ -7583,6 +7614,8 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
     isTurnOn = !(isHeld(now, at) || isOwnClear || now?.owner === session) || isBusy()
     notDone = null
     if (now === null) return undefined
+    // Beside a landing only the run that it follows goes, once nobody has it in hand.
+    if (landing !== null && (now.state !== 'finished' || pieceName(now.plan) !== landing || older !== null || isTurnOnElsewhere(now, at, time))) return void (hasRun = false)
     if (only === 'stop' && !isUnderWay(now)) notDone = `Not stopped: it has ${now.state === 'finished' ? 'finished' : 'stopped already'}.`
     else if (only === 'dismiss' && isLive(now)) notDone = 'Not dismissed: the auto run is on.'
     // What that turn still writes would be nobody's (plan 2026-12-20-1946-cockpit-bugs, asked 9).
@@ -7601,7 +7634,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   if (isLive(kept) && kept.owner === run?.owner) run = await changeRun($, at, change, BUSY_WAITS, true)
   // It may have finished since the first look, and its landing begun.
   over ||= await ends()
-  if (!hasRun) return over || 'No auto run and no landing is on here.'
+  if (!hasRun) return over || NONE_ON
   if (notDone !== null) {
     await showRunRow($)
     if (only === 'stop' && over !== '') return over
@@ -7661,6 +7694,13 @@ async function dismissAside($: any): Promise<boolean> {
   return true
 }
 
+/** The plan on show when Stop stands beside its landing, null when it is a run's or a waiting start's: in the order of statusOf. */
+function landingDrawn(facts: StatusFacts | null): string | null {
+  if (facts === null || (facts.startsAfter ?? null) !== null || !isLandingOn(facts.landing ?? null)) return null
+  const { run } = facts
+  return run === null || run === undefined || run === 'offer' || run.record.state === 'finished' ? pieceName(facts.path) : null
+}
+
 /** A press on a button of Plans, or of the run's question. */
 async function pressRun($: any, label: string): Promise<void> {
   if (writing !== null && !['Stop', 'Dismiss', 'Cancel'].includes(label)) return notStarted($, WRITING)
@@ -7668,7 +7708,10 @@ async function pressRun($: any, label: string): Promise<void> {
   const last = await read($, askAtom)
   if (last?.notStarted !== undefined) await update($, askAtom, () => ({ ...last, notStarted: undefined }))
   if (label === 'Dismiss' && (await dismissAside($))) return
-  if (label === 'Stop' || label === 'Dismiss') return say($, await stopRun($, label === 'Stop' ? 'stop' : 'dismiss'))
+  if (label === 'Stop' || label === 'Dismiss') {
+    const landing = label === 'Stop' ? landingDrawn(await factsNow($)) : null
+    return say($, await stopRun($, label === 'Stop' && landing === null ? 'stop' : 'dismiss', false, landing))
+  }
   if (label === 'Cancel') return stepBack($)
   if (label === 'Go on here' || label === 'Fresh session' || label === 'Start' || label === "The run's work" || label === 'Mine') {
     const ask = await read($, askAtom)
@@ -7690,8 +7733,8 @@ async function pressRun($: any, label: string): Promise<void> {
 async function hiddenButton($: any, hotkey: string): Promise<string | undefined> {
   const [view, options, facts] = await Promise.all([read($, viewAtom), read($, optionsAtom), factsNow($)])
   if (view !== 'cards' || options.hidden.includes('plans') || facts === null) return undefined
-  if (facts.stands !== 'here') return hotkey === 'a' ? 'Auto run' : undefined
-  return options.collapsed.includes('plans') ? statusOf(facts).buttons.find(one => BUTTONS[one]!.hotkey === hotkey) : undefined
+  const own = options.collapsed.includes('plans') ? statusOf(facts).buttons.find(one => BUTTONS[one]!.hotkey === hotkey) : undefined
+  return own ?? (facts.stands !== 'here' && hotkey === 'a' ? 'Auto run' : undefined)
 }
 
 // The auto run's question (R2): the view's rows under the heading.
