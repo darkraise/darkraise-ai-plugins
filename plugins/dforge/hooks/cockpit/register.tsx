@@ -5716,13 +5716,13 @@ async function mergeRefusal($: any, mainRoot: string, path: string): Promise<str
   return mergeClaimWords(claim)
 }
 
-/** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6), in a run no further than to the next prompt. `at`, `path`: where the plan was built, and its path there. `isLast`: it is over with the turn that runs. */
-type Closing = { mainRoot: string; main: string; at: string; path: string; landing: 'merge' | 'pr' | 'pr-merged'; isTold: boolean; isLast?: boolean }
+/** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6), in a run no further than to the next prompt. `at`, `path`: where the plan was built, and its path there. `turn`: its own, by `turnsBegun`. `isLast`: it is over with that turn, or with the one that runs behind it. */
+type Closing = { mainRoot: string; main: string; at: string; path: string; landing: 'merge' | 'pr' | 'pr-merged'; isTold: boolean; turn: number; isLast?: boolean }
 let closing: Closing | null = null
-/** The owner's next prompt after a Close that they typed into a run: the way out is open no longer, for nobody is at the prompt of the turns to come. One typed into the turn of that Close leaves it to that turn. */
+/** The owner's next prompt after a Close that they typed into a run: the way out is open no longer, for nobody is at the prompt of the turns to come. One typed before the turn of that Close is over leaves it to that turn, begun or not. */
 function closePassed(text: string): void {
   if (closing === null || !isRunOn || closeOf(text) !== null || text.trim().startsWith(`/${COMMAND}`)) return
-  closing = isTurnLive ? { ...closing, isLast: true } : null
+  closing = isTurnLive || turnsBegun < closing.turn ? { ...closing, isLast: true } : null
 }
 /** The merge claim this turn holds, the version it stands at, and the minute's stamp that keeps it (plan 2026-12-22-2352-removing-pressing-showing, D5). */
 let mergeHeld: { file: string; version: number; beat: { cancel: () => void } } | null = null
@@ -5743,7 +5743,7 @@ async function heardClose($: any, text: string): Promise<void> {
   const main = `${mainRoot}/${path}`
   // And it may name the copy here: what lands is the worktree's, where its Worktree line says.
   const worktree = (await planText($, main))?.worktree ?? null
-  closing = { mainRoot, main, at: worktree === null ? whole.slice(0, at) : worktreeFolder({ worktree }, mainRoot), path, landing: close.landing, isTold: false }
+  closing = { mainRoot, main, at: worktree === null ? whole.slice(0, at) : worktreeFolder({ worktree }, mainRoot), path, landing: close.landing, isTold: false, turn: turnsBegun + 1 }
 }
 
 /** Whether the closing's plan has landed: its main copy has its Landed line. */
@@ -5868,14 +5868,14 @@ async function stampHeld($: any): Promise<void> {
   await tell($, mergeLostWords(claim))
 }
 
-/** At the turn's end, whatever it did, the claim is given back; a plan landed ends the closing, and so does a prompt that came after it in a run. */
+/** At the turn's end, whatever it did, the claim is given back; a plan landed ends the closing, and so does, with its own turn, a prompt that came after it in a run. */
 async function giveMerge($: any): Promise<void> {
   const kept = mergeHeld
   mergeHeld = null
   kept?.beat.cancel()
   await stamping?.catch(() => undefined)
   if (kept !== null) await $.fs.remove(kept.file, { ifVersion: kept.version }).catch(() => undefined)
-  if (closing !== null && (closing.isLast === true || (await hasLanded($, closing.main)))) closing = null
+  if (closing !== null && ((closing.isLast === true && turnsBegun >= closing.turn) || (await hasLanded($, closing.main)))) closing = null
 }
 
 // ---- After an auto run's report the cockpit lands the branch by itself (plan 2026-12-22-0422-runs-to-the-end, D8-D10, D12, D13) ----
@@ -6014,7 +6014,7 @@ async function landAgain($: any): Promise<void> {
   ownLanding = own
   isRunsTurn = isTurnLive && landingTurn() !== null
   runFiles = { of: `${at}\n${path}`, files: new Set(carried.files) }
-  if (landingTurn() !== null) closing = { mainRoot, main: `${mainRoot}/${path}`, at, path, landing: by === 'merge' ? 'merge' : 'pr', isTold: true }
+  if (landingTurn() !== null) closing = { mainRoot, main: `${mainRoot}/${path}`, at, path, landing: by === 'merge' ? 'merge' : 'pr', isTold: true, turn: turnsBegun }
   carryLanding($, own, landingWait(own, now))
   await takeMerge($).catch(() => undefined)
   await heardAtPrompt($)
