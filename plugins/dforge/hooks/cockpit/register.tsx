@@ -83,6 +83,9 @@ const FULL = 0.95
 // Work a turn left in the background starts the next one as it ends. A server never does: a run, and a landing, wait this
 // long for it, which is over the 45 minutes that the skills allow a command and under the hour of the prompt cache.
 const WORK_MS = 50 * 60_000
+// After a session's last word nothing of its own runs on but what it named: any other command is somebody else's, and holds
+// the run no longer than this.
+const OTHERS_MS = 20 * 60_000
 // How long a command of the main agent may hold the session in the foreground.
 const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
@@ -3116,6 +3119,13 @@ async function takeEdits($: any): Promise<void> {
 /** What holds the run's next step back: the work its last turn left, and when it goes on all the same (plan 2026-12-20-1505-resume-button, D14); null for nothing. */
 function heldBy(now: number): { what: string; by: number } | null {
   return ended !== null && ended.reason === 'answer' && left.length > 0 && now < ended.dueAt ? { what: workWords(left), by: ended.dueAt } : null
+}
+
+/** How long the run waits for what its turn left running; `isWhole`: the session ended with that turn, by its last line, and so it does with the report. */
+async function workWait($: any, isWhole: boolean): Promise<number> {
+  if (left.length === 0) return 0
+  const isLast = isWhole || (held !== null && (await planAt($, held.root, held.plan).catch(() => null))?.isReported === true)
+  return isLast ? OTHERS_MS : WORK_MS
 }
 
 /** The run's lines begun and drawn: one whose plan was read slowly never lands on a later one. */
@@ -6813,7 +6823,6 @@ export const register: Register = on => {
       const said = sayEnd($, e.reason, e.answer, isJudged || lands !== null)
       if (writing?.isSent) heardPress($, writing, e.reason, said)
       else if (lacking !== null) later($, () => lookAgain($))
-      const dueAt = left.length > 0 ? (await $.clock.now()) + WORK_MS : 0
       if (said.isAnswer && said.isNew) later($, () => readNext($, said.answer))
       if (e.reason === 'aborted' && wish !== null && 'isPicked' in wish && wish.isPicked) wish = null
       if (e.reason === 'aborted') dropModeWait($, 'its turn was interrupted')
@@ -6831,14 +6840,13 @@ export const register: Register = on => {
         const reason = e.reason === 'answer' && e.answer.trim() === '' && hasWaited ? 'aborted' : e.reason
         // A turn that failed or was cut short is judged at once, whatever it left running; at a full context, once its failure is heard or a moment has passed (D8).
         const isUnheard = reason === 'error' && failure === null && (await isNearlyFull($))
-        const failedAt = isUnheard ? (await $.clock.now()) + FAILURE_MS : 0
-        ended = { reason, answer: said.answer, dueAt: reason === 'answer' ? dueAt : failedAt, isJudged, isWhole: ending !== null || isEnding(said.answer), stopReason: stepStop, failure }
-        if (isUnheard) $.clock.after(FAILURE_MS, () => wake($))
+        const isWhole = ending !== null || isEnding(said.answer)
+        const waits = reason === 'answer' ? await workWait($, isWhole) : isUnheard ? FAILURE_MS : 0
+        const now = await $.clock.now()
+        ended = { reason, answer: said.answer, dueAt: waits === 0 ? 0 : now + waits, isJudged, isWhole, stopReason: stepStop, failure }
         // The time the run's line names is kept, and not at the next beat.
-        if (heldBy(await $.clock.now()) !== null) {
-          $.clock.after(WORK_MS, () => wake($))
-          later($, () => showLive($))
-        }
+        if (waits > 0) $.clock.after(waits, () => wake($))
+        if (heldBy(now) !== null) later($, () => showLive($))
       }
       hasWaited = false
       const own = ownTurn
