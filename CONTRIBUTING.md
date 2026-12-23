@@ -81,9 +81,10 @@ Linux suites and every Windows shard, 3 for the main suite and 8 under
 `--plugin dagents` (`--shard <n>/<count>`; add `--list` to inspect a shard
 without running it), each uploading its JUnit timings as an artifact, plus
 the core Node tests on macOS. A push to `main` whose every job passed
-releases the plugins it changed, unless the last completed full run of
-`main` failed: a red full run holds every release back until a full run
-passes, which then releases (dispatch one to clear it sooner). A full run of
+releases the plugins it changed, but only while the last full run of `main`
+is green: a red one holds every release back until a full run passes, which
+then releases (dispatch one to clear it sooner). A cancelled one does not
+count: the one before it does. A full run of
 `main` where every job passed releases too. A suite that fails on Windows
 only in a full run joins `windowsSlice`, so the next push catches it. A
 manual `release.yml` dispatch without `validated` releases `main` as it is,
