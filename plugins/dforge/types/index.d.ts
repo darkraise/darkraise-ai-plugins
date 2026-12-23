@@ -116,6 +116,8 @@ export type CockpitAsk = {
   unlisted: string[] | null
   /** How many files each folder in it holds that is too big to list. */
   folders: Record<string, number>
+  /** Why the plan's branch would not land by itself after the report of a first run, as things stand; null for nothing known (plan 2026-12-22-2350-what-lands, D11a). */
+  lands?: string | null
   /** Why the last press in it started nothing, shown as its last row until the next press (D4); absent when none. */
   notStarted?: string
 }

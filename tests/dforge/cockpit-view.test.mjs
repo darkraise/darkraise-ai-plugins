@@ -779,6 +779,8 @@ for (const [key, ask] of [
   ['R2', ASK],
   ['R2b', { ...ASK, title: 'Rework the importer so that large uploads stream to the queue in batches and never block the web tier', left: leftWords(LONG_PLAN), branch: 'feature/a-very-long-branch-name-for-the-importer-rework', changes: 132, mode: 'bypassPermissions' }],
   ['R2c', { ...ASK, changes: 0, mode: 'default' }],
+  // What is in the way of the landing stands above what the mode asks (plan 2026-12-22-2350-what-lands, D11a).
+  ['R2i', { ...ASK, mode: 'default', lands: 'the main checkout has 1 uncommitted change: src/a.ts' }],
   ['R2d', { ...ASK, mode: 'plan', refused: 'Plan mode cannot build. Change it with shift+tab, then ask again.' }],
   ['R2e', { ...GO_ON, ways: { here: true, fresh: true }, kind: 'session' }],
   ['R2f', GO_ON],

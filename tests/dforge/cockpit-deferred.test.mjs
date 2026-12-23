@@ -11,10 +11,12 @@ import {
   answersTaken,
   approvalsLeft,
   approvalsOf,
+  baseWhy,
   coversTip,
   endOfLanding,
   goOnPrompt,
   isEvidence,
+  isOnOwners,
   isSpent,
   landingFrom,
   landingName,
@@ -22,6 +24,7 @@ import {
   landingOffer,
   landingText,
   landingWords,
+  neverLands,
   otherLandings,
   outcomeOf,
   seenNow,
@@ -931,6 +934,47 @@ test('D11: the buttons a landing has', () => {
   assert.equal(offer({ by: null }, reportFor()), null);
   assert.equal(offer({}, null), null, 'no report yet');
   assert.equal(offer({ top: '**Landed:** 2026-12-22 def5678\n' }, reportFor()), null);
+});
+
+// ---- What is known against a landing before there is a report (plan 2026-12-22-2350-what-lands, D11a) ----
+
+test('what a branch was made from, or will be, lets it land or not: only one from the default branch does (A3.210)', () => {
+  const plan = (top, by = 'merge') => parsePlan(planOf({ top: `${top}${by === null ? '' : `**Lands by:** ${by}\n`}` }));
+  const copy = (over = {}) => ({ defaultBranch: 'main', remote: 'https://x/y.git', ...over });
+  const NONE = copy({ defaultBranch: null, remote: null });
+  const why = (top, of = {}) => baseWhy(plan(top, of.by), of.copy === undefined ? copy() : of.copy, of.on ?? 'main');
+  for (const [name, said, want] of [
+    ['made from the default branch', why(MINE), null],
+    ["made from another of the owner's", why(MINE.replace('main at', 'feat/base at')), 'its branch was made from feat/base, not from main'],
+    ['no branch yet, on the default one', why(''), null],
+    ["no branch yet, on another piece's: a build begins from the default one", why('', { on: 'dforge/other' }), null],
+    ["no branch yet, on one of the owner's: it is built there", why('', { on: 'feat/x' }), 'it is built on feat/x, a branch of yours'],
+    ["built on the owner's branch", why('**Branch:** feat/x\n', { on: 'feat/x' }), 'it is built on feat/x, a branch of yours'],
+    ['built on the default branch itself', why('**Branch:** main\n'), null],
+    ["a branch of dforge's that names no base", why('**Branch:** dforge/csv\n', { on: 'dforge/csv' }), 'its plan has no "From" line'],
+    ['a default branch that is not known', why(MINE, { copy: copy({ defaultBranch: null }) }), 'the default branch is not known here'],
+    ['no Git to ask', why(MINE, { copy: null }), 'the default branch is not known here'],
+    ['with no remote the branch it was made from is the default one', why(MINE.replace('main at', 'trunk at'), { copy: NONE }), null],
+    ['with no remote and no branch yet the one that is out', why('', { copy: NONE, on: 'trunk' }), null],
+    ['a pull request with a remote', why(MINE, { by: 'pull request' }), null],
+    ['a pull request with none', why(MINE, { by: 'pull request', copy: NONE }), 'there is no remote to push its branch to'],
+  ]) assert.equal(said, want, name);
+  // Where nobody asks how it lands nothing was promised.
+  const theirs = (top, on, of = copy()) => isOnOwners(plan(top, null), of, on);
+  assert.deepEqual([theirs('', 'feat/x'), theirs('**Branch:** feat/x\n', 'main')], [true, true]);
+  for (const [top, on, of] of [['', 'main'], ['', 'dforge/other'], ['', null], [MINE, 'feat/x'], ['**Branch:** dforge/csv\n', 'feat/x'], ['', 'trunk', NONE]]) assert.equal(theirs(top, on, of), false, `${top}${on}`);
+});
+
+test("the plan's own lines that never land it: none on how, or a merge beside a gate on CI, which the check tells the owner as the plan is written (A3.210)", () => {
+  const CI = '- Unit tests: npm test\n- Mac: on CI, after the push\n';
+  const of = (by, gates = GATES) => parsePlan(planOf({ top: `${MINE}${by === null ? '' : `**Lands by:** ${by}\n`}`, gates }));
+  assert.equal(neverLands(of(null)), 'its plan has no "Lands by" line');
+  assert.equal(neverLands(of('merge', CI)), 'the gate "Mac" runs on CI, and a merge waits for none');
+  for (const plan of [of('merge'), of('pull request', CI), of('keep', CI)]) assert.equal(neverLands(plan), null, plan.landsBy);
+  const told = (by, over = {}) => problemsOf('plan', planOf({ top: `**Panel:** one reviewer\n**Lands by:** ${by}\n`, gates: CI, ...over }), { isOwnerHere: true }).map(one => [one.isOwners, one.words]);
+  assert.deepEqual(told('merge'), [[true, '"**Lands by:** merge" lands nothing: the gate "Mac" runs on CI, and a merge waits for none. Ask the owner for a pull request or keep']]);
+  assert.deepEqual([told('pull request'), told('keep')], [[], []]);
+  assert.deepEqual(problemsOf('plan', planOf({ top: '**Panel:** one reviewer\n**Lands by:** merge\n', gates: CI }), {}), [], 'in a run nobody can answer');
 });
 
 const DAY = 86_400_000;

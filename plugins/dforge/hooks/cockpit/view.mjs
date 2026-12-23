@@ -1365,13 +1365,12 @@ export function askRows(ask, width) {
   if (ask.choices.length > 0) {
     rows.push([], [run(`${choiceWords(ask.choices.length)} made for you so far`, loud('yellow'))], ...ask.choices.map(one => [run(`  ${one.n} ${one.name}`)]));
   }
-  if (ask.mode === 'bypassPermissions') {
-    rows.push([]);
-    add('▲ In this mode no prompt stops a push or a deletion: only its rules do.', tone('yellow'));
-  } else if (WAITING_MODES.includes(ask.mode)) {
-    rows.push([]);
-    add('▲ In this mode it waits for you at each permission prompt.', tone('yellow'));
-  }
+  const warnings = [
+    ...(ask.lands ? [`As things stand its branch will not land by itself: ${withoutControls(ask.lands)}.`] : []),
+    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a push or a deletion: only its rules do.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
+  ];
+  if (warnings.length > 0) rows.push([]);
+  for (const one of warnings) add(`▲ ${one}`, tone('yellow'));
   const buttons = isFirst ? ['Start'] : isWhose(ask) ? ["The run's work", 'Mine'] : [...(ask.ways.here ? ['Go on here'] : []), 'Fresh session'];
   rows.push([], ...buttonRows([...buttons, 'Cancel'], width));
   // A press that started nothing says why, until the next press (D4).

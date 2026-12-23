@@ -3,7 +3,7 @@
 // 2026-12-20-1946-cockpit-bugs, D3): each problem with its line and the right
 // form. Pure: the mod hands it the text.
 import { KINDS as ITEM_KINDS, isItemHead, readItems, takesOf } from './deferred.mjs';
-import { approvalsOf, cutTo, ranElsewhere, stepKey } from './landing.mjs';
+import { approvalsOf, cutTo, neverLands, ranElsewhere, stepKey } from './landing.mjs';
 import { PLANS_FOLDER, REVIEW_LINES, WORK_FOLDER, asksWithoutPart, codeSpans, fieldAt, gatesUnreadIn, gatesWithoutRow, hasGates, headingAt, isReadByNobody, isSameCommit, isToLand, linesOf, needsIn, phaseWords, readPlan, readReport, reportProblems, section } from './model.mjs';
 
 const KINDS = { 'plan.md': 'plan', 'design.md': 'design', 'verify.md': 'verify', 'deferred.md': 'deferred' };
@@ -137,6 +137,8 @@ function ownerProblems(text, plan, fields) {
   if (plan.approved === null || plan.closed !== null || plan.landed !== null) return [];
   const steps = approvalsOf(text).filter(one => one.answer === null).map(one => ({ at: one.at, isOwners: true, words: `line ${one.n} of the Approvals ends in neither "approved" nor "rejected": ${ASK}` }));
   const panel = plan.panel !== null || plan.marked ? [] : [{ at: (fields.get('Panel') ?? fields.get('Approved')).at, isOwners: true, words: 'no reviewer has read this plan: say so to the owner before it is built' }];
+  const never = plan.landsBy === null ? null : neverLands(plan);
+  if (never !== null) return [{ at: fields.get('Lands by').at, isOwners: true, words: `"**Lands by:** ${plan.landsBy}" lands nothing: ${never}. Ask the owner for a pull request or keep` }, ...steps, ...panel];
   if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return [...steps, ...panel];
   const line = fields.get('Lands by');
   return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line, which is merge, pull request or keep' : '"**Lands by:**" is not merge, pull request or keep alone'}: ${ASK}` }, ...steps, ...panel];

@@ -570,8 +570,8 @@ test('runs: a record cut short: for three minutes nobody starts beside it, then 
   expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run is on in another session')
   expect(w.logs).toEqual([`${RUNS} cannot be read. The auto runs of this checkout are shown as ${COPY} has them, from ${hm(copiedAt)}.`])
   expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
-  await starts($, w)
-  expect([w.clears, w.logs.slice(1)]).toEqual([0, [`Auto run not started: ${ON_ELSEWHERE}`]])
+  expect(await starts($, w)).toBe(`Auto run not started: ${ON_ELSEWHERE}`)
+  expect([w.clears, w.logs.slice(1)]).toEqual([0, []])
   await w.clock.advance(3 * MINUTE)
   expect((await rowText(pane, 'plans')).join('\n')).toContain('stopped')
   expect([w.files[RUNS]!.text, asides(w)]).toEqual([ZEROS, []])
@@ -852,6 +852,8 @@ test('runs: a worktree that is a link: the main checkout\'s pane finds the run t
 
 test('runs: a session that knows its worktree goes on with its run while Git does not answer (R8)', async ($, on) => {
   const w = await startedThere($, on)
+  // What its start said of the landing is not of Git.
+  w.logs.length = 0
   w.failVcs = true
   await turn($, w, READY, 'answer', () => {
     put(w, `${WORKTREE}/${D1}`, IN_WORKTREE(PLAN_TEXT))
@@ -1046,9 +1048,8 @@ test('taking over: two versions in one checkout: the run of a session opened bef
   await pane.press({ key: 'plan-next' })
   expect((await rowText(pane, 'plans')).join('\n')).toContain('auto run is on in another session')
   expect(await answered($, 'run')).toBe(ON_ELSEWHERE)
-  await starts($, w, PIECE_PLAN)
-  await starts($, w)
-  expect([w.clears, w.logs]).toEqual([0, [`Auto run not started: ${ON_ELSEWHERE}`, `the auto run of ${D1} was not taken up: the run this checkout holds went on or changed meanwhile.`]])
+  for (const path of [PIECE_PLAN, D1]) expect(await starts($, w, path)).toBe(`Auto run not started: ${ON_ELSEWHERE}`)
+  expect([w.clears, w.logs]).toEqual([0, []])
   expect([w.files[RUNS]!.text, w.stored.runs]).toEqual([mine, { '/repo': theirs }])
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect([w.files[RUNS]!.text, inStore(w)]).toEqual([mine, [['/repo', SECOND, 'stopped']]])
