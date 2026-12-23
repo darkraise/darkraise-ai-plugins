@@ -58,7 +58,7 @@ export type World = {
   /** What claude agents --json lists; each claude --bg call and its answer; each EnterWorktree's path and its answer (plan 2026-12-21-2012-worktrees). */
   agentsList: unknown[]
   bgCalls: { argv: string[]; cwd: string; env: Record<string, string>; timeoutMs: number | undefined }[]
-  bgAnswer: { exitCode: number | null; stdout: string; stderr: string }
+  bgAnswer: { exitCode: number; stdout: string; stderr: string } | { deny: string }
   enters: string[]
   enterAnswer: unknown
   /** Each ExitWorktree and each /cd the mod ran, what ExitWorktree answers, and what /cd answers when it leaves the session where it is (null: it moves). Either that moves takes the session to /repo. */
@@ -100,7 +100,7 @@ export type World = {
   failUsage: boolean
   /** While set, `vcs.detect` and `vcs.status` answer only once it resolves. */
   hold: Promise<void> | null
-  clock: { advance: (ms: number) => Promise<void>; now: () => number }
+  clock: { advance: (ms: number) => Promise<void>; now: () => number; sleep: (ms: number) => Promise<void> }
   /** Until when the cockpit's poll of each second rests (`passes`). */
   restsUntil: number
   /** What the mod told the model: the text of each row it appended, oldest first. */
@@ -751,7 +751,7 @@ export function world(on: any, given: Given = {}): World {
     if (e.argv[0] === 'claude' && e.argv[1] === 'agents') return { value: { exitCode: 0, stdout: JSON.stringify(w.agentsList), stderr: '' } }
     if (e.argv[0] === 'claude' && e.argv[1] === '--bg') {
       w.bgCalls.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), env: e.init?.env ?? {}, timeoutMs: e.init?.timeoutMs })
-      return { value: w.bgAnswer }
+      return 'deny' in w.bgAnswer ? w.bgAnswer : { value: w.bgAnswer }
     }
     w.procs.push({ argv: e.argv, cwd: norm(e.init?.cwd ?? ''), timeoutMs: e.init?.timeoutMs, env: e.init?.env ?? {} })
     const given = w.onProc?.(e.argv)
