@@ -4946,6 +4946,9 @@ async function askAbout($: any, at: string, path: string, plan: PlanAt | null, r
 async function runPlanned($: any, path: string): Promise<string> {
   const lands = landsHere()
   if (lands !== null) return NOT_STARTED_AS(lands)
+  // Asked for in a turn of that very run, a start would be refused only once the turn is over.
+  const own = held?.plan === path && held.root === (await currentRoot($)) ? await readRun($, held.root) : null
+  if (isLive(own) && isHeld(own, held!.root)) return `The auto run is on: ${sessionWords(own)}.`
   const facts = await questionFacts($, path)
   const cannot = (building: readonly number[]): string | null =>
     facts === null ? `${path} cannot be read.` : !isTerminal ? ONLY_TERMINAL : facts.liveElsewhere !== null ? ON_ELSEWHERE : facts.aside ? cannotBuild({ ...facts, path, blocker: null }) : cannotRun({ ...facts, path, isTerminal, building })
@@ -6495,15 +6498,27 @@ async function stopOthers($: any): Promise<string | null> {
   return said.length === 0 ? null : said.join(' ')
 }
 
+/** Whether a landing's last turn had done it before the owner's word came. */
+const isDone = (own: OwnLanding): boolean => own.view.state === 'landed' || own.view.state === 'pull request'
 /** What a stop of the owner's says of a landing of this session that is over. */
 function stoppedSaid(own: OwnLanding): string {
-  // Its last turn may have done it before the word came.
-  const isDone = own.view.state === 'landed' || own.view.state === 'pull request'
-  const said = isDone ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
+  const said = isDone(own) ? `Too late to stop the landing: ${landingWords(own.title, own.view, namedPath(own))}` : `The landing of "${own.title}" is stopped, its branch is kept.`
   return `${said}${isTurnLive ? ' This session still finishes its turn.' : ''}${noLongerFollows(own.then ?? undefined, '')}`
 }
 
-/** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8): the words of it, null with none in hand. */
+/** The stop of a landing that the owner began by a press or a Close, in a turn of it: nothing more is merged or pushed there. Null with none at work: between two turns nothing lands. */
+async function stopClose($: any): Promise<string | null> {
+  const now = closing
+  if (now === null || !isTurnLive || turnsBegun < now.turn) return null
+  isHalted = true
+  closing = null
+  const plan = await planText($, now.main).catch(() => null)
+  await giveMerge($).catch(() => undefined)
+  const title = titleOf(plan?.title ?? now.path)
+  return `${plan?.landed ? `Too late to stop the landing of "${title}": its plan says that it has landed.` : `The landing of "${title}" is stopped, its branch is kept.`} This session still finishes its turn.`
+}
+
+/** The owner's stop of the landing that follows a run, or a press on that run's button in Plans (D8), or of one that they began; the words of it, null with none in hand. */
 async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promise<string | null> {
   const of = ownLanding ?? (held === null ? null : { at: held.root, path: held.plan })
   // A button is of the run that is drawn in this checkout, which may be another session's.
@@ -6512,11 +6527,16 @@ async function stopLanding($: any, only: 'stop' | 'dismiss' | undefined): Promis
   const own = ownLanding
   if (own === null) {
     if (only !== undefined) return null
+    const theirs = await stopClose($)
+    if (theirs !== null) return theirs
     const cut = cutShort
     cutShort = null
     // Till that end is told, the landing's file still says that it is on.
     await cut?.end
-    return (await stopOthers($)) ?? (cut === null ? null : stoppedSaid(cut.own))
+    const others = await stopOthers($)
+    if (others !== null || cut === null) return others
+    // Landed by hand since, it is no landing that was stopped.
+    return !isDone(cut.own) && (await hasLanded($, `${cut.own.mainRoot}/${cut.own.path}`)) ? null : stoppedSaid(cut.own)
   }
   isHalted = true
   await endLanding($, own, notLanded(YOU_STOPPED), { isLeft: true, isSaid: true })
@@ -7143,12 +7163,17 @@ async function askForRun($: any): Promise<string> {
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
 
+/** The turn in which the owner stopped the run of this session, by `turnsBegun`: their long command, typed in it as well and held back to its end, is that same word, and no Dismiss. */
+let stoppedIn: number | null = null
 /**
  * `/dforge:cockpit stop` (UX-4, UX-9): no further session starts, and a run
  * that is over is forgotten. A button does only what it says, `only`: the run
  * may have moved since it was drawn.
  */
-async function stopRun($: any, only?: 'stop' | 'dismiss'): Promise<string> {
+async function stopRun($: any, only?: 'stop' | 'dismiss', isLong = false): Promise<string> {
+  const isAgain = isLong && !isTurnLive && stoppedIn === turnsBegun
+  stoppedIn = null
+  if (isAgain && held !== null && (await readRun($, held.root).catch(() => null))?.state === 'stopped') return 'The auto run is stopped already. Give the command once more to dismiss it.'
   const doingWhat = { isStop: only !== 'dismiss' }
   return stopOrDismiss($, only, doingWhat).catch((error: unknown) => `Not ${doingWhat.isStop ? 'stopped' : 'dismissed'}: ${whyNot(error)}`)
 }
@@ -7253,6 +7278,7 @@ async function stopOrDismiss($: any, only: 'stop' | 'dismiss' | undefined, doing
   waitTimer = null
   await showRun($, run)
   if (!isBusy()) await keepLeft($, at, run.owner).catch(() => undefined)
+  if (isTurnLive) stoppedIn = turnsBegun
   return andRun(isTurnLive ? `Auto run stopped. This session still finishes its turn.${dropped}` : `Auto run stopped.${dropped}`)
 }
 
@@ -8449,7 +8475,7 @@ export const register: Register = on => {
     }
     if (/^run\b/.test(args) && writing !== null) return { text: `Auto run not started: ${WRITING}` }
     if (args === 'run') return { text: await askRun($) }
-    if (args === 'stop') return { text: await stopRun($) }
+    if (args === 'stop') return { text: await stopRun($, undefined, e.command === COMMAND) }
     if (args === 'resume') return { text: await askResume($).catch((error: unknown) => `Not resumed: ${whyNot(error)}`) }
     if (args === 'deferred') return { text: await askDeferred($) }
     const written = runPlanOf(args)
