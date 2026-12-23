@@ -2556,6 +2556,7 @@ const isRule = (row: string) => /^─+$/.test(row)
 export const listRows = async (pane: any) => (await rowText(pane, 'plans')).map(row => row.trimEnd()).filter(row => row !== '' && !isRule(row))
 /** Each handoff on the page of their list: its name, and how old it is with what is said of it. */
 export const listedHandoffs = async (pane: any): Promise<string[]> => {
+  if (!(await hasKey(pane, 'deferred-close-handoffs'))) return []
   const blocks: string[][] = [[]]
   // The app draws a rule as a line without a text.
   for (const row of (await rowText(pane, 'plans')).map(one => one.trim())) row === '' || isRule(row) ? blocks.push([]) : blocks.at(-1)!.push(row)

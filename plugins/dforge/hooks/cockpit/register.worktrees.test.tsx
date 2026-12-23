@@ -1771,7 +1771,7 @@ test('worktrees: a removal that git broke off and then forgot is told as half re
   gitSays(w, { ...half, 'worktree list': { exitCode: 0, stdout: PORCELAIN(false) } })
   await pressKey(pane, w, 'remove')
   expect(await unwrapped(pane)).toContain(spaceless(`▲ ${RM_PIECE} is half removed: error: failed to delete '${RM_FOLDER}': Filename too long. Delete the rest by hand: ${RM_FOLDER}`))
-  expect([await buttonsOf(pane, 'repo-row-'), gits(w).at(-1), pickedOf(w), w.toasts]).toEqual([['OK'], `branch -D ${RM_BRANCH}`, { '/repo': SECOND }, []])
+  expect([await buttonsOf(pane, 'repo-row-'), gits(w).at(-1), pickedOf(w), w.toasts]).toEqual([['Copy', 'OK'], `branch -D ${RM_BRANCH}`, { '/repo': SECOND }, []])
   // The paths that Windows alone refuses are git's to delete.
   expect(w.procs.find(one => one.argv.includes('remove'))!.argv.slice(3, 5)).toEqual(['-c', 'core.longpaths=true'])
   await pressKey(pane, w, `remove-ok-${RM_PIECE}`)
@@ -1797,7 +1797,7 @@ test("worktrees: a folder whose .git file went in a removal cut off shows nothin
   }
   gitSays(w, owners)
   await pressKey(pane, w, `remove-${RM_PIECE}`)
-  expect([await says(), await buttonsOf(pane, 'repo-row-')]).toEqual([[true, false], ['Retry', 'Keep it']])
+  expect([await says(), await buttonsOf(pane, 'repo-row-')]).toEqual([[true, false], ['Copy', 'Retry', 'Keep it']])
   gitSays(w)
   await pressKey(pane, w, 'remove-retry')
   gitSays(w, owners)

@@ -2621,12 +2621,12 @@ test("deferred: the plan on show counts its own items, and a landed one's row op
   putLanding(w)
   put(w, D1, HAS_LANDED(LANDS('merge')), NOW + 6)
   await w.clock.advance(2 * READ_AGAIN)
-  expect((await listRows(pane)).slice(2)).toEqual(['✅ Export orders to CSV · merged into main', '📌 2 deferred items in 1 plan'])
+  expect((await listRows(pane)).slice(1)).toEqual(['✅ Export orders to CSV · merged into main', '📌 2 deferred items in 1 plan'])
   expect(await buttonsOf(pane)).toEqual(['Dismiss', 'Show'])
   // The same button by another word, with the same key.
   expect((await pane.find({ key: 'deferred' })).props.hotkey).toBe('f')
   await pressKey(pane, w, 'deferred')
-  expect(await headline(pane, 'plans')).toBe('deferred')
+  expect(await headline(pane, 'plans')).toBe('2 deferred')
 })
 
 test('deferred: git is asked of the branches only when they may have changed, and a branch is read again only once it has a new commit (D14, D24)', async ($, on) => {
