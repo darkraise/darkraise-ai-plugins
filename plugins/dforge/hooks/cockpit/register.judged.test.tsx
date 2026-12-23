@@ -1,11 +1,12 @@
 // How an auto run is judged (plan 2026-12-22-2351-runs-and-sessions, Phase 1): when it goes on by itself, what it lives through, and where it stops.
 import { expect, test } from 'claude-code/testing'
-import { NUDGE } from './run.mjs'
+import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
-  FOLDER, PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, HOUR, LONG, passes, MINUTE, NEXT_PROMPT, READY, record, prompts, SETTLE, turn, builds, started,
-  answered, asked, SHELL, turnWith, fullAt, failsWith, BUSY, always, TRIES, diskIsBack, paneOf, put, WAY, stopRowsOf, told, LANDING_VIEW, endsRun,
-  lands, putLanded,
+  NOW, FOLDER, PLAN_TEXT, HALF_BUILT, D1, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR, LONG, passes,
+  mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf,
+  fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, put, WAY, stopRowsOf, next, told, LANDING_VIEW,
+  endsRun, lands, putLanded,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -221,4 +222,172 @@ test('gates: a landing by itself waits for its gates as long as the rules allow 
   expect([prompts(w).length, told(w)]).toEqual([2, LANDING_VIEW])
   await lands($, w, 'Landed: def5678', () => putLanded(w))
   expect(told(w).state).toBe('landed')
+})
+
+// ---- A fresh load of this plugin in the run's own session (B3.118) ----
+
+/** The host starts this plugin's hooks anew: an update that is loaded, or a worker that was lost. What the plugin itself knew is gone. */
+const loadsAnew = async ($: any, w: World) => {
+  await sessionStart($, START)
+  await w.clock.advance(SETTLE)
+}
+/** From when `isNew` is set the host holds nothing of this plugin's, as in a new process. */
+const inNewProcess = (on: any) => {
+  const host = { isNew: false }
+  on('state.get', { plugin: 'dforge', key: 'known' }, async (_: unknown, e: any, next: any) => {
+    const kept = await next(e)
+    return host.isNew ? { value: { ...kept.value, value: null } } : kept
+  })
+  return host
+}
+
+test('loaded anew: in the middle of a turn, the run goes on at its end (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  await loadsAnew($, w)
+  expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
+  await mainStep($)
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).sessions.length, prompts(w).at(-1), w.notices, w.logs]).toEqual(['running', 2, NEXT_PROMPT, [], []])
+})
+
+test('loaded anew: while it waits for a limit, the run goes on at the reset (B3.118)', async ($, on) => {
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  await loadsAnew($, w)
+  expect(w.line).toMatch(WAIT_LINE)
+  await passes(w, 4 * MINUTE)
+  expect([record(w).state, w.clears, w.logs]).toEqual(['running', 2, []])
+})
+
+test('loaded anew: between two turns, with a gate still running: the run waits for it as long as before (B3.118)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await turnWith($, w, [SHELL], 'The gate runs.')
+  const by = w.clock.now() + 50 * MINUTE - SETTLE
+  await passes(w, 10 * MINUTE)
+  await loadsAnew($, w)
+  expect(w.line).toBe(`dforge auto run waits for 1 shell · goes on by ${clockOf(w, by)} at the latest`)
+  await passes(w, 38 * MINUTE)
+  expect([record(w).state, w.prompts.length, w.notices]).toEqual(['running', 1, []])
+  // The gate never ends: its session is asked at the time that it would have been.
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, prompts(w).at(-1)]).toEqual(['running', waitingNudge('1 shell')])
+})
+
+test('loaded anew: after an API error, the turn is tried again at its time (B3.118)', LONG, async ($, on) => {
+  const w = await started($, on)
+  await failsWith($, w, 'overloaded')
+  await passes(w, MINUTE)
+  await failsWith($, w, 'overloaded')
+  await passes(w, 2 * MINUTE)
+  await loadsAnew($, w)
+  expect(w.line).toBe('dforge auto run · API error, tries again in 3m')
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, w.prompts.length]).toEqual(['running', 2])
+  await passes(w, MINUTE)
+  expect([record(w).state, w.prompts.length, prompts(w).at(-1), w.notices]).toEqual(['running', 3, 'Continue.', []])
+})
+
+test('loaded anew: in the second between a hand-off and its judgement, the next session starts all the same (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await says($, w, 'busy')
+  await mainStep($)
+  builds(w)
+  await turnEnd($, { ...TURN, answer: READY })
+  await loadsAnew($, w)
+  await says($, w, 'idle')
+  await w.clock.advance(2 * SETTLE)
+  expect([record(w).state, record(w).sessions.length, w.clears]).toEqual(['running', 2, 2])
+})
+
+test('loaded anew: in a turn that answers the owner, the run still waits for them at its end (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await ownerTypes($, 'how far are you?')
+  await says($, w, 'busy')
+  await mainStep($)
+  await loadsAnew($, w)
+  await turnEnd($, { ...TURN, answer: 'Phase 1 is half done.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+  expect([record(w).state, record(w).waitingFor, w.prompts.length]).toEqual(['waiting', 'you', 1])
+})
+
+test('loaded anew: a stopped run keeps its line and its way on here (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await turn($, w, 'Auto run stopped: Phase 3 needs the S3 key.')
+  const { line } = w
+  await loadsAnew($, w)
+  expect([w.line, w.notices.length, stopRowsOf(w).length]).toEqual([line, 1, 1])
+  const pane = await asked($, w)
+  expect(await askText(pane)).toContain('[Go on here]  [Fresh session]  [Cancel]')
+})
+
+test('a new process: a run whose conversation is open twice stays with the session that builds it (B3.118)', async ($, on) => {
+  const host = inNewProcess(on)
+  const w = await started($, on)
+  host.isNew = true
+  // `claude --continue` in a second terminal: the first one stamps the record each minute.
+  await loadsAnew($, w)
+  for (let n = 0; n < 5; n += 1) {
+    expect([record(w).state, w.line]).toEqual(['running', undefined])
+    setRuns(w, { '/repo': { ...record(w), stampedAt: w.clock.now() } })
+    await passes(w, MINUTE)
+  }
+  expect([record(w).state, w.prompts.length, w.notices, w.logs]).toEqual(['running', 1, [], []])
+})
+
+test('a new process: a run whose own died in a turn is told as stopped once nobody has stamped it for a minute (B3.118)', async ($, on) => {
+  const host = inNewProcess(on)
+  const w = await started($, on)
+  host.isNew = true
+  await loadsAnew($, w)
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, record(w).kind, w.prompts.length]).toEqual(['stopped', 'closed', 1])
+  expect(w.notices).toEqual(['dforge auto run stopped: its session closed · go on with /dforge:cockpit run'])
+  // Nobody took a list of its files: Go on asks whose they are.
+  expect(record(w).leftFiles).toBeUndefined()
+})
+
+test('a new process: a wait is carried on in the conversation that was resumed, once, whoever else has it open (B3.118)', async ($, on) => {
+  const host = inNewProcess(on)
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  host.isNew = true
+  await loadsAnew($, w)
+  expect(w.line).toMatch(WAIT_LINE)
+  await passes(w, 5 * MINUTE)
+  expect([record(w).state, w.clears]).toEqual(['running', 2])
+})
+
+test('a new process: a record that cannot be read at its start is asked for again a minute later (B3.118)', async ($, on) => {
+  const w = world(on, { files: MIDWAY, status: CLEAN, options: { openAtStart: 'never' } })
+  w.engine = $
+  setRuns(w, { '/repo': { ...RUN, state: 'stopped', kind: 'limit', limit: 'five_hour', resetsAt: NOW + 2.5 * MINUTE, auto: true, waitsIn: 's1' } })
+  // Git does not say whose checkout it is, and nothing is known of its runs then.
+  w.failStat.add('/repo/.git')
+  w.failVcs = true
+  await loadsAnew($, w)
+  expect(w.line).toBeUndefined()
+  w.failStat.clear()
+  w.failVcs = false
+  await passes(w, MINUTE)
+  expect(w.line).toMatch(WAIT_LINE)
+  await passes(w, 2 * MINUTE)
+  expect([record(w).state, w.clears]).toEqual(['running', 1])
+})
+
+test('limit: what the owner types while the run waits makes the stop theirs at once, and a fresh load does not take it back (B3.118)', async ($, on) => {
+  const w = await waits($, on)
+  await ownerTypes($, 'what now?')
+  await turn($, w, 'It waits for the limit.')
+  expect([record(w).auto, record(w).takenUp]).toEqual([undefined, undefined])
+  expect(w.line).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm · go on with \/dforge:cockpit run$/)
+  expect(deeds(w).at(-1)).toEqual({ act: 'refused', why: 'you typed in its session.' })
+  await loadsAnew($, w)
+  await passes(w, 6 * MINUTE)
+  expect([record(w).state, w.clears, w.notices]).toEqual(['stopped', 1, ['The 5-hour limit has reset: go on with /dforge:cockpit run']])
 })

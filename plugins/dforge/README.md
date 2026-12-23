@@ -511,8 +511,9 @@ its turn on a command still running in the background is waited for, 50 minutes
 at most: then it is asked, once, and may say that it waits on.
 
 It needs the Claude Code terminal, with the process open and the machine awake:
-the desktop app has none, and Codex has [its own](#auto-run-in-codex). One run at a time in a checkout: plans in two
-worktrees can each have one.
+the desktop app has none, and Codex has [its own](#auto-run-in-codex). Loading the
+plugins anew in that terminal, after an update for instance, does not end it. One
+run at a time in a checkout: plans in two worktrees can each have one.
 
 The cockpit does only this for a run: it sends back a build question it cannot
 carry out, asks its own question about an old run in the checkout, clears the

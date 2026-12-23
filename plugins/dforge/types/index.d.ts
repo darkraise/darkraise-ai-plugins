@@ -359,6 +359,24 @@ export type CockpitRun = {
   did?: CockpitDeed[]
 }
 
+/**
+ * What one process alone knows of the run it follows, held by the host so that a fresh load of this plugin takes
+ * it up again (plan 2026-12-22-2351-runs-and-sessions, D2): never written to a file.
+ */
+export type CockpitKnown = {
+  /** The run's checkout, and its session. */
+  root: string
+  owner: string
+  /** How its last main turn ended, while that is not judged, and the work it left running. */
+  ended: { reason: string; answer: string; dueAt: number; isJudged: boolean; isWhole: boolean; stopReason: string | null; failure: string | null } | null
+  left: { id: string; kind: string; name: string; since: number; isOwn: boolean; agentId: string | null }[]
+  /** When it tries again after an API error. */
+  retryAt: number | null
+  /** The owner typed since the last turn was judged; the turn in hand began as the run's. */
+  hasOwnerTyped: boolean
+  isRunsTurn: boolean
+}
+
 /** The repository's auto run as the pane draws it. */
 export type CockpitShownRun = {
   run: CockpitRun
@@ -473,6 +491,7 @@ declare module 'claude-code' {
       ask: Shaped<CockpitAsk | null>
       run: Shaped<CockpitShownRun | null>
       aside: Record<string, CockpitRun>
+      known: Shaped<CockpitKnown | null>
       worktree: CockpitWorktree | null
       /** The other plans' landings, each a row of its own (plan 2026-12-22-0422-runs-to-the-end, D11). */
       landings: CockpitLanding[]

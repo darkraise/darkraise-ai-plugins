@@ -1207,13 +1207,17 @@ test('run: a swap of the conversation that another mod vetoes leaves it running'
   expect([record(w).state, w.line]).toEqual(['running', 'dforge auto run · session 1 of 3'])
 })
 
-test('run: its session stamps the record each minute, and one resumed after a crash reads as closed', async ($, on) => {
+test('run: its session stamps the record each minute, and goes on doing so when the plugin is loaded anew', async ($, on) => {
   const w = await started($, on)
-  const at = record(w).stampedAt
-  await w.clock.advance(60_000)
-  expect(record(w).stampedAt).toBeGreaterThan(at)
-  await sessionStart($, START)
-  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'closed'])
+  await says($, w, 'busy')
+  await mainStep($)
+  let at = record(w).stampedAt
+  for (const act of [async () => undefined, () => sessionStart($, START)]) {
+    await act()
+    await w.clock.advance(60_000)
+    expect([record(w).state, record(w).stampedAt > at]).toEqual(['running', true])
+    at = record(w).stampedAt
+  }
 })
 
 test('run: a machine that slept past the stamp does not lose its own run', async ($, on) => {
