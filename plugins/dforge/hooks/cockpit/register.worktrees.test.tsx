@@ -1742,6 +1742,45 @@ test('worktrees: of a build among the sources the one .env is named, the rest co
   expect(looked.filter(path => path.startsWith(`${RM_FOLDER}/`)).length).toBeLessThan(21)
 })
 
+/** Presses `key` and answers the lists of the worktree's folders in rounds, each once all that stand open were asked for: the folders of each round. */
+async function inRounds(w: World, pane: any, key: string): Promise<string[][]> {
+  const held: { path: string; go: () => void }[] = []
+  w.holdList = path => (path.startsWith(`${RM_FOLDER}/`) ? new Promise(resolve => held.push({ path, go: resolve })) : undefined)
+  const press = pane.press({ key })
+  const rounds: string[][] = []
+  for (await w.clock.advance(100); held.length > 0; await w.clock.advance(100)) {
+    rounds.push(held.map(one => one.path.slice(RM_FOLDER.length + 1)))
+    for (const one of held.splice(0)) one.go()
+  }
+  w.holdList = null
+  await press
+  return rounds
+}
+
+test('worktrees: the ignored entries are read side by side, and so are the folders under one, so many at a time; their sizes are the same (plan 2026-12-23-0010-cockpit-layout, RM-10)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  // A hundred folders, each with one in it: 1 to 100 bytes there, 5,050 together.
+  holds(w, Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`cache/${i}/in/a.o`, i + 1])))
+  holds(w, { 'logs/a.log': 2048, 'dist/a.js': 1024 })
+  ignores(w, 'cache/', 'logs/', 'dist/', 'node_modules/')
+  const rounds = await inRounds(w, pane, LOOK)
+  expect(await goes(pane)).toBe(`Goes with it: ◌ ignored: cache/ 4.9 KB, logs/ 2 KB ◌ a build makes again: dist/, node_modules/, 3 KB 🌿 its branch ${RM_BRANCH}`)
+  expect(rounds[0]).toEqual(['cache', 'logs'])
+  const below = rounds.map(one => one.filter(path => path.startsWith('cache/')).length)
+  expect([below.reduce((sum, one) => sum + one, 0), Math.max(...below) <= 32, below.length < 12]).toEqual([200, true, true])
+})
+
+test('worktrees: past 20,000 files under one entry nothing more of it is counted or listed, and what was counted is the first of them (F3.59, RM-10)', async ($, on) => {
+  const { w, pane } = await removable($, on)
+  holds(w, Object.fromEntries(Array.from({ length: 20_500 }, (_, i) => [i < 15_000 ? `node_modules/a/${i}` : `node_modules/b/${i}`, i < 15_000 ? 1 : 3])))
+  holds(w, Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`node_modules/c/${i}/in/a.js`, 1])))
+  ignores(w, 'node_modules/')
+  await pressKey(pane, w, LOOK)
+  // Its one file of 2 KB from before, 15,000 of a byte and 5,000 of three.
+  expect(await goes(pane)).toContain('a build makes again: node_modules/, over 31 KB')
+  expect(w.calls.filter(one => one.startsWith(`list ${RM_FOLDER}/node_modules/c/`))).toEqual([])
+})
+
 test('worktrees: untracked and changed files are all named, ahead of what is ignored (R4)', async ($, on) => {
   const { w, pane } = await removable($, on)
   w.status = status({ untracked: 12, modified: 5 }, 0)
@@ -1774,6 +1813,16 @@ test("worktrees: the plan's files that the main checkout has not stand in a row 
   await pressKey(part.pane, part.w, 'remove')
   expect(gits(part.w).length).toBe(REMOVED)
 })
+test("worktrees: the plan's own folders are read side by side too, and what the main checkout lacks is found in every one (A3.46, plan 2026-12-23-0010-cockpit-layout, RM-10)", async ($, on) => {
+  const lacking = 'evidence/run-39/shot.png'
+  const there = { ...WHOLE, ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`evidence/run-${i}/shot.png`, 'png'])) }
+  const { w, pane } = await copied($, on, there, Object.fromEntries(Object.entries(there).filter(([path]) => path !== lacking)))
+  const rounds = await inRounds(w, pane, LOOK)
+  expect(await goes(pane)).toContain(`${LACKS}${lacking} ◌ ignored: docs/dforge/`)
+  // Down to the piece one by one, the forty in two rounds, then the sizes from the top again.
+  expect(rounds.length).toBeLessThan(16)
+})
+
 test("worktrees: the plan's files copied one folder too deep are lacking; copied whole, a note's own .gitignore aside, no row speaks of them (A3.46)", async ($, on) => {
   const deep = await copied($, on, WHOLE, Object.fromEntries(Object.entries(WHOLE).map(([path, text]) => [`${RM_PIECE}/${path}`, text])))
   await pressKey(deep.pane, deep.w, LOOK)

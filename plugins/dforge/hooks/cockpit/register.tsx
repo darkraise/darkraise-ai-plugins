@@ -6575,6 +6575,8 @@ const HOLD_PAUSE_MS = 1000
 const GIT_MS = 30_000
 /** Ignored files counted under one entry before it reads "over". */
 const IGNORED_FILES = 20_000
+/** Folders listed side by side: each is a trip to the host of three milliseconds and more, and a package folder has a thousand (plan 2026-12-23-0010-cockpit-layout, RM-10). */
+const LISTS_AT_ONCE = 32
 /** A copy's time counts as its original's within this much: what a coarse file system rounds off. */
 const COARSE_MS = 2000
 const CHECK_SUFFIX = '.dforge-check'
@@ -6689,13 +6691,16 @@ async function sizeOf($: any, path: string, isFolder: boolean): Promise<{ bytes:
   let files = 0
   const folders = [path]
   while (folders.length > 0) {
-    const dir = folders.shift()!
-    for (const one of dir === path ? top : await $.fs.list(dir).catch(() => [])) {
-      if (one.kind === 'dir') folders.push(`${dir}/${one.name}`)
-      else {
-        files += 1
-        bytes += one.size ?? 0
-        if (files > IGNORED_FILES) return { bytes, isOver: true }
+    const some = folders.splice(0, LISTS_AT_ONCE)
+    const lists = await Promise.all(some.map(dir => (dir === path ? top : $.fs.list(dir).catch(() => []))))
+    for (const [at, list] of lists.entries()) {
+      for (const one of list) {
+        if (one.kind === 'dir') folders.push(`${some[at]}/${one.name}`)
+        else {
+          files += 1
+          bytes += one.size ?? 0
+          if (files > IGNORED_FILES) return { bytes, isOver: true }
+        }
       }
     }
   }
@@ -6738,12 +6743,15 @@ async function notBrought($: any, folder: string, piece: string, loose: readonly
   }
   const found: string[] = []
   const folders = near.length > 0 && (await $.fs.exists(`${folder}/${top}`)) ? [top] : []
-  for (let at = folders.shift(); at !== undefined; at = folders.shift()) {
-    const [there, here]: FileEntry[][] = await Promise.all([$.fs.list(`${folder}/${at}`), $.fs.list(`${main}/${at}`).catch(() => [])])
-    for (const one of there!) {
-      const path = `${at}${one.name}`
-      if (one.kind === 'dir') folders.push(`${path}/`)
-      else if (one.name !== '.gitignore' && isLoose(path) && !(await isBrought(path, one, here!.find(other => other.name === one.name)))) found.push(path)
+  while (folders.length > 0) {
+    const some = folders.splice(0, LISTS_AT_ONCE)
+    const lists: FileEntry[][][] = await Promise.all(some.map(at => Promise.all([$.fs.list(`${folder}/${at}`), $.fs.list(`${main}/${at}`).catch(() => [])])))
+    for (const [at, [there, here]] of lists.entries()) {
+      for (const one of there!) {
+        const path = `${some[at]}${one.name}`
+        if (one.kind === 'dir') folders.push(`${path}/`)
+        else if (one.name !== '.gitignore' && isLoose(path) && !(await isBrought(path, one, here!.find(other => other.name === one.name)))) found.push(path)
+      }
     }
   }
   const own = `${WORK_FOLDER}/${piece}/`
@@ -6778,11 +6786,8 @@ async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; sessi
   if (ran.isStdoutTruncated) throw unread('git lists more than the cockpit reads')
   const { status, ignored: names } = statusFrom(ran.stdout)
   const { made, named, more } = ignoredIn(names)
-  const sized = async (list: readonly string[]): Promise<CockpitSeenEntry[]> => {
-    const entries: CockpitSeenEntry[] = []
-    for (const name of list) entries.push({ name, ...(await sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))) })
-    return entries
-  }
+  const sized = (list: readonly string[]): Promise<CockpitSeenEntry[]> =>
+    Promise.all(list.map(async name => ({ name, ...(await sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))) })))
   const missing = await notBrought($, folder, piece, [...status.map(({ path }) => path), ...names]).catch((error: unknown) => {
     throw unread(String((error as Error)?.message ?? error))
   })
