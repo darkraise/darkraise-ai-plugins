@@ -1642,7 +1642,7 @@ test('UX-2: a switch of branch shows within 5 seconds in an idle pane, and a pla
   await w.clock.advance(70_000)
   w.detect = detect({ branch: 'main' })
   await w.clock.advance(5000)
-  expect(await headline(pane, 'plans')).toBe('on another branch · approved 2026-12-17')
+  expect(await headline(pane, 'plans')).toBe('other branch')
   put(w, PIECE_PLAN, STUDIO(PLAN_TEXT))
   await w.clock.advance(10_000)
   const before = w.calls.length

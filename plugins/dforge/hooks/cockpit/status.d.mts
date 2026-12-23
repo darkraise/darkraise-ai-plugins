@@ -39,7 +39,7 @@ export type StatusFacts = {
   worker?: string | null
 }
 
-/** How a plan stands (D3). `isAtRest`: nothing goes on, rules 9 to 11, so that the card says first what the session itself has to do. */
+/** How a plan stands (D3). `isAtRest`: nothing goes on, rules 9 to 11, so that the card says first what the session itself has to do. `isWhole`: its why holds a line to say or to paste, and no row of it is left out. */
 export type Status = {
   icon: IconName | '▸'
   words: string
@@ -56,6 +56,7 @@ export type Status = {
   card: string | null
   below: Told | null
   isAtRest: boolean
+  isWhole: boolean
 }
 
 export function statusOf(facts: StatusFacts): Status
