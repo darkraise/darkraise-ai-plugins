@@ -961,6 +961,13 @@ export function stopRow(run, now, root) {
   return { why, way: run.kind === 'moved' ? `Go on from ${withoutControls(root)}: /dforge:cockpit run` : WAY };
 }
 
+/** The line at a start with the pane closed for the stopped run of this checkout, `title` its plan's: where nothing can go on, on the desktop, the pane shows it. */
+export function stoppedWords(run, title, now, isTerminal) {
+  // A limit's countdown would be wrong a minute later.
+  const why = run.kind === 'owner' ? ' by you' : `: ${cutText(run.kind === 'limit' ? `${limitName(run)} reached` : stopWords(run, now), STATUS_REASON)}`;
+  return `the auto run of "${title}" stopped${why}${isTerminal ? goOnWords(run) : ' · /dforge:cockpit shows it'}`;
+}
+
 /** Whether a stopped run waits for a usage limit's reset, to go on by itself (D7). */
 export const isLimitWait = run => run.state === 'stopped' && run.kind === 'limit' && run.auto === true && typeof run.resetsAt === 'number';
 

@@ -432,8 +432,8 @@ stays on disk.
 - **`/dforge:cockpit resume`** does the same with the pane closed: it takes what
   this conversation ended with, else the only note there is, and opens the list
   when there are several. A session that starts with the pane closed says in one
-  `dforge:` line how many handoffs wait here, or which phase is marked as being
-  built.
+  `dforge:` line that an auto run stopped here and how it goes on, else how many
+  handoffs wait here, or which phase is marked as being built.
 
 A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,

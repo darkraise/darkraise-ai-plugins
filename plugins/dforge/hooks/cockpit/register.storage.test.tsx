@@ -1201,6 +1201,8 @@ test('taking over: two versions in one checkout: the run of a session opened bef
   setRuns(w, { '/repo': { ...OLD_RUN, plan: D1, leftFiles: [] } })
   const mine = w.files[RUNS]!.text
   await w.clock.advance(MINUTE)
+  // The line of a start with the pane closed names it (F3.321).
+  expect(w.logs.splice(0).length).toBe(1)
   const theirs = { ...LIVE_THERE, stampedAt: w.clock.now() }
   w.stored.runs = { '/repo': theirs }
   const pane = await paneOf($)

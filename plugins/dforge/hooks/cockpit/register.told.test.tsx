@@ -491,6 +491,34 @@ for (const [what, files, over] of [
     expect(await wakesTo($, on, { files }, over)).toEqual([])
   })
 
+/** A run of the plan at D1 whose session closed or stopped 8 hours ago. */
+const deadRun = (over: Record<string, unknown> = {}) => (w: World) => setRuns(w, { '/repo': { ...RUN, owner: 'gone', stampedAt: w.clock.now() - 8 * HOUR, ...over } })
+const CLOSED_RUN = 'the auto run of "Export orders to CSV" stopped: its session closed · go on with /dforge:cockpit run'
+test('pane closed: a run that stopped is named first, ahead of a handoff that waits and of a phase marked as being built (F3.321)', async ($, on) => {
+  expect(await wakesTo($, on, { files: { [D1]: HALF_BUILT, [NOTE]: NOTE_TEXT } }, { act: deadRun() })).toEqual([CLOSED_RUN])
+})
+
+for (const [what, over, line] of [
+  ['by its owner', { state: 'stopped', kind: 'owner' }, 'the auto run of "Export orders to CSV" stopped by you · go on with /dforge:cockpit run'],
+  ['for what it asked for', { state: 'stopped', kind: 'session', reason: 'phase 3 needs the key of the shop' }, 'the auto run of "Export orders to CSV" stopped: phase 3 needs the key of the shop · go on with /dforge:cockpit run'],
+  ['at a limit that nobody waits for any more', { state: 'stopped', kind: 'limit', limit: 'five_hour', auto: true, waitsIn: 'gone', stoppedAt: NOW, resetsAt: NOW + HOUR }, 'the auto run of "Export orders to CSV" stopped: 5-hour limit reached · go on with /dforge:cockpit run'],
+] as [string, Record<string, unknown>, string][])
+  test(`pane closed: a run that stopped ${what} is named with its way on (F3.321)`, async ($, on) => {
+    expect(await wakesTo($, on, { files: MIDWAY }, { act: deadRun(over) })).toEqual([line])
+  })
+
+test('pane closed: on the desktop, where no run goes on, the line of a stopped one names the pane (F3.321)', async ($, on) => {
+  expect(await wakesTo($, on, { files: MIDWAY }, { act: deadRun(), start: { ...START, surface: 'desktop' } as any })).toEqual(['the auto run of "Export orders to CSV" stopped: its session closed · /dforge:cockpit shows it'])
+})
+
+test('pane open: a run that stopped is shown by its card, and no line says it too (F3.321)', async ($, on) => {
+  expect(await wakesTo($, on, { files: MIDWAY }, { act: deadRun(), open: 'always' })).toEqual([])
+})
+
+test('pane closed: a stopped run whose plan has its report is not named (F3.321)', async ($, on) => {
+  expect(await wakesTo($, on, { files: { [D1]: PLAN_TEXT, [REPORT]: GREEN } }, { act: deadRun() })).toEqual(['the auto run of "Export orders to CSV" is over: it has its report.'])
+})
+
 // ---- A line to paste starts the session's own profile (D7a) ----
 
 const OWN_PROFILE = { env: { HOME, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\.claude-work' } }
