@@ -608,6 +608,10 @@ declare module 'claude-code' {
       view: CockpitView
       /** When each thing that dforge does by itself last came in the project, by its key. */
       acted: Record<string, number>
+      /** How often the cockpit has changed its seat, for the drawing alone (plan 2026-12-23-0010-cockpit-layout, D9). */
+      seat: number
+      /** What was said in the conversation under the whole view. */
+      covered: string | null
       plan: string | null
       snapshot: Shaped<CockpitSnapshot | null>
       options: Shaped<CockpitOptions>

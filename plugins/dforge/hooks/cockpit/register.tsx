@@ -12,7 +12,7 @@ import type { Group, Item, Place } from './deferred.mjs'
 import { appRow, appRun, appWidget } from './desktop'
 import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, keyName, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreAgainWords, moreTurnWords, moreWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
-import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
+import { ASKED_GAP, RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
 import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, alongWords, answersChanged, answersLost, answersTaken, approvalsLeft, approvalsOf, baseWhy, closeLookWords, coversTip, endOfLanding, isEvidence, isLandingOn, isLandingStep, isOnOwners, isOpened, isSpent, isStopped, landingFrom, landingName, landingNow, landingOffer, landingWords, neverLands, otherLandings, outcomeOf, seenNow, sendWhy, stamped, toldIn, usesLostWords, verdictOf, withLanding, withUse } from './landing.mjs'
 import type { CloseLooks, Landing } from './landing.mjs'
@@ -33,9 +33,10 @@ import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OLDER_KEYS, dif
 import type { CardKey, Safety, Switch } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, changedSince, shellsCard, staysWords, stopRows, HAND_BUTTONS, notFilledWords, rowsInApp } from './view.mjs'
+import { FOLDER_COUNTED, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, escapeList, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, DESIGNS_LIST, HANDOFFS_LIST, designsCard, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, changedSince, shellsCard, staysWords, stopRows, HAND_BUTTONS, notFilledWords, rowsInApp, saidRows, wholeHeaderRows } from './view.mjs'
 import { glanceOf, statusOf } from './status.mjs'
-import type { StatusFacts } from './status.mjs'
+import type { GlanceFacts, StatusFacts } from './status.mjs'
+import { isFramed, stripRows } from './strip.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -66,7 +67,7 @@ const PANE = 'dforge-cockpit'
 const COMMAND = 'dforge:cockpit'
 // Its short form, which the engine runs in the middle of a turn too: a command that comes from a Markdown file, as the long one does, it holds back to the turn's end.
 const SHORT = 'cockpit'
-const ARGUMENTS = '[settings | run [<plan>] | stop | resume | handoff | deferred]'
+const ARGUMENTS = '[full | settings | run [<plan>] | stop | resume | handoff | deferred]'
 const COLUMNS = 56
 const POLL_MS = 1000
 const REPO_MS = 5000
@@ -106,6 +107,10 @@ const FILL = '#8080800f'
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
 // When each thing that dforge does by itself last came, as the page Automatic shows it (plan 2026-12-23-0010-cockpit-layout, D20).
 const actedAtom = atom({ plugin: 'dforge', key: 'acted' } as const, {} as Record<string, number>)
+// The number of the last change of the seat, for the drawing alone: where the cockpit stands is `seat`, which a clear does not empty (plan 2026-12-23-0010-cockpit-layout, D9).
+const seatAtom = atom({ plugin: 'dforge', key: 'seat' } as const, 0)
+// What was said in the conversation while the whole view stands over it, until the next press there.
+const coveredAtom = atom({ plugin: 'dforge', key: 'covered' } as const, null as string | null)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump a tag when its value's fields change: a reload keeps the old value.
 const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-10' })
@@ -259,6 +264,10 @@ async function showOptions($: any): Promise<CockpitOptions> {
   const shown = await read($, optionsAtom)
   const options = settings.value === null ? shown : (optionsFrom(settings.value) as CockpitOptions)
   if (!same(shown, options)) await update($, optionsAtom, () => options)
+  if (arePlansHidden !== options.hidden.includes('plans')) {
+    arePlansHidden = !arePlansHidden
+    drawLine($)
+  }
   return options
 }
 
@@ -1017,7 +1026,7 @@ let worktreesKept: { common: string; mtimeMs: number | null; names: string[] } |
 // Whether Repo is shown and unfolded: only then does the cockpit run git or read the fetch times (D3).
 async function isRepoOpen($: any): Promise<boolean> {
   const { hidden, collapsed } = await read($, optionsAtom)
-  return !hidden.includes('repo') && !collapsed.includes('repo')
+  return !hidden.includes('repo') && (whole !== null || !collapsed.includes('repo'))
 }
 
 /** The common git folder of the checkout at `at`: its .git folder, or what a linked worktree's .git file and commondir name (D4). */
@@ -1083,12 +1092,12 @@ const rulesOf = ($: any) => `${skillsOf($)}/verifying/landing.md`
 
 /**
  * Whether a fetch may start now (D5): on, Repo open (checked by the caller),
- * the pane placed, due or asked for, and no turn and no auto run live: the
+ * the cockpit in sight, due or asked for, and no turn and no auto run live: the
  * run's record is read anew, since the drawn one may lag a tick.
  */
 async function isFetchDue($: any, at: string, fetch: Fetch, common: string | null): Promise<boolean> {
   // A fetch still running elsewhere holds back one asked for too (follow-up F2, D1), but for a minute alone: one that failed there leaves the same empty file, and the owner waits (plan 2026-12-22-2352-removing-pressing-showing, D4a).
-  if (fetchOwn.isRunning || (fetch.busyAt !== null && !isFetchAsked) || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isPlaced($))) return false
+  if (fetchOwn.isRunning || (fetch.busyAt !== null && !isFetchAsked) || !(await read($, optionsAtom)).fetch || isTurnLive || !(await isShown($))) return false
   const now = await $.clock.now()
   const last = Math.max(fetch.goodAt ?? 0, fetch.failedAt ?? 0, fetchOwn.common === common ? fetchTriedAt : 0)
   if (isFetchAsked ? now - (fetch.busyAt ?? 0) < MINUTE_MS : now - last < FETCH_EVERY_MS) return false
@@ -2251,6 +2260,7 @@ async function submitOwn($: any, own: 'wake' | 'handoff' | 'press', text: string
   // One that only wakes the session for its own work begins no work of another kind.
   if (own !== 'wake') promptIsOf(null)
   if (own === 'handoff') ending = null
+  if (own === 'press') await closeWhole($)
   // A press is the owner's own word.
   const sent = await $.prompt.submit({ text, ...(own === 'press' ? { asUser: true } : {}) }).catch(() => null)
   if (sent !== null && sent.drop === undefined) return true
@@ -2402,6 +2412,9 @@ async function isPlaced($: any): Promise<boolean> {
   return (await $.ui.panes()).some((pane: any) => pane.id === PANE && pane.isPlaced)
 }
 
+/** Whether anything of the cockpit is in sight, the pane or the card above the input: what is read hangs on it (plan 2026-12-23-0010-cockpit-layout, D15). A card that its owner has folded counts as closed. */
+const isShown = async ($: any): Promise<boolean> => (seat === 'card' ? band !== null && !band.isCollapsed : isPlaced($))
+
 // A session switch (/clear, /resume) empties the mod's state without a
 // session.start: everything is read again when the session id changes.
 async function checkSession($: any): Promise<boolean> {
@@ -2438,11 +2451,14 @@ async function readRuns($: any, at: string): Promise<{ run: CockpitRun | null; a
 async function tick($: any): Promise<void> {
   // The file of a run that is on here is looked after each second, drawn or not (plan 2026-12-22-2340-where-data-lives, D7).
   if (held !== null && isRunOn) await runsKeptAt($, held.root).catch(() => undefined)
-  if (!(await isPlaced($))) {
+  const isUp = await isShown($)
+  // No drawing of a band says where the app's pane stands.
+  if (!isTerminal && (seat === 'pane') !== isUp) await sit($, isUp ? 'pane' : 'closed')
+  if (!isUp) {
     wasPlaced = false
     return
   }
-  // A new session, or a pane that was waiting and is now placed, is read in full.
+  // A new session, or a cockpit that has just come into sight, is read in full.
   const isFresh = (await checkSession($)) || !wasPlaced
   wasPlaced = true
   // Asked each second: a setting changed in another session holds here too (D8).
@@ -2491,16 +2507,256 @@ async function refreshNow($: any): Promise<string> {
   return changed.length === 0 ? 'Reread: no change' : `Reread: ${changed.join(', ')} changed`
 }
 
-const WAITS_FOR_ROOM = 'The cockpit waits for a wider terminal. /dforge:cockpit opens it now.'
+// ---- Where the cockpit stands: the pane, the card above the input, or neither, and never two of them (plan 2026-12-23-0010-cockpit-layout, D9 to D15) ----
 
-async function openPane($: any, isAsked: boolean): Promise<{ isPlaced: boolean; reason?: string }> {
-  const opened = await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, ...(isAsked ? { focus: true } : {}) })
-  if (opened.isPlaced) {
-    wasPlaced = true
-    await checkSession($)
-    later($, () => readAll($))
+type Seat = 'closed' | 'card' | 'pane'
+let seat: Seat = 'closed'
+/** While the pane takes the whole window: `hadKeys` once it was drawn with them, for one that loses them again was left. */
+let whole: { hadKeys: boolean } | null = null
+/** What the band above the input said of the room for a card as it was last drawn; null before that. */
+let band: { columns: number; maxRows: number; isCollapsed: boolean } | null = null
+/** The terminal, as the band or a typed command last told it; null before that. */
+type Terminal = { isFullscreen: boolean; columns: number }
+let room: Terminal | null = null
+/** The start waits for the band's first drawing, which says what the terminal is. */
+let isSeatDue = false
+let seatNo = 0
+/** How wide the terminal was when the pane was last asked for in the card's place, by its step (`widthStep`). */
+let askedStep = 0
+/** The line under the input as it would read now, for wherever no row of the cockpit says the same (D14). */
+let line: string | undefined
+let isLineUp = true
+let arePlansHidden = false
+
+/** The whole view is no wider: longer rows are read no better. */
+const WHOLE_COLUMNS = 80
+/** From so many columns on a terminal docks a pane that its owner asked for, from the second on one that nobody did. */
+const DOCKS = [110, 144]
+const widthStep = (): number => (room?.isFullscreen ? DOCKS.filter(one => room!.columns >= one).length : 0)
+/** Whether a pane can stand beside the chat here: one does, or there is the width for it. Untold, it is taken for one. */
+const docks = (): boolean => (seat === 'pane' && whole === null) || room === null || widthStep() > 0
+/** The band keeps the keys until its card has gone, and a pane that is asked for meanwhile stands without them. */
+const CARD_GOES_MS = 60
+
+/** Takes the seat, and draws what hangs on it. */
+async function sit($: any, to: Seat): Promise<void> {
+  const from = seat
+  seat = to
+  isSeatDue = false
+  if (to === 'card') askedStep = widthStep()
+  drawLine($)
+  seatNo += 1
+  await update($, seatAtom, () => seatNo)
+  if (to === 'card' && from === 'closed') await cameUp($)
+}
+
+/** Something of the cockpit has come into sight: it is read in full at once, not at the next look. */
+async function cameUp($: any): Promise<void> {
+  wasPlaced = true
+  // It stands, whatever the session's name says: the next look asks for that again.
+  await checkSession($).catch(() => undefined)
+  later($, () => readAll($))
+}
+
+function setLine($: any, text: string | undefined): void {
+  line = text
+  drawLine($)
+}
+
+/** The line stands while nothing of the cockpit does, and beside what has no row for its reason: a card without a frame, a pane without Plans. */
+function drawLine($: any): void {
+  isLineUp = needsLine()
+  $.ui.status(isLineUp ? line : undefined)
+}
+const needsLine = (): boolean => (seat === 'pane' ? arePlansHidden : seat === 'closed' || band === null || band.isCollapsed || !isFramed(band))
+
+type Opened = { isPlaced: boolean; reason?: string }
+async function openPane($: any, how: Record<string, unknown>): Promise<Opened> {
+  const opened = await $.ui.open({ id: PANE, title: 'dforge', columns: COLUMNS, ...how })
+  if (opened.isPlaced) await cameUp($)
+  return opened
+}
+
+/** The pane beside the chat. One that the host holds back in a terminal is closed again, or it would come up beside the card by itself, and the card stands. */
+async function openDock($: any, isAsked: boolean): Promise<Opened> {
+  const opened = await openPane($, isAsked ? { focus: true } : {}).catch((error: unknown): Opened => {
+    if (!isTerminal) throw error
+    return { isPlaced: false, reason: whyNot(error) }
+  })
+  if (opened.isPlaced) await sit($, 'pane')
+  else if (isTerminal) {
+    await $.ui.close({ id: PANE }).catch(() => undefined)
+    await sit($, 'card')
   }
   return opened
+}
+
+/** The pane over the whole window, from which Escape leads back to where it ordinarily stands: the host puts it back in its dock, and where it has none the pane closes for the card (D11, D12). */
+async function openWhole($: any): Promise<Opened> {
+  const from = seat
+  const how = { focus: true, placement: 'full', ...(!isTerminal || docks() ? {} : { closeOnEscape: true }) }
+  if (!isTerminal) return openPane($, how)
+  await update($, coveredAtom, () => null)
+  whole ??= { hadKeys: false }
+  if (from !== 'pane') await sit($, 'pane')
+  if (from === 'card') await $.clock.sleep(CARD_GOES_MS)
+  let opened: Opened = await openPane($, how)
+  if (from === 'card' && opened.isPlaced && !(await hasKeys($))) {
+    await $.clock.sleep(CARD_GOES_MS)
+    opened = await openPane($, how)
+  }
+  if (!opened.isPlaced) {
+    whole = null
+    await $.ui.close({ id: PANE }).catch(() => undefined)
+    await sit($, 'card')
+  }
+  return opened
+}
+const hasKeys = async ($: any): Promise<boolean> => (await $.ui.panes()).some((pane: any) => pane.id === PANE && pane.isFocused)
+
+/** The cockpit for what its owner asked to see: beside the chat where a pane can stand, else, and from a press on the card, over the whole window. */
+async function openAsked($: any, inWhole = false): Promise<Opened> {
+  if (isTerminal && (inWhole || whole !== null || !docks())) return openWhole($)
+  const opened = await openDock($, true)
+  return opened.isPlaced || !isTerminal ? opened : openWhole($)
+}
+
+/** The pane is gone, for the card or for nothing: what stood in it is not come back to. */
+async function standAside($: any, to: 'card' | 'closed'): Promise<void> {
+  whole = null
+  await update($, viewAtom, () => 'cards' as const)
+  await update($, pickingAtom, () => null)
+  await update($, designingAtom, () => NO_DESIGNING)
+  await update($, listAtom, () => null)
+  await sit($, to)
+}
+
+/** Ends the whole view ahead of what a press there set going, a prompt or a clear: the conversation is what its owner wants to see then. */
+async function closeWhole($: any): Promise<void> {
+  if (whole === null) return
+  whole = null
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await standAside($, 'card')
+  if (widthStep() > 0) await openDock($, false)
+}
+
+/** The start's own choice, once the band has said what the terminal is (D9): the pane where the host places one unasked, else the card, or neither where the settings say so. */
+async function takeSeat($: any): Promise<void> {
+  if (!isSeatDue) return
+  isSeatDue = false
+  const { openAtStart } = await read($, optionsAtom).catch(() => optionsFrom(settings.value ?? {}) as CockpitOptions)
+  // What stood before a clear still stands, and what is read here may take its time: the owner may have opened it meanwhile.
+  if (whole === null && seat !== 'card') {
+    const isUp = await isPlaced($)
+    if (await opensAtStart($, openAtStart)) await (isUp || room === null || widthStep() > 0 ? openDock($, false) : sit($, 'card'))
+    else if (isUp !== (seat === 'pane')) await sit($, isUp ? 'pane' : 'closed')
+  }
+  if (seat === 'closed') $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
+}
+
+/** Each drawing of the band: how the terminal stands, and what follows from it (D9, D10, D14). */
+function heardBand($: any, { props, viewport }: any): void {
+  band = { columns: props.bodyColumns, maxRows: props.maxRows, isCollapsed: props.isCollapsed }
+  // Beside a docked pane it is the chat's width that a drawing names.
+  if (seat !== 'pane' || whole !== null) room = { isFullscreen: viewport?.isFullscreen === true, columns: viewport?.columns ?? props.bodyColumns }
+  if (isSeatDue) return later($, () => takeSeat($))
+  const step = widthStep()
+  if (seat === 'card' && step > askedStep) later($, () => (seat === 'card' ? openDock($, false) : Promise.resolve()))
+  if (seat === 'card') askedStep = step
+  if (needsLine() !== isLineUp) drawLine($)
+}
+
+/** Each drawing of the pane: one that the host took out of its dock gives way to the card, and so does a whole view whose owner typed or pressed Escape (D10, D11). */
+function heardPane($: any, { surface, props, viewport }: any): void {
+  if (surface !== 'terminal' || !isTerminal || seat !== 'pane') return
+  const isInline = props.placement === 'inline'
+  if (whole === null) {
+    if (isInline) later($, () => (seat === 'pane' && whole === null ? giveWay($, viewport) : Promise.resolve()))
+  } else if (props.isFocused) whole.hadKeys = true
+  else if (whole.hadKeys) later($, () => (whole?.hadKeys !== true ? Promise.resolve() : isInline ? giveWay($, viewport) : leaveWhole($)))
+}
+
+/** The pane closes for the card. */
+async function giveWay($: any, viewport: any): Promise<void> {
+  whole = null
+  room = { isFullscreen: viewport?.isFullscreen === true, columns: viewport?.columns ?? 0 }
+  await $.ui.close({ id: PANE }).catch(() => undefined)
+  await standAside($, 'card')
+}
+
+/** The host has put the pane back in its dock, with what it showed. */
+async function leaveWhole($: any): Promise<void> {
+  whole = null
+  await sit($, 'pane')
+}
+
+/** What the card says, from what the cockpit has read (D6, D7), and the note or step that its Resume sends. */
+async function glanceNow($: any): Promise<{ facts: GlanceFacts; shelf: Shelf }> {
+  const [snapshot, shown, shelf, options, context, account, engine, usage, hand, shownRun, waiting, landings, groups, repo, now] = await Promise.all([
+    read($, snapshotAtom),
+    factsNow($),
+    shelfNow($),
+    read($, optionsAtom),
+    read($, contextAtom),
+    read($, accountAtom),
+    read($, engineAtom),
+    read($, usageAtom),
+    read($, handAtom),
+    read($, runAtom),
+    read($, waitingAtom),
+    read($, landingsAtom),
+    read($, deferredAtom),
+    read($, repoAtom),
+    read($, minuteAtom),
+  ])
+  const piece = shown === null ? null : pieceName(shown.path)
+  const words = (group: CockpitDeferred) => group.items.map(one => one.what)
+  const facts: GlanceFacts = {
+    shown: shown === null || shelf.isList ? null : { ...shown, deferred: deferredCount(groups, piece), noteEnd: shelf.noteEnd },
+    fails: snapshot === null ? 'reading' : null,
+    hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: hasHandButton(hand, shownRun) },
+    waiting,
+    next: shelf.next,
+    notes: snapshot?.notes ?? [],
+    items: groups.filter(one => one.piece === piece).flatMap(words),
+    left: groups.flatMap(words),
+    landings,
+    deferred: deferredCount(groups, piece),
+    designs: snapshot?.designs.length ?? 0,
+    account,
+    engine,
+    limits: usage.limits,
+    hasReply: usage.hasReply,
+    showLimits: options.limits,
+    context,
+    effective: effectiveBudget(options.budget, compactPct(context)),
+    repo: repo?.repo ?? null,
+    hidden: options.hidden,
+    now,
+  }
+  return { facts, shelf }
+}
+
+/** A plan that cannot be told costs its own line alone, as it costs the pane its card. */
+function glanceOrBroken(facts: GlanceFacts) {
+  try {
+    return glanceOf(facts)
+  } catch {
+    return glanceOf({ ...facts, shown: null, fails: 'broken' })
+  }
+}
+
+/** The card's one button, which does what the pane's does (D7); what takes more than a press opens the whole view (D12). */
+async function pressCard($: any, label: string, due: Resumed | undefined): Promise<void> {
+  if (label === 'Resume') return pressHandoff($, label, due)
+  if (label === 'Hand off') return onHand($)
+  if (label === 'Auto run' || label === 'Go on' || label === 'Stop') return pressRun($, label, true)
+  if (label === 'Open') {
+    await showView($, 'cards')
+    return void (await openWhole($))
+  }
+  const said = await (label === 'Deferred' ? askDeferred($, true) : openList($, true))
+  if (said !== OPENED) say($, said)
 }
 
 /** Whether the pane is to open by itself. The one reading made while it is closed: is there a plan to show? Where nobody can tell, it opens. */
@@ -2520,7 +2776,7 @@ async function appJoined($: any): Promise<void> {
   hasAppJoined = true
   if (isClosedByOwner || (await isPlaced($))) return
   await loadOptions($).catch(() => undefined)
-  if (await opensAtStart($, (await read($, optionsAtom)).openAtStart)) await openPane($, false)
+  if (await opensAtStart($, (await read($, optionsAtom)).openAtStart)) await openDock($, false)
 }
 
 /** The open plans, and the shown one's place among them. */
@@ -2733,11 +2989,14 @@ function drawRuns(table: any, key: string, runs: Run[]) {
 }
 
 // The buttons of the header, of the cards and of the auto run's question, by the label the view gives them.
-const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
-  '◂': { key: 'plan-previous', hotkey: '[' },
-  '▸': { key: 'plan-next', hotkey: ']' },
+const BUTTONS: Record<string, { key: string; hotkey?: string; inWhole?: string }> = {
+  // In the whole view the host writes a key before its button's sign, and `[: ◂` reads like a broken bracket (plan 2026-12-23-0010-cockpit-layout, RM-11).
+  '◂': { key: 'plan-previous', hotkey: '[', inWhole: 'p' },
+  '▸': { key: 'plan-next', hotkey: ']', inWhole: 'n' },
   Settings: { key: 'pane-settings', hotkey: 's' },
   Refresh: { key: 'pane-refresh', hotkey: 'r' },
+  // The card's own: the whole view, where the way on takes more than one press.
+  Open: { key: 'open', hotkey: 'o' },
   'Auto run': { key: 'run-ask', hotkey: 'a' },
   'Go on': { key: 'run-ask', hotkey: 'a' },
   Stop: { key: 'run-stop', hotkey: 'x' },
@@ -2785,13 +3044,13 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
   const drawButton = (one: Run) => {
     const label = one.button!
     // One of a page goes by a name of its own.
-    const { key: name, hotkey } = one.name === undefined ? BUTTONS[label]! : { key: one.name, hotkey: PAGE_KEYS[one.name] }
+    const { key: name, hotkey, inWhole = hotkey }: { key: string; hotkey?: string; inWhole?: string } = one.name === undefined ? BUTTONS[label]! : { key: one.name, hotkey: PAGE_KEYS[one.name] }
     const at = one.name ?? one.at
     const own = one.at === undefined ? name : `${name}-${one.at}`
-    // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
+    // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key where no plugin hears one: on the desktop and in the whole view (D13).
     if (one.text !== `[ ${label} ]`) {
       return (
-        <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => table.answers(() => onPress(label, at))}>
+        <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : table.isWhole ? inWhole : undefined} plain hover={{ bold: true }} onPress={() => table.answers(() => onPress(label, at))}>
           {drawRuns(table, own, one.parts ?? [one])}
         </Button>
       )
@@ -2821,7 +3080,8 @@ const rowsFor = (table: any, rows: Run[][]): Run[][] => (table.isDesktop ? rowsI
 
 // What the pane holds: its first row stays, the header or a page's title with Back, and of the rest the terminal counts
 // what lies below its edge (plan 2026-12-23-0010-cockpit-layout, D8). The app scrolls the whole of it, and sets apart by `gap`.
-function drawPage({ Box, isDesktop }: any, first: unknown, rest: unknown[], gap = 'sm') {
+function drawPage(table: any, first: unknown, rest: unknown[], gap = 'sm') {
+  const { Box, isDesktop, isWhole, columns, covered } = table
   if (isDesktop) {
     return (
       <Box key="page" flexDirection="column" gap={gap}>
@@ -2831,8 +3091,9 @@ function drawPage({ Box, isDesktop }: any, first: unknown, rest: unknown[], gap 
     )
   }
   return (
-    <Box key="page" flexDirection="column">
+    <Box key="page" flexDirection="column" width={isWhole ? columns : undefined}>
       {first}
+      {covered}
       <Box key="page-rest" flexDirection="column" overflowY="scroll">
         {rest}
       </Box>
@@ -2879,7 +3140,7 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() =>
   )
 }
 
-// The keys of the pages' buttons that have one. Back's is named to the host on the desktop alone, as the header's are.
+// The keys of the pages' buttons that have one. Back's is named to the host where the header's are: on the desktop and in the whole view.
 const PAGE_KEYS: Record<string, string> = { 'settings-back': 'b', 'budget-lower': '-', 'budget-raise': '+', 'reset-keep': 'k' }
 
 /** A press on a page of the settings, by its button's name. */
@@ -2901,6 +3162,7 @@ async function pressPage($: any, name: string): Promise<unknown> {
 
 /** The settings, or a page behind them (T1 to T5, S1, S2): the cockpit's own options, each stored at once. */
 async function drawSettings($: any, table: any, view: CockpitView, width: number) {
+  const room = { width, isWhole: table.isWhole }
   const [options, context, usage, minute, path, times] = await Promise.all([read($, optionsAtom), read($, contextAtom), read($, usageAtom), read($, minuteAtom), settingsPath($), read($, actedAtom)])
   // Before the first reply the host's window and compaction are not this session's: no figure is made of them (RM-27).
   const isKnown = context !== null && (usage.hasReply || typeof context.tokens === 'number')
@@ -2910,12 +3172,12 @@ async function drawSettings($: any, table: any, view: CockpitView, width: number
   const paused = isIn(options.hidden) ? 'hidden' as const : isIn(options.collapsed) ? 'folded' as const : null
   const rows =
     view === 'reset'
-      ? resetRows({ width })
+      ? resetRows(room)
       : view === 'icons'
-        ? iconsRows({ picked: options.icons, radios, isApp: table.isDesktop }, { width })
+        ? iconsRows({ picked: options.icons, radios, isApp: table.isDesktop }, room)
         : view === 'automatic'
-          ? automaticRows({ options, figures, acted: times, now: minute, paused }, { width })
-          : settingsRows({ options, figures, radios, hasHome: path !== null }, { width }, iconsFor(table, options.icons))
+          ? automaticRows({ options, figures, acted: times, now: minute, paused }, room)
+          : settingsRows({ options, figures, radios, hasHome: path !== null }, room, iconsFor(table, options.icons))
   const [title, ...rest] = rowsFor(table, rows).map((row, index) => drawRow(table, `settings-row-${index}`, row, (_, at) => pressPage($, at!)))
   return drawPage(table, title, rest)
 }
@@ -3513,7 +3775,7 @@ async function showLive($: any): Promise<void> {
 /** The engine draws the plugin's name ahead of the line. */
 function showLine($: any, text: string): void {
   // One line for the plugin: the waiting pick's first (D4, D5).
-  if (held !== null && modeWait === null) $.ui.status(text.replace(/^dforge /, ''))
+  if (held !== null && modeWait === null) setLine($, text.replace(/^dforge /, ''))
 }
 
 /** The run's row in Plans, from the record: each second while placed, and at once when this session moves it. */
@@ -3666,7 +3928,7 @@ function letGo($: any): void {
   waitTimer = null
   restBeat()
   // A pick that waits for the mode keeps its line.
-  if (modeWait === null) $.ui.status(undefined)
+  if (modeWait === null) setLine($, undefined)
 }
 
 /** `stop`: what the run goes on from, null at its start and at a hand-off. */
@@ -4073,6 +4335,7 @@ let isRunsClear = false
 async function clearConversation($: any, isOver: () => boolean | Promise<boolean> = never): Promise<string | null> {
   const left = await $.session.id()
   isOwnClear = true
+  await closeWhole($)
   try {
     for (const wait of [0, CLEAR_RETRY_MS]) {
       if (wait > 0) await $.clock.sleep(wait)
@@ -4092,6 +4355,7 @@ async function submit($: any, text: string, own: OwnLanding | null = null): Prom
   promptIsOf(own)
   // A plugin's own prompt may pass its own hook by.
   await heardPrompt($, text).catch(() => undefined)
+  await closeWhole($)
   const sent = await $.prompt.submit({ text, asUser: true }).catch(() => null)
   return sent !== null && sent?.drop === undefined
 }
@@ -4467,7 +4731,11 @@ const NOT_STARTED_AS = (why: string): string => `Auto run not started: ${why}`
 const NOT_CLEARED = 'the conversation could not be cleared.'
 const TURN_ELSEWHERE = 'Its last session still finishes its turn: go on once that ends.'
 /** A line the owner must read: it stays in the transcript, where a toast is gone in seconds (D4). The engine draws `dforge:` ahead of it. */
-const say = ($: any, text: string): void => $.ui.log(text)
+function say($: any, text: string): void {
+  $.ui.log(text)
+  // The whole view stands over the transcript: whoever pressed there reads it there.
+  if (whole !== null) void update($, coveredAtom, () => String(withoutControls(text))).catch(() => undefined)
+}
 /** Why the grant in hand started nothing: a press in the pane's question shows it there too. */
 let refusedNow: string | null = null
 /** What the owner is told once the step in hand is over: a clear takes along what is said before it. */
@@ -5074,7 +5342,7 @@ async function waitForMode($: any, due: StartWish, mode: string): Promise<void> 
 /** What the start waits for, in the line under the prompt and in Plans. */
 async function tellMode($: any, plan: string, mode: string): Promise<void> {
   const name = MODE_NAMES[mode] ?? `${mode} mode`
-  $.ui.status(`auto run starts once ${name} is off · type to cancel`)
+  setLine($, `auto run starts once ${name} is off · type to cancel`)
   const value = { plan, mode: name }
   if (!same(await read($, startsAtom), value)) await update($, startsAtom, () => value)
 }
@@ -5095,7 +5363,7 @@ function endModeWait($: any): void {
   if (modeWait === null) return
   modeWait.look.cancel()
   modeWait = null
-  $.ui.status(undefined)
+  setLine($, undefined)
   later($, async () => {
     await update($, startsAtom, now => (modeWait === null ? null : now))
     const run = held === null ? null : await readRun($, held.root)
@@ -5707,9 +5975,9 @@ async function readLandings($: any, everyMs = 0): Promise<void> {
   if (!same(before, value)) await update($, landingsAtom, () => value)
 }
 
-/** The landings as they stand now, where a pane draws them: what the chat says of one, its row says in the same moment, not at the next look (plan 2026-12-23-0010-cockpit-layout, RM-20). */
+/** The landings as they stand now, where the pane or the card draws them: what the chat says of one, its row says in the same moment, not at the next look (plan 2026-12-23-0010-cockpit-layout, RM-20). */
 async function drawLandings($: any): Promise<void> {
-  if (!(await isPlaced($).catch(() => false))) return
+  if (!(await isShown($).catch(() => false))) return
   await readWorktree($, true).catch(() => undefined)
   await readLandings($).catch(() => undefined)
 }
@@ -7021,10 +7289,10 @@ async function turnDeferred($: any): Promise<void> {
 }
 
 /** `/dforge:cockpit deferred`: it was typed in the prompt, so a pane that stands is asked for too, and the ring is seen. */
-async function askDeferred($: any): Promise<string> {
+async function askDeferred($: any, inWhole = false): Promise<string> {
   if ((await read($, optionsAtom)).hidden.includes('plans')) return 'The Deferred list stands in the Plans card: show that card in the settings.'
   await showView($, 'cards')
-  const opened = await openPane($, true)
+  const opened = await openAsked($, inWhole)
   await openDeferred($)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
@@ -7479,9 +7747,9 @@ async function removeNow($: any, one: CockpitRemoval, isForce: boolean): Promise
 }
 
 /** Auto run, Go on and `/dforge:cockpit run` (UX-1, UX-5): the question in the pane, or the words that say why there is none. */
-const askRun = ($: any): Promise<string> => askForRun($).catch((error: unknown) => NOT_STARTED_AS(whyNot(error)))
+const askRun = ($: any, inWhole = false): Promise<string> => askForRun($, inWhole).catch((error: unknown) => NOT_STARTED_AS(whyNot(error)))
 
-async function askForRun($: any): Promise<string> {
+async function askForRun($: any, inWhole: boolean): Promise<string> {
   const lands = landsHere()
   if (lands !== null) return NOT_STARTED_AS(lands)
   const here = await currentRoot($)
@@ -7530,7 +7798,7 @@ async function askForRun($: any): Promise<string> {
   }
   await update($, askAtom, () => ask)
   await showView($, 'run')
-  const opened = await openPane($, true)
+  const opened = await openAsked($, inWhole)
   await focus($, BUTTONS[askFocus(ask)]!.key)
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
@@ -7702,7 +7970,7 @@ function landingDrawn(facts: StatusFacts | null): string | null {
 }
 
 /** A press on a button of Plans, or of the run's question. */
-async function pressRun($: any, label: string): Promise<void> {
+async function pressRun($: any, label: string, inWhole = false): Promise<void> {
   if (writing !== null && !['Stop', 'Dismiss', 'Cancel'].includes(label)) return notStarted($, WRITING)
   // The next press takes the last one's refusal away.
   const last = await read($, askAtom)
@@ -7721,7 +7989,7 @@ async function pressRun($: any, label: string): Promise<void> {
     const left = ask.unlisted === null ? null : label === "The run's work" ? ask.unlisted : []
     return wishFor($, { kind: label === 'Go on here' ? 'here' : 'fresh', root: ask.root, left, plan: ask.plan, owner: ask.owner ?? '', sessions: ask.sessions })
   }
-  const said = await askRun($)
+  const said = await askRun($, inWhole)
   if (said !== OPENED) say($, said)
 }
 
@@ -7742,7 +8010,7 @@ async function drawAsk($: any, table: any, columns: number) {
   const { Box } = table
   const [ask, options] = await Promise.all([read($, askAtom), read($, optionsAtom)])
   if (ask === null) return <Box />
-  const title = titleRow([ask.ways === null ? 'dforge · auto run' : 'dforge · go on'], { text: 'Back', button: 'Back' }, columns)
+  const title = titleRow([ask.ways === null ? 'dforge · auto run' : 'dforge · go on'], { text: 'Back', button: 'Back' }, columns, table.isWhole)
   const [first, ...rest] = rowsFor(table, [title, ...askRows(ask, columns, iconsFor(table, options.icons))]).map((row, index) => drawRow(table, `run-row-${index}`, row, label => (label === 'Back' ? pressHead($, label) : pressRun($, label))))
   return drawPage(table, first, rest)
 }
@@ -8073,7 +8341,7 @@ async function askResume($: any): Promise<string> {
 }
 
 /**
- * For a session that starts with the pane closed, where nothing else shows it:
+ * For a session that starts with the cockpit closed, where nothing else shows it:
  * what waits in this checkout, in one line (plan
  * 2026-12-22-2351-runs-and-sessions, D7), once no dialog of the host's stands
  * over the start. Nothing for a session at work: its first prompt may well be
@@ -8083,8 +8351,8 @@ async function sayWaiting($: any, isRead: boolean): Promise<void> {
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   const { status } = state ?? doing
   if (status === 'waiting') return void $.clock.after(SETTLE_MS, () => void sayWaiting($, isRead).catch(() => undefined))
-  // Opened since, the pane shows it.
-  if (status !== 'idle' || isBusy() || wish !== null || (await isPlaced($))) return
+  // Opened since, the pane or the card shows it.
+  if (status !== 'idle' || isBusy() || wish !== null || seat !== 'closed' || (await isPlaced($))) return
   if (!isRead) await readFiles($, true)
   const line = await waitsHere($, await currentRoot($))
   if (line === null || isBusy()) return
@@ -8123,14 +8391,14 @@ async function waitsHere($: any, at: string): Promise<string | null> {
 }
 
 /** The list of handoffs, in the Plans card (D8). */
-async function openList($: any): Promise<string> {
+async function openList($: any, inWhole = false): Promise<string> {
   const options = await read($, optionsAtom)
   if (options.hidden.includes('plans')) return 'Several handoff notes are here: show the Plans card in the settings to choose one.'
   await showList($, true)
   await unfoldPlans($)
   await showView($, 'cards')
   // Asked for a pane that stands too: the command was typed in the prompt.
-  const opened = await openPane($, true)
+  const opened = await openAsked($, inWhole)
   await focus($, await notesRing($))
   return opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}`
 }
@@ -8446,10 +8714,14 @@ export const register: Register = on => {
     await takeOver($).catch(() => undefined)
     // A session starts on the cards, whatever view the last one left.
     await showView($, 'cards').catch(() => undefined)
+    // In a terminal its layout decides, which the band's first drawing says, before this or just after it: the start waits for none (plan 2026-12-23-0010-cockpit-layout, D9).
+    isSeatDue = isTerminal
+    if (isTerminal) {
+      if (band !== null) later($, () => takeSeat($))
+      return started
+    }
     const { openAtStart } = await read($, optionsAtom).catch(() => optionsFrom(settings.value ?? {}))
-    const opened = (await opensAtStart($, openAtStart)) ? await openPane($, false).catch(() => null) : null
-    // A session with no surface has no terminal to widen (D10).
-    if (isTerminal && opened?.isPlaced === false && !opened.reason?.startsWith('no-surface')) say($, WAITS_FOR_ROOM)
+    const opened = (await opensAtStart($, openAtStart)) ? await openDock($, false).catch(() => null) : null
     if (isInteractive && opened?.isPlaced !== true) $.clock.after(SETTLE_MS, () => void sayWaiting($, openAtStart === 'with-plan').catch(() => undefined))
     return started
   })
@@ -8525,7 +8797,7 @@ export const register: Register = on => {
       if (!usage.hasReply && e.reason === 'answer') await update($, usageAtom, () => ({ ...usage, hasReply: true }))
       later($, async () => {
         if ((await handoffNow($)).phase !== undefined) await readContext($).then(async () => countPhase($, await currentRoot($))).catch(() => undefined)
-        if (!(await isPlaced($))) return
+        if (!(await isShown($))) return
         if (isAccountDue) await Promise.all([readAccount($), readRemote($)]).catch(() => undefined)
         isAccountDue = false
         await Promise.all([readContext($, true).then(() => showHand($)).catch(() => undefined), readRepo($).catch(() => undefined)])
@@ -8657,6 +8929,11 @@ export const register: Register = on => {
 
   on('ui.close', { id: PANE }, ($, e, next) => {
     if (e.origin.kind !== 'unload') isClosedByOwner = true
+    if (isTerminal && e.origin.kind === 'person') {
+      // Escape in the whole view goes back to the card where no pane can dock; else it is the pane that its owner puts away.
+      const to = whole !== null && !docks() ? 'card' : 'closed'
+      later($, () => standAside($, to))
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -8895,10 +9172,16 @@ export const register: Register = on => {
     const args = (e.args ?? '').trim()
     // With the pane closed nothing has looked at the settings since the last step (plan 2026-12-22-2340-where-data-lives, D8).
     await loadOptions($).catch(() => undefined)
+    if (isTerminal && e.presentation !== undefined) room = { isFullscreen: e.presentation.isFullscreen, columns: e.presentation.columns }
+    if (args === 'full') {
+      await showView($, 'cards')
+      const opened = await openWhole($)
+      return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+    }
     if (args === 'settings') {
       await showView($, 'settings')
       // Asked for a pane that stands too: it was typed in the prompt, and without the keys no ring stands in the pane.
-      const opened = await openPane($, true)
+      const opened = await openAsked($)
       await focus($, 'settings-back')
       return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
     }
@@ -8922,14 +9205,20 @@ export const register: Register = on => {
     if (planned !== null) return { text: await runPlanned($, planned.plan).catch((error: unknown) => NOT_STARTED_AS(whyNot(error))) }
     if (args !== '') return { text: `Usage: /${e.command} ${ARGUMENTS}` }
 
-    if (await isPlaced($)) {
-      await $.ui.close({ id: PANE })
+    // A card that stands because the host held the pane back gives way to it now that its owner asks.
+    if (seat === 'card' ? !docks() : await isPlaced($)) {
+      if (seat !== 'card') await $.ui.close({ id: PANE })
+      await standAside($, 'closed')
       return { text: CLOSED }
     }
 
     await showView($, 'cards')
-    const opened = await openPane($, true)
-    return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+    if (isTerminal && !docks()) await sit($, 'card')
+    else {
+      const opened = await openDock($, true)
+      if (!isTerminal && !opened.isPlaced) return { text: `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
+    }
+    return { text: OPENED }
   }).catch(($, e, next) => next(e))
 
   // Whoever presses in the pane looks at it (D10).
@@ -9031,12 +9320,32 @@ export const register: Register = on => {
     )
   })
 
+  // The card above the input (plan 2026-12-23-0010-cockpit-layout, D6): the band is also what says how the terminal stands.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e)
+    heardBand($, e)
+    await read($, seatAtom)
+    if (seat !== 'card' || e.props.hasSurvey) return next(e)
+    const elements = $.ui.resolve(e) as any
+    const { Box } = elements
+    const [{ facts, shelf }, theme, { icons }] = await Promise.all([glanceNow($), read($, themeAtom), read($, optionsAtom)])
+    const table = { ...elements, isDesktop: false, isWhole: false, palette: paletteFor(theme), answers: answersSoon($) }
+    const rows = stripRows(glanceOrBroken(facts), { columns: e.props.bodyColumns, maxRows: e.props.maxRows }, iconsOf(icons))
+    return (
+      <Box key="card" flexDirection="column">
+        {rows.map((row, index) => drawRow(table, `card-${index}`, row, label => pressCard($, label, shelf.resumes.get(''))))}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const columns = e.props.bodyColumns
+    heardPane($, e)
+    const isWhole = e.surface === 'terminal' && (e.props.placement === 'full' || (whole !== null && e.props.placement === 'inline'))
+    const columns = isWhole ? Math.min(WHOLE_COLUMNS, e.props.bodyColumns) : e.props.bodyColumns
     const elements = $.ui.resolve(e) as any
     const width = Math.max(10, columns - 4)
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed, starts, worker, handoff, handed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, shells, asides, step, listOpen, page, picked, hand, worktree, linked, copied, removals, strays, landings, groups, picking, designing, pressed, starts, worker, handoff, handed, covered] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -9075,12 +9384,22 @@ export const register: Register = on => {
       read($, workerAtom),
       read($, handoffAtom),
       read($, handedAtom),
+      read($, coveredAtom),
     ])
-    const table = { ...elements, handed: null as CockpitHanded | null, width, isDesktop: e.surface === 'desktop', palette: e.surface === 'desktop' ? APP : paletteFor(theme), answers: answersSoon($) }
+    const soon = answersSoon($)
+    // A press in the whole view takes the words of the last one away.
+    const answers = (press: () => unknown) => soon(isWhole ? () => update($, coveredAtom, () => null).then(press) : press)
+    const table: any = { ...elements, handed: null as CockpitHanded | null, width, isDesktop: e.surface === 'desktop', isWhole, columns, palette: e.surface === 'desktop' ? APP : paletteFor(theme), answers }
+    // Said in the conversation, which this view covers: under its first row (plan 2026-12-23-0010-cockpit-layout, D11).
+    table.covered = isWhole && covered !== null ? saidRows('▲ ', { color: 'yellow', bold: true }, covered, columns).map((row, index) => drawRow(table, `covered-${index}`, row, () => undefined)) : null
     const { Box, Button, Text } = table
-    const isWidget = e.props.placement === 'widget'
-    if (!isWidget && view === 'run') return drawAsk($, table, columns)
-    if (!isWidget && view !== 'cards') return drawSettings($, table, view, columns)
+    if (e.props.placement === 'widget') {
+      const { facts } = await glanceNow($)
+      // No buttons there, so nothing says to press one.
+      return appWidget(table, glanceOrBroken({ ...facts, hand: facts.hand && { ...facts.hand, hasButton: false } }), iconsFor(table, options.icons))
+    }
+    if (view === 'run') return drawAsk($, table, columns)
+    if (view !== 'cards') return drawSettings($, table, view, columns)
     const ic = iconsFor(table, options.icons)
     const shown = snapshot?.shown ?? null
     const { index, list } = shownAt(snapshot)
@@ -9102,31 +9421,11 @@ export const register: Register = on => {
     // After a reload no press is at work, whatever the state still says.
     const sending = pressing.has('send') ? pressed : null
     const landed = landings.map(one => ({ ...one, items: itemsOf(one.piece), isSending: sending === one.piece }))
-    if (isWidget) {
-      return appWidget(
-        table,
-        glanceOf({
-          shown: shown === null || shelf.isList ? null : { ...planFacts({ shown, shownRun, asides, startedAt: context?.startedAt, now: minute, worktree, sending, starts, worker }), noteEnd },
-          fails: snapshot === null ? 'reading' : null,
-          hand: { ...hand, hasButton: false },
-          next,
-          notes: snapshot?.notes ?? [],
-          landings: landed,
-          deferred,
-          designs: designs.length,
-          context,
-          effective,
-          hidden: options.hidden,
-          now: minute,
-        }),
-        ic,
-      )
-    }
 
     const totals = agentTotals(agents)
     const kept = waiting?.kept ?? 0
     const isHidden = (key: CardKey) => options.hidden.includes(key)
-    const isFolded = (key: CardKey) => options.collapsed.includes(key) || isHidden(key)
+    const isFolded = (key: CardKey) => (!isWhole && options.collapsed.includes(key)) || isHidden(key)
 
     const builders: Record<CardKey, () => Card | null> = {
       account: () =>
@@ -9157,6 +9456,7 @@ export const register: Register = on => {
                   isNoteStale: shown.isNoteStale,
                   reportPath: shown.reportPath,
                   isCollapsed: isFolded('plans'),
+                  isWhole,
                   landings: landed,
                   deferred,
                   designs,
@@ -9176,8 +9476,8 @@ export const register: Register = on => {
 
     return drawPage(
       table,
-      drawRow(table, 'header', headerRow({ version, index, count, isList }, columns), label => pressHead($, label)),
-      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' || label === 'Copy path' ? pressCopy($, e.surface) : HAND_BUTTONS.includes(label) ? pressOnce('hand', () => pressHanded($, label, at ?? '', shelf.resumes.get(at ?? '')?.target.text, e.surface)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at), canResume) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at, canResume) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at, canResume) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
+      (isWhole ? wholeHeaderRows : (...given: Parameters<typeof headerRow>) => [headerRow(...given)])({ version, index, count, isList }, columns).map((row, line) => drawRow(table, line === 0 ? 'header' : `header-${line}`, row, label => pressHead($, label))),
+      cards.map(card => drawCard(table, card, isFolded(card.key as CardKey), isWhole || isHidden(card.key as CardKey) ? null : () => toggleCollapsed($, card.key as CardKey), (label, at) => (label === 'Hand off' ? onHand($) : label === 'Run in background' ? pressBackground($) : label === 'Leave' ? pressOnce('send', () => pressLeave($)) : label === 'Copy' || label === 'Copy path' ? pressCopy($, e.surface) : HAND_BUTTONS.includes(label) ? pressOnce('hand', () => pressHanded($, label, at ?? '', shelf.resumes.get(at ?? '')?.target.text, e.surface)) : label in LANDINGS_OF ? pressOnce('send', () => pressLanding($, label, at), canResume) : label === 'Dismiss' && at !== undefined ? dismissLanding($, at) : REMOVE_LABELS.includes(label) ? pressOnce('remove', () => pressRemove($, label, at)) : label === 'Plan' || at === DESIGNS_LIST ? pressDesign($, label, at, canResume) : at === HANDOFFS_LIST ? pressHandoff($, label, undefined) : DEFERRED_BUTTONS.includes(label) || (label === 'More' && picking !== null) ? pressDeferred($, label, at, canResume) : HANDOFF_BUTTONS.includes(label) ? pressHandoff($, label, shelf.resumes.get(at ?? '')) : pressRun($, label)))),
       'md',
     )
   })

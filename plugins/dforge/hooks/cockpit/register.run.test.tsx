@@ -6,7 +6,7 @@ import { PALETTES, paint } from './palette.mjs'
 import { BACKGROUND_WHY, NUDGE, PLANNING_LINE, waitingNudge } from './run.mjs'
 import type { World, Given, Branch } from './register.fixture'
 import {
-  NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, BUILT, CLOSED, HALF_BUILT, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, detect, status, DIRTY, CLEAN,
+  BAND, lineAlone, NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, BUILT, CLOSED, HALF_BUILT, UNMARKED, OTHER, D1, NOTE, REPORT, SECOND, detect, status, DIRTY, CLEAN,
   world, START, TURN, STEP, stepTurn, clock, sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, itemRowsOf, rowText,
   headline, label, place, opened, expectState, start, HOUR, LONG, passes, spawns, uses, ends, background, described, leaves, expectSettings, moved,
   shownTitle, past, remindOwn, stopInside, GOES_ON, CSV, stepNo, mainStep, shellText, called, taskEnds, MINUTE, wakeUps, awayWords, usesSkill, working, endsWith,
@@ -193,6 +193,8 @@ test('D7: a turn\'s end and a session\'s start answer while the repository is st
     for (let i = 0; i < 200 && !done; i += 1) await pane.find({ key: 'header' })
     return done
   }
+  // How the terminal stands is known, as after a clear: the start opens the pane by itself.
+  await $.ui.render(BAND())
   const started = $.session.start(START)
   const hasStarted = await isDone(started)
   const reading = w.clock.advance(0)
@@ -586,7 +588,7 @@ test('start question: plan mode: the pick waits, and starts once the mode is off
   w.mode = 'auto'
   await w.clock.advance(5000 + SETTLE)
   expect((await says())[0]).toBe('🚀 auto run 1 of 3')
-  expect([w.clears, record(w)?.plan, record(w)?.state, w.line, w.toasts]).toEqual([1, D1, 'running', 'dforge auto run · session 1 of 3', []])
+  expect([w.clears, record(w)?.plan, record(w)?.state, await lineAlone($, w), w.toasts]).toEqual([1, D1, 'running', 'dforge auto run · session 1 of 3', []])
 })
 
 test('start question: uncommitted changes that cannot be read start no run, and clear nothing', async ($, on) => {
@@ -1029,23 +1031,23 @@ test('run: U2 and U3 count down to the next try, until a prompt the owner types 
   }
   expect(await row()).toEqual(['🚀 auto run 1 of 3 [Stop]', '   API error, tries again in 15m'])
   await w.clock.advance(5 * 60_000)
-  expect([(await row())[1], w.line]).toEqual(['   API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
+  expect([(await row())[1], await lineAlone($, w)]).toEqual(['   API error, tries again in 10m', 'dforge auto run · API error, tries again in 10m'])
   await w.clock.advance(9 * 60_000)
   await eachSecond(w, 30_000)
-  expect([(await row())[1], w.line]).toEqual(['   API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
+  expect([(await row())[1], await lineAlone($, w)]).toEqual(['   API error, tries again in 1m', 'dforge auto run · API error, tries again in 1m'])
   const before = w.prompts.length
   await $.prompt.submit({ text: 'How far are you?', origin: { kind: 'composer' } } as any)
   await says($, w, 'busy')
   await mainStep($)
   await w.clock.advance(SETTLE)
-  expect([(await row())[0], w.line]).toEqual(['🚀 auto run 1 of 3 [Stop]', 'dforge auto run · session 1 of 3'])
+  expect([(await row())[0], await lineAlone($, w)]).toEqual(['🚀 auto run 1 of 3 [Stop]', 'dforge auto run · session 1 of 3'])
   // Past the time the retry would have come.
   await w.clock.advance(2 * 60_000)
   expect(w.prompts.length).toBe(before)
 })
 
 // A second place would be one more to keep right, and one more to read past.
-test('run: whatever state it is in, that stands once in the pane, in Plans, and once under the prompt (G3.82)', LONG, async ($, on) => {
+test('run: whatever state it is in, that stands once in the pane, in Plans, and under the prompt only with the pane closed (G3.82)', LONG, async ($, on) => {
   const w = await started($, on)
   await answered($, '')
   const pane = await paneOf($)
@@ -1055,7 +1057,8 @@ test('run: whatever state it is in, that stands once in the pane, in Plans, and 
   const everywhere = async () => {
     await w.clock.advance(1000)
     const plans = [await headline(pane, 'plans'), ...(await rowText(pane, 'plans'))].join('\n')
-    return [record(w).state, said(runsIn(await pane.drawn()).map(([text]) => text).join('\n')), said(plans), said(w.line ?? '')]
+    const beside = said(w.line ?? '')
+    return [record(w).state, said(runsIn(await pane.drawn()).map(([text]) => text).join('\n')), said(plans), beside, said((await lineAlone($, w)) ?? '')]
   }
   const folded = async () => {
     await pane.press({ key: 'plans-title' })
@@ -1063,16 +1066,16 @@ test('run: whatever state it is in, that stands once in the pane, in Plans, and 
     await pane.press({ key: 'plans-title' })
     return places
   }
-  expect([await everywhere(), await folded()]).toEqual([['running', 1, 1, 1], ['running', 1, 1, 1]])
+  expect([await everywhere(), await folded()]).toEqual([['running', 1, 1, 0, 1], ['running', 1, 1, 0, 1]])
   await turn($, w, '', 'error')
-  expect([w.line, await everywhere()]).toEqual(['dforge auto run · API error, tries again in 1m', ['running', 1, 1, 1]])
+  expect([await lineAlone($, w), await everywhere()]).toEqual(['dforge auto run · API error, tries again in 1m', ['running', 1, 1, 0, 1]])
   await says($, w, 'busy')
   await mainStep($)
   await says($, w, 'waiting', 'permission prompt')
-  expect([await everywhere(), await folded()]).toEqual([['waiting', 1, 1, 1], ['waiting', 1, 1, 1]])
+  expect([await everywhere(), await folded()]).toEqual([['waiting', 1, 1, 0, 1], ['waiting', 1, 1, 0, 1]])
   await says($, w, 'busy')
   await turn($, w, 'Auto run stopped: Phase 3 needs the key.')
-  expect([await everywhere(), await folded()]).toEqual([['stopped', 1, 1, 1], ['stopped', 1, 1, 1]])
+  expect([await everywhere(), await folded()]).toEqual([['stopped', 1, 1, 0, 1], ['stopped', 1, 1, 0, 1]])
 })
 
 test('run: a stop during the minute before a retry sends none', async ($, on) => {
@@ -2035,7 +2038,7 @@ test("R5c: Stop holds at once and says the turn goes on; Go on takes it back wit
   await expectState($, 'terminal', 'R5c')
   pane = await paneOf($)
   await pane.press({ key: 'run-ask' })
-  expect([record(w).state, await pane.find({ key: 'run-title' }), w.line]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3 · 1 choice'])
+  expect([record(w).state, await pane.find({ key: 'run-title' }), await lineAlone($, w)]).toEqual(['running', undefined, 'dforge auto run · session 1 of 3 · 1 choice'])
   await pane.press({ key: 'run-stop' })
   await turnEnd($, { ...TURN, answer: 'Done.' })
   await w.clock.advance(1000)

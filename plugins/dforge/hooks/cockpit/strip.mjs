@@ -112,12 +112,15 @@ function framed({ account, below }, rows, width, ic) {
   ];
 }
 
+/** Whether the card has its frame in that room, and with it a row for the reason of what it says. */
+export const isFramed = ({ columns, maxRows }) => columns >= FRAMED && maxRows >= FRAMED_ROWS;
+
 /** The card's rows in the `columns` cells and `maxRows` rows that the host leaves it: two lines in a frame, else both without one, with one row the first alone. */
 export function stripRows(glance, { columns, maxRows }, ic = iconsOf()) {
-  const isFramed = columns >= FRAMED && maxRows >= FRAMED_ROWS;
-  const width = isFramed ? columns - 4 : columns;
-  const first = glance.title === null ? sayLine(glance, width, ic) : planLine(glance, width, { isFramed, isNamed: columns >= NAMED }, ic);
+  const hasFrame = isFramed({ columns, maxRows });
+  const width = hasFrame ? columns - 4 : columns;
+  const first = glance.title === null ? sayLine(glance, width, ic) : planLine(glance, width, { isFramed: hasFrame, isNamed: columns >= NAMED }, ic);
   const second = sessionLine(glance, width, ic);
   const rows = second.length === 0 ? [first] : [first, second];
-  return isFramed ? framed(glance, rows, columns, ic) : rows.slice(0, maxRows);
+  return hasFrame ? framed(glance, rows, columns, ic) : rows.slice(0, maxRows);
 }
