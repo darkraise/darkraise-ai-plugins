@@ -512,12 +512,14 @@ jobs:
 
   # The smoke suites run under the /bin/bash 3.2 and BSD sed, grep and tr that
   # macOS ships. coreutils supplies gtimeout only: its gnubin directory stays
-  # off PATH so GNU sed never stands in for BSD sed.
+  # off PATH so GNU sed never stands in for BSD sed. An Intel Mac, for GitHub's
+  # Apple-chip ones run short: since 2026-12-22 it gave this job up three times,
+  # after 54 to 86 minutes without a machine.
   macos:
     name: macOS smoke
     needs: scope
     if: needs.scope.outputs.run == 'true'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
