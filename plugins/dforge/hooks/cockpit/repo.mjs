@@ -97,8 +97,9 @@ export function statusFrom(stdout) {
   return { status, ignored };
 }
 
-/** How many names of one sort the list of a Remove gives. */
+/** How many names of one sort the list of a Remove gives, and how many of a kind that has no room there. */
 export const NAMED = 20;
+const OF_MANY = 3;
 // What an install or a build makes again, by its name: at the top of a checkout only, for further down it may be the owner's.
 const MADE = /^(?:node_modules|\.next|\.turbo|\.cache|\.venv|__pycache__|coverage|dist|build|target)\/$/;
 // What sorts a name with others of its kind: what stands behind its last dot, or all of a folder's.
@@ -106,27 +107,38 @@ function kindOf(name) {
   const last = name.slice(name.lastIndexOf('/', name.length - 2) + 1);
   return last.endsWith('/') ? last : last.slice(Math.max(0, last.lastIndexOf('.')));
 }
+// From the top down, then by name.
+const byPlace = (a, b) => a.depth - b.depth || (a.name < b.name ? -1 : 1);
 
 /**
  * The ignored entries as a Remove lists them (D1): `made`, what an install or a
- * build makes again; of the others the `named`, twenty at most, the rarest
- * kinds first once there are more, so that a `.env` does not stand behind 2,000
- * object files; and how many are left, by the first folder they stand in.
+ * build makes again; the `named` of the others, all of them while they are
+ * twenty at most, else the rarest kinds first, so that a `.env` does not stand
+ * behind 2,000 object files; and how many are left, by the first folder they
+ * stand in, '' for the top.
  */
 export function ignoredIn(names) {
   const made = names.filter(one => MADE.test(one)).sort();
-  const others = names.filter(one => !MADE.test(one)).map(name => ({ name, kind: kindOf(name), depth: name.slice(0, -1).split('/').length }));
-  const many = new Map();
-  if (others.length > NAMED) for (const { kind } of others) many.set(kind, (many.get(kind) ?? 0) + 1);
-  const rarity = ({ kind }) => many.get(kind) ?? 0;
-  others.sort((a, b) => rarity(a) - rarity(b) || a.depth - b.depth || (a.name < b.name ? -1 : 1));
-  const left = new Map();
-  for (const { name } of others.slice(NAMED)) {
-    const folder = name.slice(0, name.slice(0, -1).indexOf('/') + 1);
-    left.set(folder, (left.get(folder) ?? 0) + 1);
+  const others = names.filter(one => !MADE.test(one)).map(name => ({ name, depth: name.slice(0, -1).split('/').length })).sort(byPlace);
+  if (others.length <= NAMED) return { made, named: others.map(one => one.name), more: [] };
+  const kinds = new Map();
+  for (const one of others) {
+    const kind = kindOf(one.name);
+    if (!kinds.has(kind)) kinds.set(kind, []);
+    kinds.get(kind).push(one);
   }
-  const more = [...left].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count);
-  return { made, named: others.slice(0, NAMED).map(one => one.name), more };
+  const named = [];
+  const left = new Map();
+  for (const kind of [...kinds.values()].sort((a, b) => a.length - b.length || byPlace(a[0], b[0]))) {
+    const room = NAMED - named.length;
+    const shown = kind.length <= room ? kind.length : Math.min(room, OF_MANY);
+    kind.forEach(({ name }, at) => {
+      if (at < shown) return void named.push(name);
+      const folder = name.slice(0, name.slice(0, -1).indexOf('/') + 1);
+      left.set(folder, (left.get(folder) ?? 0) + 1);
+    });
+  }
+  return { made, named, more: [...left].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count) };
 }
 
 // A path with forward slashes, its `.` and `..` parts resolved.
