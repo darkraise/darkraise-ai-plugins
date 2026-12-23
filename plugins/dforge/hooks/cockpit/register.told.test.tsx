@@ -392,7 +392,7 @@ async function wakesTo($: any, on: any, given: object, { open = 'never', start =
   setOptions(w, { openAtStart: open as any })
   act(w)
   await sessionStart($, start)
-  await w.clock.advance(2 * MINUTE)
+  await passes(w, 2 * MINUTE)
   return w.logs
 }
 
