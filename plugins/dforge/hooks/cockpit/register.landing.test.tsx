@@ -1302,6 +1302,18 @@ test('stop: in the main checkout it reaches the landing that another session car
   expect(await answered($, 'stop')).toBe(`The landing of "${CSV}" in another session is stopped: it takes no further step.${NO_LONGER}`)
 })
 
+test("stop: in a plan's worktree it reaches that plan's landing in another session, and no other's (F3.70)", async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  placedAt(w, WORKTREE)
+  const at = w.clock.now()
+  putLanding(w, { worktree: WORKTREE.replace('/repo/', ''), landing: { ...LANDING_VIEW, at } })
+  putLanding(w, { piece: 'theirs', title: 'Theirs', landing: { ...LANDING_VIEW, at } })
+  putLanding(w, { piece: 'far', title: 'Far', worktree: '.claude/worktrees/far', landing: { ...LANDING_VIEW, at } })
+  expect(await answered($, 'stop')).toBe(`The landing of "${CSV}" in another session is stopped: it takes no further step.`)
+  expect([told(w), ...['theirs', 'far'].map(piece => landingRecord(w, piece).landing.state)]).toEqual([NOT_LANDED('you stopped it'), 'landing', 'landing'])
+})
+
 /** The owner's stop in another session, as it stands in the plan's file. */
 const stoppedThere = (w: World) => put(w, landingAt(), JSON.stringify({ ...landingRecord(w), landing: { ...NOT_LANDED('you stopped it'), at: w.clock.now() } }), w.clock.now())
 test('stop: said in another session while this one waits to land, it is read within a minute, and nothing is sent (F3.70)', async ($, on) => {
