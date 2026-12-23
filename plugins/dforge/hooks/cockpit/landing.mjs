@@ -319,7 +319,9 @@ function notApproved(line, now, kept) {
 function besideLine(lines, whyNot, { command, plain, tool }) {
   const held = command === null ? undefined : lines.find(line => line.command !== null && isWithin(command, plain, line.command));
   if (held !== undefined) return refused(held, `${whyNot(held) ?? 'is run alone, exactly as it stands'}: \`${held.command}\`. ${TEXT_GOES}`);
-  const named = lines.filter(line => isTool(line, tool));
+  // A server's tool with other words is another step. One of Claude Code's own, as Write, does the whole build too: a line holds its other calls only where it names the whole tool and is not approved.
+  const isServers = String(tool).startsWith('mcp__');
+  const named = lines.filter(line => isTool(line, tool) && (isServers || (line.words.length === 0 && whyNot(line) !== null)));
   if (named.length === 0) return null;
   const own = named.find(line => whyNot(line) === null);
   if (own === undefined) return refused(named[0], `${whyNot(named[0])}, and no other approves this call.`);
