@@ -97,6 +97,60 @@ test('stood: a plan that somebody changed while the run waited is not gone on wi
   expect([record(w).state, w.clears]).toEqual(['running', 2])
 })
 
+/** What the cockpit of another session makes of the wait, once its owner goes on with the plan there (register.told.test.tsx, B3.49). */
+const goesOnElsewhere = (w: World) => {
+  const { auto: _, waitsIn: __, ...left } = record(w)
+  setRuns(w, { '/repo': { ...left, did: [...left.did, { at: w.clock.now(), act: 'refused', why: 'you went on with it in another session.' }] } })
+}
+
+test('stood: a wait that its owner ended by going on with the plan in another session is not taken up at the reset, though the plan stands as it did (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  await passes(w, MINUTE)
+  goesOnElsewhere(w)
+  // It has committed and changed files since, and written nothing into the plan.
+  w.detect = detect({ revision: 'feedbeef00112233' })
+  w.status = uncommitted('src/export/writer.ts')
+  await passes(w, MINUTE)
+  expect(w.line).toMatch(/^dforge auto run stopped: 5-hour limit reached, resets in \dm · go on with \/dforge:cockpit run$/)
+  await passes(w, 10 * MINUTE)
+  expect([record(w).state, record(w).kind, w.clears, w.prompts.length]).toEqual(['stopped', 'limit', 1, 1])
+  expect([w.logs, w.notices]).toEqual([[], ['The 5-hour limit has reset: go on with /dforge:cockpit run']])
+})
+
+test('stood: ended so while the reset is being taken up, it is not taken up either (B3.60)', async ($, on) => {
+  const w = await waits($, on)
+  w.onMode = () => {
+    w.onMode = null
+    goesOnElsewhere(w)
+  }
+  await passes(w, 5 * MINUTE)
+  expect([w.onMode, record(w).state, w.clears, w.prompts.length]).toEqual([null, 'stopped', 1, 1])
+  expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+})
+
+for (const [what, ends] of [
+  ['going on with it elsewhere', goesOnElsewhere],
+  ['a Stop pressed elsewhere', w => setRuns(w, { '/repo': { ...record(w), kind: 'owner', limit: undefined, auto: undefined, waitsIn: undefined, stoppedAt: undefined, resetsAt: undefined } })],
+] as [string, (w: World) => void][])
+  test(`stood: nor one that ${what} ended between the look at the reset and the take-up (B3.60)`, async ($, on) => {
+    const w = await waits($, on)
+    const { resetsAt } = record(w)
+    let isEnded = false
+    // The draft is the last thing that is read before the take-up begins.
+    Object.defineProperty(w, 'draft', {
+      get: () => {
+        if (!isEnded && w.clock.now() >= resetsAt) {
+          isEnded = true
+          ends(w)
+        }
+        return ''
+      },
+    })
+    await passes(w, 5 * MINUTE)
+    expect([isEnded, record(w).state, record(w).auto, w.clears, w.prompts.length]).toEqual([true, 'stopped', undefined, 1, 1])
+    expect(w.logs).toEqual([NOT_BY_ITSELF('you stopped it or went on with it meanwhile.')])
+  })
+
 for (const [what, act] of [
   ['an editor that saves the plan with other line ends and blanks', w => put(w, D1, `${PLAN_TEXT.replaceAll('\n', '  \r\n')}\r\n`, w.clock.now())],
   ['a commit of the owner\'s', w => void (w.detect = detect({ revision: 'feedbeef00112233' }))],
@@ -268,6 +322,28 @@ const loadsAnew = async ($: any, w: World) => {
   await sessionStart($, START)
   await w.clock.advance(SETTLE)
 }
+/** The same as its owner types it right behind a turn: the session is busy with the host's own command, and idle once that is over. */
+const reloads = async ($: any, w: World) => {
+  await says($, w, 'busy')
+  await loadsAnew($, w)
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
+}
+/** While `isCut` is set the host never answers such an event: the plugin goes no further there, as one does that a fresh load has taken the place of. */
+const cutsOff = (on: any, event = 'turn.complete', which: object = { reason: /./ }) => {
+  const host = { isCut: false }
+  on(event, which, (_: unknown, e: any, next: any) => (host.isCut ? new Promise(() => {}) : next(e)))
+  return host
+}
+/** The turn ends, and the plugin is loaded anew before it is through with that end. */
+const loadsInTheEnd = async ($: any, w: World, host: { isCut: boolean }, answer: string, reason = 'answer') => {
+  host.isCut = true
+  void $.turn.complete({ ...TURN, answer, reason, isAborted: reason === 'aborted' }).catch(() => undefined)
+  await w.clock.advance(0)
+  host.isCut = false
+  await says($, w, 'idle')
+  await loadsAnew($, w)
+}
 /** A turn of the run is under way, and what its first request had to do is done. */
 const inTurn = async ($: any, w: World) => {
   await says($, w, 'busy')
@@ -359,6 +435,37 @@ test('loaded anew: in the second between a hand-off and its judgement, the next 
   await loadsAnew($, w)
   await w.clock.advance(2 * SETTLE)
   expect([record(w).state, record(w).sessions.length, w.clears]).toEqual(['running', 2, 2])
+})
+
+test('loaded anew: before the plugin is through with the end of a phase, the next session starts all the same, and once (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  builds(w)
+  await loadsInTheEnd($, w, host, READY)
+  await w.clock.advance(3 * SETTLE)
+  expect([record(w).state, record(w).sessions.length, w.clears, prompts(w).slice(1), w.notices]).toEqual(['running', 2, 2, [NEXT_PROMPT], []])
+})
+
+test('loaded anew: before it is through with the end of a turn that left a gate running, the run waits for that gate as long as before (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  const by = w.clock.now() + 50 * MINUTE
+  await loadsInTheEnd($, w, host, 'The gate runs.')
+  await w.clock.advance(SETTLE)
+  expect([w.line, record(w).state, w.prompts.length]).toEqual([`dforge auto run waits for 1 shell · goes on by ${clockOf(w, by)} at the latest`, 'running', 1])
+})
+
+test('loaded anew: before it is through with a turn that an API error ended, the turn is tried again at its time (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.StopFailure({ error: 'overloaded' } as any)
+  await loadsInTheEnd($, w, host, '', 'error')
+  await w.clock.advance(SETTLE)
+  expect([w.line, deeds(w)]).toEqual(['dforge auto run · API error, tries again in 1m', [{ act: 'retry', why: 'overloaded' }]])
 })
 
 test('loaded anew: in the turn that a gate\'s end began, the run waits for that gate no more (B3.118)', async ($, on) => {
@@ -464,15 +571,87 @@ test('loaded anew: between the turn that lands and its judgement, what it said c
   expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
 })
 
-test('loaded anew: a landing that waits for another one goes out once that has ended, and is told of once (B3.118)', async ($, on) => {
-  const w = await endsRun($, on, { act: w => claimsIt(w) })
-  const { state } = told(w)
+test('loaded anew: before the plugin is through with the end of the turn that lands, what that turn said counts, and nobody is asked for it (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await inLanding($, on)
+  await loadsInTheEnd($, w, host, 'Not landed: the merge has conflicts in src/export.ts')
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+test('loaded anew: before it is through with a landing that its owner cut short with Escape, nothing more is sent for it (B3.118, F3.70)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await inLanding($, on)
+  await loadsInTheEnd($, w, host, '', 'aborted')
+  await passes(w, 5 * MINUTE)
+  expect(prompts(w).length).toBe(2)
+})
+
+test('loaded anew: in the middle of the judgement of what the turn that lands said, it is judged from the start, and told once (B3.118)', async ($, on) => {
+  const host = cutsOff(on, 'fs.remove', { path: /claims.merge-\w+\.json$/ })
+  const w = await inLanding($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  await says($, w, 'idle')
+  const { length } = w.notices
+  // It is cut off as it gives the claim back, before it says anywhere how the landing ended.
+  host.isCut = true
+  await w.clock.advance(SETTLE)
+  expect(told(w)).toEqual(LANDING_VIEW)
+  host.isCut = false
   await loadsAnew($, w)
-  await w.clock.advance(MINUTE)
-  expect([state, told(w).state, closes(w)]).toEqual(['waiting', 'waiting', []])
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length, w.notices.length - length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2, 1])
+})
+
+test("loaded anew: by the host's own command right behind the turn that lands: that command is no turn, so what was said is judged, the claim given back and the plan kept to follow started (B3.118)", async ($, on) => {
+  const w = await inLanding($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: FOLLOWS }, act: w => setRuns(w, { '/repo': { ...record(w), then: SECOND } }) })
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  await says($, w, 'idle')
+  await reloads($, w)
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).slice(2)]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, [expect.stringContaining(`Build ${SECOND}`)]])
+})
+
+test('loaded anew: behind the turn that lands, while an agent of it works on: what was said is judged all the same (B3.118)', async ($, on) => {
+  const w = await inLanding($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  // The host calls the session busy as long as that agent runs.
+  await loadsAnew($, w)
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+for (const [how, loads] of [['', loadsAnew], [", also by the host's own command", reloads]] as [string, typeof loadsAnew][])
+  test(`loaded anew${how}: a landing that waits for another one goes out once that has ended, and is told of once (B3.118)`, async ($, on) => {
+    const w = await endsRun($, on, { act: w => claimsIt(w) })
+    const { state } = told(w)
+    await loads($, w)
+    await w.clock.advance(MINUTE)
+    expect([state, told(w).state, closes(w)]).toEqual(['waiting', 'waiting', []])
+    delete w.files[MERGE_CLAIM]
+    await w.clock.advance(MINUTE)
+    expect([closes(w), told(w), w.logs.filter(one => one.includes('waits to land')).length]).toEqual([[OWN_CLOSE()], LANDING_VIEW, 1])
+  })
+
+test('loaded anew: what is heard of the session while the host is still asked what it does is the newer word (B3.118)', async ($, on) => {
+  const w = await endsRun($, on, { act: w => claimsIt(w) })
+  await says($, w, 'busy')
+  w.onInfo = () => says($, w, 'idle')
+  await loadsAnew($, w)
   delete w.files[MERGE_CLAIM]
   await w.clock.advance(MINUTE)
-  expect([closes(w), told(w), w.logs.filter(one => one.includes('waits to land')).length]).toEqual([[OWN_CLOSE()], LANDING_VIEW, 1])
+  expect([w.onInfo, closes(w), told(w)]).toEqual([null, [OWN_CLOSE()], LANDING_VIEW])
+})
+
+test("loaded anew: by the host's own command, once the owner has stopped a landing: the auto run that they ask for next starts (B3.118)", async ($, on) => {
+  const w = await inLanding($, on, { files: { [D1]: LANDS('merge', UNMARKED), [SECOND]: FOLLOWS } })
+  await answered($, 'stop')
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await says($, w, 'idle')
+  await reloads($, w)
+  expect(await answered($, `run ${SECOND}`)).toBe(`Auto run starting: ${SECOND}.`)
+  await w.clock.advance(SETTLE)
+  expect([record(w).plan, record(w).state]).toEqual([SECOND, 'running'])
 })
 
 test("loaded anew: what the owner stopped lands nothing in the turn that still runs, before its next step nor after it (B3.118, F3.70)", async ($, on) => {
@@ -776,6 +955,16 @@ test('branch: a session that committed on main with no Branch line stops the run
   // It does, and the run goes on to its end.
   await handsOffOn($, w, 'dforge/2026-12-10-export-csv', ON('dforge/2026-12-10-export-csv', BUILT(PLAN_TEXT)), 2)
   expect([record(w).state, record(w).sessions.length]).toEqual(['running', 3])
+})
+
+test('branch: with phases built on main before the run its Go on names no commit for the From line, for the present one lies behind them (B3.91)', async ($, on) => {
+  const w = await started($, on, { files: { [D1]: PLAN_TEXT }, detect: commitsOn('main', 0) })
+  await handsOffOn($, w, 'main', BUILT(PLAN_TEXT))
+  expect([record(w).state, record(w).kind]).toEqual(['stopped', 'branch'])
+  const pane = await asked($, w)
+  await pane.press({ key: 'run-fresh' })
+  await w.clock.advance(SETTLE)
+  expect(prompts(w).at(-1)).toContain('`**From:** main at <the sha7 of the commit before its first one>`')
 })
 
 for (const [what, text, at, isOn] of [

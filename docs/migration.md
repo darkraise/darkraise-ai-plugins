@@ -3,12 +3,13 @@
 Notes for moving to the current plugin names and for re-registering the
 marketplace.
 
-dforge 6.0.0 is skills and agents only: plan, UI mockup, build rules and
-verify (see [Upgrading from 5.x](../plugins/dforge/README.md#upgrading-from-5x)).
-It has no migrate skill, cockpit or settings. The older-layout steps below
-that name `/dforge:migrate`, the cockpit or `dforge-config` describe dforge
-5.x and earlier; dagents, dforge 4.17.1 renamed, carries them under its own
-names (`/dagents:migrate`, its cockpit and `dagents-config`).
+dforge 6 began again with skills and agents only: plan, UI mockup, build rules
+and verify (see [Upgrading from 5.x](../plugins/dforge/README.md#upgrading-from-5x)).
+It has no migrate skill and no `dforge-config`; its cockpit, since 6.1, is a new one
+with settings of its own. The older-layout steps below that name `/dforge:migrate`,
+the cockpit or `dforge-config` describe dforge 5.x and earlier; dagents, dforge 4.17.1
+renamed, carries them under its own names (`/dagents:migrate`, its cockpit and
+`dagents-config`).
 
 ## Re-registering the marketplace
 

@@ -54,8 +54,8 @@ export type LandsBy = 'merge' | 'pull request' | 'keep'
 export type Gate = { name: string; isCi: boolean }
 export type Current = number | 'built' | null
 export type Handoff = { n: number | null; date: string | null; next: string | null; step: string | null; done: number; notVerified: number; gaps: number }
-/** `n`: the ask a row answers, null for none; `label`: its first cell, `2a` for a part of ask 2; `items`: those of deferred.md its evidence names. */
-export type ReportRow = { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }
+/** `n`: the ask a row answers, null for none; `isLine`: an acceptance line among the asks, `A3`, told by its label; `label`: its first cell, `2a` for a part of ask 2; `items`: those of deferred.md its evidence names. */
+export type ReportRow = { n: number | null; isLine?: true; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }
 /** `result`: 'doubt' for one that neither passed nor failed by the work, or that cannot be read. `said`: its words when they are no plain verdict, '' for an empty cell; `isUnread`: they are in none of the forms there are. `commit`: what the run of CI that it names was for. */
 export type GateRow = { name: string; result: 'pass' | 'fail' | 'doubt' | 'ci'; said?: string; isUnread?: true; commit?: string }
 /** `unread`: the labels of the rows that do not read. `gates`: how many of each, those in doubt among the failed; `none`: the rows that say there is no gate. `head`: the commit it was written for. */

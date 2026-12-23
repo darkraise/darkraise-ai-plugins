@@ -16,7 +16,7 @@ import {
   oldRunSession, settles, runsOf, SPELLED, LIVE_THERE, claims, next, changes, starts, stopsWith, uncommitted, commits, presses, notes, without, asks,
   WT_ARGV, WT_STARTED, bgCall, WT_MAIN, inWorktree, BG_SESSION, wtRows, MAIN_COPY, WT_COPY, placedAt, LAND, MERGE_CLAIM, THEIRS, cardText, claimOf, closes,
   landing, pressKey, BUILT_OTHER, CHILD, RM_PIECE, RM_FOLDER, RM_BRANCH, RM_ASIDE, gits, gitSays, looseIn, removable, REMOVED, LANDED, PORCELAIN, told, lands, set_builtNo,
-  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, handRow, handButtons,
+  setRuns, linked, pickedOf, runsFileOf, setPicked, setSizes, sizesOf, eachSecond, handRow, handButtons, setOptions,
 } from './register.fixture'
 
 
@@ -955,6 +955,21 @@ test('worktrees: a list of sessions that cannot be read is no empty one: Plans s
   expect((await wtRows(pane))[1]).toBe('◷ background session 5f3a9c1e · no run yet')
 })
 
+test('worktrees: with Plans hidden no list of sessions is asked for; shown again, it is asked for at once (A3.90)', async ($, on) => {
+  const w = await runSession($, on)
+  inWorktree(w)
+  w.agentsList = [BG_SESSION]
+  setOptions(w, { hidden: ['plans'] })
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  await eachSecond(w, 60_000)
+  expect(agentsAsked(w)).toBe(0)
+  setOptions(w, { hidden: [] })
+  await w.clock.advance(SETTLE)
+  expect([agentsAsked(w), (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
+})
+
 test('worktrees: a list that is slow to come is waited for, and not asked for anew meanwhile (D4, G3.31)', async ($, on) => {
   const w = await runSession($, on)
   inWorktree(w)
@@ -1622,6 +1637,16 @@ test('worktrees: a held folder runs no git removal: a session listed there, a mo
   gitSays(w)
   await pressKey(pane, w, 'remove-retry')
   expect(gits(w).slice(1)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
+})
+
+test('worktrees: a background session that is listed still after its stop keeps the folder and the branch, also where a move would not show it (B3.14)', async ($, on) => {
+  const { w, pane } = await removable($, on, {}, { OS: '' })
+  const stays = [{ cwd: RM_FOLDER, kind: 'background', sessionId: '5f3a9c1e-0000', status: 'busy' }]
+  Object.defineProperty(w, 'agentsList', { get: () => stays, set: () => undefined })
+  await pressKey(pane, w, `remove-${RM_PIECE}`)
+  await pressKey(pane, w, 'remove')
+  expect(gits(w).filter(one => /worktree remove|branch -D/.test(one))).toEqual([])
+  expect(await cardText(pane, 'repo')).toContain('5f3a9c1e')
 })
 
 test('worktrees: a failed removal shows git\'s first line, one past ten minutes says the folder may be half removed (WT4h)', async ($, on) => {

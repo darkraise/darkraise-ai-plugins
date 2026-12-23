@@ -8,19 +8,21 @@ import { fileURLToPath } from 'node:url';
 // matches the full title exactly.
 export const RUN_TITLES = { full: 'Validate marketplace (full)', slice: 'Validate marketplace (slice)', record: 'Validate marketplace (record)' };
 
-// With the 8 dagents shards in validate.yml, 11 Windows jobs: a full run's
-// Windows jobs then all start at once under GitHub's limit of 20 running
-// jobs. The main suite has three long jobs on Windows, so three shards give
-// each a runner of its own.
+// With the 8 dagents shards in validate.yml, 11 Windows jobs. A full run
+// comes to 22 jobs side by side, two more than GitHub runs at once, so two of
+// dagents' start some minutes later, once the first short jobs have ended.
+// The main suite has three long jobs on Windows, so three shards give each a
+// runner of its own.
 const WINDOWS_SHARDS = Array.from({ length: 3 }, (_, i) => i + 1);
-// GitHub's Linux runner has four processors, so each plugin's suites run as
-// this many jobs beside validate and validate-dagents.
-const LINUX_SHARDS = { linux: 3, linux_dagents: 2 };
+// GitHub's Linux runner has four processors, so each plugin's suites, and the
+// tests of dforge's mod, run as this many jobs beside validate and
+// validate-dagents.
+const LINUX_SHARDS = { linux: 3, linux_mod: 3, linux_dagents: 2 };
 // How a full run ends that says something of the code. One that somebody
 // cancelled says nothing, so the release gate looks past it.
 const FULL_ENDS = { success: 'passed', failure: 'failed', timed_out: 'timed out', startup_failure: 'did not start' };
 const RELEASE_SUBJECT = /^chore\(([^)\s]+)\): release \S+$/;
-const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
+const RELEASE_GATE = ['scope', 'validate', 'validate-shards', 'validate-dforge-mod', 'dagents-changes', 'twins', 'validate-dagents', 'validate-dagents-shards', 'windows', 'windows-dagents', 'macos'];
 const USAGE = 'usage: ci-scope.mjs plan|release';
 
 const oneLine = text => String(text).replace(/\s+/g, ' ').trim();

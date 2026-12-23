@@ -266,11 +266,14 @@ test('the cockpit\'s module mirrors of dagents JSON files match them', async () 
   }
 });
 
+// What a clone would have: no worktree, wherever it stands, and none of the plans, which Git ignores; a checkout in use has hundreds of megabytes of both.
+const isOfTheRepository = src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.?worktrees)([\\/]|$)|^docs[\\/]dforge([\\/]|$)/.test(relative(root, src));
+
 test('a namespaced plugin resolves references within its own tree', async t => {
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'ns-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   writeFileSync(resolve(dir, 'plugins/dagents/reference/stray.md'), 'see dagents:no-such-skill and dagents:brainstorming\n');
   const names = ['darkraise-ui', 'darkraise-win32ui', 'dforge', 'dagents'];
   const errors = validateRepository(dir, { names });
@@ -282,7 +285,7 @@ test('the .dagents scratch directory is not swept', async t => {
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'sweep-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   mkdirSync(resolve(dir, '.dagents'), { recursive: true });
   writeFileSync(resolve(dir, '.dagents/x.md'), 'dcc-darkraise\n');
   assert.ok(!validateRepository(dir).some(e => e.startsWith('.dagents/')));
@@ -305,7 +308,7 @@ test('dagents spells dforge only where it must, and names only its 1.x version',
   const { validateRepository } = await import('../scripts/validate-repository.mjs');
   const dir = mkdtempSync(resolve(tmpdir(), 'dagents-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(root, dir, { recursive: true, filter: src => !/(^|[\\/])(\.git|node_modules|\.dforge|\.worktrees)([\\/]|$)/.test(relative(root, src)) });
+  cpSync(root, dir, { recursive: true, filter: isOfTheRepository });
   assert.deepEqual(validateRepository(dir), []);
   writeFileSync(resolve(dir, 'plugins/dagents/reference/stray.md'), 'see docs/dforge/plans\nsince dagents 3.0\nsince dforge 3.0\n');
   const errors = validateRepository(dir);

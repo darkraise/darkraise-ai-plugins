@@ -60,8 +60,9 @@ A phase's heading says `(building from <commit>)` while it is built and `(done)`
 after. When a crash or a closed terminal ends a session in between, say
 `Continue <the plan's path>`: the next one finds the commits, the uncommitted
 files and the processes that were left, tells you, and finishes the phase. A plan
-is closed by a clean report, or by you: accept the report or give the plan up,
-and the session writes a `**Closed:**` line in it.
+is closed by a clean report, or once its branch has landed where it is to land, or
+by you: accept the report or give the plan up, and the session writes a
+`**Closed:**` line in it.
 
 A plan's `**Branch:**` line says where it is built, from the moment its build
 starts. Git has a branch in one worktree at a time, so a plan that was copied into
@@ -271,8 +272,14 @@ and leaves [no forgotten command](#what-is-left-running) behind.
 `/dforge:cockpit` opens or closes it, and `/dforge:cockpit settings` opens its
 settings, which are [one file](#what-it-keeps-and-where) for all your sessions.
 By default it opens at every session start, also when you closed it the last
-time; `Never` in the settings keeps it closed. Below 144 columns it waits until
-the terminal is wide enough or you open it, and a line at the start says so.
+time; `Never` in the settings keeps it closed. Below 144 columns (110 once you have
+opened it by its command and not closed it since) it waits until the terminal is wide
+enough or you open it, and a line at the start says so.
+
+`/cockpit` is the same command in short, and the one to type while a turn runs:
+Claude Code runs it there and then, while `/dforge:cockpit …`, like its own `/clear`,
+waits until the turn has ended. Where `/cockpit` is a command of yours or of another
+plugin's already it stays that one, and you have the long form and the pane's keys.
 
 It reads the plans in `docs/dforge/work` under the repository root, and older ones
 in `docs/dforge/plans`, and draws six cards in this order:
@@ -311,8 +318,9 @@ nothing is refused. The card shows those of a plan with `×`.
 
 With several plans, `[` and `]` step through the open ones, plans with a handoff
 note first. A plan is closed by its `**Closed:**` line, or by a report with every
-asked item done and checked and every gate passed, and the cockpit no longer
-shows it; only while its auto run goes on does it stay. A stopped run whose plan
+asked item done and checked and every gate passed; one whose branch is to land
+stays open until it has. The cockpit no longer shows a closed one; only while its
+auto run goes on does it stay. A stopped run whose plan
 is closed or has a report that can be read goes by itself, a finished one once
 its plan is closed, and a `dforge:` line says so; a run that goes on ends with
 its turn when you close its plan. With no open plan the card says `No plan.` For a plan built on another
@@ -360,7 +368,7 @@ skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
 
 | File | What stands in it |
 |---|---|
-| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too, and Reset empties it. |
+| `~/.darkraise/dforge/settings.json` | The settings you pressed, once for every session, project and Claude profile. A change holds in the sessions that are open too. Reset leaves one word in it, that it was reset, so that no profile brings an older setting back. |
 | `~/.darkraise/dforge/landings` | One file a plan: how its branch lands, the [steps you approved](#what-a-run-leaves-to-you) with how often each was used, and how the landing went. |
 | `~/.darkraise/dforge/claims` | Who went on from a note, for thirty days, and who lands a plan at the moment. |
 | `.dforge/runs/<checkout>.json` | The [auto run](#auto-run) of one checkout and the runs set aside there. `<checkout>.last.json` beside it is the same as of its last change. |
@@ -390,10 +398,15 @@ stays beside it as `<file>.broken-<when>-<session>`, which you can delete.
 
 Up to dforge 6.16 each Claude profile kept its settings, runs, picks and sizes in a
 store of its own; they go over by themselves, the settings at the profile's next
-start. A session that you opened before the update still keeps its runs in that
-store, and sees none of the newer sessions': end such sessions once the update is
-in. Until then a newer one shows their run, starts none beside it, and reaches it
-with a Stop alone.
+start. Where that store cannot be read a `dforge:` line names it: nothing goes
+over, no run in it is seen, and each start asks it again. A session that you opened
+before the update still keeps its runs in that store, and sees none of the newer
+sessions': end such sessions once the update is in. Until then a newer one shows
+their run, starts none beside it, and reaches it with a Stop alone. A run whose own
+terminal loads the update while it is on ends with it, this once, and Go on takes it
+up. Whoever goes back to 6.16 finds the settings as they stood before the update, and
+none of the runs, picks and sizes that went over: those wait in `.dforge/` for the
+newer version.
 
 ### Resume
 
@@ -568,7 +581,8 @@ cockpit refuses `git push`, `gh pr create`, `gh pr merge`, `gh release create` a
 `npm publish`, in whatever permission mode, unless you approved the command in the
 plan's [Approvals](#what-a-run-leaves-to-you); a `--dry-run` goes. It reads the
 command that is typed, not what a script of yours does. To have the run's own session
-push something for you, stop the run first. A run leaves
+push something for you, stop the run first; a `Close` that you type into it may push and
+merge until your next prompt, or the run's. A run leaves
 alone the files you had changed before it, and those with uncommitted changes you make while it is
 stopped, but for a file its last session left half done. What an install or a
 generator wrote as the cockpit's new worktree was set up is the build's: a phase
@@ -613,22 +627,23 @@ first four errors of any other kind it waits, 1, 5, 15 and 30 minutes, then an
 hour each time, and tries again; the line and the card say when, and nearly
 seven hours of nothing but errors stop it. It waits out a 5-hour or 7-day usage
 limit by itself, once, and goes on from the note in a fresh session at its reset,
-unless you typed in the session meanwhile, or the plan's text has changed since:
-another session may have gone on with it then, so the run stays stopped and tells
-you; a full context goes on once in a fresh session by itself, and a second in a
-row stops. At every stop the row under the stop says how to go
-on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
+unless you typed in the session meanwhile, or went on with the plan in another Claude
+Code session by a line that names it (`Continue …`, `Build …`), or the plan's text has
+changed since: another session may have gone on with it then, so the run stays stopped
+and tells you; a full context goes on once in a fresh session by itself, and a second in
+a row stops. At every stop the row under the stop
+says how to go on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
 prompt ends with it. The Plans card adds the latest things that the run did by itself
 before: tried again, was asked for its closing line, was sent back for its note, went
-on; or why it did not go on by itself. `x` (Stop) or `/dforge:cockpit stop` starts no further
-session and lets the turn in hand end; the command waits for that turn, the key
-does not. When the cockpit cannot take the run's next step, because the disk
-refuses its record, the plan's file stays locked or nothing has moved for some
-minutes, it stops the run and tells you; a start, a Stop or a Dismiss that the disk
-refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a stopped run up again, in
-the same conversation when it is still open or in a fresh one, and `d`
-(Dismiss) forgets it, once a last turn that still runs in another session has
-ended. Folding the card keeps the three keys. A session that ends
+on; or why it did not go on by itself. `x` (Stop) or `/cockpit stop` starts no further
+session and lets the turn in hand end; `/dforge:cockpit stop`, typed in that turn, is
+heard as it ends, before the next session begins. When the cockpit cannot take the
+run's next step, because the disk refuses its record, the plan's file stays locked or
+nothing has moved for some minutes, it stops the run and tells you; a start, a Stop or
+a Dismiss that the disk refuses says so. `a` (Go on) or `/dforge:cockpit run` takes a
+stopped run up again, in the same conversation when it is still open or in a fresh
+one, and `d` (Dismiss) forgets it, once a last turn that still runs in another session
+has ended. Folding the card keeps the three keys. A session that ends
 its turn on a command still running in the background is waited for, 50 minutes
 at most: then it is asked, once, and may say that it waits on. After its closing
 line or the report a command that is not its own, a server you started there,
@@ -736,15 +751,20 @@ the branch too: what the card has not told you, such as code committed after the
 the session asks you about before it lands anything. A plan with no landing line keeps
 its branch.
 
-You can end a landing while it goes on: with `/dforge:cockpit stop`, also from another
-session in the main checkout, with Escape, a no at its permission prompt or `/clear`.
-Nothing is sent after that, and a merge or a push that its turn still tries is refused;
-the branch is kept, and the buttons wait for you. A prompt of your own ends a landing
-that still waits. Typed while its turn runs it only keeps the cockpit from sending more:
-that turn may still merge or push, so stop it or press Escape first. A landing that
-stands at a permission prompt says so in the card, and after a minute in a notification.
-A plan kept to follow the run starts when the landing has ended; when you ended it,
-`/dforge:cockpit run <plan>` starts that plan.
+You can end a landing while it goes on: with `/cockpit stop`, with Escape or with a no at
+its permission prompt. `/dforge:cockpit stop` and `/clear` end one that waits, but typed in
+its own terminal while its turn runs they are heard only once that turn is over, and by
+then it may have landed. From another session in the main checkout both forms of the
+command reach it. Nothing is sent after that, and a merge or a push that its turn still
+tries is refused; the branch is kept, and the buttons wait for you. A prompt of your own
+ends a landing that still waits. Typed while its turn runs it only keeps the cockpit
+from sending more: that turn may still merge or push, so stop it or press Escape first.
+From its prompt until it has ended a landing has the conversation: an auto run, a
+hand-off, `Resume` or `Plan them` asked for there is refused and names it. One that only
+waits gives way to a start.
+A landing that stands at a permission prompt says so in the card, and after a minute in
+a notification. A plan kept to follow the run starts when the landing has ended; when
+you ended it, `/dforge:cockpit run <plan>` starts that plan.
 
 ### Auto run in Codex
 

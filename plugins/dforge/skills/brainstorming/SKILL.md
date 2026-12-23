@@ -27,8 +27,10 @@ file and call no reviewer: the plan comes after, and has one. First read
    lost.
 4. **Show the real ways.** Two or three, always with the smallest one that
    gives the value, then the one you recommend and why; or say that there is
-   one sensible way. When talking cannot settle it, offer a throwaway try and
-   say what it would show. A try is not kept as the build.
+   one sensible way. A sketch or a picture that the owner asks to see stands in
+   the message itself, as dforge:ui has it ("What the owner asks to see"). When
+   talking cannot settle it, offer a throwaway try and say what it would show. A
+   try is not kept as the build.
 5. **End in chat.** Bring `design.md` up to date first. The closing message gives
    the asks, numbered, in the owner's words; what was decided and why; what will
    not be done; the file's path; and last the contract's line that starts planning.
