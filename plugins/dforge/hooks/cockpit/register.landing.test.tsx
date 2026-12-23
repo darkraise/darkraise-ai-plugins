@@ -14,7 +14,7 @@ import {
   DEV, starts, stopsWith, heldTurn, reports, edits, uncommitted, commits, without, WT_MAIN, MAIN_COPY, placedAt, MERGE_CLAIM, THEIRS, cardText, claimOf,
   landing, pressKey, BUILT_OTHER, LANDS, HAS_LANDED, PR_OPEN, GAP_REPORT, RED_REPORT, CSV_PIECE, landingAt, landingRecord, putLanding, CLOSE_HERE,
   GO_THERE, READ_AGAIN, landsHere, hasKeptRow, APPROVALS, ASKED_FOR, TO_BUILD, writesPlan, rm, charge, usesOf, NOT_AGAIN, ITEMS, ITEM_FILE, LEFT_OUT,
-  HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
+  HEADED, GREEN, BRING_UP, OWN_CLOSE, PR_CLOSE, closes, told, NOT_LANDED, OLD_RUN, LANDING_VIEW, branchIs, endsRun, lands, putLanded, LINT_ON_CI, ON_CI_GATE,
   TO_MEND, KEPT_SAID, MERGED_SAID, PHONE, reportsThere, claimsIt, UP, ASKS, THERE, DEFERRED, DONE_PLAN, IN_PIECE, IMPORT, SMALL, ROADMAP, IMPORTS, IN_TREE, gitKeeps, KEPT_IMPORT, listRows,
   defers, pickItem, PLAN_THEM, STAND_IN, NOT_ALONE, IN_TREE_PROMPT, setOptions, setRuns, setPicked, DEAD, world, LANDINGS, LAND, BUILT_IN, NO_STEP, compacts, runsFileOf, SHELL,
 } from './register.fixture'
@@ -1994,22 +1994,36 @@ test("stop: the Stop beside another session's landing leaves this one's own alon
   expect([w.logs.at(-1), landingRecord(w, piece).landing.state, told(w).state]).toEqual(['The landing of "Other plan" in another session is stopped: it takes no further step.', 'not landed', 'waiting'])
 })
 
-test('stop: a landing that ended since its Stop was drawn is not stopped, and its run stays (plan 2026-12-23-0010-cockpit-layout, RM-17)', async ($, on) => {
-  const w = await theirsIs(LANDING_VIEW)($, on)
-  const { pane } = w
-  await w.clock.advance(READ_AGAIN)
-  putLanding(w, { landing: { ...NOT_LANDED('main has a conflict'), at: w.clock.now() } })
-  await pane.press({ key: 'run-stop' })
-  await w.clock.advance(0)
-  expect([w.logs.at(-1), told(w)]).toEqual([NONE_ON, NOT_LANDED('main has a conflict')])
-})
+for (const [name, landing, run, said, left] of [
+  ['the landing has ended', NOT_LANDED('main has a conflict'), { state: 'finished', plan: D1 }, NONE_ON, NOT_LANDED('main has a conflict')],
+  ["another plan's run is on here", LANDING_VIEW, { state: 'running', plan: SECOND }, IN_THEIRS, NOT_LANDED('you stopped it')],
+] as [string, Record<string, unknown>, Record<string, unknown>, string, Record<string, unknown>][]) {
+  test(`stop: since the Stop beside a landing was drawn ${name}: the press does only what it says, and the run stays (plan 2026-12-23-0010-cockpit-layout, RM-17)`, async ($, on) => {
+    const w = await theirsIs(LANDING_VIEW)($, on)
+    await w.clock.advance(READ_AGAIN)
+    const theirs = { ...OLD_RUN, ...run, stampedAt: w.clock.now() }
+    putLanding(w, { landing: { ...landing, at: w.clock.now() } })
+    setRuns(w, { '/repo': theirs })
+    await w.pane.press({ key: 'run-stop' })
+    await w.clock.advance(0)
+    expect([w.logs.at(-1), told(w), record(w)?.state]).toEqual([said, left, run.state])
+  })
+}
 
-test("landing by itself: as the landing's turn ends the plan's row says what became of it (plan 2026-12-23-0010-cockpit-layout, RM-20, RM-25)", async ($, on) => {
+test("landing by itself: from the moment its plan has landed to the end of its turn, and after it, a row says what became of it (plan 2026-12-23-0010-cockpit-layout, RM-25)", async ($, on) => {
   const w = await endsRun($, on)
   await answered($, '')
   const pane = await paneOf($)
-  await w.clock.advance(READ_AGAIN)
-  await lands($, w, 'Merged.\n\nLanded: def5678', () => putLanded(w))
+  // The next look at the other plans' landings is three seconds off.
+  await w.clock.advance(READ_AGAIN + 2000)
+  await says($, w, 'busy')
+  await mainStep($)
+  putLanded(w)
+  for (const ms of [1000, 500]) await w.clock.advance(ms)
+  expect(await cardText(pane, 'plans')).toContain('✅ Export orders to CSV · merged into main')
+  await turnEnd($, { ...TURN, answer: 'Merged.\n\nLanded: def5678' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE)
   expect(await cardText(pane, 'plans')).toContain('✅ Export orders to CSV · merged into main')
 })
 
