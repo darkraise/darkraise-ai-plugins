@@ -1391,8 +1391,9 @@ async function heardPrompt($: any, text: string): Promise<void> {
  * Who else is on the piece of work that a prompt of the owner's starts here
  * (plan 2026-12-22-2351-runs-and-sessions, D5): its auto run in another
  * session, or one in the middle of a turn in this checkout, at a dialog too,
- * while a phase is marked that this session did not begin. Null for nobody, and
- * where this session holds the run. What cannot be read is said as well.
+ * while a phase is marked that this session did not begin, or that took the
+ * handoff and has marked none yet. Null for nobody, and where this session
+ * holds the run. What cannot be read is said as well.
  */
 async function elseOn($: any, text: string): Promise<string | null> {
   const at = await currentRoot($)
@@ -1406,12 +1407,17 @@ async function elseOn($: any, text: string): Promise<string | null> {
   }
   const n = buildingPhases((await pieceNow($, at, piece)).phases).at(-1)
   const { plan, phase } = await handoffNow($)
-  if (n === undefined || (plan === planIn(piece) && phase?.n === n)) return null
+  if (n !== undefined && plan === planIn(piece) && phase?.n === n) return null
+  const taker = n === undefined ? await takerOf($, at, piece).catch(() => null) : null
+  if (n === undefined && taker === null) return null
   // The owner's prompt waits for this list: no longer than a hook of theirs may.
   const [list, own] = await Promise.all([within($, agentsListed($, 0), HOOK_LIST_MS), $.session.id()])
-  if (list === null) return `phase ${n} is marked as being built, and whether another session works here could not be seen`
-  const other = sessionsIn(list, at).find(one => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId))
-  return other === undefined ? null : `session ${other.id} works in this checkout, and phase ${n} is marked as being built`
+  const mark = `phase ${n} is marked as being built`
+  if (list === null) return `${taker === null ? mark : `session ${taker.slice(0, 8)} took this handoff`}, and whether another session works here could not be seen`
+  const isAtWork = (one: { sessionId: string; status: string }) => ['busy', 'waiting'].includes(one.status) && one.sessionId !== own && !ownSessions.has(one.sessionId)
+  const other = sessionsIn(list, at).find(one => isAtWork(one) && (taker === null || one.sessionId === taker))
+  if (other === undefined) return null
+  return taker === null ? `session ${other.id} works in this checkout, and ${mark}` : `session ${other.id} took this handoff and works in this checkout`
 }
 
 /** Context has no figure after a compaction until the next reply. It is dropped and not read: until the hook is done, the host still answers with the old one. */
@@ -1439,7 +1445,7 @@ async function compactedNow($: any): Promise<void> {
   const text = plan === null ? '' : await $.fs.read(`${at}/${plan}`).catch(() => '')
   const design = /^\*\*Design:\*\*.*?(docs\/dforge\/work\/[\w.-]+\/design\.md)/m.exec(text)?.[1] ?? (piece.endsWith('.md') ? null : `${piece}/design.md`)
   const words = compactedWords({ plan, note: await isThere(placeOf(planIn(piece)).note), design: design === null ? null : await isThere(design) })
-  const rules = isLive(run) ? rulesAgain(run, { approvals: await approvedAt($, at, run.plan).catch(() => null), skills: skillsOf($), isAlone: !hasOwnerTyped }) : null
+  const rules = isLive(run) ? rulesAgain(run, { approvals: await approvedAt($, at, run.plan).catch(() => null), skills: skillsOf($), isAlone: !hasOwnerTyped && !isTalkedIn(run) }) : null
   if (words !== null || rules !== null) await tell($, [words ?? 'dforge: this conversation was compacted.', ...(rules === null ? [] : [rules])].join('\n'))
 }
 
@@ -3220,12 +3226,14 @@ async function keepLeft($: any, at: string, owner: string, limitMs = HOOK_LIST_M
   if (leftFiles !== null) await changeRun($, at, now => (isDue(now) ? { ...now, leftFiles } : undefined), waits)
 }
 
-/** A turn begins in a stopped run's session: the record says so, and the other sessions leave it to that turn (plan 2026-12-20-1946-cockpit-bugs, D4). */
+/** A turn begins in a stopped run's session: the record says so, and the other sessions leave it to that turn (plan 2026-12-20-1946-cockpit-bugs, D4). A run that waited for its owner's words goes on with it. */
 async function workAgain($: any): Promise<void> {
   if (held === null) return
   const { root: at, owner } = held
   const isOurs = (run: CockpitRun | null): run is CockpitRun => run !== null && run.state === 'stopped' && run.owner === owner
-  if (isOurs(await readRun($, at))) await changeRun($, at, (now, time) => (isOurs(now) ? { ...now, isTurnOn: true, stampedAt: time } : undefined))
+  const run = await readRun($, at)
+  if (isOurs(run)) await changeRun($, at, (now, time) => (isOurs(now) ? { ...now, isTurnOn: true, stampedAt: time } : undefined))
+  else if (isTalkedIn(run)) later($, () => heardState($))
 }
 
 /**
@@ -3494,12 +3502,15 @@ function turnOver(run: CockpitRun): CockpitRun {
   return rest
 }
 
+/** A run that waits for the owner who talks in its session: it goes on only by a turn or by their word (D6). */
+const isTalkedIn = (run: CockpitRun | null): run is LiveRun => run?.state === 'waiting' && run.waitingFor === 'you'
+
 /** The record with what the session does now, running or waiting on the owner; undefined when it says so already. */
 function asDoing(run: LiveRun, time: number): LiveRun | undefined {
   const { status, waitingFor } = doing
   const isWaiting = status === 'waiting'
-  // A run that waits for the owner who talks in its session goes on only by a turn or by their word (D6).
-  if (status === 'idle' && run.state === 'waiting' && run.waitingFor === 'you') return undefined
+  // The host says busy with no turn too: while it compacts, and for an agent that works on.
+  if (!isWaiting && !isTurnLive && isTalkedIn(run)) return undefined
   if (isWaiting ? run.state === 'waiting' && run.waitingFor === waitingFor : run.state === 'running') return undefined
   const { waitingFor: _, ...rest } = run
   return isWaiting ? { ...rest, state: 'waiting', stampedAt: time, ...(waitingFor === undefined ? {} : { waitingFor }) } : { ...rest, state: 'running', stampedAt: time }
@@ -3530,8 +3541,7 @@ async function stuckWhy($: any): Promise<string | null> {
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
   // A run that waits for its owner is not stuck: they are at the prompt (D6).
   const kept = await readRun($, held.root).catch(() => null)
-  const isTalking = kept?.state === 'waiting' && kept.waitingFor === 'you'
-  if (isTalking || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
+  if (isTalkedIn(kept) || isTurnLive || (state ?? doing).status !== 'idle' || retryTimer !== null || (ended !== null && now < ended.dueAt)) {
     quietSince = null
     return null
   }
@@ -6843,7 +6853,7 @@ async function askForRun($: any): Promise<string> {
   await dropOverAt($, at)
   const run = await readRun($, at)
   // A run that waits for the owner who talked in its session: Go on sends the nudge (D6).
-  if (isLive(run) && isHeld(run, at) && run.state === 'waiting' && run.waitingFor === 'you') {
+  if (isTalkedIn(run) && isHeld(run, at)) {
     wish = { kind: 'nudge', root: at, owner: run.owner }
     wake($)
     return 'The auto run goes on.'
@@ -7235,7 +7245,7 @@ let toldOf: { file: string; session: string | null } | null = null
 /** A claim made: its file, the version it stands at, and the text it took the place of. */
 type Taken = { file: string; version: number; before: string | null }
 
-/** This session's claim of the note at the whole `path`: the file for it, and its text. */
+/** The claim of the note at the whole `path`: its file, and the text of one by this session. */
 async function claimOf($: any, path: string): Promise<{ file: string; own: string; now: number }> {
   const home = await homeOf($)
   if (home === '') throw new Error('no home folder is known')
@@ -7251,6 +7261,13 @@ async function claimTyped($: any, text: string): Promise<void> {
   if (piece === null) return
   const { file, own } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
   await $.fs.write(file, own)
+}
+
+/** The session of another process that took the piece's handoff at `at` as it stands, by a press or by its line. */
+async function takerOf($: any, at: string, piece: string): Promise<string | null> {
+  const { file } = await claimOf($, `${at}/${placeOf(planIn(piece)).note}`)
+  const claim = claimFrom(await $.fs.read(file))
+  return claim === null || ownSessions.has(claim.session) ? null : claim.session
 }
 
 /** Claims the note for this session (D4), so that one alone goes on from it; or why it did not. */

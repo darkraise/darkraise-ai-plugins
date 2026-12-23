@@ -354,6 +354,7 @@ push or a fetch changed and once a minute otherwise; `git for-each-ref`, when a
 --name-only` and `git show` for the
 plans on one that is checked out nowhere; `git worktree list` and `claude agents
 --json` while plans have worktrees, the latter also when a `Continue …` of yours
+goes on from a handoff that another session took, or
 names a plan with a phase in hand; and `git fetch` when you turn fetching on. The
 only files it writes are [its own](#what-it-keeps-and-where). Codex loads the
 skills, and dforge's hooks for an [auto run in Codex](#auto-run-in-codex).
@@ -433,9 +434,9 @@ your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
-run of that plan is on in another session, or another session is at work in this
-checkout while a phase is marked as being built, a `dforge:` line says so, and the
-session asks you before it changes a file.
+run of that plan is on in another session, or the session that took this handoff
+is at work in this checkout, or any other one while a phase is marked as being
+built, a `dforge:` line says so, and the session asks you before it changes a file.
 
 ### Hand off
 
