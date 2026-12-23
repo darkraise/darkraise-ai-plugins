@@ -272,11 +272,12 @@ test('cockpitFrom: each value checked, and nothing for a file that holds somethi
 const HERE = { main: 'D:/Work/Shop', at: 'D:/Work/Shop', name: 'main' };
 const STORE = {
   plans: { 'd:/work/shop': 'a.md', 'D:/Work/Shop/.claude/worktrees/csv': 'b.md', 'D:/Work/Shop-2': 'c.md' },
-  sizes: { 'D:/Work/Shop': [sized('a.md', 40_000)], 'd:/work/shop/.claude/worktrees/gone': [sized('b.md', 90_000)], 'D:/Work/Shop-2': [sized('c.md', 1)] },
+  // The last one is a repository of its own, as a submodule is.
+  sizes: { 'D:/Work/Shop': [sized('a.md', 40_000)], 'd:/work/shop/.claude/worktrees/gone': [sized('b.md', 90_000)], 'D:/Work/Shop-2': [sized('c.md', 1)], 'D:/Work/Shop/vendor/lib': [sized('d.md', 2)] },
   fetched: { 'D:/Work/Shop/.git': 5000, 'D:/Work/Shop-2/.git': 9000 },
 };
 
-test('olderCockpit: what an old store holds of a project: this checkout\'s pick, and the sizes of every one at or under the main checkout, standing or not', () => {
+test('olderCockpit: what an old store holds of a project: this checkout\'s pick, and the sizes of the main one and its worktrees, standing or not; another repository under it keeps its own', () => {
   const { value, keys } = olderCockpit(STORE, HERE);
   assert.deepEqual(value, { picked: { main: 'a.md' }, sizes: [sized('a.md', 40_000), sized('b.md', 90_000)], fetchedAt: 5000 });
   assert.deepEqual(keys, { plans: ['d:/work/shop'], sizes: ['D:/Work/Shop', 'd:/work/shop/.claude/worktrees/gone'], fetched: ['D:/Work/Shop/.git'] });
