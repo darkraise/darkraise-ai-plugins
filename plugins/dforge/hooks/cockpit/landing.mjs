@@ -38,15 +38,16 @@ export function landingFrom(kept) {
 
 // ---- The plan's Approvals ----
 
-const COUNTS = { once: 1, twice: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-const HOW_OFTEN = /\b(?:(as often as needed)|(once|twice)|(\d{1,4}|three|four|five|six|seven|eight|nine|ten) times)\b/i;
+const COUNTS = { once: 1, twice: 2, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+// `2x` is a count right behind the step alone: further on it is a size, as of a picture.
+const HOW_OFTEN = /\b(?:(as often as needed)|(once|twice)|(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) times?)\b|^[\s,(]*(\d{1,4}) ?[x×](?=\s*(?:$|[,;.)]))/i;
 
 // How often an approved step may run: once unless its line says otherwise; null for as often as needed.
 function timesOf(text) {
   const match = HOW_OFTEN.exec(text);
   if (match === null) return 1;
   if (match[1] !== undefined) return null;
-  const said = (match[2] ?? match[3]).toLowerCase();
+  const said = (match[2] ?? match[3] ?? match[4]).toLowerCase();
   return COUNTS[said] ?? Number(said);
 }
 
