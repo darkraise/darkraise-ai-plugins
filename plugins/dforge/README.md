@@ -520,7 +520,9 @@ another session may have gone on with it then, so the run stays stopped and tell
 you; a full context goes on once in a fresh session by itself, and a second in a
 row stops. At every stop the row under the stop says how to go
 on: `/dforge:cockpit run`, or `a` in the cockpit, and the line under the
-prompt ends with it. `x` (Stop) or `/dforge:cockpit stop` starts no further
+prompt ends with it. The Plans card adds what the run did by itself before, the
+latest first to stay: tried again, was asked for its closing line, was sent back for
+its note, went on; or why it did not go on by itself. `x` (Stop) or `/dforge:cockpit stop` starts no further
 session and lets the turn in hand end; the command waits for that turn, the key
 does not. When the cockpit cannot take the run's next step, because its storage
 or the plan's file stays locked, or nothing has moved for some minutes, it stops the
