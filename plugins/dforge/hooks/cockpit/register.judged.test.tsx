@@ -329,6 +329,21 @@ const reloads = async ($: any, w: World) => {
   await says($, w, 'idle')
   await w.clock.advance(SETTLE)
 }
+/** While `isCut` is set the host never answers such an event: the plugin goes no further there, as one does that a fresh load has taken the place of. */
+const cutsOff = (on: any, event = 'turn.complete', which: object = { reason: /./ }) => {
+  const host = { isCut: false }
+  on(event, which, (_: unknown, e: any, next: any) => (host.isCut ? new Promise(() => {}) : next(e)))
+  return host
+}
+/** The turn ends, and the plugin is loaded anew before it is through with that end. */
+const loadsInTheEnd = async ($: any, w: World, host: { isCut: boolean }, answer: string, reason = 'answer') => {
+  host.isCut = true
+  void $.turn.complete({ ...TURN, answer, reason, isAborted: reason === 'aborted' }).catch(() => undefined)
+  await w.clock.advance(0)
+  host.isCut = false
+  await says($, w, 'idle')
+  await loadsAnew($, w)
+}
 /** A turn of the run is under way, and what its first request had to do is done. */
 const inTurn = async ($: any, w: World) => {
   await says($, w, 'busy')
@@ -420,6 +435,37 @@ test('loaded anew: in the second between a hand-off and its judgement, the next 
   await loadsAnew($, w)
   await w.clock.advance(2 * SETTLE)
   expect([record(w).state, record(w).sessions.length, w.clears]).toEqual(['running', 2, 2])
+})
+
+test('loaded anew: before the plugin is through with the end of a phase, the next session starts all the same, and once (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  builds(w)
+  await loadsInTheEnd($, w, host, READY)
+  await w.clock.advance(3 * SETTLE)
+  expect([record(w).state, record(w).sessions.length, w.clears, prompts(w).slice(1), w.notices]).toEqual(['running', 2, 2, [NEXT_PROMPT], []])
+})
+
+test('loaded anew: before it is through with the end of a turn that left a gate running, the run waits for that gate as long as before (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  const by = w.clock.now() + 50 * MINUTE
+  await loadsInTheEnd($, w, host, 'The gate runs.')
+  await w.clock.advance(SETTLE)
+  expect([w.line, record(w).state, w.prompts.length]).toEqual([`dforge auto run waits for 1 shell · goes on by ${clockOf(w, by)} at the latest`, 'running', 1])
+})
+
+test('loaded anew: before it is through with a turn that an API error ended, the turn is tried again at its time (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.StopFailure({ error: 'overloaded' } as any)
+  await loadsInTheEnd($, w, host, '', 'error')
+  await w.clock.advance(SETTLE)
+  expect([w.line, deeds(w)]).toEqual(['dforge auto run · API error, tries again in 1m', [{ act: 'retry', why: 'overloaded' }]])
 })
 
 test('loaded anew: in the turn that a gate\'s end began, the run waits for that gate no more (B3.118)', async ($, on) => {
@@ -523,6 +569,38 @@ test('loaded anew: between the turn that lands and its judgement, what it said c
   await loadsAnew($, w)
   await w.clock.advance(SETTLE)
   expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+test('loaded anew: before the plugin is through with the end of the turn that lands, what that turn said counts, and nobody is asked for it (B3.118)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await inLanding($, on)
+  await loadsInTheEnd($, w, host, 'Not landed: the merge has conflicts in src/export.ts')
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2])
+})
+
+test('loaded anew: before it is through with a landing that its owner cut short with Escape, nothing more is sent for it (B3.118, F3.70)', async ($, on) => {
+  const host = cutsOff(on)
+  const w = await inLanding($, on)
+  await loadsInTheEnd($, w, host, '', 'aborted')
+  await passes(w, 5 * MINUTE)
+  expect(prompts(w).length).toBe(2)
+})
+
+test('loaded anew: in the middle of the judgement of what the turn that lands said, it is judged from the start, and told once (B3.118)', async ($, on) => {
+  const host = cutsOff(on, 'fs.remove', { path: /claims.merge-\w+\.json$/ })
+  const w = await inLanding($, on)
+  await turnEnd($, { ...TURN, answer: 'Not landed: the merge has conflicts in src/export.ts' })
+  await says($, w, 'idle')
+  const { length } = w.notices
+  // It is cut off as it gives the claim back, before it says anywhere how the landing ended.
+  host.isCut = true
+  await w.clock.advance(SETTLE)
+  expect(told(w)).toEqual(LANDING_VIEW)
+  host.isCut = false
+  await loadsAnew($, w)
+  await w.clock.advance(SETTLE)
+  expect([told(w), claimOf(w), prompts(w).length, w.notices.length - length]).toEqual([TO_MEND('the merge has conflicts in src/export.ts'), null, 2, 1])
 })
 
 test("loaded anew: by the host's own command right behind the turn that lands: that command is no turn, so what was said is judged, the claim given back and the plan kept to follow started (B3.118)", async ($, on) => {
