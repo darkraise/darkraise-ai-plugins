@@ -3,7 +3,8 @@
 Plan, mock up, build and verify. dforge puts the effort at the two ends of a
 piece of work: a good plan going in, a verified result coming out. The build
 between them is the session's, under a short set of rules. No ledgers, and no scripts
-but one small program for [heavy checks](#heavy-checks): the skills are plain Markdown
+but one small program for [heavy checks](#heavy-checks) and the hooks of a
+[run in Codex](#auto-run-in-codex): the skills are plain Markdown
 and can be read by any agent that takes skills; whole pieces of work went through in
 Claude Code's terminal and in Codex.
 On Claude Code a [cockpit](#cockpit) shows the plan in hand, and can run it
@@ -227,7 +228,8 @@ is left, in any session, project or profile, of Claude Code or of Codex, and the
 it in the shell it was typed in, with its own output and exit code. No session asks
 another for quiet, and the wait is in the background. After 15 minutes a command runs
 beside the other and says so; a check that fails then is run once more, alone. After
-45 minutes of its own it is ended, with all it started. The turns are small files in
+45 minutes of its own it is ended, with what it started, but for a program whose own
+parent has ended by then. The turns are small files in
 `~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
 Node 18 or newer: without it a gate runs as it is.
 
@@ -282,7 +284,8 @@ It stands in one place at a time:
 - **Above the input,** as a small card, wherever that pane has no room: in a narrower
   terminal, and out of fullscreen. Made wider or narrower, one gives way to the other.
 - **Over the whole window,** by `/dforge:cockpit full` or the card's `Open`, with every
-  section unfolded. Escape leads back.
+  section unfolded; out of fullscreen above the input, in the rows that Claude Code
+  leaves it. Escape leads back.
 
 | Command | What it does |
 |---|---|
@@ -309,8 +312,9 @@ for. Under 53 columns, or in a low terminal, the frame goes with that reason, an
 line under the input says it. That line stands too while the cockpit is closed, or the
 card is folded by Claude Code's own `[-]`.
 
-**The keys** go to the cockpit when you open it by its command, press `ctrl+x tab`, or
-click it; Escape gives them back to the prompt. The mouse works in fullscreen only.
+**The keys** go to the pane when you open it by its command, and to pane or card by
+`ctrl+x tab` or a click beside a button; Escape gives them back to the prompt. The
+mouse works in fullscreen only.
 
 | Key | What it does |
 |---|---|
@@ -397,7 +401,7 @@ the next time it would matter. Turned off:
 |---|---|
 | Hand off at the budget | No session on a plan is told to at the first line. It hears once that you turned that off, and an auto run goes on in one session until the next line, or until its context is full. |
 | Hand off by the budget and 10% | It is not told to at the second line. |
-| Offer a handoff without a plan | A session on no plan hears nothing, and Context has no `Hand off`; its figure still turns yellow. |
+| Offer a handoff without a plan | A session on no plan hears nothing, and Context has no `Hand off`; its figure still warns. |
 | Keep the cache warm | No wake-up while work runs in the background. |
 | Hand off when you are away | A question stands until you answer it. |
 | Carry on by itself | A run stops at a usage limit, an API error or a full context and waits for Go on; one that waits already stops for good, and says so. |
@@ -475,8 +479,10 @@ stays beside it as `<file>.broken-<when>-<session>`, which you can delete.
 
 Up to dforge 6.16 each Claude profile kept its settings, runs, picks and sizes in a
 store of its own; they go over by themselves, the settings at the profile's next
-start. Where that store cannot be read a `dforge:` line names it: nothing goes
-over, no run in it is seen, and each start asks it again. A session that you opened
+start. Where two profiles have set one differently, the value of the first to start
+stands, and a `dforge:` line in the other names both. Where that store cannot be read a
+`dforge:` line names it: nothing goes over, no run in it is seen, and each start asks it
+again. A session that you opened
 before the update still keeps its runs in that store, and sees none of the newer
 sessions': end such sessions once the update is in. Until then a newer one shows
 their run, starts none beside it, and reaches it with a Stop alone. A run whose own
@@ -488,7 +494,8 @@ newer version.
 ### In the desktop app
 
 The app's Code tab has the same sections in the same words, drawn with the app's own
-text, bars and buttons; the Nerd Font icons are pictures there. It has no card above the
+text, bars and buttons; the Nerd Font icons are pictures there. So far only the tests
+have seen this pane. It has no card above the
 input. The lists, the settings, `Refresh`, the landing
 (`Merge`, `Pull request`, `It is merged`), `Plan`, `Plan them`, `Dismiss`, `Leave`
 and `Remove` are there; `Copy path` is the terminal's `Copy`.
