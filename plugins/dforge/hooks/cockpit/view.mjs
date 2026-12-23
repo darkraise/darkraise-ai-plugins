@@ -259,7 +259,6 @@ function remotePart(clients, setting) {
   return [dim('◎ remote off')];
 }
 
-
 /**
  * The Account card (C1, C2, C7, D1A): titled with the email when there is one,
  * the model and effort, Remote Control, the config folder and the usage

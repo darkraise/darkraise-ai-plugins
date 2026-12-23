@@ -115,7 +115,8 @@ export function handoffPrompt(note, step) {
 
 // In single quotes a line is the same in bash and in PowerShell; a quote inside cannot be.
 const quotedPath = path => (path.includes("'") ? `"${path}"` : `'${path}'`);
-const bashQuoted = text => `'${text.replace(/'/g, `'\\''`)}'`;
+// No backslash for a quote inside: the answer of a command is drawn as Markdown, which eats it.
+const bashQuoted = text => `'${text.replace(/'/g, `'"'"'`)}'`;
 const psQuoted = text => `'${text.replace(/'/g, "''")}'`;
 const slashed = path => String(path).replace(/\\/g, '/').replace(/\/+$/, '');
 
@@ -157,7 +158,8 @@ export function standsRefusal(stands, note, step, profile = null) {
   if (stands.kind === 'folder') {
     if (!profile) return `it belongs to another folder. Paste this: ${pasteLine(stands.folder, note, step)}`;
     const [bash, ps] = claudeLines(stands.folder, quote => quote(handoffPrompt(note, step)), profile);
-    return `it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`;
+    // One row: a line in the transcript draws no break.
+    return `it belongs to another folder. Paste this in bash: ${bash} · in PowerShell: ${ps}`;
   }
   if (stands.kind === 'branch') return `it belongs to ${stands.branch === null ? '' : 'branch '}${branchWords(stands.branch)}; this is ${branchWords(stands.now)}.`;
   return stands.kind === 'unknown' ? 'the note does not say which worktree it belongs to.' : null;

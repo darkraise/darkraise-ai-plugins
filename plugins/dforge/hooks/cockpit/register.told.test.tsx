@@ -4,7 +4,7 @@ import type { World } from './register.fixture'
 import {
   D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
   closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world,
+  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, resumable, resumes,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -150,6 +150,19 @@ test('another session: with no phase marked, or the one that this session builds
 test('another session: sessions that cannot be listed are said as well, and this one asks first (R15)', async ($, on) => {
   const w = await closedSession($, on, { files: { [D1]: HALF_BUILT }, agentsList: 'no list' as any })
   expect(await hears($, w, `Continue ${D1}`)).toEqual(ASKS_FIRST('phase 3 is marked as being built, and whether another session works here could not be seen'))
+})
+
+test('another session: a handoff that its owner goes on with by its line is claimed as by a press, so that one elsewhere is told who took it (A3.13)', async ($, on) => {
+  const w = await resumable($, on)
+  for (const text of ['What stands in this checkout?', `Continue ${D1}`, ROW.replace('/repo/', '/other/')]) await ownerWrites($, text)
+  expect(claims(w)).toEqual([])
+  await ownerWrites($, ROW)
+  await w.clock.advance(0)
+  expect(claims(w)).toEqual(['s1'])
+  // Its own claim asks this session nothing.
+  await turn($, w, 'Not yet.')
+  await resumes($, w)
+  expect([w.clears, w.logs.filter(line => line.startsWith('not resumed'))]).toEqual([1, []])
 })
 
 test("another session: a run's record that cannot be read counts as a run that may be on (R3)", async ($, on) => {
@@ -357,6 +370,17 @@ test('pane closed: where the cockpit cannot resume, on the desktop, the line nam
   expect(await wakesTo($, on, { files: MIDWAY }, { start: { ...START, surface: 'desktop' } as any })).toEqual(['1 handoff waits here · /dforge:cockpit shows it'])
 })
 
+test('pane closed: with a dialog of the host\'s over the start the line comes once that is answered (B3.58)', async ($, on) => {
+  const w = world(on, { files: MIDWAY, doing: { status: 'waiting', waitingFor: 'input needed' } })
+  setOptions(w, { openAtStart: 'never' })
+  await sessionStart($, START)
+  await w.clock.advance(2 * MINUTE)
+  expect(w.logs).toEqual([])
+  w.doing = { status: 'idle' }
+  await w.clock.advance(SETTLE)
+  expect(w.logs).toEqual(['1 handoff waits here · /dforge:cockpit resume'])
+})
+
 for (const [what, files, over] of [
   ['nothing waits', { [D1]: UNMARKED }, {}],
   ['a phase is marked in a plan of another branch', { [D1]: ON('dforge/other', HALF_BUILT) }, {}],
@@ -380,7 +404,8 @@ test('profile: the line to paste for a note of another folder starts the session
   const w = await closedSession($, on, { ...OWN_PROFILE, files: { [D1]: PLAN_TEXT, [NOTE]: NOTE_AT('D:/work/shop', 'feat/export-csv') } })
   await w.clock.advance(SETTLE)
   const [bash, ps] = IN_PROFILE('D:/work/shop', ROW)
-  expect(await answered($, 'resume')).toBe(`Not resumed: it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`)
+  const why = `it belongs to another folder. Paste this in bash: ${bash} · in PowerShell: ${ps}`
+  expect(await answered($, 'resume')).toBe(`Not resumed: ${why}`)
 })
 
 test('profile: the line for a move into a worktree that was refused starts the session\'s own (H3.09)', async ($, on) => {
