@@ -5068,13 +5068,13 @@ async function pressOther($: any, landing: 'merge' | 'pr' | 'pr-merged', piece: 
 /** Lands a plan that a worktree built, from the main checkout. */
 async function landWorktrees($: any, mainRoot: string, worktree: string, path: string, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
   const folder = worktreeFolder({ worktree }, mainRoot)
-  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   return why ?? sendClose($, landingPrompt(`${folder}/${path}`, landing))
 }
 
 /** Lands a plan that the main checkout built itself, whatever branch is out there (D11): the landing session goes to the plan's, which no other build may be standing on. What Git then refuses for a file of the owner's ends that landing. */
 async function landHere($: any, mainRoot: string, path: string, branch: string | null, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
-  const why = (await leaveRefusal($, mainRoot)) ?? (await buildRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
+  const why = (await leaveRefusal($, mainRoot)) ?? (await buildRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path))
   if (why !== null) return why
   const isAway = branch !== null && (await readBranch($, mainRoot)) !== branch
   return sendClose($, landingPrompt(`${mainRoot}/${path}`, landing, { rules: rulesOf($), branch: isAway ? branch : null }))
@@ -5089,7 +5089,7 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   if (!isInside && plan.worktree === null) return landHere($, mainRoot, path, plan.branch, landing)
   if (!(isInside && stands === 'here') && plan.worktree === null) return null
   const folder = isInside && stands === 'here' ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
-  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot)) ?? (await moreRefusal($, mainRoot, folder, path))
+  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot, path)) ?? (await moreRefusal($, mainRoot, folder, path))
   if (why !== null) return why
   if (isInside) {
     const left = await leaveWorktree($, mainRoot)
@@ -5193,11 +5193,11 @@ async function buildAt($: any, at: string): Promise<string | null> {
 
 /** The merge claim of the main checkout at `mainRoot`, in the claims' folder (D6). */
 const mergeFile = async ($: any, mainRoot: string): Promise<string> => `${await homeOf($)}/${CLAIMS_FOLDER}/${mergeClaimName(await realOf($, mainRoot))}`
-/** The merge claim a press was refused for: pressed again while that claim stands, within its ten minutes, it is taken all the same (decision 3). */
-let toldMerge: { file: string; session: string | null; at: number } | null = null
-/** Whether `claim` in `file` is the one a press was refused for, told of within the claim's ten minutes. */
-const isToldOf = (file: string, claim: { session: string } | null, now: number): boolean =>
-  toldMerge !== null && toldMerge.file === file && toldMerge.session === (claim?.session ?? null) && now - toldMerge.at <= MERGE_STALE_MS
+/** The merge claim a press for the plan at `path` was refused for: pressed again for that plan while the claim stands, within its ten minutes, it is taken all the same (decision 3; plan 2026-12-22-2352-removing-pressing-showing, D3). */
+let toldMerge: { file: string; path: string; session: string | null; at: number } | null = null
+/** Whether `claim` in `file` is the one a press for the plan at `path` was refused for, told of within the claim's ten minutes. */
+const isToldOf = (file: string, path: string, claim: { session: string } | null, now: number): boolean =>
+  toldMerge !== null && toldMerge.file === file && toldMerge.path === path && toldMerge.session === (claim?.session ?? null) && now - toldMerge.at <= MERGE_STALE_MS
 
 /** Another session's merge claim in `file`, fresh; null for none. */
 async function claimInWay($: any, file: string): Promise<{ session: string; at: number } | null> {
@@ -5207,7 +5207,7 @@ async function claimInWay($: any, file: string): Promise<{ session: string; at: 
 }
 
 /** Another session's merge claim in the way of a press (WT2c); null when there is none or it was told of. */
-async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
+async function mergeRefusal($: any, mainRoot: string, path: string): Promise<string | null> {
   const file = await mergeFile($, mainRoot)
   const claim = await claimInWay($, file)
   const now = await $.clock.now()
@@ -5216,8 +5216,8 @@ async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
     if (toldMerge?.file === file) toldMerge = null
     return null
   }
-  if (isToldOf(file, claim, now)) return null
-  toldMerge = { file, session: claim.session, at: now }
+  if (isToldOf(file, path, claim, now)) return null
+  toldMerge = { file, path, session: claim.session, at: now }
   return mergeClaimWords(claim)
 }
 
@@ -5251,7 +5251,7 @@ const hasLanded = async ($: any, main: string): Promise<boolean> => ((await plan
 /** At a closing turn's start: the claim is taken, a stale one or one told of taken over; another session's fresh one leaves the words for the turn (D6). */
 async function takeMerge($: any): Promise<void> {
   if (closing === null) return
-  const { mainRoot, main } = closing
+  const { mainRoot, main, path } = closing
   if (await hasLanded($, main)) {
     closing = null
     return
@@ -5270,7 +5270,7 @@ async function takeMerge($: any): Promise<void> {
   const claim = claimFrom(await $.fs.read(file))
   // The cockpit's own landing takes no claim over by itself, whatever a press was told of (plan 2026-12-22-0422-runs-to-the-end, D8).
   const lands = ownLanding?.isSent === true ? ownLanding : null
-  const isTold = lands === null && isToldOf(file, claim, now)
+  const isTold = lands === null && isToldOf(file, path, claim, now)
   if (claim !== null && !ownSessions.has(claim.session) && !isTold && !isMergeStale(claim, now)) {
     if (lands !== null) lands.isBeaten = true
     await tell($, mergeTurnWords(claim))

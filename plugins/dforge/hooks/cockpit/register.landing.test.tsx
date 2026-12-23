@@ -136,6 +136,25 @@ test("landing: a press on another plan's row says so in that row alone, and a pr
   expect((await buttonsOf(pane)).length).toBe(6)
 })
 
+test('landing: "Press again" counts for the plan it was said of, not for the one that took its place (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.201)', async ($, on) => {
+  const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: FINISHED_REPORT, [SECOND]: LANDS('merge', BUILT(OTHER('Other plan'))).replace('### Phase 2: Last', '### Phase 2: Last (done)'), [SECOND.replace('.md', '.verify.md')]: FINISHED_REPORT })
+  setPicked(w, { '/repo': D1 })
+  await w.clock.advance(READ_AGAIN)
+  const theirs = THEIRS(w, 60_000)
+  put(w, MERGE_CLAIM, claimText(theirs.session, theirs.at), theirs.at)
+  await pressKey(pane, w, 'land-merge')
+  expect(await cardText(pane, 'plans')).toContain('Press again to land all the same.')
+  // That session lands just this plan, and goes on holding the checkout: the next one stands in its place.
+  put(w, D1, HAS_LANDED(LANDS('merge')), w.clock.now() + 5)
+  put(w, MERGE_CLAIM, claimText(theirs.session, w.clock.now()), w.clock.now())
+  await w.clock.advance(2 * READ_AGAIN)
+  await pressKey(pane, w, 'land-merge')
+  expect([(await rowText(pane, 'plans'))[0]!.trimEnd(), prompts(w)]).toEqual(['Other plan', []])
+  expect(await cardText(pane, 'plans')).toContain('Press again to land all the same.')
+  await pressKey(pane, w, 'land-merge')
+  expect(prompts(w)).toEqual([`Close /repo/${SECOND}: merge.`])
+})
+
 test('landing: a landed row and one kept by its own line go after a day, with their files; one that says why it did not land stays (D11)', async ($, on) => {
   const { w, pane } = await landsHere($, on, {})
   const tells = (at: number) => {
