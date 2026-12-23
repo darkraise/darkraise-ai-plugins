@@ -908,6 +908,14 @@ function askedRow({ at, cells }, seen) {
   return { at, unread, said: plain(cells[2]), row: { n: number === undefined ? null : Number(number), label, asked: cells[1] ?? '', result, ...(items.length === 0 ? {} : { items }) } };
 }
 
+// An acceptance line (`A3`) among the asks answers the ask of its number only when no other row does. Where every row is called so, they are the asks.
+function apartFromLines(items) {
+  const isLine = ({ row }) => row.n !== null && /^A\d/.test(row.label);
+  const own = new Set(items.filter(one => one.row.n !== null && !isLine(one)).map(one => one.row.n));
+  if (own.size === 0) return items;
+  return items.map(one => (isLine(one) ? { ...one, row: { ...one.row, n: own.has(one.row.n) ? null : one.row.n, isLine: true } } : one));
+}
+
 // What stands between two numbers of a list; a dash with spaces only behind the plural, for `item 1 — 3 steps` is one item.
 const ITEMS = /\bitem(?:s\s+(\d+(?:(?:[\s,&]+(?:and\s+)?|\s+to\s+|\s*[-–—]\s*)\d+)*)|\s+(\d+(?:(?:[\s,&]+(?:and\s+)?|\s+to\s+|[-–—])\d+)*))/gi;
 
@@ -1171,7 +1179,7 @@ export function readReport(text) {
   if (at < 0) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at: 0 };
   // Only the first table holds the asks: a report may say more in a second one.
   const seen = new Set();
-  const items = (tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen));
+  const items = apartFromLines((tablesIn(section(rows, 'Asked items'))[0] ?? []).map(row => askedRow({ ...row, at: at + 1 + row.at }, seen)));
   if (items.every(one => one.row.n === null)) return { ...NOT_READ, report: { error: 'No "## Asked items" table' }, at, items };
   const gates = { pass: 0, fail: 0, ci: 0, none: 0 };
   const gateRows = tablesIn(section(rows, 'Gates') ?? []).flat().map(({ cells }) => gateRow(cells));
