@@ -3019,7 +3019,9 @@ for (const [name, why, run] of [
     await says($, w, 'idle')
     await w.clock.advance(SETTLE)
   }],
-  ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks })],
+  ['an answer that asks you something', 'it asks you something: answer, then press Hand off again.', ($: any, w: World) => noteTurn($, w, { answer: asks.replace('x/handoff.md', NOTE) })],
+  ['a turn that named the note and then failed', 'the turn failed.', ($: any, w: World) => noteTurn($, w, { reason: 'error' })],
+  ['a turn that named the note and was then interrupted', 'the turn was interrupted.', ($: any, w: World) => noteTurn($, w, { reason: 'aborted' })],
   ['no note', 'no note was written.', ($: any, w: World) => turn($, w, 'There is nothing to hand off.')],
   ['Git that cannot be read', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.status = { unknown: 'later' }) })],
   ['a HEAD that another program holds', 'Git cannot be read here.', ($: any, w: World) => noteTurn($, w, { act: () => void (w.detect = detect({ branch: null, revision: null })) })],
@@ -3029,7 +3031,7 @@ for (const [name, why, run] of [
     await presses($, w)
     await run($, w)
     await w.clock.advance(10_000)
-    expect([w.clears, w.logs, prompts(w).length, await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['Hand off']])
+    expect([w.clears, w.logs, prompts(w).length, await handRow(pane), await handButtons(pane)]).toEqual([0, [`not handed off: ${why}`], 1, ['▲ hand off after phase 3'], ['Hand off']])
     // Nothing of that press is left: the next one goes through.
     Object.assign(w, { status: CLEAN, detect: detect() })
     expect(await presses($, w)).toBe(HAND_SAID)
