@@ -3,10 +3,11 @@ import { expect, test } from 'claude-code/testing'
 import { NUDGE, waitingNudge } from './run.mjs'
 import type { Given, World } from './register.fixture'
 import {
-  NOW, FOLDER, PLAN_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, NOTE, LIMITS, detect, CLEAN, setRuns, world, START, TURN, sessionStart, turnEnd, run, HOUR,
-  LONG, passes, spawns, stepNo, mainStep, MINUTE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE, says, turn, builds, started, answered,
-  asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack, MIDWAY, RUN, paneOf, ON, HERE, put, WAY,
-  stopRowsOf, next, writesWhole, MEND, LANDS, told, LANDING_VIEW, endsRun, lands, putLanded, set_stepNo,
+  NOW, FOLDER, PLAN_TEXT, REPORT_TEXT, BUILT, HALF_BUILT, UNMARKED, D1, NOTE, REPORT, LIMITS, detect, CLEAN, setRuns, world, START, TURN,
+  sessionStart, turnEnd, run, HOUR, LONG, passes, spawns, stepNo, mainStep, MINUTE, DONE, ownerTypes, NEXT_PROMPT, READY, record, prompts, SETTLE,
+  says, turn, builds, started, answered, asked, SHELL, turnWith, clockOf, fullAt, failsWith, WAIT_LINE, askText, BUSY, always, TRIES, diskIsBack,
+  MIDWAY, RUN, paneOf, ON, HERE, put, WAY, stopRowsOf, next, starts, stopsWith, writesWhole, MEND, LANDS, TO_BUILD, rm, told, LANDING_VIEW, endsRun,
+  lands, putLanded, set_stepNo,
 } from './register.fixture'
 
 /** What was done with the run, as its record has it: each with its kind and why, without its time. */
@@ -223,6 +224,12 @@ test('gates: a hand-off beside a command that is not the run\'s, a server of the
   expect(w.clears).toBe(1)
   await passes(w, 3 * MINUTE)
   expect([record(w).state, w.clears, w.killed]).toEqual(['running', 2, []])
+  // Nor does the report, which ends the run whatever its session says.
+  put(w, D1, BUILT(PLAN_TEXT), w.clock.now())
+  put(w, REPORT, REPORT_TEXT, w.clock.now())
+  await turnWith($, w, [{ ...SHELL, description: 'the dev server' }], 'Verified.')
+  await passes(w, 21 * MINUTE)
+  expect(record(w).state).toBe('finished')
 })
 
 test('gates: a landing by itself waits for its gates as long as the rules allow them (E3.132)', LONG, async ($, on) => {
@@ -240,6 +247,12 @@ test('gates: a landing by itself waits for its gates as long as the rules allow 
 const loadsAnew = async ($: any, w: World) => {
   await sessionStart($, START)
   await w.clock.advance(SETTLE)
+}
+/** A turn of the run is under way, and what its first request had to do is done. */
+const inTurn = async ($: any, w: World) => {
+  await says($, w, 'busy')
+  await mainStep($)
+  await w.clock.advance(0)
 }
 /** From when `isNew` is set the host holds nothing of this plugin's, as in a new process. */
 const inNewProcess = (on: any) => {
@@ -276,8 +289,11 @@ test('loaded anew: while it waits for a limit, the run goes on at the reset (B3.
 
 test('loaded anew: between two turns, with a gate still running: the run waits for it as long as before (B3.118)', LONG, async ($, on) => {
   const w = await started($, on)
-  await turnWith($, w, [SHELL], 'The gate runs.')
-  const by = w.clock.now() + 50 * MINUTE - SETTLE
+  await inTurn($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  const by = w.clock.now() + 50 * MINUTE
   await passes(w, 10 * MINUTE)
   await loadsAnew($, w)
   expect(w.line).toBe(`dforge auto run waits for 1 shell · goes on by ${clockOf(w, by)} at the latest`)
@@ -304,14 +320,58 @@ test('loaded anew: after an API error, the turn is tried again at its time (B3.1
 
 test('loaded anew: in the second between a hand-off and its judgement, the next session starts all the same (B3.118)', async ($, on) => {
   const w = await started($, on)
-  await says($, w, 'busy')
-  await mainStep($)
+  await inTurn($, w)
   builds(w)
   await turnEnd($, { ...TURN, answer: READY })
-  await loadsAnew($, w)
   await says($, w, 'idle')
+  // The host raises an idle session's state to nobody anew.
+  await loadsAnew($, w)
   await w.clock.advance(2 * SETTLE)
   expect([record(w).state, record(w).sessions.length, w.clears]).toEqual(['running', 2, 2])
+})
+
+test('loaded anew: in the turn that a gate\'s end began, the run waits for that gate no more (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  await w.clock.advance(MINUTE)
+  await inTurn($, w)
+  await loadsAnew($, w)
+  expect(w.line).toBe('dforge auto run · session 1 of 3')
+})
+
+test('loaded anew: a command that the session started is still its own, and asked about at its hand-off (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await inTurn($, w)
+  await starts($, w, SHELL)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  await loadsAnew($, w)
+  await inTurn($, w)
+  builds(w)
+  expect(await stopsWith($, [SHELL], READY)).toStartWith('dforge: these commands of yours still run in the background:\n- b1 · npm test · ')
+})
+
+test('loaded anew: at a permission prompt, the owner is told after a minute as they would have been (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await inTurn($, w)
+  await says($, w, 'waiting', 'permission prompt')
+  await loadsAnew($, w)
+  expect(w.notices).toEqual([])
+  await passes(w, MINUTE)
+  expect([record(w).state, w.notices]).toEqual(['waiting', ['dforge auto run waits for you: a permission prompt is open']])
+})
+
+test('loaded anew: a turn that the owner\'s Stop came to is the run\'s to its end: a used up approval is refused in it (B3.118)', async ($, on) => {
+  const w = await started($, on, { shellAnswer: DONE, files: { [D1]: TO_BUILD } })
+  await inTurn($, w)
+  expect(await answered($, 'stop')).toBe('Auto run stopped. This session still finishes its turn.')
+  await loadsAnew($, w)
+  expect((await rm($)).deny).toBeUndefined()
+  expect((await rm($)).deny).toContain('is used up, 1 of 1')
 })
 
 test('loaded anew: in a turn that answers the owner, the run still waits for them at its end (B3.118)', async ($, on) => {
@@ -340,13 +400,17 @@ test('a new process: a run whose conversation is open twice stays with the sessi
   const host = inNewProcess(on)
   const w = await started($, on)
   host.isNew = true
-  // `claude --continue` in a second terminal: the first one stamps the record each minute.
+  // `claude --continue` in a second terminal, which may open on a dialog of the host's: the first one stamps the record each minute.
+  w.doing = { status: 'waiting', waitingFor: 'dialog open' }
   await loadsAnew($, w)
   for (let n = 0; n < 5; n += 1) {
     expect([record(w).state, w.line]).toEqual(['running', undefined])
     setRuns(w, { '/repo': { ...record(w), stampedAt: w.clock.now() } })
     await passes(w, MINUTE)
   }
+  // Closing it again ends nothing either.
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: w.sessionId, resume: { id: w.sessionId } } as any)
+  await w.clock.advance(SETTLE)
   expect([record(w).state, w.prompts.length, w.notices, w.logs]).toEqual(['running', 1, [], []])
 })
 
