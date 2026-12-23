@@ -467,6 +467,7 @@ for (const [what, text, at, isOn] of [
   ['on a branch of the owner\'s with no line', PLAN_TEXT, ['feat/mine', {}], true],
   ['on main, which the plan names', ON('main', PLAN_TEXT), ['main', {}], true],
   ['on master, in a repository with no remote', PLAN_TEXT, ['master', { defaultBranch: null, remote: null }], false],
+  ['on main, where a remote was added by hand and names no default', PLAN_TEXT, ['main', { defaultBranch: null }], false],
   ['on main, where the remote\'s default is another', PLAN_TEXT, ['main', { defaultBranch: 'develop' }], true],
 ] as [string, string, [string, Record<string, unknown>], boolean][])
   test(`branch: a session that commits ${what} ${isOn ? 'hands the run on' : 'stops it'} (B3.91)`, async ($, on) => {
