@@ -210,7 +210,8 @@ const THERE = {
   session: ({ id }) => ({ icon: 'wait', words: `session ${id}, no run yet`, short: 'no run yet', tiny: 'no run', look: DIM, why: 'why shows in', say: attach(id), below: { icon: 'wait', words: `why shows in ${attach(id)}`, look: DIM } }),
   unlisted: () => ({ icon: 'need', words: 'its session cannot be looked up', short: 'not looked up', tiny: 'not known', look: loud('yellow'), why: 'claude agents could not be read' }),
   starting: () => ({ ...NO_SESSION, busy: 'starting…', below: { icon: 'wait', words: 'starting a session in the background', look: tone('cyan') } }),
-  none: ({ said = null }, folder) => ({ ...NO_SESSION, why: said, buttons: ['Run in background'], card: 'Open', below: said === null ? folder : null }),
+  // What a start failed for may hold a line to say or to paste.
+  none: ({ said = null }, folder) => ({ ...NO_SESSION, why: said, isWhole: true, buttons: ['Run in background'], card: 'Open', below: said === null ? folder : null }),
 };
 
 const attach = id => `claude attach ${id}`;
@@ -268,8 +269,8 @@ const NO_FACTS = { error: null, last: null, note: null, report: null, run: null,
 // The card has one button, that of the pane which comes first; the others take more than one press, or are not for it.
 const ON_CARD = ['Stop', 'Go on', 'Auto run', 'Deferred'];
 
-function whole({ icon, words, look, short = words, tiny = short, why = null, say = null, did = [], refused = null, then = null, buttons = [], busy = null, below = null, isAtRest = false, card = ON_CARD.includes(buttons[0]) ? buttons[0] : null }) {
-  return { icon, words, short, tiny, look, why, say, did, refused, then, buttons, busy, card, below, isAtRest };
+function whole({ icon, words, look, short = words, tiny = short, why = null, say = null, did = [], refused = null, then = null, buttons = [], busy = null, below = null, isAtRest = false, isWhole = false, card = ON_CARD.includes(buttons[0]) ? buttons[0] : null }) {
+  return { icon, words, short, tiny, look, why, say, did, refused, then, buttons, busy, card, below, isAtRest, isWhole };
 }
 
 /**
