@@ -18,7 +18,7 @@ import {
   OLD_SAID, oldAsked, OLD_OPTIONS, ASIDE, oldRunSession, settles, WAY, EARLIER, SESSION_DONE, GO_ON, bare, stopRowsOf, HEX, WHERE_NOTE, next,
   OTHER_REPORT, CLOSED_OTHER, OVER, OVERS, changes, CI_WATCH, starts, reports, edits, DONE_TOO, PIECE_TEXT, sizesOf, onPiece, buildsPhase, tooBig,
   uncommitted, writesWhole, MEND, NAMES_FILE, cutTurn, cutRun, STARTS_INSIDE, NOT_KNOWN, commits, attended, notes, without, asks, closes, told, UNPLACED,
-  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, optionsSet, NO_STEP, NEXT_START,
+  set_stepNo, set_writtenAt, setOptions, SETTINGS, setRuns, runsOf, setPicked, setSizes, KEEPS_FETCH, DAY, eachSecond, optionsSet, NO_STEP, NEXT_START, cardText,
 } from './register.fixture'
 
 
@@ -573,8 +573,18 @@ test('start question: plan mode: the pick waits, and starts once the mode is off
   await turn($, w, 'The cockpit starts it once plan mode is off.')
   await w.clock.advance(60_000)
   expect([w.clears, w.line]).toEqual([0, 'dforge auto run starts once plan mode is off · type to cancel'])
+  // Plans says the same, with a Stop (X3).
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  const says = async () => (await rowText(pane, 'plans')).slice(1, 3).map(row => row.trim())
+  expect([await says(), await buttonsOf(pane)]).toEqual([['⏳ starts once plan mode is off', 'type to cancel'], ['Stop']])
+  w.mode = 'dontAsk'
+  await w.clock.advance(5000 + SETTLE)
+  expect(await says()).toEqual(['⏳ starts once dontAsk mode is off', 'type to cancel'])
   w.mode = 'auto'
   await w.clock.advance(5000 + SETTLE)
+  expect((await says())[0]).toBe('🚀 auto run 1 of 3')
   expect([w.clears, record(w)?.plan, record(w)?.state, w.line, w.toasts]).toEqual([1, D1, 'running', 'dforge auto run · session 1 of 3', []])
 })
 
@@ -2201,6 +2211,12 @@ test('old run: then: a stop keeps the plan to follow, Go on keeps it, and Stop d
   await settles($, w, 'The cockpit settles the old run first.')
   await settles($, w, 'Auto run stopped: phase 3 needs a key.')
   expect([record(w)?.state, record(w)?.then, w.line, w.logs.at(-1)]).toEqual(['stopped', D1, `dforge auto run stopped: phase 3 needs a key. · then "${CSV}" · go on with /dforge:cockpit run`, `the auto run stopped; "${CSV}" follows it once it goes on and finishes: Go on keeps it.`])
+  await answered($, '')
+  const plans = await paneOf($)
+  await w.clock.advance(1000)
+  await plans.press({ key: 'plan-next' })
+  expect(await cardText(plans, 'plans')).toContain(`then: ${CSV}`)
+  await plans.unmount()
   const pane = await asked($, w)
   await pane.press({ key: 'run-here' })
   await w.clock.advance(SETTLE)
