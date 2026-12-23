@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
+import { awayText, leftoverText, wakeText } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { checkWords } from '../../plugins/dforge/hooks/cockpit/check.mjs';
 import { ASKED_GAP, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksRows, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, phaseSizes, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from '../../plugins/dforge/hooks/cockpit/handoff.mjs';
-import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
+import { RUN_RULES, advance, decide, freshPrompt, goOn, newRun, rulesAgain, runFrom, stopRow, stopWords } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { handoffLines } from '../../plugins/dforge/hooks/cockpit/settings.mjs';
+import { decideStart, decideStop } from '../../plugins/dforge/hooks/codex/run.mjs';
 
 const NOW = 1_800_000_000_000;
 const ROOT = 'D:/work/shop';
@@ -456,3 +459,48 @@ test('compaction: no line of the cockpit starts one', () => {
     assert.doesNotMatch(text, /session\.compact\(|command:\s*'compact'|['"`]\/compact/, name);
   }
 });
+
+// ---- What dforge puts into a session by itself has an upper size, whatever the files that it quotes hold (plan 2026-12-22-2351-runs-and-sessions, D8a; B3.200) ----
+
+const MOST = 25_000;
+const SKILLS = 'C:/plugins/dforge/skills';
+const manyFiles = n => Array.from({ length: n }, (_, i) => `packages/component-${String(i).padStart(4, '0')}/src/an-export-of-orders.ts`);
+const manyLeft = {
+  ...newRun({ plan: PLAN, owner: 's1', now: NOW, planned: 3, phasesDone: 0, head: 'abc1234', ownerFiles: manyFiles(1000) }),
+  leftFiles: manyFiles(2000).slice(1000),
+  cutFiles: { phase: 2, ours: manyFiles(3000).slice(2000), unknown: manyFiles(4000).slice(3000) },
+};
+const manySteps = Array.from({ length: 20 }, (_, i) => ({ n: i + 1, command: `npm run purge -- data/exports/${i}`, tool: null, words: [], times: 2, left: 1 }));
+const manyGaps = [ASKED_GAP, ...manyFiles(1000).map(words => ({ kind: 'file', words, detail: words }))];
+const longTitle = 'A title '.repeat(20_000);
+const twoPlans = { tokens: 510_000, line: 500_000, plan: null, others: [longTitle, longTitle], isTerminal: true, isAttended: true };
+const codex = {
+  input: { session_id: 'S1', transcript_path: 'C:/codex/a.jsonl', cwd: ROOT, source: 'compact', last_assistant_message: 'x' },
+  run: { session: 'S1', plan: `${ROOT}/${PLAN}`, transcript: 'C:/codex/a.jsonl', note: `${ROOT}/${NOTE}`, state: 'on', counted: 0, done: 0, noteText: null, lastReason: null },
+  owner: { session: 'S1' },
+  plan: '# Export\n\n**Approved:** 2026-12-22\n**Closed:** -\n\n## Phases\n\n### Phase 1: Parse\n',
+  note: `# Export handoff 1\n\n## Next\n\n1. Phase 1, ${'write the parser; '.repeat(20_000)}\n`,
+  reportExists: false,
+};
+/** Every text of dforge's own by what it says, built with much to name, and the words that its first row has whole. */
+const SAID = {
+  "a run's first prompt": [freshPrompt(manyLeft, NOTE, false, manySteps, null, null, SKILLS), RUN_RULES],
+  "a run's rules after a compaction": [rulesAgain(manyLeft, { approvals: manySteps, skills: SKILLS }), RUN_RULES],
+  'a note that is sent back': [mendPrompt(NOTE, manyGaps), `the handoff note ${NOTE} lacks`],
+  'Hand off after a note that lacked something': [pressPrompt({ plan: PLAN, transcript: 'C:/t.jsonl', gaps: manyGaps }), 'start nothing else'],
+  'the lines of a plan that are not read': [checkWords(PLAN, manyFiles(1000).map((words, line) => ({ line, words, isOwners: line % 2 === 0 }))), 'Put them right when the file is otherwise done'],
+  'the commands that still run': [leftoverText(manyFiles(100).map((name, i) => ({ id: `b${i}`, name: name.repeat(100), since: 0 })), 60_000), 'these commands of yours still run'],
+  'past the budget, with plans in flight': [budgetWords(twoPlans), 'finish the phase in hand'],
+  'far past the budget, with plans in flight': [secondWords(twoPlans), 'stop inside the phase now'],
+  'after a compaction': [compactedWords({ plan: PLAN, note: NOTE, design: `${FOLDER}/design.md` }), 'read again what it was on'],
+  'a wake-up': [wakeText(manyFiles(1000).map(() => ({ kind: 'shell' })), 3_000_000), 'do not stop, restart, change or commit anything'],
+  'an owner who is away': [awayText(3_000_000, true), 'Run dforge:handoff now'],
+  "Codex, at a turn's end": [decideStop(codex).answer.reason, 'End your turn only with the report written'],
+  'Codex, after a compaction': [decideStart(codex).answer.hookSpecificOutput.additionalContext, `dforge auto run of ${ROOT}/${PLAN}`],
+};
+for (const [what, [text, words]] of Object.entries(SAID)) {
+  test(`size: ${what} stays below 25,000 characters however much there is to name, its first row whole (B3.200)`, () => {
+    assert.ok(text.length < MOST, `${text.length} characters`);
+    assert.ok(text.split('\n')[0].includes(words), text.split('\n')[0]);
+  });
+}
