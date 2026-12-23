@@ -2,9 +2,10 @@
 
 Plan, mock up, build and verify. dforge puts the effort at the two ends of a
 piece of work: a good plan going in, a verified result coming out. The build
-between them is the session's, under a short set of rules. No scripts and no
-ledgers: the skills are plain Markdown and can be read by any agent that takes
-skills; whole pieces of work went through in Claude Code's terminal and in Codex.
+between them is the session's, under a short set of rules. No ledgers, and no scripts
+but one small program for [heavy checks](#heavy-checks): the skills are plain Markdown
+and can be read by any agent that takes skills; whole pieces of work went through in
+Claude Code's terminal and in Codex.
 On Claude Code a [cockpit](#cockpit) shows the plan in hand, and can run it
 from session to session on its own.
 
@@ -192,6 +193,19 @@ merges them one by one, checks the merged code after each and once more at the
 end, and removes the worktrees. Where the
 host has no such agents, or there is any doubt, it builds them in order. Agents
 use the session's own model, unless the plan names another.
+
+### Heavy checks
+
+Two suites at once on one machine make each other fail at their time limits. So a gate
+that the plan marks `heavy`, because it fills the machine or measures time, waits its
+turn. A small program, `hooks/heavy.mjs`, holds it back until no earlier heavy command
+is left, in any session, project or profile, of Claude Code or of Codex, and then runs
+it in the shell it was typed in, with its own output and exit code. No session asks
+another for quiet, and the wait is in the background. After 15 minutes a command runs
+beside the other and says so; a check that fails then is run once more. After 45
+minutes of its own it is ended, with all it started. The turns are small files in
+`~/.darkraise/dforge/heavy`, and one whose program was killed counts no more. It needs
+Node: without it a gate runs as it is.
 
 ## Games
 

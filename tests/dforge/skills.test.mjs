@@ -274,7 +274,7 @@ test('a check passes by its own exit code, a commit holds its own files alone, a
 
 test('asked what is left, a session looks where Git and a search from the root show nothing (C3.77)', () => {
   // `done but for` too: its last part has landed, and nothing else tells of the ask that is open (C3.71).
-  assert.match(flatText('skills/using-dforge/SKILL.md'), /What is left in a project: each `docs\/dforge\/work\/\*\/design\.md` whose `\*\*Status:\*\*` is not or partly planned or `done but for` an ask, each plan there with no `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
+  assert.match(flatText('skills/using-dforge/SKILL.md'), /What is left: each `docs\/dforge\/work\/\*\/design\.md` whose `\*\*Status:\*\*` is not or partly planned or `done but for` an ask, each plan there with no `verify\.md`, and each `deferred\.md`\. Look in the folder itself/);
 });
 
 test('D9: nobody waits for a long command, and a subagent waits in the foreground', () => {
@@ -291,6 +291,26 @@ test('a command in the background has an end, in every session, and commands.md 
   for (const words of ['Never poll or sleep', 'In every session one in the background has an end', '`timeout -k 10 45m gh run watch …`', '[commands.md](commands.md)']) assert.ok(rule.includes(words), `${words}: ${rule}`);
   const how = flatText('skills/using-dforge/commands.md');
   for (const words of ["an hour's silence costs the session its prompt cache", 'A server gets none, nor does a long job that a limit would throw away', '`timeout -k 10 45m gh run watch …`', 'Wait-Job $j -Timeout 2700', 'start it again twice at most. Then tell the owner what hangs', '`<command> > <file> 2>&1`']) assert.ok(how.includes(words), words);
+});
+
+// Plan 2026-12-22-2345-the-words, D9: the program reaches a session by words alone, the mark in the plan, the clause in Verify, the lines in commands.md.
+test('a heavy gate waits its turn: the plan marks it, Verify sends there, and commands.md has the lines and what the program says', async () => {
+  const { parsePlan } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  assert.match(read('skills/planning/plan-template.md'), /^- <name>: `<command>` — budget <seconds> s<, `heavy` when it fills the machine or measures time/m);
+  assert.deepEqual(parsePlan('# a\n\n## Gates\n\n- Browser flows: `npm run e2e` — budget 900 s, `heavy`\n').gates, [{ name: 'Browser flows', isCi: false }], 'the mark is no part of the name that the report repeats');
+  assert.match(flatText('skills/verifying/SKILL.md'), /One marked `heavy` waits its turn among all sessions here: run it by \[commands\.md\]\(\.\.\/using-dforge\/commands\.md\)'s "A heavy one"/);
+  const part = flatText('skills/using-dforge/commands.md').split('## A heavy one')[1].split(' ## ')[0];
+  const lines = [...part.matchAll(/- (\w+): `node '<this folder>\/([^']+)' '<command>' ([^`]+)`/g)];
+  assert.deepEqual(lines.map(([, shell, , behind]) => [shell, behind]), [['bash', '> <file> 2>&1'], ['PowerShell', '*> <file>']]);
+  for (const [, , rel] of lines) assert.equal(path.join(PLUGIN, 'skills/using-dforge', rel), path.join(PLUGIN, 'hooks/heavy.mjs'));
+  // Sessions of three projects asked each other for quiet windows for a week, each answer a whole context written anew.
+  assert.match(part, /Ask no session for quiet/);
+  // Told of the wait in other words than the program's own, a session takes it for a hang and starts another.
+  const program = read('hooks/heavy.mjs');
+  for (const [told, said] of [['`waits for the run in <folder>, since 14:02`', '`the run in ${said.folder}, since ${'], ['it `starts`', "say('starts')"], ['`runs beside`', 'runs beside ${'], ['After 15 minutes', 'DFORGE_HEAVY_WAIT ?? 15'], ['45 minutes of its own (`--limit <minutes>`', "'--limit' ? Number(args.splice(0, 2)[1]) : 45"]]) {
+    assert.ok(part.includes(told), told);
+    assert.ok(program.includes(said), said);
+  }
 });
 
 test('D10: gates follow the changed files, and one that CI runs is not run here', () => {
@@ -596,7 +616,7 @@ test('asked 2: one design, several plans', () => {
   assert.match(closing, / - A plan with a `\*\*Design:\*\*` line: now do parts\.md's "The last part to land"\. 4\. /);
   const verify = flatText('skills/verifying/SKILL.md');
   // Drive parts-land: a real Verify read past the rule in a parenthetical and opened no parts.md; it is a sentence of its own, and the plan's line says it too.
-  assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it drops a landed parent's commits, merges the default branch in and names the base\./);
+  assert.match(verify.split('## 2. Gates')[0], /\. A plan with a `\*\*Design:\*\* … · part` line takes \[parts\.md\]\(\.\.\/planning\/parts\.md\)'s "Before its Verify" first: it merges the default branch in and names the base\./);
   assert.match(parts.split('## Before its Verify')[1], /^ A stacked part whose parent has landed drops its commits first \("Stacked parts"\)\. Then it merges the default branch in/);
   assert.match(verify.split('## 2. Gates')[0], /One reviewer reads up to about 3,000 changed lines; more are split by area among reviewers dispatched in one message/);
   const run = flatText('skills/handoff/auto-run.md');
@@ -1475,7 +1495,7 @@ test('asked 1: a Codex auto run', async () => {
   const handoff = flatText('skills/handoff/SKILL.md');
   assert.ok(handoff.includes("past the handoff budget: half the window unless the cockpit's note names another, even if the plan put the break later — none in a Codex auto run ([codex-run.md](codex-run.md));"));
   const using = flatText('skills/using-dforge/SKILL.md');
-  assert.ok(using.includes("past the handoff budget: half the window unless the cockpit's note names another, run dforge:handoff and stop — none in a Codex auto run (dforge:handoff's codex-run.md)."));
+  assert.ok(using.includes("past the handoff budget: half the window unless the cockpit's note names another, run dforge:handoff and stop — none in a Codex auto run."));
   // D11: §5's Codex clause.
   const five = flatText('skills/planning/SKILL.md').split('## 5. How to build it')[1];
   assert.ok(five.includes("Without the cockpit's line, leave `Auto run` out and say so, but in Codex: there [codex-run.md](../handoff/codex-run.md) gives its description and what follows."));
