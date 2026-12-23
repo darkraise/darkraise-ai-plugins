@@ -3310,11 +3310,12 @@ async function followAgain($: any, tries = 3): Promise<void> {
   if (!isKnown && isLive(run)) return void $.clock.after(RENEWED_MS, () => void tellClosed($, at, run).catch(() => undefined))
   if (!isKnown && run.auto !== true) return
   const { state } = await $.session.info().catch(() => ({ state: undefined }))
+  const now = await $.clock.now()
   if (state !== undefined) doing = { ...state }
+  // From here on nothing is waited for until all is taken back: what `follow` has the host hold would lack it.
   follow($, at, id, run.plan)
   // A turn found at work is the run's, and so is one that a Stop came to, to its end.
   isRunsTurn = doing.status !== 'idle' && (isLive(run) || (isKnown && known!.isRunsTurn))
-  const now = await $.clock.now()
   idleSince = now
   if (isKnown) {
     ;({ ended, left, hasOwnerTyped } = known!)

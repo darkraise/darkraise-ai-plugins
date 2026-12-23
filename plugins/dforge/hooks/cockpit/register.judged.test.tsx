@@ -320,6 +320,17 @@ test('loaded anew: between two turns, with a gate still running: the run waits f
   expect([record(w).state, prompts(w).at(-1)]).toEqual(['running', waitingNudge('1 shell')])
 })
 
+test('loaded anew: three times in a row, the run has lost nothing (B3.118)', async ($, on) => {
+  const w = await started($, on)
+  await inTurn($, w)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [SHELL] } as any)
+  await turnEnd($, { ...TURN, answer: 'The gate runs.' })
+  await says($, w, 'idle')
+  const line = `dforge auto run waits for 1 shell · goes on by ${clockOf(w, w.clock.now() + 50 * MINUTE)} at the latest`
+  for (let n = 0; n < 3; n += 1) await loadsAnew($, w)
+  expect(w.line).toBe(line)
+})
+
 test('loaded anew: after an API error, the turn is tried again at its time (B3.118)', LONG, async ($, on) => {
   const w = await started($, on)
   await failsWith($, w, 'overloaded')
@@ -440,6 +451,21 @@ test('a new process: a run whose own died in a turn is told as stopped once nobo
   expect(w.notices).toEqual(['dforge auto run stopped: its session closed · go on with /dforge:cockpit run'])
   // Nobody took a list of its files: Go on asks whose they are.
   expect(record(w).leftFiles).toBeUndefined()
+})
+
+test('a new process: a stopped run whose last turn still runs in the other terminal is not gone on with beside it (B3.118)', async ($, on) => {
+  const host = inNewProcess(on)
+  const w = await started($, on)
+  await inTurn($, w)
+  expect(await answered($, 'stop')).toBe('Auto run stopped. This session still finishes its turn.')
+  host.isNew = true
+  w.doing = { status: 'idle' }
+  await loadsAnew($, w)
+  expect(record(w).isTurnOn).toBe(true)
+  expect(await answered($, 'run')).toBe('Its last session still finishes its turn: go on once that ends.')
+  // The first terminal stamps it as long as the turn runs; gone, it holds nothing up for more than three minutes.
+  await passes(w, 4 * MINUTE)
+  expect(await answered($, 'run')).toBe('Cockpit opened.')
 })
 
 test('a new process: a wait is carried on in the conversation that was resumed, once, whoever else has it open (B3.118)', async ($, on) => {
