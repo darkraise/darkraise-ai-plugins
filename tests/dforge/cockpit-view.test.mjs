@@ -1112,6 +1112,21 @@ test('the question leaves out what the checkout or the host does not say', () =>
   assert.ok(rows({ mode: 'acceptEdits' }).some(row => row.startsWith('▲ In this mode it waits for you')));
 });
 
+test('the question before a run says only what holds: of the landing, of changes that there are, and the mode in words', () => {
+  const said = over => askRows({ ...ASK, ...over }, 400).map(row => row.map(one => one.text).join('')).join('\n');
+  const [lands, leaves] = [/the branch lands as the plan's line says/, /left alone/];
+  assert.match(said(), lands);
+  assert.match(said(), leaves);
+  const held = said({ lands: 'its plan has no "Lands by" line' });
+  assert.doesNotMatch(held, lands);
+  assert.match(held, /None of them pushes or merges\.\n/);
+  assert.match(held, /its branch will not land by itself/);
+  for (const changes of [0, null]) assert.doesNotMatch(said({ changes }), leaves);
+  assert.match(said({ mode: 'bypassPermissions' }), /^bypass permissions mode$/m);
+  assert.match(said({ mode: 'bypassPermissions' }), /In this mode no prompt stops a deletion, only a deny rule of your settings does\./);
+  assert.match(said({ mode: 'dontAsk' }), /^don't ask mode$/m);
+});
+
 test('leftWords: the phases still to build, Verify, and the sessions they take', () => {
   assert.equal(leftWords(parsePlan(D1)), 'Phases 3-4, then Verify · 2 sessions');
   assert.equal(leftWords(parsePlan(D3a)), 'Verify · 1 session');

@@ -1191,11 +1191,13 @@ export function leftWords(plan) {
   return [phases && phases[0].toUpperCase() + phases.slice(1), counted(plannedSessions(plan), 'session')].filter(Boolean).join(SEPARATOR);
 }
 
-const START_WORDS = [
-  "It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges: after the report the branch lands as the plan's line says.",
+// What a start does, only as far as it holds: a branch that will not land by itself is told below, and changes there must be.
+const startWords = ({ lands, changes }) => [
+  `It builds phase by phase, hands off to fresh sessions, then verifies. None of them pushes or merges${lands ? '.' : ": after the report the branch lands as the plan's line says."}`,
   'Where a choice is yours it takes the recommended option and goes on; the report lists each one and what it affected.',
-  'Your uncommitted changes are left alone.',
+  ...(changes > 0 ? ['Your uncommitted changes are left alone.'] : []),
 ];
+const MODE_NAMES = { bypassPermissions: 'bypass permissions', dontAsk: "don't ask" };
 const CLEARED_WORDS = 'This conversation is cleared first; /resume brings it back.';
 const HERE_WORDS = 'The stopped session is still open. Go on here keeps its conversation; Fresh session clears it and works from the note, the commits and the changes.';
 
@@ -1250,7 +1252,7 @@ export function askRows(ask, width, ic = iconsOf()) {
   else if (ask.revision !== null) where.push([lead, dim('detached '), run(`@${ask.revision.slice(0, 7)}`, tone('cyan'))]);
   if (ask.changes !== null) where.push([ask.changes === 0 ? run('✓ no changes', tone('green')) : run(`● ${counted(ask.changes, 'uncommitted change')}`, tone('yellow'))]);
   if (where.length > 0) rows.push(...wrapParts(where, width));
-  if (ask.mode !== null) rows.push([dim(`${ask.mode} mode`)]);
+  if (ask.mode !== null) rows.push([dim(`${MODE_NAMES[ask.mode] ?? ask.mode} mode`)]);
   rows.push([]);
   const add = (text, look) => rows.push(...wrap(text, width).map(one => [run(one, look)]));
   const done = () => rows.map(row => runsCut(row.map(clean), width));
@@ -1266,13 +1268,13 @@ export function askRows(ask, width, ic = iconsOf()) {
     for (const path of unlisted.slice(0, UNLISTED_SHOWN)) rows.push(unlistedRow(path, folders[path], width));
     if (unlisted.length > UNLISTED_SHOWN) rows.push([dim(`  +${unlisted.length - UNLISTED_SHOWN} more, see git status`)]);
   }
-  for (const text of isFirst ? [...START_WORDS, CLEARED_WORDS] : isWhose(ask) ? [UNLISTED_WORDS, CLEARED_WORDS] : ask.ways.here ? [HERE_WORDS] : [freshWords(ask), CLEARED_WORDS]) add(text);
+  for (const text of isFirst ? [...startWords(ask), CLEARED_WORDS] : isWhose(ask) ? [UNLISTED_WORDS, CLEARED_WORDS] : ask.ways.here ? [HERE_WORDS] : [freshWords(ask), CLEARED_WORDS]) add(text);
   if (ask.choices.length > 0) {
     rows.push([], [run(`${choiceWords(ask.choices.length)} made for you so far`, loud('yellow'))], ...ask.choices.map(one => [run(`  ${one.n} ${one.name}`)]));
   }
   const warnings = [
     ...(ask.lands ? [`As things stand its branch will not land by itself: ${withoutControls(ask.lands)}.`] : []),
-    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a deletion: only its rules do.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
+    ...(ask.mode === 'bypassPermissions' ? ['In this mode no prompt stops a deletion, only a deny rule of your settings does.'] : WAITING_MODES.includes(ask.mode) ? ['In this mode it waits for you at each permission prompt.'] : []),
   ];
   if (warnings.length > 0) rows.push([]);
   for (const one of warnings) add(`▲ ${one}`, tone('yellow'));
