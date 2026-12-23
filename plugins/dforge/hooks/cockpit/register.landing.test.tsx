@@ -1393,6 +1393,19 @@ test('stop: words typed into the turn that still runs are no leave to land, nor 
   expect(await merges()).toBe(undefined)
 })
 
+test("stop: a Close that the owner types into the turn that still runs is their order to land (F3.70)", async ($, on) => {
+  const w = await endsRun($, on, { shellAnswer: DONE })
+  const merges = async () => (await shell($, { command: 'git merge --ff-only dforge/x', timeout: undefined })).deny
+  await says($, w, 'busy')
+  await mainStep($)
+  await answered($, 'stop')
+  expect(await merges()).toContain('the owner stopped this landing')
+  await ownerTypes($, CLOSE_HERE('merge'))
+  await turnEnd($, { ...TURN, answer: 'I landed nothing.' })
+  await mainStep($)
+  expect(await merges()).toBe(undefined)
+})
+
 test('stop: in the main checkout it reaches the landing that another session carries out there, and no other (F3.70, G3.45)', async ($, on) => {
   const w = await runSession($, on, { files: {}, detect: MAIN_COPY })
   const at = w.clock.now()
