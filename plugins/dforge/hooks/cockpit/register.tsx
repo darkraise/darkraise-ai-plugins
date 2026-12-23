@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, TurnUsage } from 'claude-code'
 
-import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
+import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitCarried, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitOwnLanding, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShells, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree, OpenAtStart } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
 import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
@@ -17,7 +17,10 @@ import { LANDINGS_FOLDER, NO_REMOTE, YOU_STOPPED, answersChanged, answersLost, a
 import type { CloseLooks, Landing } from './landing.mjs'
 import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, goneWords, isInUse, isOnlyStamped, joinRuns, lostWords, olderCockpit, olderUnreadWords, runsFile, runsUnreadWords, splitRuns, standIn, staysThere, withOlderCockpit } from './kept.mjs'
 import type { Joined, Origin } from './kept.mjs'
+import { iconsOf } from './icons.mjs'
+import type { IconSet } from './icons.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
+import { RADIOS, automaticRows, iconsRows, resetRows, settingsRows, titleRow } from './pages.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
@@ -25,11 +28,11 @@ import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
-import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
-import type { CardKey } from './settings.mjs'
+import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, HIDEABLE, OLDER_KEYS, WIRED, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
+import type { CardKey, Switch } from './settings.mjs'
 import { Refused, WRITE_TRIES, changeKept, errnoOf, homeOf, lastKept, lookKept, putKept, readKept, readyState, settingsPath, slash, versionOf, writeOver } from './storage'
 import type { Values } from './storage'
-import { FOLDER_COUNTED, NARROW, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows, windowLabel, wrap } from './view.mjs'
+import { FOLDER_COUNTED, TITLES, accountCard, agentsCard, askFocus, askRows, builtCard, RESUME_LINE, contextCard, deferredCard, deferredKey, deferredPages, dueWords, escapeKeeps, handKey, handoffPages, handoffsCard, headKey, headerRow, leftWords, noPlansCard, plansCard, promptRows, repoCard, resumeRows, runButtons, changedSince, shellsCard, staysWords, stopRows } from './view.mjs'
 import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeView } from './view.mjs'
 
 // The cockpit: a pane over the account, the context, the plan in hand, its
@@ -53,7 +56,7 @@ import type { AutoRun, LandingView, NextStep, NoteEnd, OtherLanding, WorktreeVie
 // and at a hand-off, a stop or a report it asks once about the session's own
 // commands that still run, and stops those nobody names.
 
-type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string }
+type Run = { text: string; color?: string; bold?: boolean; dim?: boolean; on?: string; button?: string; at?: string; name?: string; parts?: Run[] }
 type Card = { key: string; title: string; titleColor: string; icon: string; color: string; headline: Run[]; rows: Run[][] }
 
 const PANE = 'dforge-cockpit'
@@ -96,13 +99,12 @@ const HOLD_MS = 2 * MINUTE_MS
 const OLD_FOLDER = 'docs/plans'
 // The desktop's card fill, a faint gray that lifts a card off the pane.
 const FILL = '#8080800f'
-const ACCENT = 'magenta'
 
 const viewAtom = atom({ plugin: 'dforge', key: 'view' } as const, 'cards' as CockpitView)
 const planAtom = atom({ plugin: 'dforge', key: 'plan' } as const, null as string | null)
 // Bump a tag when its value's fields change: a reload keeps the old value.
 const snapshotAtom = atom({ plugin: 'dforge', key: 'snapshot' } as const, null as CockpitSnapshot | null, { shape: 'snapshot-9' })
-const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-2' })
+const optionsAtom = atom({ plugin: 'dforge', key: 'options' } as const, { ...DEFAULT_OPTIONS } as CockpitOptions, { shape: 'options-3' })
 const contextAtom = atom({ plugin: 'dforge', key: 'context' } as const, null as CockpitContext | null)
 const usageAtom = atom({ plugin: 'dforge', key: 'usage' } as const, { limits: [], hasReply: false } as CockpitUsage)
 // What the session's requests took in and put out, kept with the transcript as the handoff state is.
@@ -265,7 +267,7 @@ async function takeOver($: any): Promise<void> {
     if (!same(drawn, DEFAULT_OPTIONS)) return void (settings = { ...settings, value: drawn })
   } else if (settings.value === null || (await olderValue($, 'givenAt')) !== undefined) return
   const stored: Values = {}
-  for (const key of OPTION_KEYS) stored[key] = await olderValue($, key)
+  for (const key of OLDER_KEYS) stored[key] = await olderValue($, key)
   const given = givenOptions(stored)
   if (Object.keys(given).length === 0) return
   settings = { ...settings, value: withGiven(settings.value ?? {}, given).value }
@@ -2387,9 +2389,6 @@ async function toggleCollapsed($: any, key: CardKey): Promise<void> {
   if (key === 'repo' && !isFolded) await reopenRepo($)
 }
 
-const OPEN_LABELS: Record<string, string> = { never: 'Never', 'with-plan': 'With a plan', always: 'Always' }
-const RESET_QUESTION = 'Reset every option to the defaults? The handoff budget goes back to 50%.'
-
 /** Changes one option in what the settings file holds at that moment (D8): `change` gets the options that stand there, and answers undefined to leave it. */
 async function changeOption<K extends keyof CockpitOptions>($: any, key: K, change: (options: CockpitOptions) => CockpitOptions[K] | undefined): Promise<void> {
   await changeSettings($, value => {
@@ -2446,16 +2445,25 @@ async function openSettings($: any): Promise<void> {
   await focus($, 'settings-back')
 }
 
+/** A page behind the settings, the ring on its Back too. */
+async function openPage($: any, view: 'icons' | 'automatic'): Promise<void> {
+  await showView($, view)
+  await focus($, 'settings-back')
+}
+
 /** Asks before the options are reset, the ring on the button that keeps them (plan 2026-12-22-2352-removing-pressing-showing, D3). */
 async function askReset($: any): Promise<void> {
   await showView($, 'reset')
   await focus($, 'reset-keep')
 }
 
-// Back to the cards, the focus on the button that left them (UX-3, UX-4).
-async function backToCards($: any, from: 'settings' | 'run'): Promise<void> {
-  await showView($, 'cards')
-  await focus($, ESCAPE_FOCUS[from])
+/** One step back, as Escape goes, the ring on the button that led into what is left (UX-3, UX-4). */
+async function stepBack($: any): Promise<void> {
+  const view = await read($, viewAtom)
+  const back = escapeStep(view)
+  if (view === 'cards' || back === null) return
+  await showView($, back)
+  await focus($, ESCAPE_FOCUS[view])
 }
 
 /** How many plans are open, and whether a list stands in their place: what the header's arrows go by. */
@@ -2468,7 +2476,7 @@ async function headNow($: any): Promise<{ count: number; isList: boolean }> {
 async function pressHead($: any, label: string): Promise<void> {
   if (label === 'Settings') return openSettings($)
   if (label === 'Refresh') return $.ui.toast(await refreshNow($))
-  if (label === 'Back') return backToCards($, (await read($, viewAtom)) === 'run' ? 'run' : 'settings')
+  if (label === 'Back') return stepBack($)
   // From a list the arrows lead to the plans.
   if ((await headNow($)).isList) return showList($, false)
   return stepPlan($, label === '◂' ? -1 : 1)
@@ -2503,13 +2511,18 @@ function stepBudgetBy($: any, by: number, key: string): Promise<void> {
   return budgetPress
 }
 
-// Fetch remote pressed: on or off at once, stored, the focus kept on it;
-// turned on, a fetch starts, or waits for Repo and the turn (UX-1, D5).
+/** One that is on or off, turned as it is drawn here, the ring kept on it; which it is now. */
+async function pressSwitch($: any, key: 'limits' | Switch): Promise<boolean> {
+  const isOn = !(await read($, optionsAtom))[key]
+  await setOption($, key, isOn)
+  await focus($, `option-${key}`)
+  return isOn
+}
+
+// Fetching turned on starts a fetch, or waits for Repo and the turn (UX-1, D5).
 async function pressFetch($: any): Promise<void> {
-  const isOn = !(await read($, optionsAtom)).fetch
-  await setOption($, 'fetch', isOn)
+  const isOn = await pressSwitch($, 'fetch')
   isFetchAsked = isOn
-  await focus($, 'option-fetch')
   if (isOn) void readRepo($, true).catch(() => undefined)
 }
 
@@ -2528,6 +2541,12 @@ async function resetOptions($: any): Promise<void> {
   await changeSettings($, () => ({ reset: true }))
   isFetchAsked = false
   if (hidden.includes('repo') || collapsed.includes('repo')) await reopenRepo($)
+  await keepOptions($)
+  await $.ui.toast('Every option is at its default again.')
+}
+
+/** From the Reset question to the settings, the ring on what asked it. */
+async function keepOptions($: any): Promise<void> {
   await showView($, 'settings')
   await focus($, 'options-reset')
 }
@@ -2546,16 +2565,6 @@ function drawRuns(table: any, key: string, runs: Run[]) {
   ))
 }
 
-// The pane's own title, a filled chip: the one name above the cards', which are coloured words.
-function drawChip(table: any, text: string) {
-  const { Text } = table
-  return (
-    <Text color={table.palette.ink} backgroundColor={paint(table.palette, ACCENT)} bold>
-      {` ${text} `}
-    </Text>
-  )
-}
-
 // The buttons of the header, of the cards and of the auto run's question, by the label the view gives them.
 const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   '◂': { key: 'plan-previous', hotkey: '[' },
@@ -2572,7 +2581,7 @@ const BUTTONS: Record<string, { key: string; hotkey?: string }> = {
   "The run's work": { key: 'run-theirs' },
   Mine: { key: 'run-mine' },
   Cancel: { key: 'run-cancel' },
-  Back: { key: 'run-back' },
+  Back: { key: 'run-back', hotkey: 'b' },
   Resume: { key: 'resume', hotkey: 'e' },
   Handoffs: { key: 'handoffs', hotkey: 'l' },
   More: { key: 'handoffs-more' },
@@ -2612,17 +2621,19 @@ function drawRow(table: any, key: string, row: Run[], onPress: (label: string, a
       {row.map((one, index) => {
         const label = one.button
         if (label === undefined) return <Text key={`${key}-${index}`}>{drawRuns(table, `${key}-${index}`, [one])}</Text>
-        const { key: name, hotkey } = BUTTONS[label]!
+        // One of a page goes by a name of its own.
+        const { key: name, hotkey } = one.name === undefined ? BUTTONS[label]! : { key: one.name, hotkey: PAGE_KEYS[one.name] }
+        const at = one.name ?? one.at
         const own = one.at === undefined ? name : `${name}-${one.at}`
         // One in words of its own: an item of the Deferred list, Copied, and the header's. The host has its key on the desktop alone, where no plugin hears one (D13).
         if (one.text !== `[ ${label} ]`) {
           return (
-            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, one.at)}>
-              {drawRuns(table, own, [one])}
+            <Button key={own} label={label} hotkey={table.isDesktop ? hotkey : undefined} plain hover={{ bold: true }} onPress={() => onPress(label, at)}>
+              {drawRuns(table, own, one.parts ?? [one])}
             </Button>
           )
         }
-        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, one.at)} />
+        return <Button key={own} label={label} hotkey={one.at === undefined ? hotkey : undefined} onPress={() => onPress(label, at)} />
       })}
     </Box>
   )
@@ -2677,176 +2688,45 @@ function drawCard(table: any, card: Card, isCollapsed: boolean, onToggle: (() =>
   )
 }
 
-const NO_HOME = 'No home folder: these settings last as long as this session.'
-// The settings view (T1–T4): the cockpit's own options, each stored at once.
-// Every row is one Box keyed settings-row-<n>, in the order the mockups draw.
-async function drawSettings($: any, table: any, columns: number) {
-  const { Box, Button, Text } = table
-  const isNarrow = columns < NARROW
-  const options = await read($, optionsAtom)
-  const rows: unknown[] = []
-  const row = (children: unknown, props: Record<string, unknown> = {}) => {
-    rows.push(
-      <Box key={`settings-row-${rows.length}`} flexDirection="row" {...props}>
-        {children}
-      </Box>,
-    )
-  }
-  const blank = () => row(<Text> </Text>)
-  row([
-    <Box key="settings-title" flexGrow={1}>
-      {drawChip(table, 'dforge · settings')}
-    </Box>,
-    <Button key="settings-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />,
-  ])
+// The keys of the pages' buttons that have one. Back's is named to the host on the desktop alone, as the header's are.
+const PAGE_KEYS: Record<string, string> = { 'settings-back': 'b', 'budget-lower': '-', 'budget-raise': '+', 'reset-keep': 'k' }
 
-  if ((await read($, viewAtom)) === 'reset') {
-    for (const text of wrap(RESET_QUESTION, columns)) row(<Text>{text}</Text>)
-    row(
-      [
-        <Button key="reset-confirm" label="Reset options" onPress={() => resetOptions($)}>
-          <Text color={table.palette.red} bold>
-            Reset options
-          </Text>
-        </Button>,
-        <Button
-          key="reset-keep"
-          label="Keep them"
-          hotkey="k"
-          onPress={async () => {
-            await showView($, 'settings')
-            await focus($, 'options-reset')
-          }}
-        />,
-      ],
-      { columnGap: 2 },
-    )
-    return drawPage(table, rows[0], rows.slice(1))
-  }
+/** A press on a page of the settings, by its button's name. */
+async function pressPage($: any, name: string): Promise<unknown> {
+  const [, of, value] = /^(card|open|icons|option)-(.+)$/.exec(name) ?? []
+  if (of === 'card') return toggleCardShown($, value as CardKey)
+  if (of === 'open') return setOption($, 'openAtStart', value as OpenAtStart)
+  if (of === 'icons') return setOption($, 'icons', value as IconSet)
+  if (of === 'option') return value === 'fetch' ? pressFetch($) : pressSwitch($, value as 'limits' | Switch)
+  if (name === 'budget-lower') return stepBudgetBy($, -BUDGET.step, name)
+  if (name === 'budget-raise') return stepBudgetBy($, BUDGET.step, name)
+  if (name === 'settings-back') return pressHead($, 'Back')
+  if (name === 'settings-icons') return openPage($, 'icons')
+  if (name === 'settings-automatic') return openPage($, 'automatic')
+  if (name === 'options-reset') return askReset($)
+  if (name === 'reset-confirm') return resetOptions($)
+  return keepOptions($)
+}
 
-  const indent = isNarrow ? 2 : 15
-  const heading = (key: string, text: string) => (
-    <Box key={key} width={isNarrow ? undefined : indent}>
-      <Text color={table.palette.cyan} bold>
-        {text}
-      </Text>
-    </Box>
-  )
-  const toggle = (key: string, isOn: boolean, text: string, onPress: () => unknown) => (
-    <Button key={key} label={`${isOn ? '✓' : '·'} ${text}`} plain onPress={onPress}>
-      <Text color={isOn ? table.palette.green : undefined} bold={isOn} dimColor={!isOn}>
-        {isOn ? '✓ ' : '· '}
-      </Text>
-      <Text dimColor={!isOn}>{text}</Text>
-    </Button>
-  )
-  const [on, off] = table.isDesktop ? ['◉', '○'] : ['(•)', '( )']
-  const radios = OPEN_AT_START.map(value => {
-    const isOn = options.openAtStart === value
-    return (
-      <Button key={`open-${value}`} label={`${isOn ? on : off} ${OPEN_LABELS[value]}`} plain onPress={() => setOption($, 'openAtStart', value)}>
-        <Text color={isOn ? paint(table.palette, ACCENT) : undefined} bold={isOn} dimColor={!isOn}>{`${isOn ? on : off} `}</Text>
-        <Text>{OPEN_LABELS[value]}</Text>
-      </Button>
-    )
-  })
-  const limits = toggle('option-limits', options.limits, 'shown in Account', () => setOption($, 'limits', !options.limits))
-  // Fetching by itself (D5): its toggle, and why it waits while Repo is hidden or folded (mockups D1F, D1F2).
-  const fetching = toggle('option-fetch', options.fetch, 'every 15 min', () => pressFetch($))
-  const [pausedBy, paused] = options.hidden.includes('repo') ? ['hidden', true] : options.collapsed.includes('repo') ? ['folded', true] : ['', false]
-  const fetchNote = (prefix: string) =>
-    options.fetch && paused ? (
-      <Text key="fetch-note" color={table.palette.yellow}>{`${prefix}paused: Repo ${pausedBy}`}</Text>
-    ) : (
-      <Text key="fetch-note" dimColor>{`${prefix}never asks a password`}</Text>
-    )
-  const budget = [
-    <Button key="budget-lower" label="lower" hotkey="-" onPress={() => stepBudgetBy($, -BUDGET.step, 'budget-lower')} />,
-    <Box key="budget-value">
-      <Text color={table.palette.yellow} bold>{` ${options.budget}% `}</Text>
-    </Box>,
-    <Button key="budget-raise" label="raise" hotkey="+" onPress={() => stepBudgetBy($, BUDGET.step, 'budget-raise')} />,
-  ]
-  // The budget in tokens on this session's window, the compaction point, and the hold under it (UX-7).
-  const context = await read($, contextAtom)
-  const compact = compactPct(context)
-  const effective = effectiveBudget(options.budget, compact)
-  const tail =
-    context === null
-      ? null
-      : [`${kTokens((effective * context.window) / 100)} of ${windowLabel(context.window)}`, compact === null ? '' : `compaction ${compact}%`, effective === options.budget ? '' : `held at ${effective}%`]
-          .filter(Boolean)
-          .join(' · ')
-  const tailRow = () => {
-    if (tail !== null) {
-      row(
-        <Box key="budget-tokens">
-          <Text dimColor>{tail}</Text>
-        </Box>,
-        { paddingLeft: indent },
-      )
-    }
-  }
-
-  if ((await settingsPath($)) === null) for (const text of wrap(NO_HOME, columns)) row(<Text color={table.palette.yellow}>{text}</Text>)
-  blank()
-  row(
-    <Text color={table.palette.cyan} bold>
-      Cards shown
-    </Text>,
-  )
-  const perRow = isNarrow ? 2 : 3
-  for (let i = 0; i < HIDEABLE.length; i += perRow) {
-    row(
-      HIDEABLE.slice(i, i + perRow).map(key => (
-        <Box key={`card-${key}-cell`} width={12}>
-          {toggle(`card-${key}`, !options.hidden.includes(key), TITLES[key]!, () => toggleCardShown($, key))}
-        </Box>
-      )),
-      { paddingLeft: 2 },
-    )
-  }
-  if (isNarrow) {
-    row(heading('settings-limits-label', 'Usage limits'))
-    row(limits, { paddingLeft: 2 })
-    row(heading('settings-fetch-label', 'Fetch remote'))
-    row(fetching, { paddingLeft: 2 })
-    row(fetchNote(''), { paddingLeft: 2 })
-    row(heading('settings-budget-label', 'Handoff budget'))
-    row(budget, { paddingLeft: 2 })
-    tailRow()
-    row(heading('settings-open-label', 'Open at start'))
-    for (const radio of radios) row(radio, { paddingLeft: 2 })
-    row(heading('settings-folder-label', 'Plans folder'))
-    row(
-      <Box key="folder-value">
-        <Text>{WORK_FOLDER}</Text>
-        <Text dimColor> (fixed)</Text>
-      </Box>,
-      { paddingLeft: 2 },
-    )
-  } else {
-    row([heading('settings-limits-label', 'Usage limits'), limits])
-    row([heading('settings-fetch-label', 'Fetch remote'), fetching, fetchNote('  ')])
-    row([heading('settings-budget-label', 'Handoff budget'), ...budget])
-    tailRow()
-    row([
-      heading('settings-open-label', 'Open at start'),
-      <Box key="settings-open-choices" flexDirection="row" columnGap={2}>
-        {radios}
-      </Box>,
-    ])
-    row([
-      heading('settings-folder-label', 'Plans folder'),
-      <Box key="folder-value">
-        <Text>{WORK_FOLDER}</Text>
-        <Text dimColor> · fixed by dforge</Text>
-      </Box>,
-    ])
-  }
-  blank()
-  row(<Button key="options-reset" label="Reset options" plain onPress={() => askReset($)} />, { justifyContent: 'flex-end' })
-  return drawPage(table, rows[0], rows.slice(1))
+/** The settings, or a page behind them (T1 to T5, S1, S2): the cockpit's own options, each stored at once. */
+async function drawSettings($: any, table: any, view: CockpitView, width: number) {
+  const [options, context, usage, minute, path] = await Promise.all([read($, optionsAtom), read($, contextAtom), read($, usageAtom), read($, minuteAtom), settingsPath($)])
+  // Before the first reply the host's window and compaction are not this session's: no figure is made of them (RM-27).
+  const isKnown = context !== null && (usage.hasReply || typeof context.tokens === 'number')
+  const figures = isKnown ? { window: context.window, compact: compactPct(context) } : null
+  const radios = table.isDesktop ? ['◉', '○'] : RADIOS
+  const isIn = (list: CardKey[]) => list.includes('repo')
+  const paused = isIn(options.hidden) ? 'hidden' as const : isIn(options.collapsed) ? 'folded' as const : null
+  const rows =
+    view === 'reset'
+      ? resetRows({ width })
+      : view === 'icons'
+        ? iconsRows({ picked: options.icons, radios }, { width })
+        : view === 'automatic'
+          ? automaticRows({ options, figures, wired: WIRED, acted: null, now: minute, paused }, { width })
+          : settingsRows({ options, figures, wired: WIRED, radios, hasHome: path !== null }, { width }, iconsOf(options.icons))
+  const [title, ...rest] = rows.map((row, index) => drawRow(table, `settings-row-${index}`, row, (_, at) => pressPage($, at!)))
+  return drawPage(table, title, rest)
 }
 
 // ---- The auto run: the skills do the work, the mod starts the next session ----
@@ -7341,7 +7221,7 @@ async function pressRun($: any, label: string): Promise<void> {
   if (last?.notStarted !== undefined) await update($, askAtom, () => ({ ...last, notStarted: undefined }))
   if (label === 'Dismiss' && (await dismissAside($))) return
   if (label === 'Stop' || label === 'Dismiss') return say($, await stopRun($, label === 'Stop' ? 'stop' : 'dismiss'))
-  if (label === 'Cancel') return backToCards($, 'run')
+  if (label === 'Cancel') return stepBack($)
   if (label === 'Go on here' || label === 'Fresh session' || label === 'Start' || label === "The run's work" || label === 'Mine') {
     const ask = await read($, askAtom)
     if (ask === null) return
@@ -7370,16 +7250,12 @@ async function hiddenButton($: any, hotkey: string): Promise<string | undefined>
 
 // The auto run's question (R2): the view's rows under the heading.
 async function drawAsk($: any, table: any, columns: number) {
-  const { Box, Button } = table
-  const ask = await read($, askAtom)
+  const { Box } = table
+  const [ask, options] = await Promise.all([read($, askAtom), read($, optionsAtom)])
   if (ask === null) return <Box />
-  const title = (
-    <Box key="run-row-0" flexDirection="row" justifyContent="space-between">
-      <Box key="run-title">{drawChip(table, ask.ways === null ? 'dforge · auto run' : 'dforge · go on')}</Box>
-      <Button key="run-back" label="Back" hotkey={table.isDesktop ? 'b' : undefined} plain onPress={() => pressHead($, 'Back')} />
-    </Box>
-  )
-  return drawPage(table, title, askRows(ask, columns).map((row, index) => drawRow(table, `run-row-${index + 1}`, row, label => pressRun($, label))))
+  const title = titleRow([ask.ways === null ? 'dforge · auto run' : 'dforge · go on'], { text: 'Back', button: 'Back' }, columns)
+  const [first, ...rest] = [title, ...askRows(ask, columns, iconsOf(options.icons))].map((row, index) => drawRow(table, `run-row-${index}`, row, label => (label === 'Back' ? pressHead($, label) : pressRun($, label))))
+  return drawPage(table, first, rest)
 }
 
 // ---- Resume: the conversation is cleared and goes on from a note, or from the step an answer ended with (plan 2026-12-20-1505-resume-button) ----
@@ -8641,7 +8517,8 @@ export const register: Register = on => {
     const table = { ...elements, isDesktop: e.surface === 'desktop', palette: paletteFor(theme) }
     const { Box, Button, Text } = table
     if (view === 'run') return drawAsk($, table, columns)
-    if (view !== 'cards') return drawSettings($, table, columns)
+    if (view !== 'cards') return drawSettings($, table, view, columns)
+    const ic = iconsOf(options.icons)
     const shown = snapshot?.shown ?? null
     const { index, list } = shownAt(snapshot)
     const count = list.length
@@ -8669,10 +8546,11 @@ export const register: Register = on => {
           : accountCard(
               { account, engine, remote, limits: usage.limits, hasReply: usage.hasReply, now: minute, showLimits: options.limits },
               width,
+              ic,
             ),
-      context: () => contextCard({ context, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width),
-      shells: () => shellsCard({ ...shells, kept, now: beat, isCollapsed: isFolded('shells') }, width),
-      agents: () => (totals.count === 0 ? null : agentsCard({ totals, now: beat, kept, isAlone: shells.running.length === 0, isCollapsed: isFolded('agents') }, width)),
+      context: () => contextCard({ context, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width, ic),
+      shells: () => shellsCard({ ...shells, kept, now: beat, isCollapsed: isFolded('shells') }, width, ic),
+      agents: () => (totals.count === 0 ? null : agentsCard({ totals, now: beat, kept, isAlone: shells.running.length === 0, isCollapsed: isFolded('agents') }, width, ic)),
       plans: () =>
         snapshot === null
           ? null
@@ -8709,11 +8587,11 @@ export const register: Register = on => {
                 },
                 width,
               ),
-      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays, copied }, width)),
+      repo: () => (repo === null ? null : repoCard({ repo: repo.repo, failed: repo.failed, state: repo.state, now: minute, worktree: linked, removals: removals.map(({ piece, branch, step }) => ({ piece, branch, step })), strays, copied }, width, ic)),
     }
     // Agents, hidden, stands folded while one runs: nothing else would say what the session waits for (plan 2026-12-23-0010-cockpit-layout, Decision 9).
     const cards = CARDS.filter(key => !isHidden(key) || (key === 'agents' && totals.running.length > 0))
-      .map(key => builtCard(key, builders[key], width))
+      .map(key => builtCard(key, builders[key], width, ic))
       .filter((card): card is Card => card !== null)
 
     return drawPage(

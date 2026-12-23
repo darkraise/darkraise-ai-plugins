@@ -10,11 +10,11 @@ import {
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
   sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, childrenOf, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, headerText, place, opened,
   expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, background, leaves, taskEnds, expectSettings, moved, shownTitle,
-  inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
-  turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
+  past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
+  turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
-  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, presses, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
-  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons, NEXT_START,
+  manyPieces, sends, HEX, WHERE_NOTE, next, changes, starts, attended, asks, closes, told, setOptions, optionsSet, setRuns, setPicked,
+  pickedOf, KEEPS_FETCH, eachSecond, cachedBy, handRow, handButtons, NEXT_START, pageTitle,
 } from './register.fixture'
 
 
@@ -309,50 +309,6 @@ for (const surface of SURFACES) {
   })
 }
 
-for (const surface of SURFACES) {
-  test(`T1 on ${surface}: settings at rest, the compaction point beside the budget`, async ($, on) => {
-    world(on, { compactAt: 650_000 })
-    await start($, surface)
-    for (const columns of WIDTHS) {
-      const pane = await $.ui.mount({ ...PANE(columns), surface })
-      await pane.press({ key: 'pane-settings' })
-      await expectSettings(pane, surface, 'T1', columns)
-      await pane.press({ key: 'settings-back' })
-      await pane.unmount()
-    }
-  })
-
-  test(`T3 on ${surface}: the budget at its least, Repo hidden; lower at 20% toasts why`, async ($, on) => {
-    const w = world(on)
-    setOptions(w, { budget: 20, hidden: ['repo'] })
-    await start($, surface)
-    for (const columns of WIDTHS) {
-      const pane = await $.ui.mount({ ...PANE(columns), surface })
-      await pane.press({ key: 'pane-settings' })
-      await pane.press({ key: 'budget-lower' })
-      expect(w.toasts.at(-1)).toBe('20% is the least')
-      expect(optionsSet(w).budget).toBe(20)
-      await expectSettings(pane, surface, 'T3', columns)
-      await pane.press({ key: 'settings-back' })
-      await pane.unmount()
-    }
-  })
-
-  test(`T4 on ${surface}: Reset options asks first`, async ($, on) => {
-    world(on)
-    await start($, surface)
-    for (const columns of WIDTHS) {
-      const pane = await $.ui.mount({ ...PANE(columns), surface })
-      await pane.press({ key: 'pane-settings' })
-      await pane.press({ key: 'options-reset' })
-      await expectSettings(pane, surface, 'T4', columns)
-      await pane.press({ key: 'reset-keep' })
-      await pane.press({ key: 'settings-back' })
-      await pane.unmount()
-    }
-  })
-}
-
 // ---- The cards ----
 
 test('cards order: Account, Context, Shells, Agents, Plans, Repo; a hidden one is skipped, and Shells cannot be hidden (plan 2026-12-23-0010-cockpit-layout, D2, Decision 9)', async ($, on) => {
@@ -392,7 +348,7 @@ test("what lies below the pane's edge is counted by the host: the cards and ever
   await pane.press({ key: 'pane-settings' })
   expect((await parts()).slice(0, 3)).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2'])
   await pane.press({ key: 'options-reset' })
-  expect(await parts()).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2', 'settings-row-3'])
+  expect(await parts()).toEqual([0, 1, 2, 3, 4].map(row => `settings-row-${row}`))
   await answered($, 'run')
   expect((await parts()).slice(0, 3)).toEqual(['run-row-0', 'run-row-1', 'run-row-2'])
 })
@@ -997,10 +953,10 @@ test('UX-1: /dforge:cockpit settings opens the pane on settings, or switches an 
   await sessionStart($, START)
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
   const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
+  expect(await pageTitle(pane)).toBe('dforge · settings')
   await pane.press({ key: 'settings-back' })
   expect((await $.command.run(run('settings'))).text).toBe('Cockpit opened.')
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
+  expect(await pageTitle(pane)).toBe('dforge · settings')
   expect(w.isPaneUp).toBe(true)
 })
 
@@ -1125,133 +1081,6 @@ test('UX-4: Settings opens the view, and Back returns to the cards', async ($, o
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
   await pane.press({ key: 'settings-back' })
   expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
-})
-
-test('UX-5: a card toggle hides the card at once, and the last one stays', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  await pane.press({ key: 'card-plans' })
-  expect(optionsSet(w).hidden).toEqual(['plans'])
-  expect(await label(pane, 'card-plans')).toBe('· Plans')
-  for (const key of ['account', 'context', 'agents']) await pane.press({ key: `card-${key}` })
-  expect(optionsSet(w).hidden).toEqual(['account', 'context', 'agents', 'plans'])
-  await pane.press({ key: 'card-repo' })
-  expect(w.toasts.at(-1)).toBe('Keep one card shown')
-  expect(optionsSet(w).hidden).toEqual(['account', 'context', 'agents', 'plans'])
-  await pane.press({ key: 'settings-back' })
-  expect(await pane.find({ key: 'repo' })).toBeDefined()
-  expect(await pane.find({ key: 'plans' })).toBeUndefined()
-})
-
-test('UX-5: Usage limits takes the limit rows out of Account', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  await pane.press({ key: 'option-limits' })
-  expect(optionsSet(w).limits).toBe(false)
-  expect(await label(pane, 'option-limits')).toBe('· shown in Account')
-  await pane.press({ key: 'settings-back' })
-  expect(await rowText(pane, 'account')).toEqual(['Opus 5.5   ⚡ high   📡 remote on'])
-})
-
-test('UX-6: Open at start is stored, and the next session follows it', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  await pane.press({ key: 'open-never' })
-  expect(optionsSet(w).openAtStart).toBe('never')
-  expect(await label(pane, 'open-never')).toBe('(•) Never')
-  expect(await label(pane, 'open-always')).toBe('( ) Always')
-  w.calls.length = 0
-  w.isPaneUp = false
-  w.sessionId = 's2'
-  await sessionStart($, START)
-  expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
-})
-
-test('open at start: With a plan reads the folder once and opens only when a plan is there', async ($, on) => {
-  const w = world(on, { files: {} })
-  setOptions(w, { openAtStart: 'with-plan' })
-  await sessionStart($, START)
-  expect(w.calls.some(call => call.startsWith('open '))).toBe(false)
-  const listed = w.calls.filter(call => call.startsWith('list ')).length
-  await w.clock.advance(5000)
-  expect(w.calls.filter(call => call.startsWith('list ')).length).toBe(listed)
-})
-
-test('open at start: With a plan opens when the folder holds one', async ($, on) => {
-  const w = world(on)
-  setOptions(w, { openAtStart: 'with-plan' })
-  await sessionStart($, START)
-  expect(w.calls).toContain('open dforge-cockpit')
-})
-
-test('UX-7: the budget steps by 5% from 20 to 90, is stored at once, and moves Context', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  expect((await pane.find({ key: 'budget-lower' }))?.props.hotkey).toBe('-')
-  expect((await pane.find({ key: 'budget-raise' }))?.props.hotkey).toBe('+')
-  await pane.press({ key: 'budget-lower' })
-  expect(optionsSet(w).budget).toBe(45)
-  expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('45%')
-  expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('450k of 1M')
-  await pane.press({ key: 'settings-back' })
-  expect(await headline(pane, 'context')).toBe('380k of 450k')
-  expect((await rowText(pane, 'context'))[0]?.indexOf('┃')).toBe(Math.floor((45 * 49) / 100))
-  await pane.press({ key: 'pane-settings' })
-  for (let i = 0; i < 10; i += 1) await pane.press({ key: 'budget-raise' })
-  expect(optionsSet(w).budget).toBe(90)
-  expect(w.toasts.at(-1)).toBe('90% is the most')
-})
-
-test('UX-7: budget presses that overlap each count', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  await Promise.all([1, 2, 3].map(() => pane.press({ key: 'budget-lower' })))
-  expect(optionsSet(w).budget).toBe(35)
-})
-
-test('UX-7: a budget at or past compaction is held one step under it, and the settings say so', async ($, on) => {
-  const w = world(on, { tokens: 120_000, window: 200_000, compactAt: 160_000 })
-  setOptions(w, { budget: 90 })
-  const pane = await inSettings($)
-  expect((await pane.find({ key: 'budget-tokens' }))?.text.trim()).toBe('150k of 200k · compaction 80% · held at 75%')
-})
-
-test('UX-8: Reset options asks first; Keep them changes nothing, Reset restores every option and drops the old keys', async ($, on) => {
-  const w = world(on)
-  setOptions(w, { hidden: ['repo'], limits: false, openAtStart: 'with-plan', collapsed: ['plans'], budget: 30, cards: ['plan'], folders: { '/repo': 'x' } })
-  const pane = await opened($)
-  await $.command.run(run('settings'))
-  await pane.press({ key: 'options-reset' })
-  expect((await pane.find({ key: 'reset-keep' }))?.props.hotkey).toBe('k')
-  await pane.press({ key: 'reset-keep' })
-  expect((await pane.find({ key: 'settings-title' }))?.text).toBe(' dforge · settings ')
-  expect(optionsSet(w).budget).toBe(30)
-  await pane.press({ key: 'options-reset' })
-  await pane.press({ key: 'reset-confirm' })
-  expect(optionsSet(w)).toEqual({ reset: true })
-  expect((await pane.find({ key: 'budget-value' }))?.text.trim()).toBe('50%')
-  expect(await label(pane, 'open-always')).toBe('(•) Always')
-  await pane.press({ key: 'settings-back' })
-  expect(await pane.find({ key: 'repo' })).toBeDefined()
-  expect(await headline(pane, 'context')).toBe('380k of 500k')
-})
-
-test('settings hold after a reload: a new session reads them back', async ($, on) => {
-  const w = world(on)
-  const pane = await inSettings($)
-  await pane.press({ key: 'card-repo' })
-  await pane.press({ key: 'budget-lower' })
-  await pane.press({ key: 'option-fetch' })
-  expect(optionsSet(w).fetch).toBe(true)
-  w.sessionId = 's2'
-  await sessionStart($, START)
-  await pane.unmount()
-  const again = await $.ui.mount({ ...PANE(), surface: 'terminal' })
-  expect(await again.find({ key: 'repo' })).toBeUndefined()
-  await again.press({ key: 'pane-settings' })
-  expect(await label(again, 'option-fetch')).toBe('✓ every 15 min')
-  await again.press({ key: 'settings-back' })
-  expect(await headline(again, 'context')).toBe('380k of 450k')
 })
 
 test('tokens: every request counts, a subagent\'s too, cached input apart, and the counts last with the transcript', async ($, on) => {

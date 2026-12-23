@@ -10,11 +10,13 @@ const isMoved = one => one.kind === 'header' || (one.kind === 'card' && MOVED.ha
 const isLike = one => other => other.kind === one.kind && other.key === one.key;
 
 /**
- * What a state draws at so many columns: today's records, the header and each card that has moved taken from the new
+ * What a state draws at so many columns: a page of the settings and the auto run's question as the new pictures have them; else today's records, the header and each card that has moved taken from the new
  * pictures, by its place among its kind. Of a state that only the new pictures have, and of one that today says in rows of
  * its own what runs, which Shells and Agents say now, what has moved.
  */
 export function mockOf(state, columns) {
+  const pages = LAYOUT[state][columns].filter(one => one.kind === 'page');
+  if (pages.length > 0) return pages;
   const moved = LAYOUT[state][columns].filter(isMoved);
   const today = TODAY[state]?.[columns];
   if (today === undefined || today.some(one => one.kind === 'waiting' || one.kind === 'watching')) return moved;
