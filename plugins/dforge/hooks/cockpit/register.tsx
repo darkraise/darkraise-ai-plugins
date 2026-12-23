@@ -9355,7 +9355,9 @@ export const register: Register = on => {
     const [{ facts, shelf }, theme, { icons }] = await Promise.all([glanceNow($), read($, themeAtom), read($, optionsAtom)])
     const table = { ...elements, isDesktop: false, isWhole: false, palette: paletteFor(theme), answers: answersSoon($) }
     const glance = glanceOrBroken(facts)
-    heardReason($, glance.below)
+    const lacks = facts.hand?.lacks ?? null
+    // That it is the note which lacks it stands in the frame above that row.
+    heardReason($, lacks !== null && glance.below?.words === lacks ? { ...glance.below, words: `the note lacks: ${lacks}` } : glance.below)
     const rows = stripRows(glance, { columns: e.props.bodyColumns, maxRows: e.props.maxRows, command: hasShort ? SHORT : COMMAND }, iconsOf(icons))
     return (
       <Box key="card" flexDirection="column">
