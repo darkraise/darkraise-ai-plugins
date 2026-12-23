@@ -5835,7 +5835,7 @@ const mainOf = async ($: any, here: string): Promise<string> => ((await commonOf
 
 /** The prompt for these items, sent from where they are planned: the main checkout, or where a kept branch is out, else the main checkout again, which its session switches. Why not, null once it went. */
 async function sendPlan($: any, groups: readonly Group[]): Promise<string | null> {
-  const open = groups.find(one => !one.isBuilt)
+  const open = groups.find(one => !one.isBuilt && one.items.some(item => item.kind !== 'later'))
   if (open !== undefined) return `"${titleOf(open.title)}" is not finished. Tell its session what you decide, and it goes on.`
   const here = await currentRoot($)
   const mainRoot = await mainOf($, here)

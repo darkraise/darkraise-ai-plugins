@@ -4,7 +4,7 @@
 import { isClosed, linesOf, numbersOf, pieceName, placeOf } from './model.mjs';
 
 /** The kinds of an item. */
-export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done'];
+export const KINDS = ['your check', 'approval', 'only yours', 'push or release', 'your file', 'not done', 'later'];
 /** The list the owner kept by hand before plans had one each: a piece of its own by this name. */
 export const OLD_LIST = 'docs/dforge/deferred.md';
 const OLD_PIECE = 'deferred.md';
@@ -139,18 +139,25 @@ export function plansOnce(main, places) {
   return [...plans.values()];
 }
 
+// The items' file as the main checkout finds it, where it was read in the worktree or on the branch of `place`.
+const listFrom = (path, place) => (place === undefined ? itemsPath(path) : place.folder === null ? `${itemsPath(path)} on the branch ${place.branch}` : `${place.folder}/${itemsPath(path)}`);
+
 /**
- * The open items by their plan, the old list's last. `isKept`: the plan's
- * `branch` has not landed, and is out in `folder`; `isBuilt`: nothing of the
- * plan is left to build or verify, so that its items wait for a plan of their own.
+ * The open items by their plan, the old list's last. `isBuilt`: nothing of the
+ * plan is left to build or verify, so that its items wait for a plan of their
+ * own; `isKept`: its `branch` has not landed, and is out in `folder`. Of a plan
+ * that is not finished only those put off for later are planned, in the main
+ * checkout (plan 2026-12-22-2352-removing-pressing-showing, D3a).
  */
 export function deferredGroups(plans, places, old) {
   const folders = new Map(places.map(one => [one.branch, one.folder]));
-  const sources = plans.flatMap(({ path, plan, report, items }) => {
+  const sources = plans.flatMap(one => {
+    const { path, plan, report, items } = one;
     if (!items?.length) return [];
-    const isKept = plan.landed === null && plan.branch !== null && folders.has(plan.branch);
     const isBuilt = plan.landed !== null || plan.closed !== null || isRead(report);
-    return [{ piece: pieceName(path), title: plan.title, list: itemsPath(path), isKept, branch: isKept ? plan.branch : null, folder: isKept ? folders.get(plan.branch) : null, isBuilt, items }];
+    const isKept = isBuilt && plan.landed === null && plan.branch !== null && folders.has(plan.branch);
+    const list = isBuilt ? itemsPath(path) : listFrom(path, places.find(place => place.found.includes(one)));
+    return [{ piece: pieceName(path), title: plan.title, list, isKept, branch: isKept ? plan.branch : null, folder: isKept ? folders.get(plan.branch) : null, isBuilt, items }];
   });
   if (old.length > 0) sources.push({ piece: OLD_PIECE, title: OLD_LIST, list: OLD_LIST, isKept: false, branch: null, folder: null, isBuilt: true, items: old });
   const takers = plans.filter(one => one.plan.takes !== null).map(one => takerOf(pieceName(one.path), one.plan, one.report));

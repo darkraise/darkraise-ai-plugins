@@ -441,7 +441,7 @@ export type CockpitDeferred = {
   branch: string | null
   folder: string | null
   isBuilt: boolean
-  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | null }[]
+  items: { n: number; what: string; kind: 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | 'later' | null }[]
 }
 /** The Deferred list while it stands in Plans: the page, the picks by plan and number, and why the last press did nothing. */
 export type CockpitPicking = { page: number; picks: string[]; said: string | null }

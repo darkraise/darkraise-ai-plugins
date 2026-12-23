@@ -1,6 +1,6 @@
 import type { Plan, Report } from './model.mjs'
 
-export type ItemKind = 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done'
+export type ItemKind = 'your check' | 'approval' | 'only yours' | 'push or release' | 'your file' | 'not done' | 'later'
 /** `affects`: null when its line names no phase and no ask and does not say nothing. `dropped`: why the owner ended it by hand. */
 export type Item = { n: number; what: string; kind: ItemKind | null; why: string | null; affects: { phases: number[]; asks: number[] } | null; closing: string | null; dropped: string | null }
 export type ItemState = 'open' | 'taken' | 'over' | 'dropped'
@@ -21,7 +21,7 @@ export function itemStates<T extends Source>(sources: readonly T[], takers: read
 export type Listed = { path: string; plan: Plan; report: Report | null; items: readonly Item[] | null }
 /** A branch of dforge's that has not landed: the folder it is checked out in, null for none, and the plans found there. */
 export type Place<T extends Listed = Listed> = { branch: string; folder: string | null; found: readonly T[] }
-/** The open items of one plan. `list`: their file, from the checkout's root. `branch`, `folder`: of a kept branch, null for any other. */
+/** The open items of one plan. `list`: their file, from the root of the checkout where they are planned. `branch`, `folder`: of a kept branch, null for any other. */
 export type Group = { piece: string; title: string; list: string; isKept: boolean; branch: string | null; folder: string | null; isBuilt: boolean; items: Pick<Item, 'n' | 'what' | 'kind'>[] }
 export function plansOnce<T extends Listed>(main: readonly T[], places: readonly Place<T>[]): T[]
 export function deferredGroups(plans: readonly Listed[], places: readonly Place[], old: readonly Item[]): Group[]
