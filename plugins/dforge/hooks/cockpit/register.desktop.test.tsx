@@ -41,7 +41,7 @@ test('the desktop says what the terminal says: each card, headline and row in th
   expect(await saysOn('desktop')).toEqual(terminal)
 })
 
-test("the desktop's tree: bars are Boxes in whole percent, right ends the layout's, ages and headlines small, colours the theme's; on the pages too", async ($, on) => {
+test("the desktop's tree: bars and rules are Boxes, the bars in whole percent, right ends the layout's, ages and headlines small, colours the theme's; on the pages too", async ($, on) => {
   await busy($, on)
   const pane = await $.ui.mount({ ...PANE(), surface: 'desktop' })
   expectAppsOwn(await pane.find({ key: 'header' }), 'header')
@@ -61,6 +61,9 @@ test("the desktop's tree: bars are Boxes in whole percent, right ends the layout
   expect(nodesIn(keyed(agents, '-right')[0]).some(one => one.props?.size === 'footnote')).toBe(true)
   expect(nodesIn(await row('agents-headline')).some(one => one.props?.size === 'footnote')).toBe(true)
   expect(keyed(await row('agents-row-1'), '-kind-0').map(one => one.props.width)).toEqual(['100%'])
+  // A rule is a thin Box, as wide as its card.
+  const rules = childrenOf(await row('plans')).filter((one: any) => one.props?.height === 0.05)
+  expect([rules.length > 0, rules.every((one: any) => one.props.backgroundColor === APP.track), JSON.stringify(await row('plans')).includes('─')]).toEqual([true, true, false])
   // The terminal alone scrolls a part of a pane, and no blank row stands between two of a page.
   expect([(await row('page')).props.gap, await row('page-rest')]).toEqual(['md', undefined])
   await pane.press({ key: 'pane-settings' })
