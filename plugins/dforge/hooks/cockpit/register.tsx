@@ -20,8 +20,8 @@ import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
-import type { Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
+import type { GoodReport, Plan, Report, Stands } from './model.mjs'
+import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, statusText, stopRow, stopWords, takeBack, unknownFiles, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
@@ -5038,6 +5038,8 @@ async function isPastClearLine($: any): Promise<boolean> {
 }
 
 const LISTED = 3
+/** The first three of these names, and how many more there are. */
+const firstOf = (names: readonly string[]): string => String(withoutControls(`${names.slice(0, LISTED).join(', ')}${names.length > LISTED ? `, and ${names.length - LISTED} more` : ''}`))
 
 /** Close's step 2, read in the main checkout (WT2d): off its default branch, a build in hand there, tracked files changed; null when none. */
 async function closeRefusal($: any, mainRoot: string): Promise<string | null> {
@@ -5050,8 +5052,7 @@ async function closeRefusal($: any, mainRoot: string): Promise<string | null> {
   const status = await $.vcs.status({ path: mainRoot }).catch(() => null)
   const tracked: string[] = Array.isArray(status?.changes) ? status.changes.filter((one: any) => one.state !== 'untracked').map((one: any) => String(one.path)) : []
   if (tracked.length === 0) return null
-  const named = `${tracked.slice(0, LISTED).join(', ')}${tracked.length > LISTED ? `, and ${tracked.length - LISTED} more` : ''}`
-  return `the main checkout has ${tracked.length} uncommitted change${tracked.length === 1 ? '' : 's'}: ${withoutControls(named)}.`
+  return `the main checkout has ${tracked.length} uncommitted change${tracked.length === 1 ? '' : 's'}: ${firstOf(tracked)}.`
 }
 
 /** The title of a plan being built in the checkout at `at`: a phase marked, no report, standing there; null for none. */
@@ -5327,10 +5328,18 @@ async function tipOf($: any, own: OwnLanding, plan: Plan): Promise<string | null
 
 /** Whether the report was written for the branch's last commit, `tip`, or only the plan's folder changed since (D8). */
 async function isCovered($: any, own: OwnLanding, { report }: Live, tip: string): Promise<boolean> {
-  const head = isReadable(report) ? (report as { head: string | null }).head : null
+  const head = isReadable(report) ? (report as GoodReport).head : null
   if (head === null || tip.startsWith(head)) return head !== null
   const ran = await gitAt($, own.mainRoot, ['diff', '--name-only', '--no-renames', '-z', head, tip])
   return coversTip(head, tip, ran.exitCode === 0 ? ran.stdout.split('\0').filter(Boolean) : null, placeOf(own.path).folder)
+}
+
+/** Why the review does not stand for the branch's last commit, `tip` (plan 2026-12-22-2350-what-lands, D3): code was committed after the one it read; null when none was. */
+async function unreviewed($: any, own: OwnLanding, { review }: GoodReport, tip: string): Promise<string | null> {
+  const ran = await gitAt($, own.mainRoot, unreadArgs(review.read!, tip, own.into))
+  if (ran.exitCode !== 0) return `git cannot say what came after ${review.read}, which its review names`
+  const commits = ran.stdout.split('\n').filter(Boolean)
+  return commits.length === 0 ? null : `its review did not read ${firstOf(commits)}`
 }
 
 /** What only time takes away (D8): the session is not free, or another one lands here. A claim is only read: taking one over is a second press of the owner's. */
@@ -5358,9 +5367,11 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   const wanted = copy?.defaultBranch || (copy === null || copy.remote ? null : plan.from?.branch)
   if (!wanted) return notLanded('the default branch is not known here')
   if (plan.from?.branch !== wanted) return notLanded(`its branch was made from ${withoutControls(plan.from?.branch ?? 'another')}, not from ${withoutControls(wanted)}`)
-  if ((report as { head: string | null }).head === null) return toMend('its report names no commit')
+  if ((report as GoodReport).head === null) return toMend('its report names no commit')
   const tip = await tipOf($, own, plan)
   if (tip === null || !(await isCovered($, own, live, tip))) return toMend("its report does not cover the branch's last commit")
+  const unread = await unreviewed($, own, report as GoodReport, tip)
+  if (unread !== null) return toMend(unread)
   const inUse = (await runRefusal($, await currentRoot($))) ?? (await checkoutRefusal($, own, plan))
   return inUse === null ? null : notLanded(inUse)
 }
