@@ -575,6 +575,20 @@ test('approvals: what the owner has not answered is told in their own session, a
   expect((await writes(unanswered.replace('# Export', '# The export'))).context ?? []).toEqual([])
 })
 
+test('approvals: outside Git nobody is asked how a plan lands, until a repository is made there; Git is asked nothing for it (D15)', async ($, on) => {
+  const w = await runSession($, on, { files: {}, detect: null, dirs: new Set(['/repo']), fetchedAt: null })
+  const writes = async (title: string) => {
+    const text = ASKED_FOR(LANDS(null, UNMARKED), APPROVALS.replace(' — rejected', '')).replace('# Export', title)
+    return ((await edits($, w, PIECE_PLAN, text, { tool: 'Write', file_path: `/repo/${PIECE_PLAN}`, content: text })).context ?? []).join('\n')
+  }
+  const [LANDING, STEP] = ['No "**Lands by:**" line', 'line 3 of the Approvals ends in neither']
+  const asked = w.vcsPaths.length
+  const first = await writes('# The export')
+  expect([first.includes(LANDING), first.includes(STEP), w.vcsPaths.length]).toEqual([false, true, asked])
+  w.dirs.add('/repo/.git')
+  expect(await writes('# One export')).toContain(LANDING)
+})
+
 test('deferred: a phase left out counts as progress for a run, and one that waits for its item stops it when none can be built (D2, D3)', async ($, on) => {
   const w = await started($, on)
   await turn($, w, READY, 'answer', () => {

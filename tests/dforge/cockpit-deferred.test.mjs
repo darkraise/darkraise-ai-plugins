@@ -975,6 +975,9 @@ test("check: the owner's lines are told only while they are there, and never to 
   assert.deepEqual(quiet('**Lands by:** keep\n'), []);
   for (const by of ['merge — only after I have looked', 'pull request (recommended)', 'merge, then tell me']) assert.match(quiet(`**Lands by:** ${by}\n`)[0], /"\*\*Lands by:\*\*" is not merge, pull request or keep alone: ask the owner, never fill it in/, by);
   assert.deepEqual(quiet('**Closed:** 2026-12-22 — over\n'), []);
+  // Outside Git there is no branch to land.
+  assert.deepEqual(said('plan', open, { isOwnerHere: true, isInGit: false }), [told[1]]);
+  assert.deepEqual(said('plan', planOf({ top: '**Lands by:** - (no Git)\n' }), { isOwnerHere: true, isInGit: false }), []);
   assert.deepEqual(said('plan', open.replace('**Approved:** 2026-12-22', '**Approved:** -'), { isOwnerHere: true }), [], 'a draft is not asked for answers yet');
   const words = checkWords('docs/dforge/work/x/plan.md', [...problemsOf('plan', open.replace('**Branch:**', '**Branch**'), { isOwnerHere: true })]);
   assert.match(words, /Put them right[^]*\*\*Branch:\*\*[^]*ask the owner/);
