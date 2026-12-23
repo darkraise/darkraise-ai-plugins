@@ -1574,6 +1574,8 @@ test('a card that is folded still warns of a branch that is not landed, and gree
     assert.equal(headOf(wtPlans(52, { worktree: CHECKED, land: LAND, landing })), says, JSON.stringify(landing));
   }
   assert.equal(headOf(wtPlans(52, { worktree: CHECKED, landing: NOT, isCollapsed: true })), '🔔 not landed');
+  assert.equal(headOf(wtPlans(52, { worktree: { kind: 'none' }, landing: NOT })), 'not landed', 'with no report to count');
+  assert.equal(headOf(wtPlans(52, { worktree: { kind: 'report', summary: { ...CHECKED.summary, done: 4, finished: false } }, landing: NOT_DONE })), '4 of 6 asks');
   assert.equal(headOf(dfHere(52, { run: running(), landing: NOT, isCollapsed: true })), '🚀 auto run 2 of 3');
 });
 
