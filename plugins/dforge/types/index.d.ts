@@ -129,10 +129,10 @@ export type CockpitChoice = { n: number; name: string }
 
 export type OpenAtStart = 'never' | 'with-plan' | 'always'
 
-export type CockpitCard = 'account' | 'context' | 'agents' | 'plans' | 'repo'
+export type CockpitCard = 'account' | 'context' | 'shells' | 'agents' | 'plans' | 'repo'
 
 export type CockpitOptions = {
-  /** The cards not shown: a card added later shows. */
+  /** The cards not shown: a card added later shows, and Shells always does. */
   hidden: CockpitCard[]
   /** Whether the Account card shows the usage limits. */
   limits: boolean
@@ -200,6 +200,9 @@ export type CockpitAgents = {
  * command's text is drawn and never stored.
  */
 export type CockpitWaiting = { counts: [kind: string, n: number][]; kept: number; shown: { kind: string; name: string; age: string }[] }
+
+/** What runs beside the session but its agents, the longest first: a command by its name, and what else the engine names; `watching`: what only watches, in one line, null for nothing. */
+export type CockpitShells = { running: { kind: string; name: string; since: number }[]; watching: string | null }
 
 export type CockpitLimit = { kind: string; percent: number; resetsAt: number | null }
 
@@ -567,8 +570,7 @@ declare module 'claude-code' {
       tokens: CockpitTokens
       agents: CockpitAgents
       waiting: CockpitWaiting | null
-      /** What only watches, in one line; null for nothing. */
-      watching: string | null
+      shells: CockpitShells
       account: CockpitAccount | null
       engine: CockpitEngine | null
       /** Whether Remote Control is on; null until that was heard. */

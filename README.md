@@ -139,10 +139,10 @@ See [dagents' README](plugins/dagents/README.md) for its settings.
 
 dforge has a cockpit of its own, smaller: a pane with cards for
 the account, the context against a handoff budget it also tells the model, the
-agents with their tokens, the plan in hand with its phases and handoff note,
-the verification report and the repository, and a row for what the session
-waits for. It only reads, except for an auto run you start, which builds an
-approved plan from one fresh session to the next.
+commands and the agents that run beside the session, the plan in hand with its
+phases and handoff note, the verification report and the repository. It only
+reads, except for an auto run you start, which builds an approved plan from one
+fresh session to the next.
 `/dforge:cockpit` opens it; [dforge's README](plugins/dforge/README.md#cockpit)
 has the cards, the settings and the auto run.
 

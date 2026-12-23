@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, isWatch, keepRunning, leftoverRows, leftoverText, settleLeftover, shellName, shellsOf, waitAge, waitingOf, wakeText, watchText, workWords } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 
 const use = (input, cached, output) => ({ input, cached, output });
 const spawn = (agents, id, over = {}) => addAgent(agents, { id, type: 'Explore', description: `Look ${id}`, startedAt: 1000, ...over });
@@ -100,6 +100,16 @@ test('in a turn it waits only for a call open in the foreground for ten seconds,
   assert.deepEqual(waiting({ isTurnLive: true, left, open: [shell('npm test', 10 * SEC), shell('ls', SEC)] }), { counts: [['shell', 1]], kept: 0, shown: [{ kind: 'shell', name: 'npm test', age: '10s' }] });
   assert.equal(waiting({ isAsking: true, left }), null);
   assert.equal(waiting({ isTurnLive: true, isAsking: true, open: [shell('npm test', MIN)] }), null);
+});
+
+test('Shells names what runs beside the session, in a turn too, the longest first: the background without its agents, and a call in the foreground after ten seconds (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
+  const runs = over => shellsOf({ work: [], open: [], ...over }, NOW);
+  assert.deepEqual(runs({}), []);
+  const work = [shell('npm run build', 45 * SEC), { kind: 'workflow', name: 'review', since: NOW - MIN, id: 'w1' }, { kind: 'subagent', name: 'Build 3', since: NOW - 5 * MIN }];
+  assert.deepEqual(runs({ work }), [{ kind: 'workflow', name: 'review', since: NOW - MIN }, shell('npm run build', 45 * SEC)]);
+  assert.deepEqual(runs({ open: [shell('npm test', 10 * SEC - 1), { kind: 'agent', name: 'Review', since: NOW - MIN }] }), []);
+  assert.deepEqual(runs({ work: work.slice(0, 1), open: [shell('npm test', 10 * SEC)] }).map(one => one.name), ['npm run build', 'npm test']);
+  assert.equal(runs({ work: [shell('cd a &&\n\tnpm test\u001b[31m', MIN)] })[0].name, 'cd a && npm test');
 });
 
 test('a name is one short line: a script of many lines does not join its words, nor is it kept whole', () => {

@@ -4,8 +4,8 @@ import { claimName, claimText } from './claims.mjs'
 import type { World } from './register.fixture'
 import {
   CLAIMS, D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MIDWAY, MINUTE, NOTE, NOTE_AT, NOW, NOTE_TEXT, ON, PLACES, PLAN_TEXT, READS, READY, REPORT, ROW, RUN, SETTLE, SHELL, START, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, cardText, changes, closedSession,
-  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
-  stopsWith, turn, turnEnd, usesSkill, waitText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes,
+  closes, compacts, cutRun, cutTurn, described, edits, expectState, fullAt, headline, judges, landsHere, mainStep, makesWorktree, paneOf, passes, picks, picksWhere, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, sessionStart, setOptions, setRuns, stands, started, startedThere, starts,
+  stopsWith, turn, turnEnd, usesSkill, shellText, waitsFor, wakeUps, wakeWords, withChoices, withRun, world, claims, ownerWrites, owners, resumable, resumes,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -262,7 +262,7 @@ async function serves($: any, w: World, answer: string, isStart = true): Promise
 test('Stays: a server named at the end of an ordinary turn is watched, not waited for: no wake-up, and Merge goes (G3.71)', LONG, async ($, on) => {
   const { w, pane } = await landsHere($, on, { [D1]: LANDS('merge'), [REPORT]: GREEN }, { ttl: '1h' })
   expect(await serves($, w, 'The page is up at http://localhost:5173.\n\nStays: b1 — the dev server')).toBe(undefined)
-  expect([await waitText(pane), (await pane.find({ key: 'watching' }))?.text.trim(), w.logs]).toEqual([[], '◦ watching: Start the dev server', []])
+  expect([await headline(pane, 'shells'), await shellText(pane), w.logs]).toEqual(['only watching', ['👀 Start the dev server'], []])
   await passes(w, 4 * 60 * MINUTE)
   expect([wakeUps(w), w.killed]).toEqual([[], []])
   await pressKey(pane, w, 'land-merge')

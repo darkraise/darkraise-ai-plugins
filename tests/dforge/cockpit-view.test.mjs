@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { accountFrom } from '../../plugins/dforge/hooks/cockpit/account.mjs';
-import { NO_AGENTS, addAgent, addUse, agentTotals, waitAge } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
+import { NO_AGENTS, addAgent, addUse, agentTotals } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
 import { cellWidth, withoutControls } from '../../plugins/dforge/hooks/cockpit/meter.mjs';
 import { pickKey } from '../../plugins/dforge/hooks/cockpit/deferred.mjs';
 import { ICONS, SETS, iconsOf } from '../../plugins/dforge/hooks/cockpit/icons.mjs';
@@ -36,6 +36,8 @@ import {
   handKey,
   handoffPages,
   handoffsCard,
+  headerRow,
+  headKey,
   noPlansCard,
   plansCard,
   promptRows,
@@ -43,10 +45,8 @@ import {
   resumeRows,
   stopRows,
   repoCard,
+  shellsCard,
   staysWords,
-  switcherText,
-  waitingRows,
-  watchingRow,
   wrap,
   wrapParts,
 } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -113,10 +113,35 @@ import {
 
 const text = runs => runs.map(one => one.text).join('');
 
-test('the switcher names the place among the open plans, shorter in a narrow pane', () => {
-  const at = (index, open, isNarrow) => switcherText({ index, open, isNarrow });
-  assert.deepEqual([at(0, 0), at(0, 1), at(1, 3), at(11, 14)], ['no plan', 'plan 1 of 1', '2 of 3', '12 of 14']);
-  assert.deepEqual([at(0, 0, true), at(0, 1, true), at(1, 3, true), at(11, 14, true)], ['no plan', 'plan 1 of 1', '2/3', '12/14']);
+test('the header is one row at every width from 36 to 100, with two plans, with twelve and with a list in their place: when room runs out the version goes first, then the words of the place, its buttons never (RM-2)', () => {
+  const plansOf = (index, count, isList = false) => ({ index, count, isList });
+  // From which width on it reads how, at its left end.
+  for (const [of, reads] of [
+    [plansOf(0, 2), { 36: ' dforge  ◂ 1/2 ▸', 38: ' dforge   ◂ 1 of 2 ▸', 46: ' dforge  v6.17.0  ◂ 1 of 2 ▸' }],
+    [plansOf(11, 12), { 36: ' dforge  ◂ 12/12 ▸', 40: ' dforge   ◂ 12 of 12 ▸', 48: ' dforge  v6.17.0  ◂ 12 of 12 ▸' }],
+    [plansOf(0, 2, true), { 36: ' dforge  ◂ 2 ▸', 39: ' dforge   ◂ 2 plans ▸', 47: ' dforge  v6.17.0  ◂ 2 plans ▸' }],
+    [plansOf(0, 12, true), { 36: ' dforge  ◂ 12 ▸', 40: ' dforge   ◂ 12 plans ▸', 48: ' dforge  v6.17.0  ◂ 12 plans ▸' }],
+    [plansOf(0, 1, true), { 36: ' dforge  ◂ 1 ▸', 38: ' dforge   ◂ 1 plan ▸', 46: ' dforge  v6.17.0  ◂ 1 plan ▸' }],
+    [plansOf(0, 1), { 36: ' dforge  v6.17.0' }],
+    [plansOf(0, 0), { 36: ' dforge  v6.17.0' }],
+    [plansOf(0, 0, true), { 36: ' dforge  v6.17.0' }],
+  ]) {
+    for (let width = 36; width <= 100; width += 1) {
+      const row = headerRow({ version: '6.17.0', ...of }, width);
+      const left = reads[Object.keys(reads).findLast(from => Number(from) <= width)];
+      assert.equal(text(row), `${left}${' '.repeat(width - cellWidth(`${left}Settings  Refresh`))}Settings  Refresh`, `${JSON.stringify(of)}@${width}`);
+      assert.deepEqual(row.filter(one => one.button).map(one => one.button), [...(left.includes('◂') ? ['◂', '▸'] : []), 'Settings', 'Refresh']);
+    }
+  }
+  const nameless = width => text(headerRow({ version: null, ...plansOf(0, 2) }, width));
+  assert.deepEqual([56, 36].map(nameless), [` dforge   ◂ 1 of 2 ▸${' '.repeat(19)}Settings  Refresh`, ' dforge  ◂ 1/2 ▸   Settings  Refresh'], 'before the version is known');
+});
+
+test('the keys of the dock: s and r on the cards, [ and ] where the arrows stand, b on a page (plan 2026-12-23-0010-cockpit-layout, D13)', () => {
+  const pressed = (view, count, isList = false) => ['s', 'r', '[', ']', 'b'].map(key => headKey({ key, view, count, isList }));
+  for (const [count, isList] of [[2, false], [1, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', '◂', '▸', null]);
+  for (const [count, isList] of [[1, false], [0, false], [0, true]]) assert.deepEqual(pressed('cards', count, isList), ['Settings', 'Refresh', null, null, null]);
+  for (const view of ['settings', 'reset', 'run']) assert.deepEqual(pressed(view, 2), [null, null, null, null, 'Back'], view);
 });
 
 test('wrap keeps whole words and never returns an empty row', () => {
@@ -128,8 +153,8 @@ test('wrap keeps whole words and never returns an empty row', () => {
 // ---- Every card of C1–C11 against the mockups, at 56 and 40 columns ----
 
 const SIZES = [[56, 52], [40, 36]];
-// A run's look as the mockups name it: its colour or "d" for dim, "bold".
-const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : ''].filter(Boolean).join(' ');
+// A run's look as the mockups name it: its colour or "d" for dim, "bold", "on:" its ground.
+const classOf = run => [run.dim ? 'd' : (run.color ?? ''), run.bold ? 'bold' : '', run.on ? `on:${run.on}` : ''].filter(Boolean).join(' ');
 
 // Cells of one class joined into one run, so where a run splits does not count.
 // The ellipsis of a cut row compares by its glyph alone: the mockups draw it in
@@ -152,7 +177,7 @@ function merged(pairs) {
   return out;
 }
 const isPlain = run => run.text === `[ ${run.button} ]`;
-// An item of the Deferred list and Copied are buttons with words of their own: they count.
+// An item of the Deferred list, Copied and the buttons of the header have words of their own: they count.
 const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : isPlain(run) ? run : { button: run.button, runs: [[run.text, classOf(run)]] })));
 
 function assertCard(card, mock, label) {
@@ -166,7 +191,7 @@ function assertCard(card, mock, label) {
   for (const row of card.rows) assert.ok(cellWidth(row.map(run => run.text).join('')) <= Number(label.split('@')[1]) - 4, `${label}: a row too wide`);
 }
 
-/** Compares the cards (and the header's place) a state draws with its mockup at both widths. */
+/** Compares the cards (and the header) a state draws with its mockup at both widths. */
 function assertState(key, make) {
   for (const [outer, width] of SIZES) {
     const label = `${key}@${outer}`;
@@ -176,14 +201,15 @@ function assertState(key, make) {
     const mockHeader = mock.find(one => one.kind === 'header');
     assert.equal(cards.length, mockCards.length, `${label}: card count`);
     cards.forEach((card, i) => assertCard(card, mockCards[i], label));
-    if (mockHeader) assert.equal(header, mockHeader.place, `${label}: header`);
+    if (mockHeader) assert.deepEqual([drawn(header)], mockHeader.rows.map(merged), `${label}: header`);
   }
 }
 
 /** The same with each icon set: the pictures have `<state> nerd` and `<state> plain` beside it. */
-const inEverySet = (key, make) => SETS.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
+const inEverySet = (key, make, sets = SETS) => sets.forEach(set => assertState(set === 'picture' ? key : `${key} ${set}`, width => make(width, iconsOf(set))));
 
-const place = (index, open, width = 52) => switcherText({ index, open, isNarrow: width < 44 });
+/** The header over cards of `width`, a frame narrower than the pane. */
+const header = (index, count, width, isList = false) => headerRow({ version: '6.17.0', index, count, isList }, width + 4);
 const HOME = 'C:/Users/dev';
 const account = (width, over = {}, ic = undefined) =>
   accountCard({ account: ACCOUNT, engine: ENGINE, remote: true, limits: LIMITS_2, hasReply: true, now: NOW, showLimits: true, ...over }, width, ic);
@@ -210,20 +236,20 @@ const hand = (words, hasButton = false) => ({ hand: { words, hasButton } });
 
 test('C1: no plan, before the first reply', () => {
   assertState('C1', width => ({
-    header: place(0, 0, width),
+    header: header(0, 0, width),
     cards: [account(width, { limits: [], hasReply: false }), contextCard({ context: null, effective: 50 }, width), noPlansCard({ oldPlans: 0 }, width), repo(width, CLEAN)],
   }));
 });
 
 test('C2: building, at 380k with a 50% budget', () => {
   assertState('C2', width => ({
-    header: place(0, 2, width),
+    header: header(0, 2, width),
     cards: [account(width), context(380_000, width, hit(96)), plans(D1, width, { note: NOTE }), repo(width)],
   }));
 });
 
 test('C2 with the other two sets of icons, the cards that have moved', () => {
-  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set)), repo(width, DIRTY, {}, iconsOf(set))] }));
+  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ header: header(0, 2, width), cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set)), repo(width, DIRTY, {}, iconsOf(set))] }));
 });
 
 test('C3: past a 40% budget, compaction at 65%', () => {
@@ -284,7 +310,7 @@ test('C5s: a Sessions section not read is a problem row, wrapped whole at the wi
 
 test('C6: the shown plan cannot be read: the error leads its last reading', () => {
   assertState('C6', width => ({
-    header: place(0, 2, width),
+    header: header(0, 2, width),
     cards: [plansCard({ plan: null, path: PATH, note: null, error: 'unreadable', last: parsePlan(D1) }, width)],
   }));
 });
@@ -317,7 +343,7 @@ test('C8: clean, a detached head with a conflict, a failed read kept, reading, n
 });
 
 test('C9: collapsed cards keep their title and headline', () => {
-  assertState('C9', width => ({ header: place(1, 2, width), cards: [account(width), context(380_000, width, hit(96)), repo(width)] }));
+  assertState('C9', width => ({ header: header(1, 2, width), cards: [account(width), context(380_000, width, hit(96)), repo(width)] }));
 });
 
 const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long-branch-name-for-the-importer-rework' }), {
@@ -327,7 +353,7 @@ const LONG_BRANCH = repoFrom(SESSION_REPO, detect({ branch: 'feature/a-very-long
 
 test('C10: the worst case: a long title, 11 phases, a long branch', () => {
   assertState('C10', width => ({
-    header: place(1, 3, width),
+    header: header(1, 3, width),
     cards: [plans(D4, width, { path: 'docs/dforge/plans/2026-12-01-importer-rework.md', others: 1 }), repo(width, LONG_BRANCH)],
   }));
 });
@@ -460,7 +486,7 @@ test('Account: the title is the email, cut at its end beside a whole headline, n
     const card = titled(LONG_EMAIL, width);
     assert.ok(card.title.endsWith('…'));
     assert.ok(LONG_EMAIL.startsWith(card.title.slice(0, -1)));
-    assert.equal(cellWidth(`▾ 👤 ${card.title} ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
+    assert.equal(cellWidth(`▾ 👤 ${card.title}  ${text(card.headline)}`), width, `${width}: the title takes what the headline leaves`);
   }
   const red = titled(LONG_EMAIL, 36, { limits: [{ kind: 'seven_day', percent: 99, resetsAt: NOW + DAY }, { kind: 'spend_limit', percent: 99, resetsAt: null }] });
   assert.ok(cellWidth(red.title) >= 10);
@@ -555,7 +581,7 @@ test('Repo: the folder stands with Copy at its end, whole where there is room, e
 // ---- Plans open, closed and building (P1-P5, V1) ----
 
 test('P1: finished phases are dim, upcoming ones normal, and every phase marked building is the current one', () => {
-  assertState('P1', width => ({ header: place(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
+  assertState('P1', width => ({ header: header(0, 2, width), cards: [plans(PARALLEL, width, { path: 'docs/dforge/plans/2026-12-14-export-formats.md' })] }));
   // Plan 2026-12-19-1336-parallel-bg-sessions, D8: the session of a group in parallel shows its phases, which are built in order.
   const rows = plans(PARALLEL, 80, {}).rows.map(text);
   assert.ok(rows.includes('◷ Session 2 of 4: phases 2-4'), rows.join('\n'));
@@ -589,8 +615,8 @@ test("U1, U2: a plan whose branch is not this checkout's names it, and its workt
 test('U1: the headline keeps clear of the title at every width, its approval left out where it does not fit', () => {
   for (let width = 36; width <= 60; width += 1) {
     const headline = text(plans(builtOn('feat/csv'), width, { path: STUDIO, stands: 'elsewhere' }).headline);
-    assert.ok('▾ ◆ Plans '.length + headline.length <= width, `${width}: ${headline}`);
-    assert.equal(headline, width >= 49 ? 'on another branch · approved 2026-12-17' : 'on another branch');
+    assert.ok('▾ ◆ Plans  '.length + headline.length <= width, `${width}: ${headline}`);
+    assert.equal(headline, width >= 50 ? 'on another branch · approved 2026-12-17' : 'on another branch');
   }
 });
 
@@ -631,14 +657,14 @@ test('P4, P4b: a closed plan says when and why, with its report and without one'
 });
 
 test('P5: every plan closed', () => {
-  assertState('P5', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
+  assertState('P5', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0 }, width)] }));
 });
 
 test('V1: a gate left to CI is neither passed nor failed', () => {
   assertState('V1', width => ({ cards: [plans(D3a, width, { report: ON_CI, reportPath: VERIFY_PATH })] }));
 });
 
-// ---- G1–G3: the Agents card; W1–W3: what the session waits for ----
+// ---- G1–G3: the Agents card; W1–W7, H4, X10: what runs beside the session ----
 
 const MIN = 60_000;
 const K = 1000;
@@ -649,7 +675,7 @@ const counted = (types, running = []) => agentTotals({
 });
 const RUNNING = [['Review the plan through every lens', 'judge-fable', 3], ['Build phase 3', 'general-purpose', 1]];
 const TYPES = [['Explore', 2], ['general-purpose', 4], ['judge-fable', 1]];
-const agents = (totals, width, ic = undefined) => agentsCard({ totals, now: NOW }, width, ic);
+const agents = (totals, width, ic = undefined, over = {}) => agentsCard({ totals, now: NOW, ...over }, width, ic);
 const LONG_WORK = 'Compare every state of the importer with its mockup at both widths';
 const MANY = counted(
   [['general-purpose', 22], ['a-very-long-agent-type-name-of-a-plugin', 6], ['judge-opus', 4], ['Explore', 3], ['judge-fable', 2], ['Plan', 2], ['web-fetch', 1], ['statusline-setup', 1]],
@@ -702,37 +728,76 @@ test('a run says what it is, for a surface that draws it as something else: the 
   assert.deepEqual(rows.map(kinds).map(all => all.map(([kind]) => kind)), [[], ['gap'], ['gap'], ['rule'], [], []]);
 });
 
-/** The waiting rows of a state against its mockup, at the pane's whole width. */
-function assertWaiting(key, waiting) {
-  for (const [outer] of SIZES) {
-    const mock = mockOf(key, outer).find(one => one.kind === 'waiting');
-    assert.deepEqual(waitingRows(waiting, outer).map(drawn), mock.rows.map(merged), `${key}@${outer}`);
-  }
-}
-const wait = (kind, name, seconds) => ({ kind, name, age: waitAge(seconds * K) });
+/** What runs, as [name, seconds, kind]. */
+const ran = (...work) => work.map(([name, seconds, kind = 'shell']) => ({ kind, name, since: NOW - seconds * K }));
+const shells = (work, width, over = {}, ic = undefined) => shellsCard({ running: ran(...work), watching: null, kept: 0, now: NOW, isCollapsed: false, ...over }, width, ic);
+const WATCHED = 'comments on an artifact';
+const SUITE = ['Run every suite', 200];
+const FIVE = [['Bring the integration stack up and run it to its end', 72 * 60], ['Render previews', 1100], ['npm run dev', 575], ['Watch the types', 60], ['npm test', 5]];
+/** What the session waits for, each in its own card, with the plan's place over them. */
+const waits = (key, { work, running, kept = 0, at = [0, 2] }) =>
+  inEverySet(key, (width, ic) => ({
+    header: header(...at, width),
+    cards: [...(work ? [shells(work, width, { kept }, ic)] : []), ...(running ? [agents(counted(TYPES, running), width, ic, { kept, isAlone: !work })] : [])],
+  }), key === 'W5' ? SETS : ['picture']);
 
-test('W1: waiting for one shell', () => {
-  assertWaiting('W1', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 200)] });
+test('W1, W2: a shell that runs, by the name given with it, and beside agents, each with its own time', () => {
+  waits('W1', { work: [SUITE] });
+  waits('W2', { work: [['npm run build', 45]], running: [['Build phase 3', 'general-purpose', 365 / 60], ['Build phase 4', 'general-purpose', 6]] });
 });
 
-test('W2: waiting for two agents and a shell, each with its own time', () => {
-  assertWaiting('W2', { counts: [['agent', 2], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 365), wait('agent', 'Build phase 4', 360), wait('shell', 'npm run build', 45)] });
+test('W3: five shells and four agents, three of each by name, over an hour', () => {
+  const running = [['Compare every state of the importer with its mockup at both widths', 'judge-fable', 3490 / 60], ['Build phase 2', 'general-purpose', 575 / 60], ['Read the validator', 'Explore', 255 / 60], ['Look', 'Explore', 1]];
+  waits('W3', { work: FIVE, running, at: [11, 14] });
 });
 
-test('W3: waiting for nine things, three drawn, over an hour', () => {
-  const command = 'docker compose -f docker-compose.integration.yml up --build --abort-on-container-exit';
-  const shown = [wait('shell', command, 72 * 60), wait('agent', 'Compare every state of the importer with its mockup at both widths', 3490), wait('agent', 'Build phase 2', 575)];
-  assertWaiting('W3', { counts: [['agent', 4], ['shell', 5]], shown });
+test('W4, W5, W6: how often the session was woken to keep its cache, and that the third was the last; beside the shells, else beside the agents', () => {
+  waits('W4', { work: [['Run every suite', 62 * 60]], kept: 1 });
+  waits('W5', { work: [['npm run dev', 132 * 60]], running: [['Build phase 3', 'general-purpose', 160]], kept: 3 });
+  waits('W6', { running: [['Build phase 3', 'general-purpose', 62]], kept: 1 });
 });
 
-test('W4, W5: how often the session was woken to keep its cache, and that the third was the last', () => {
-  assertWaiting('W4', { counts: [['shell', 1]], shown: [wait('shell', 'node scripts/test-all.mjs', 62 * 60)], kept: 1 });
-  assertWaiting('W5', { counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', 'Build phase 3', 160 * 60), wait('shell', 'npm run dev', 132 * 60)], kept: 3 });
+test('W7: other work than commands stands among them, and the last row counts it by its kind', () => {
+  waits('W7', { work: [SUITE, ['review the branch', 60, 'workflow'], ['the CI run', 45, 'monitor'], ['npm test', 5]] });
 });
 
-test('the waiting rows: none when nothing is waited for, and no wider than the pane', () => {
-  assert.deepEqual(waitingRows(null, 56), []);
-  for (const width of [10, 16, 24]) for (const row of waitingRows({ counts: [['agent', 1], ['shell', 1]], shown: [wait('agent', '漢字漢字漢字漢字', 5), wait('shell', 'npm', 1)] }, width)) assert.ok(cellWidth(text(row)) <= width, text(row));
+test('H4: what only watches is one dim row, not counted, and beside a shell it says that it only watches where there is room', () => {
+  assertState('H4', width => ({ header: header(0, 2, width), cards: [shells([], width, { watching: WATCHED })] }));
+  const rows = width => rowTexts(shells([SUITE], width, { watching: WATCHED, kept: 1 }));
+  const [both, alone] = [`👀 ${WATCHED} · only watching`, `👀 ${WATCHED}`].map(watches => [watches, '🔥 cache kept warm 1 of 3 times']);
+  assert.deepEqual([52, 42, 41, 36].map(width => rows(width).slice(1)), [both, both, alone, alone]);
+  assert.equal(text(shells([SUITE], 52, { watching: WATCHED }).headline), '1 running');
+  assert.equal(shells([], 52), null, 'nothing runs or watches');
+  // Nothing is waited for: no cache is kept for it.
+  assert.equal(shells([], 52, { watching: WATCHED, kept: 1 }).rows.length, 1);
+});
+
+test('X10: folded, Shells and Agents alone name the longest, since when, and how many more', () => {
+  const alone = width => agents(counted(TYPES, [['Build phase 3', 'general-purpose', 62]]), width, undefined, { isAlone: true, isCollapsed: true });
+  assertState('X10', width => ({ cards: [shells([SUITE], width, { isCollapsed: true }), alone(width), shells([], width, { watching: WATCHED, isCollapsed: true }), shells(FIVE, width, { isCollapsed: true })] }));
+  // Beside a shell its own headline stands.
+  assert.equal(text(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: false, isCollapsed: true }).headline), '2 running · 7 calls');
+  assert.equal(text(agents(counted(TYPES), 52, undefined, { isAlone: true, isCollapsed: true }).headline), '7 calls', 'none runs');
+  assert.equal(agents(counted(TYPES, RUNNING), 52, undefined, { isAlone: true }).rows.length, 4, 'not woken yet');
+});
+
+test('M1, M8: Shells and Agents as they stand among the other cards, with each set of icons', () => {
+  const beside = (key, work, over, totals) => {
+    for (const set of SETS) for (const [outer, width] of SIZES) {
+      const [state, ic] = [set === 'picture' ? key : `${key} ${set}`, iconsOf(set)];
+      const mocks = mockOf(state, outer).filter(one => one.key === 'shells' || one.key === 'agents');
+      [shells(work, width, over, ic), agents(totals, width, ic)].forEach((card, i) => assertCard(card, mocks[i], `${state}@${outer}`));
+    }
+  };
+  beside('M1', [['Run the export tests', 250]], {}, counted([['Explore', 5], ['general-purpose', 3], ['judge-fable', 2], ['judge-opus', 2]], [["Write the writer's tests", 'general-purpose', 65 / 60]]));
+  beside('M8', [['Export all 64 garments at full size', 62 * 60], ['Validate the catalogue', 1100], ['Render previews', 365]], { watching: 'Comments on the mockup page', kept: 1 }, counted(
+    [['general-purpose', 31], ['Explore', 14], ['judge-fable', 9], ['judge-opus', 8], ['game-asset-reviewer-with-a-long-name', 6], ['Plan', 3], ['web-fetch', 2]],
+    [['Compare every garment with its sheet at full size', 'judge-fable', 72], ['Read the validator', 'Explore', 730 / 60], ['Name the joints of the shared skeleton', 'general-purpose', 565 / 60], ['Look', 'Plan', 1]],
+  ));
+});
+
+test('Shells is no wider than its frame, however narrow and whatever runs', () => {
+  for (const width of [10, 16, 24]) for (const row of shells([['漢字漢字漢字漢字', 5], ['npm', 1]], width, { watching: WATCHED, kept: 3 }).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
 });
 
 // ---- Resume: the notes, the list and the next step (plan 2026-12-20-1505-resume-button) ----
@@ -762,9 +827,9 @@ test('H1: a handoff note has its Resume beside it, or below where it does not fi
 const list = (width, over = {}) => handoffsCard({ notes: LISTED, page: 0, usedPlan: 'importer', canResume: true, now: NOW, ...over }, width);
 
 test('H2: the list, five to a page, each with its own Resume but the one the run uses', () => {
-  assertState('H2', width => ({ header: switcherText({ index: 0, open: 2, isNarrow: width < 44, isList: true }), cards: [list(width)] }));
-  assertState('H2b', width => ({ header: '2 plans', cards: [list(width, { page: 1 })] }));
-  assertState('H2c', width => ({ header: place(0, 0, width), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
+  assertState('H2', width => ({ header: header(0, 2, width, true), cards: [list(width)] }));
+  assertState('H2b', width => ({ header: header(0, 2, width, true), cards: [list(width, { page: 1 })] }));
+  assertState('H2c', width => ({ header: header(0, 0, width, true), cards: [list(width, { notes: LISTED.slice(2, 3) })] }));
   assert.deepEqual(buttonsOf(list(52)), [['Resume', 'q'], ['Resume', 'e'], ['Resume', 'n'], ['Resume', 's'], ['More', undefined]]);
   assert.deepEqual(buttonsOf(list(52, { notes: LISTED.slice(2, 3) })), [['Resume', undefined]], 'one alone is the one on show');
   assert.deepEqual(buttonsOf(list(52, { canResume: false })), [['More', undefined]], 'the desktop has none');
@@ -778,16 +843,11 @@ test('H2: the list, five to a page, each with its own Resume but the one the run
 
 test('H3: the step an answer ended with: its Resume, the open question, and no button for a line to copy', () => {
   assertState('H3', width => ({ cards: [plans(D3a, width, { report: FAILED_GATE, reportPath: VERIFY_PATH, next: { text: PLAN_NEXT, isAsking: true, canResume: true } })] }));
-  assertState('H3b', width => ({ header: place(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
+  assertState('H3b', width => ({ header: header(0, 0, width), cards: [noPlansCard({ oldPlans: 0, next: { text: 'Close docs/dforge/plans/2026-12-10-export-csv.md: accepted.', isAsking: false, canResume: false } }, width)] }));
   const card = noPlansCard({ oldPlans: 0, others: 1, next: { text: 'x'.repeat(120), isAsking: false, canResume: true } }, 36);
   assert.ok(card.rows.every(row => cellWidth(text(row)) <= 36));
   assert.equal(card.rows.map(text).filter(row => /^(❯ | {2})x/.test(row)).map(row => row.slice(2)).join(''), 'x'.repeat(120), 'one word longer than a row is whole too');
   assert.deepEqual(buttonsOf(card), [['Handoffs', undefined], ['Resume', undefined]]);
-});
-
-test('H4: what only watches has one dim row', () => {
-  for (const [outer] of SIZES) assert.deepEqual([drawn(watchingRow('comments on an artifact', outer))], mockOf('H4', outer).find(one => one.kind === 'watching').rows.map(merged));
-  assert.equal(text(watchingRow('a description that goes on and on past the end', 24)), '◦ watching: a descripti…');
 });
 
 // ---- The auto run: its row in Plans (R1, R3-R7), and its question (R2) ----
@@ -1083,7 +1143,7 @@ test('a stale headline fits beside its title, the least of it dropped', () => {
   assert.equal(text(stale(52, 450_000).headline), 'stale · ▲ 450k of 400k');
   assert.equal(text(stale(36, 450_000).headline), 'stale · ▲ 450k of 400k');
   assert.equal(text(stale(34, 450_000).headline), 'stale · ▲ 450k', 'the mark on the bar has the budget');
-  assert.equal(text(stale(34, 120_000, 200_000).headline), 'stale · ▲ 120k of 80k');
+  assert.deepEqual([35, 34].map(width => text(stale(width, 120_000, 200_000).headline)), ['stale · ▲ 120k of 80k', 'stale · ▲ 120k']);
   const card = plans(D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), 36, { isNoteStale: true });
   assert.ok(cellWidth(`▾  ◆ Plans  ${text(card.headline)}`) <= 36, text(card.headline));
   assert.match(text(card.headline), /^stale · all 11 built$/);
@@ -1095,7 +1155,7 @@ test('Repo: where its name would keep less than ten cells beside both, a reading
     const card = repo(width, conflict, { failed: true });
     return [card.title, text(card.headline)];
   };
-  assert.deepEqual([32, 33, 34, 36].map(head), [['acme/orders', 'stale'], ['acme/orders', 'stale'], ['acme/orde…', 'stale · × conflict'], ['acme/orders', 'stale · × conflict']]);
+  assert.deepEqual([32, 34, 35, 36].map(head), [['acme/orders', 'stale'], ['acme/orders', 'stale'], ['acme/orde…', 'stale · × conflict'], ['acme/orders', 'stale · × conflict']]);
 });
 
 test('Account draws at any width the pane allows, a spend limit included', () => {
@@ -1104,9 +1164,12 @@ test('Account draws at any width the pane allows, a spend limit included', () =>
   }
 });
 
-/** What a card of the pane holds at `width`: its title beside a headline that is whole, no row too wide, and each button whole. */
+/** A card's headline stands whole beside its title, two blanks at least between them. */
+const assertHead = (card, width, label) => assert.ok(cellWidth(`▾ ${card.icon} ${card.title}  ${text(card.headline)}`) <= width && !text(card.headline).includes('…'), `${label}@${width}: ${card.title} ${text(card.headline)}`);
+
+/** What a card of the pane holds at `width`: its headline, no row too wide, and each button whole. */
 function assertFits(card, width, label) {
-  assert.ok(cellWidth(`▾ ${card.icon} ${card.title} ${text(card.headline)}`) <= width, `${label}@${width}: ${card.title} ${text(card.headline)}`);
+  assertHead(card, width, label);
   for (const row of card.rows) assert.ok(cellWidth(text(row)) <= width, `${label}@${width}: ${text(row)}`);
   // One in the row's middle would be pushed out of sight by a longer name: each stands at its row's end, Copied in its own words.
   for (const row of card.rows.filter(cells => cells.some(run => run.button))) {
@@ -1143,8 +1206,50 @@ test('at every width from 36 to 100, with each set of icons, a card has its head
         assertFits(card, width, `Context, ${what}`);
         assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
       }
-      assertFits(agents(MANY, width, ic), width, 'Agents');
+      const work = [...FIVE, ['review', 5, 'workflow'], ['the CI run', 5, 'monitor']];
+      assertFits(agents(MANY, width, ic, { isAlone: true, kept: 3 }), width, 'Agents alone');
+      assertFits(shells(work, width, { watching: `${WATCHED}, ${WATCHED}, ${WATCHED}`, kept: 3 }, ic), width, 'Shells');
+      assertFits(shells([], width, { watching: WATCHED }, ic), width, 'Shells that watches');
       for (const [what, reading, over] of REPOS) assertFits(repo(width, reading, over, ic), width, `Repo, ${what}`);
+      // Folded, the name gives way, never since when nor how many more.
+      for (const folded of [agents(MANY, width, ic, { isAlone: true, isCollapsed: true }), shells(work, width, { isCollapsed: true }, ic)]) {
+        const [head, label] = [text(folded.headline), `${folded.title}, folded@${width}`];
+        assert.ok(cellWidth(`▸ ${folded.icon} ${folded.title}  ${head}`) <= width, `${label}: ${head}`);
+        assert.match(head, folded.key === 'shells' ? /^Bring.* · 1h12m \+6$/ : /^Compare.* · 1h12m \+8$/, label);
+      }
+    }
+  }
+});
+
+test('two blanks at least stand between the title and the headline of Plans and of Repo too, at every width from 36 to 100: the last words go first, never the one that says what is wrong', () => {
+  const [ALL_BUILT, APART] = [D4.replace(/(### Phase \d+: [^\n(]+)(?: \(done\))?(?=\n)/g, '$1 (done)'), builtOn('dforge/x', '.claude/worktrees/2026-12-17-1905-x')];
+  const stopped = running({ state: 'stopped', kind: 'cut' });
+  const report = { report: FAILED_GATE, reportPath: VERIFY_PATH };
+  const heads = {
+    'phases built': [width => plans(D1, width), /^1 of 4|^2 of 4/],
+    'every phase built': [width => plans(ALL_BUILT, width), /^all \d+ built/],
+    'not approved': [width => plans(D5, width), /not approved/],
+    'on another branch': [width => plans(builtOn('feat/csv'), width, { stands: 'elsewhere' }), /^on another branch/],
+    'in a worktree': [width => plans(APART, width, { stands: 'elsewhere' }), /^in a worktree/],
+    'its pull request': [width => plans(APART, width, { stands: 'elsewhere', land: { kind: 'pull request' } }), /pull request$/],
+    'its worktree gone': [width => plans(APART, width, { stands: 'gone' }), /^worktree gone/],
+    'not landed': [width => plans(D3a, width, { ...report, landing: { state: 'not landed', why: 'x' } }), /^▲ not landed/],
+    'a report': [width => plans(D3a, width, report), /checked$/],
+    'a stale note': [width => plans(ALL_BUILT, width, { isNoteStale: true }), /^stale/],
+    unread: [width => plans(D1, width, { error: 'unreadable', last: parsePlan(D1) }), /^stale/],
+    'a stopped run': [width => plans(D1, width, { run: stopped, isCollapsed: true }), /stopped$/],
+    'the handoffs': [width => list(width), /^handoffs$/],
+    'the deferred items': [width => deferredList(width), /^deferred$/],
+    'no plan': [width => noPlansCard({ oldPlans: 0 }, width), /^none$/],
+    Repo: [width => repo(width), /dirty/],
+    'Repo, stale': [width => repo(width, DIRTY, { failed: true }), /^stale/],
+    'Repo, clean': [width => repo(width, CLEAN), /clean/],
+  };
+  for (const [what, [make, says]] of Object.entries(heads)) {
+    for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+      const card = make(width);
+      assertHead(card, width, what);
+      assert.match(text(card.headline), says, `${what}@${width}`);
     }
   }
 });
@@ -1565,8 +1670,17 @@ test('f is the Deferred list\'s where no button has it: Plans folded, or the han
   assert.equal(does({ view: 'settings', collapsed: ['plans'] }), false);
 });
 
+const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
+
+test("what no test kit raises, read in the mod: a letter with Ctrl or Alt stays the prompt's, and a page begins at its first row (plan 2026-12-23-0010-cockpit-layout, D8, D13)", () => {
+  const hooks = mod.split("on('ui.key', ").slice(1).filter(one => /key: \[?'\w'/.test(one.split('\n')[0]));
+  assert.equal(hooks.length, 5);
+  for (const hook of hooks) assert.equal(hook.split('\n')[1].trim(), 'if (e.ctrl || e.meta) return next(e)', hook.split('\n')[0]);
+  // The terminal keeps one place for whatever the pane draws, a box of another key too.
+  assert.match(mod, /\nasync function showView\([^\n]*\n(?:  [^\n]*\n)*?  await update\(\$, viewAtom, [^\n]*\n  await \$\.ui\.scroll\(\{ in: PANE, to: 'start' \}\)/);
+});
+
 test('the mod draws its pane and its row in the transcript, and no third place where a fact would stand twice (G3.82)', () => {
-  const mod = fs.readFileSync(fileURLToPath(new URL('../../plugins/dforge/hooks/cockpit/register.tsx', import.meta.url)), 'utf8');
   const hooks = mod.split("on('ui.render', ").slice(1);
   assert.deepEqual(hooks.map(one => /component: '(\w+)'/.exec(one.split('\n')[0])?.[1]).sort(), ['Pane', 'UserMessage', 'next']);
   // The host's row of an ended task is only heard: the host draws it.

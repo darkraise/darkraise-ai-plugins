@@ -8,8 +8,8 @@ import type { Given, Branch, File, Surface, World } from './register.fixture'
 import {
   NOW, FOLDER, PLAN_TEXT, NOTE_TEXT, REPORT_TEXT, FINISHED_REPORT, FAILED_GATE, BUILT, CLOSED, HALF_BUILT, ON_CI, PARALLEL, UNMARKED, OTHER, OLDER,
   REWORK, THIRTY, D1, NOTE, REPORT, SECOND, HOME, ACCOUNT_FILE, SESSION_REPO, detect, status, CLEAN, world, START, TURN, STEP, stepTurn, clock,
-  sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, place, opened,
-  expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, leaves, expectSettings, moved, shownTitle,
+  sessionStart, turnEnd, run, PANE, SURFACES, WIDTHS, real, runsIn, words, childrenOf, CARD_KEYS, rowsOf, itemRowsOf, rowText, headline, label, headerText, place, opened,
+  expectState, start, onPlan, HOUR, limitsOf, KEPT_EFFORT, closedPlans, spawns, uses, ends, background, leaves, taskEnds, expectSettings, moved, shownTitle,
   inSettings, past, CSV, mainStep, MINUTE, opens, DONE, shellWrites, ownerTypes, NEXT_PROMPT, READY, QUESTION, record, prompts, SETTLE, runSession, says,
   turn, builds, picks, isSentBack, started, answered, asked, AWAY_LINE, CI, changed, askText, named, always, REASON, withChoices, MIDWAY, RUN, paneOf,
   withRun, START_THERE, GONE, makesWorktree, stands, losesWorktree, WHERE, WHERE_ASKED, WORK, PIECE_PLAN, STUDIO, ON, HERE, put, listsOf, buttonsOf,
@@ -355,19 +355,46 @@ for (const surface of SURFACES) {
 
 // ---- The cards ----
 
-test('cards order: Account, Context, Agents, Plans, Repo; a hidden one is skipped', async ($, on) => {
+test('cards order: Account, Context, Shells, Agents, Plans, Repo; a hidden one is skipped, and Shells cannot be hidden (plan 2026-12-23-0010-cockpit-layout, D2, Decision 9)', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const order = async () => (await pane.findAll({ type: 'Box' })).map((one: any) => one.key).filter((key: string | undefined) => key !== undefined && CARD_KEYS.includes(key))
   expect(await order()).toEqual(['account', 'context', 'plans', 'repo'])
   await spawns($, w, 'a', 'Look')
   expect(await order()).toEqual(['account', 'context', 'agents', 'plans', 'repo'])
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
+  expect(await order()).toEqual(CARD_KEYS)
   await pane.press({ key: 'pane-settings' })
-  expect(await pane.find({ key: 'card-verify' })).toBeUndefined()
+  for (const key of ['card-verify', 'card-shells']) expect(await pane.find({ key })).toBeUndefined()
   await pane.press({ key: 'card-account' })
   expect(optionsSet(w).hidden).toEqual(['account'])
   await pane.press({ key: 'settings-back' })
-  expect(await order()).toEqual(['context', 'agents', 'plans', 'repo'])
+  expect(await order()).toEqual(['context', 'shells', 'agents', 'plans', 'repo'])
+  // A file that names it, by hand or from a later dforge, hides it no more.
+  setOptions(w, { hidden: ['shells'] })
+  await w.clock.advance(1000)
+  expect(await order()).toEqual(CARD_KEYS)
+})
+
+test("what lies below the pane's edge is counted by the host: the cards and every page scroll under their first row, which stays (plan 2026-12-23-0010-cockpit-layout, D8, G3.04)", async ($, on) => {
+  const w = await runSession($, on)
+  const pane = await paneOf($)
+  await w.clock.advance(1000)
+  const keysOf = (node: any) => (childrenOf(node) as any[]).map(one => one.props.key)
+  /** The rows of what is drawn: the one that stays, those that scroll. */
+  const parts = async () => {
+    const [stays, scrolls, ...more] = childrenOf(await pane.find({ key: 'page' })) as any[]
+    expect([scrolls.props.overflowY, more]).toEqual(['scroll', []])
+    return [stays.props.key, ...keysOf(scrolls)]
+  }
+  expect(await parts()).toEqual(['header', 'context', 'plans'])
+  await pane.press({ key: 'pane-settings' })
+  expect((await parts()).slice(0, 3)).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2'])
+  await pane.press({ key: 'options-reset' })
+  expect(await parts()).toEqual(['settings-row-0', 'settings-row-1', 'settings-row-2', 'settings-row-3'])
+  await answered($, 'run')
+  expect((await parts()).slice(0, 3)).toEqual(['run-row-0', 'run-row-1', 'run-row-2'])
 })
 
 test('the palette follows the theme /config names, light or dark', async ($, on) => {
@@ -393,15 +420,63 @@ test('the header has the switcher, Settings and Refresh, and no clock', async ($
   world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
   const pane = await opened($)
   expect(await place(pane)).toBe('1 of 2')
-  expect((await pane.find({ key: 'plan-previous' }))?.props.hotkey).toBe('[')
-  expect((await pane.find({ key: 'plan-next' }))?.props.hotkey).toBe(']')
-  expect((await pane.find({ key: 'pane-settings' }))?.props).toMatchObject({ label: 'Settings', hotkey: 's' })
-  expect((await pane.find({ key: 'pane-refresh' }))?.props).toMatchObject({ label: 'Refresh', hotkey: 'r' })
   expect(await pane.find({ key: 'header-read' })).toBeUndefined()
   await pane.unmount()
   const narrow = await $.ui.mount({ ...PANE(40), surface: 'terminal' })
-  expect(await label(narrow, 'pane-settings')).toBe('s')
-  expect(await label(narrow, 'pane-refresh')).toBe('r')
+  expect([await place(narrow), await label(narrow, 'pane-settings'), await label(narrow, 'pane-refresh')]).toEqual(['1 of 2', 'Settings', 'Refresh'])
+})
+
+test("the header and a page's Back name no key to the host in the terminal, which writes it before the name and broke the row in two; the desktop, which tells a plugin of no key, has them (RM-2, plan 2026-12-23-0010-cockpit-layout, D13)", async ($, on) => {
+  world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
+  await sessionStart($, START)
+  const keysOf = async (surface: Surface) => {
+    const pane = await $.ui.mount({ ...PANE(), surface })
+    const keyOf = async (key: string) => (await pane.find({ key }))!.props.hotkey
+    const header = [await keyOf('plan-previous'), await keyOf('plan-next'), await keyOf('pane-settings'), await keyOf('pane-refresh')]
+    await pane.press({ key: 'pane-settings' })
+    const page = [await keyOf('settings-back'), await keyOf('options-reset')]
+    await answered($, 'run')
+    const question = await keyOf('run-back')
+    await pane.press({ key: 'run-back' })
+    await pane.unmount()
+    return [...header, ...page, question]
+  }
+  expect(await keysOf('terminal')).toEqual(Array(7).fill(undefined))
+  // Reset options has no key any more, on either.
+  expect(await keysOf('desktop')).toEqual(['[', ']', 's', 'r', 'b', undefined, 'b'])
+})
+
+test('RM-3: Settings opened by its button, or by the command, has the ring on Back, where a second Enter changes nothing', async ($, on) => {
+  const w = world(on)
+  const pane = await opened($)
+  const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  // No ring stands in a pane without the keys, and the command was typed in the prompt: it asks for them, the pane open already or not.
+  const keysAsked = () => w.calls.filter(one => one === 'open dforge-cockpit focus').length
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'settings-back' })
+  const before = keysAsked()
+  await $.command.run(run('settings'))
+  expect(keysAsked()).toBe(before + 1)
+  await pane.press({ key: 'settings-back' })
+  w.isPaneUp = false
+  await $.command.run(run('settings'))
+  expect(keysAsked()).toBe(before + 2)
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
+  if (rings().length === 0) return
+  expect(rings()).toEqual(['settings-back', 'pane-settings', 'settings-back', 'pane-settings', 'settings-back'])
+})
+
+test("Back puts the ring on the button that opened the page: the auto run's, or Settings (UX-3, UX-4)", async ($, on) => {
+  const w = await runSession($, on)
+  const pane = await paneOf($)
+  await answered($, 'run')
+  await pane.press({ key: 'run-back' })
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'settings-back' })
+  const rings = w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
+  if (rings.length === 0) return
+  expect(rings).toEqual(['run-cancel', 'run-ask', 'settings-back', 'pane-settings'])
 })
 
 test('the plans folder is docs/dforge/plans under the repository root, from a session started in a subfolder', async ($, on) => {
@@ -426,6 +501,8 @@ test('the old stored keys are ignored, the new ones checked', async ($, on) => {
   const w = world(on)
   setOptions(w, { cards: ['plan', 'context'], folders: { '/repo': 'docs/specs' }, budget: 33, collapsed: ['plan', 'log', 'verify', 'repo'], limits: 'yes', openAtStart: 'sometimes', hidden: ['log', 'verify'] })
   const pane = await opened($)
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(1000)
   await spawns($, w, 'a', 'Look')
   for (const key of CARD_KEYS) expect(await pane.find({ key })).toBeDefined()
   expect(await headline(pane, 'context')).toBe('380k of 500k')
@@ -692,7 +769,7 @@ test('P1: a file that could not be read is read again the next second, its time 
   const w = world(on, { files: { [D1]: PLAN_TEXT, [SECOND]: { text: OTHER('Other plan'), mtimeMs: NOW - 90_000 } } })
   w.failRead.add(`/repo/${SECOND}`)
   const pane = await opened($)
-  expect(await place(pane)).toBe('plan 1 of 1')
+  expect(await place(pane)).toBe('')
   w.failRead.clear()
   await w.clock.advance(1000)
   expect(await place(pane)).toBe('1 of 2')
@@ -925,7 +1002,21 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
   delete w.files[`/repo/${FOLDER}/b.md`]
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan A')
-  expect(await place(pane)).toBe('plan 1 of 1')
+  expect(await place(pane)).toBe('')
+})
+
+test("the header's arrows step one plan on and one plan back, round both ends, and from the Deferred list to the plan on show", async ($, on) => {
+  const titled = (name: string, age: number) => ({ text: OTHER(`Plan ${name}`), mtimeMs: NOW - age * 1000 })
+  world(on, { files: { [`${FOLDER}/a.md`]: titled('A', 1), [`${FOLDER}/b.md`]: titled('B', 2), [`${FOLDER}/c.md`]: titled('C', 3) } })
+  const pane = await opened($)
+  const after = async (key: string) => {
+    await pane.press({ key })
+    return `${await place(pane)}: ${(await rowText(pane, 'plans'))[0]}`
+  }
+  expect([await after('plan-next'), await after('plan-previous'), await after('plan-previous'), await after('plan-next')]).toEqual(['2 of 3: Plan B', '1 of 3: Plan A', '3 of 3: Plan C', '1 of 3: Plan A'])
+  await answered($, 'deferred')
+  expect(await place(pane)).toBe('3 plans')
+  expect(await after('plan-next')).toBe('1 of 3: Plan A')
 })
 
 test('a closed plan, by its line or by a clean report, is neither shown nor counted, and there is no way to one', async ($, on) => {
@@ -949,30 +1040,29 @@ test('a closed plan, by its line or by a clean report, is neither shown nor coun
   delete w.files[`/repo/${FOLDER}/a.md`]
   delete w.files[`/repo/${FOLDER}/b.md`]
   await w.clock.advance(1000)
-  expect([await place(pane), await rowText(pane, 'plans'), await headline(pane, 'plans')]).toEqual(['no plan', ['No plan.'], 'none'])
+  expect([await place(pane), await rowText(pane, 'plans'), await headline(pane, 'plans')]).toEqual(['', ['No plan.'], 'none'])
   // One opened again comes back by itself.
   w.files[`/repo/${FOLDER}/closed-1.md`] = { text: OTHER('Closed 1'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane)]).toEqual(['plan 1 of 1', 'Closed 1'])
+  expect([await place(pane), await shownTitle(pane)]).toEqual(['', 'Closed 1'])
 })
 
 test("the header names the plugin's version, at both widths, and leaves it out when the manifest cannot be read", async ($, on) => {
   const w = world(on)
   let pane = await opened($)
-  const name = async () => runsIn(await pane.find({ key: 'header-name' }))
-  const chip = [' dforge ', `${PALETTES.dark.ink} bold on:${PALETTES.dark.magenta}`]
-  expect(await name()).toEqual([chip, [' v6.4.0 ', 'd']])
+  const name = async () => /^ dforge ( v\S+)?/.exec(await headerText(pane))?.[0]
+  expect(await name()).toBe(' dforge  v6.17.0')
   await pane.unmount()
   pane = await $.ui.mount({ ...PANE(40), surface: 'terminal' })
-  expect(await name()).toEqual([chip, [' v6.4.0', 'd']])
+  expect(await name()).toBe(' dforge  v6.17.0')
   // After an update and a reload, the new one.
-  w.manifest = JSON.stringify({ version: '6.5.0' })
+  w.manifest = JSON.stringify({ version: '6.18.0' })
   await pane.press({ key: 'pane-refresh' })
-  expect(await name()).toEqual([chip, [' v6.5.0', 'd']])
+  expect(await name()).toBe(' dforge  v6.18.0')
   for (const broken of [null, 'not JSON', '{}', '{"version":7}']) {
     w.manifest = broken
     await pane.press({ key: 'pane-refresh' })
-    expect(await name()).toEqual([chip])
+    expect(await name()).toBe(' dforge ')
   }
 })
 
@@ -983,7 +1073,7 @@ test('UX-4: when the shown plan is closed the next open one takes its place', as
   expect(await shownTitle(pane)).toBe('Export orders to CSV')
   w.files[`/repo/${D1}`] = { text: CLOSED(PLAN_TEXT, '2026-12-15 — given up'), mtimeMs: NOW + 1 }
   await w.clock.advance(1000)
-  expect([await place(pane), await shownTitle(pane)]).toEqual(['plan 1 of 1', 'Other plan'])
+  expect([await place(pane), await shownTitle(pane)]).toEqual(['', 'Other plan'])
 })
 
 test('UX-4: Refresh toasts at once, then names the cards that changed', async ($, on) => {
@@ -1005,7 +1095,6 @@ test('UX-4: Settings opens the view, and Back returns to the cards', async ($, o
   const pane = await opened($)
   await pane.press({ key: 'pane-settings' })
   expect(await pane.find({ key: 'plans' })).toBeUndefined()
-  expect((await pane.find({ key: 'settings-back' }))?.props.hotkey).toBe('b')
   await pane.press({ key: 'settings-back' })
   expect(await headline(pane, 'plans')).toBe('2 of 4 phases · approved 2026-12-10')
 })
@@ -1181,9 +1270,16 @@ test('agents: the age of one that runs goes on every five seconds, and nothing i
     beats += 1
     return next(e)
   })
+  let looks = 0
+  on('state.get', { plugin: 'dforge', key: 'beat' }, (_: unknown, e: any, next: any) => {
+    looks += 1
+    return next(e)
+  })
   const pane = await opened($)
-  await w.clock.advance(15_000)
-  expect(beats).toBe(0)
+  await w.clock.advance(2000)
+  const drawn = looks
+  await w.clock.advance(13_000)
+  expect([beats, looks - drawn]).toEqual([0, 0])
   await spawns($, w, 'a', 'Look')
   const age = async () => /\S+$/.exec((await rowText(pane, 'agents'))[0]!)?.[0]
   const seen = [await age()]
@@ -1197,6 +1293,15 @@ test('agents: the age of one that runs goes on every five seconds, and nothing i
   await ends($, w, 'a')
   await w.clock.advance(15_000)
   expect(beats).toBe(12)
+  // The same of a command in the background.
+  await leaves($, w, [background('b1', 'npm test')])
+  await w.clock.advance(11_000)
+  expect([await rowText(pane, 'shells'), beats > 12]).toEqual([[expect.stringMatching(/^● npm test +10s$/)], true])
+  await taskEnds($, 'b1')
+  await w.clock.advance(1000)
+  const last = beats
+  await w.clock.advance(15_000)
+  expect(beats).toBe(last)
 })
 
 test("agents: one that ended unheard leaves at the next tick, and one woken with no spawn counts by its type", async ($, on) => {

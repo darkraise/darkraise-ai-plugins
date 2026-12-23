@@ -332,6 +332,17 @@ export function waitingOf({ isTurnLive, isAsking, open, left, running, kept = 0 
   };
 }
 
+/**
+ * What the Shells card names (plan 2026-12-23-0010-cockpit-layout, D2), the
+ * longest first: the `work` in the background but the agents, while a turn runs
+ * too, and what is `open` in the foreground for ten seconds.
+ */
+export const shellsOf = ({ work, open }, now) =>
+  [...work, ...open.filter(one => now - one.since >= OPEN_MS)]
+    .filter(one => kindOf(one.kind) !== 'agent')
+    .map(({ kind, name, since }) => ({ kind, name: nameOf(name), since }))
+    .sort((a, b) => a.since - b.since);
+
 // ---- What only watches (plan 2026-12-20-1505-resume-button, D10) ----
 
 // How the engine describes the watch on an artifact's comments, followed by the artifact's link.

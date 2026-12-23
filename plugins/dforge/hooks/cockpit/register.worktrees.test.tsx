@@ -1495,7 +1495,7 @@ test('worktrees: after the list of Remove, after one that changed or could not b
   await pressKey(pane, w, 'options-reset')
   await pressKey(pane, w, 'reset-keep')
   if (ringsOf(w).length === 0) return
-  expect(ringsOf(w)).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'reset-keep', 'options-reset'])
+  expect(ringsOf(w)).toEqual(['remove-keep', 'remove-keep', 'remove-keep', 'settings-back', 'reset-keep', 'options-reset'])
 })
 
 test("worktrees: the ring stays in Repo after each answer to Remove: after Keep it on that row's Remove, beside a branch that stayed on its OK, after OK on the card's title (plan 2026-12-23-0010-cockpit-layout, RM-5)", async ($, on) => {
