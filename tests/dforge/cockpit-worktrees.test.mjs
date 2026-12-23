@@ -91,6 +91,18 @@ test("ownersLines: what the owner wrote into the main checkout's copy of a plan 
   assert.deepEqual(ownersLines(added(main, '- [ ] Write the reader', '- [ ] Write the reader, and keep the old one'), main), [', and keep the old one']);
 });
 
+test("ownersLines: an entry that the owner writes into the Log on a day of the build is theirs, in whatever form the build writes its own: an entry is added, and stands in no other line's place (D6, A3.48)", () => {
+  const main = withLines(PLAN);
+  for (const form of ['- 2026-12-21 · ', '- 2026-12-21 · phase 3 · ', '- 2026-12-21 phase 3: ', '- 2026-12-21: ', '* 2026-12-21 ']) {
+    const built = `${main}${form}streams, not one string\n${form}the header is written once\n`;
+    assert.deepEqual(ownersLines(main, built), [], form);
+    assert.deepEqual(ownersLines(`${main}${form}do not land before Friday\n`, built), [`${form}do not land before Friday`]);
+  }
+  // So one that reads otherwise in the live plan is named too, whoever changed it: of 1,483 entries in the histories of 14 real plans one was.
+  const [entry] = /^- 2026-12-11 .*$/m.exec(main);
+  assert.deepEqual(ownersLines(main, main.replace(entry, entry.replace('keeps', 'still keeps'))), [entry]);
+});
+
 test('ownersLines: an ask that reads otherwise is the owner\'s, in the head line and in a list; one that a session added or struck out in the live plan is not (A3.48)', () => {
   const head = '# Export\n\n**Asked:** 1. Export the orders. 2. Keep the order of the columns. 3. Files of over 1M rows.\n**Approved:** 2026-12-10\n\n## Phases\n\n### Phase 1: All\n';
   assert.deepEqual(ownersLines(head.replace('over 1M', 'over 5M'), head), ['3. Files of over 5M rows.']);

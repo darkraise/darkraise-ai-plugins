@@ -1305,10 +1305,10 @@ test("worktrees: words that the owner wrote into the main checkout's copy while 
 
 test("worktrees: what the build and a landing do to a plan's two copies refuses nothing, nor does a copy that nobody wrote into since the worktree was made (D6, R7)", async ($, on) => {
   const { w, pane } = await landing($, on)
-  const copy = w.files[`/repo/${D1}`]!.text
+  const copy = w.files[`/repo/${D1}`]!.text.replace('## Phases', '- Check: `npm test`\n\n## Phases')
   // The build marked a phase, reworded a step and dropped a line; the copy here is as the worktree's making left it.
   put(w, `/repo/${D1}`, copy.replace('## Phases', '- Order by date\n\n## Phases'), NOW + 2 * MINUTE)
-  put(w, `${WORKTREE}/${D1}`, copy.replace(/(### Phase 3: [^\n]+)/, '$1 (done)').replace('- 2026-12-11 phase 1: the query keeps', '- 2026-12-11 phase 1: the query still keeps'), NOW + 9 * MINUTE)
+  put(w, `${WORKTREE}/${D1}`, copy.replace(/(### Phase 3: [^\n]+)/, '$1 (done)').replace('- Check: `npm test`', '- Check: `npm test -- --run`'), NOW + 9 * MINUTE)
   await pressKey(pane, w, 'land-merge')
   expect(prompts(w)).toEqual([LAND('merge')])
   // The landing wrote the pull request's line here, an hour later, and took its own lines out of the live plan.
