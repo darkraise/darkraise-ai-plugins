@@ -33,6 +33,12 @@ export function plannedSessions(plan) {
   return at === null ? sessions.length : sessions.length - sessions.findIndex(one => one.k === at.k);
 }
 
+// What the owner had uncommitted, group by group: from the commit `since` on none of it may stand in a commit of the run (plan 2026-12-22-2350-what-lands, D6). `ownerFiles` is today's list, and forgets a file that a commit took.
+const withTheirs = (groups, since, files) => (files.length === 0 ? groups : [...groups, { since, files }]);
+
+/** The same of a record: one from before those were kept has today's list alone. */
+export const theirFiles = run => run.theirs ?? withTheirs([], null, run.ownerFiles);
+
 /** The record of a run that starts now, in the session `owner`. */
 export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles }) {
   return {
@@ -46,6 +52,7 @@ export function newRun({ plan, owner, now, planned, phasesDone, head, ownerFiles
     phasesDone,
     head,
     ownerFiles,
+    theirs: withTheirs([], head, ownerFiles),
     retries: 0,
     nudged: false,
   };
@@ -335,13 +342,16 @@ function filesText(files) {
   return `everything uncommitted under ${folders.slice(0, FILES).join(', ')}${more > 0 ? ` and ${more} more folders` : ''}`;
 }
 
+// Without a file's name behind it `git commit` takes the whole index along, and each of the others puts back or takes away what lies uncommitted (plan 2026-12-22-2350-what-lands, D6).
+const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here.";
+
 // `left` is what the stopped session left: where the owner's files are named by their folders, its own in there are named apart.
 function ownersLine(files, left = []) {
   const theirs = new Set(files);
   const folders = files.length > FILES ? [...new Set(files.map(folderOf))] : [];
   const own = left.filter(file => !theirs.has(file) && folders.some(folder => isIn(file, folder)));
   const but = own.length === 0 ? '' : ` Not among them: ${own.slice(0, FILES).map(withoutControls).join(', ')}${own.length > FILES ? ` and ${own.length - FILES} more` : ''}, which the last session of this run left.`;
-  return `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. List them in the plan's Log and leave them alone.${but}`;
+  return `These files have uncommitted changes of the owner's, made outside the run: ${filesText(files)}. ${BESIDE_THEM}${but}`;
 }
 
 const isIn = (path, folder) => folder.endsWith('/') && path.startsWith(folder);
@@ -362,13 +372,15 @@ export function unknownFiles(run, now) {
  * session stopped is the owner's as well (D13). A file that session left half
  * done stays its own, and so does all of it when no list was kept. A file of
  * the owner's with nothing uncommitted any more is free for the run to change.
+ * `head`: the checkout's commit, from which on what is theirs now is held
+ * against the run's commits.
  */
-export function withOwnerEdits(run, now) {
+export function withOwnerEdits(run, now, head = null) {
   // A folder too big to list is named for the files in it: either way it is the same change.
   const isHeld = path => now.some(one => one === path || isIn(path, one) || isIn(one, path));
   const still = run.ownerFiles.filter(isHeld);
-  if (run.leftFiles === undefined) return { ...run, ownerFiles: still };
-  return { ...run, ownerFiles: [...still, ...unknownFiles(run, now)] };
+  const edited = run.leftFiles === undefined ? [] : unknownFiles(run, now);
+  return { ...run, ownerFiles: [...still, ...edited], theirs: withTheirs(theirFiles(run), head, edited) };
 }
 
 /** The commit a note was written at: the last part of its `**Where:**` line; null outside Git, or with no such line. */
@@ -480,7 +492,7 @@ const PLACES = { 'This checkout': false, 'New worktree': true, Background: true,
 
 /** Background's description, which the cockpit holds and a main checkout's Where gives word for word (D1, D4). */
 export const BACKGROUND_WHY =
-  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a push or a deletion.";
+  "A new worktree, built there by a background session as an auto run to the verification report, with no more questions. Its sessions never push or merge: after the report the branch lands as the plan's line says. They take the recommended option on a choice that is the owner's and report it. It runs in this session's permission mode, never a wider one, and waits at each prompt that mode raises until you answer it in claude attach; under bypassPermissions only its rules stop a deletion.";
 
 /** The cockpit's line under dforge:planning: what it carries out, and the one description a dialog is sent back for (plan 2026-12-20-1946-cockpit-bugs, D9). */
 export const PLANNING_LINE = `The dforge cockpit is on in this session: it carries out \`Auto run\` and \`New session\`, and when the turn that made a worktree ends it starts \`Background\`'s session there or moves this session into a \`New worktree\`. In a main checkout \`Where\` also offers \`Background\`, with this description, word for word: "${BACKGROUND_WHY}"`;
@@ -889,7 +901,7 @@ export function checkQuestion(input, facts, denials = 0) {
   const path = questionPlan(input);
   if (path === null || denials >= 2) return null;
   const sentBack = words => ({ deny: `dforge sent this question back: ${words}` });
-  if (facts.approved === null) return sentBack(`${path} is not approved: write its **Approved:** line first, then ask it again.`);
+  if (facts.approved === null) return sentBack(`${path} is not approved, or its **Approved:** line does not begin with the date. With the owner's yes write it so, then ask this again; without it ask them first, as dforge:planning §4 says.`);
   const offered = labelsIn(input);
   const offers = label => offered.has(label);
   const { folder = null } = facts;

@@ -74,9 +74,11 @@ export type Report =
       rows: { n: number | null; label: string; asked: string; result: 'done and checked' | 'not verified' | 'gap'; items?: number[] }[]
       unread: string[]
       gates: { pass: number; fail: number; ci: number; none: number }
-      gateRows: { name: string; result: 'pass' | 'fail' | 'ci' }[]
+      gateRows: { name: string; result: 'pass' | 'fail' | 'doubt' | 'ci' }[]
       /** The commit it was written for. */
       head: string | null
+      /** The last commit somebody else has read, and the confirmed findings left, '' for none; null for what it does not say. */
+      review: { read: string | null; open: string | null }
     }
   | { error: string }
 
@@ -116,6 +118,8 @@ export type CockpitAsk = {
   unlisted: string[] | null
   /** How many files each folder in it holds that is too big to list. */
   folders: Record<string, number>
+  /** Why the plan's branch would not land by itself after the report of a first run, as things stand; null for nothing known (plan 2026-12-22-2350-what-lands, D11a). */
+  lands?: string | null
   /** Why the last press in it started nothing, shown as its last row until the next press (D4); absent when none. */
   notStarted?: string
 }
@@ -305,6 +309,8 @@ export type CockpitRun = {
   leftFiles?: string[]
   /** The files with uncommitted changes of the owner's: from before the run, and from while it was stopped. */
   ownerFiles: string[]
+  /** The same, never made shorter, each group with the commit from which on none of it may stand in what the run commits (plan 2026-12-22-2350-what-lands, D6); absent in an older record. */
+  theirs?: { since: string | null; files: string[] }[]
   retries: number
   nudged: boolean
   /** Hand-offs in a row that finished no phase, while phases are left (plan 2026-12-18-2202-cockpit-run-stops, D5). */
@@ -386,7 +392,9 @@ export type CockpitRemoval = {
 /** Where a plan's landing stands (plan 2026-12-22-0422-runs-to-the-end, D10-D12). */
 export type CockpitLandingView =
   | { state: 'landing' | 'asked' | 'moved' | 'landed'; by: 'merge' | 'pull request' | 'keep'; into: string }
-  | { state: 'waiting' | 'not landed' | 'kept' | 'open'; why: string }
+  | { state: 'waiting' | 'kept' | 'open'; why: string }
+  /** `isMendable`: a session can mend what kept it from landing (plan 2026-12-22-2350-what-lands, D10). */
+  | { state: 'not landed'; why: string; isMendable?: true }
   | { state: 'pull request' | 'left' }
 
 /** Another plan's landing, a row of its own (D11); `refusal`: why the last press on it landed nothing. */

@@ -236,7 +236,7 @@ export function workNamed(text, current = null) {
   const all = String(text).replace(/\\+/g, '/');
   const work = [...all.matchAll(WORK_NAMED)].map(([, name]) => `${WORK_FOLDER}/${name}`).filter(one => !/\/\.+$/.test(one));
   const plans = [...all.matchAll(PLAN_NAMED)].map(([, name]) => `${PLANS_FOLDER}/${name.replace(/(?:\.questions)?\.handoff$|\.verify$/, '')}.md`);
-  if (current !== null && new RegExp(`(?:^|[^\\w.-])${(current.endsWith('.md') ? current.split('/').at(-1) : '(?:plan|design|handoff).md').replace(/\./g, '\\.')}(?![\\w-])`).test(all)) (current.endsWith('.md') ? plans : work).push(current);
+  if (current !== null && new RegExp(`(?:^|[^\\w.-])${(current.endsWith('.md') ? current.split('/').at(-1) : '(?:plan|design|handoff|verify|deferred).md').replace(/\./g, '\\.')}(?![\\w-])`).test(all)) (current.endsWith('.md') ? plans : work).push(current);
   return [...new Set([...work, ...plans])].slice(0, NAMED_MOST);
 }
 

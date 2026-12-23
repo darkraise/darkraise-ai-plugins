@@ -262,6 +262,12 @@ export const REPORT_TEXT = `# Verification: Export orders to CSV
 | Unit | npm test | pass | 41 s |
 | E2E | npm run e2e | pass | 180 s |
 | Lint | npm run lint | pass | 12 s |
+
+## Review
+
+**Reviewed:** b0b1b2b3 by dforge:judge-opus; 2 confirmed, 0 refuted
+**Confirmed and not fixed:** none
+**Not confirmed by the review:** none
 `
 export const FINISHED_REPORT = REPORT_TEXT.replace('| not verified |', '| done and checked |').replace('| gap |', '| done and checked |')
 export const FAILED_GATE = REPORT_TEXT.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | fail |')
@@ -1385,7 +1391,8 @@ export const START_PROMPT = `Build ${D1} as an auto run (dforge:using-dforge; df
 export const MAKE_BRANCH = (piece = '2026-12-10-export-csv') => `The plan has no "**Branch:**" line yet, and no file changes before it has one: first take "Start a build" of dforge:using-dforge's work-folder.md. On the default branch it makes \`dforge/${piece}\`, switches to it and writes the "**Branch:**" and "**From:**" lines. What a run builds on the default branch itself cannot land as the owner said.`
 export const FIRST_PROMPT = `${START_PROMPT}\n${MAKE_BRANCH()}`
 export const NEXT_PROMPT = `Continue from ${NOTE} as an auto run (dforge:handoff, "Resume" and "In an auto run"). ${RUN_RULES}`
-export const OWNERS = "These files have uncommitted changes of the owner's, made outside the run: src/a.ts. List them in the plan's Log and leave them alone."
+const BESIDE_THEM = "List them in the plan's Log and leave them alone: commit your own files by name, `git add -- <files> && git commit -- <files>`, never `-A`, `.` or a folder, and never use `git stash`, `checkout .`, `restore .`, `reset --hard` or `clean` here."
+export const OWNERS = `These files have uncommitted changes of the owner's, made outside the run: src/a.ts. ${BESIDE_THEM}`
 export const READY = `Built.\n\n\`Continue from ${NOTE}: phase 3, write the streaming writer test.\``
 export const LABELS = ['Auto run', 'This session', 'New session']
 export const QUESTION = `How should ${D1} be built?`
@@ -1509,7 +1516,7 @@ export async function failsWith($: any, w: World, error: string | null, agentId?
 export const WAIT_LINE = /^dforge auto run waits for the 5-hour limit · goes on by itself in \dm$/
 
 export const changed = (...paths: string[]) => ({ changes: paths.map(path => ({ path, state: 'modified' })), unpublished: 0 })
-export const owners = (...paths: string[]) => `These files have uncommitted changes of the owner's, made outside the run: ${paths.join(', ')}. List them in the plan's Log and leave them alone.`
+export const owners = (...paths: string[]) => `These files have uncommitted changes of the owner's, made outside the run: ${paths.join(', ')}. ${BESIDE_THEM}`
 
 // ---- D7: a stopped run whose session left no list of its files ----
 
@@ -1597,8 +1604,10 @@ export function makesWorktree(w: World, text = UNMARKED, live = text) {
   w.files[`${WORKTREE}/${D1}`] = { text: IN_WORKTREE(live), mtimeMs: NOW + builtNo }
 }
 export function stands(w: World, at: string) {
+  const [there, main] = [detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }), detect({ mainRoot: '/repo' })]
   w.sessionRoot = at
-  w.detect = at === WORKTREE ? detect({ root: WORKTREE, mainRoot: '/repo', branch: 'dforge/2026-12-10-export-csv' }) : detect({ mainRoot: '/repo' })
+  // From a worktree the main checkout is asked about too (plan 2026-12-22-2350-what-lands, D11a).
+  w.detect = at === WORKTREE ? (path: string) => (norm(path).startsWith(WORKTREE) ? there : main) : main
 }
 export const losesWorktree = (w: World) => delete w.files[`${WORKTREE}/.git`]
 export const WHERE = `Where should ${D1} be built?`
@@ -2196,15 +2205,26 @@ export const told = (w: World) => {
   return view
 }
 export const NOT_LANDED = (why: string) => ({ state: 'not landed', why })
+/** The same for what a session can mend: its row and its notice have the prompt that goes on (plan 2026-12-22-2350-what-lands, D10). */
+export const TO_MEND = (why: string) => ({ ...NOT_LANDED(why), isMendable: true })
+/** What the owner is told of a branch that was not landed, and how it goes on: by a prompt, or by the press alone. */
+export const KEPT_SAID = (why: string, isMendable = true, path = D1) =>
+  `"${CSV}" is not landed: ${why}. Its branch is kept. ${isMendable ? `To go on, say: Continue ${path}: ${why}` : 'To land it press Merge or Pull request in the cockpit.'}`
+export const MERGED_SAID = `"${CSV}" is merged into main on this machine; nothing is pushed.`
 export const LANDING_VIEW = { state: 'landing', by: 'merge', into: 'main' }
-/** What git answers of the plan's branch: its last commit, the files changed since the report's, and the branches it does not hold. */
-export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[] }
+/** What git answers of the plan's branch: its last commit, the files changed since the report's, the branches it does not hold, the code committed after its review, null where git does not know the commit that read, and the files in its own commits, null where git does not say. */
+export type Branch = { tip: string; changed: string[]; lacks: string[]; asked: string[]; unread: string[] | null; files: string[] | null; logs: string[] }
 export function branchIs(w: World, over: Partial<Branch> = {}): Branch {
-  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], ...over }
+  const git: Branch = { tip: TIP, changed: [], lacks: [], asked: [], unread: [], files: [], logs: [], ...over }
   w.onProc = argv => {
     const [cmd, ...rest] = argv.slice(1)
     if (cmd === 'rev-parse') return { exitCode: git.tip === '' ? 1 : 0, stdout: `${git.tip}\n`, stderr: '' }
     if (cmd === 'diff') return { exitCode: 0, stdout: git.changed.map(path => `${path}\0`).join(''), stderr: '' }
+    if (cmd === 'log') {
+      git.logs.push(rest.join(' '))
+      const [found, end] = rest.includes('--name-only') ? [git.files, '\0'] : [git.unread, '\n']
+      return found === null ? { exitCode: 128, stdout: '', stderr: 'fatal: bad revision' } : { exitCode: 0, stdout: found.map(one => `${one}${end}`).join(''), stderr: '' }
+    }
     if (cmd !== 'merge-base') return undefined
     git.asked.push(rest[1]!)
     return { exitCode: git.lacks.includes(rest[1]!) ? 1 : 0, stdout: '', stderr: '' }
@@ -2235,7 +2255,7 @@ export const UNPLACED = PLAN_TEXT.replaceAll(' (done)', '')
 
 export const LINT_ON_CI = GREEN.replace('| Lint | npm run lint | pass |', '| Lint | npm run lint | on CI |')
 export const ON_CI_GATE = '\n## Gates\n\n- Unit: npm test\n- E2E: npm run e2e\n- Lint: on CI, after the push\n'
-export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\n`
+export const PHONE = `# Deferred\n\n## 1. look at it on a phone\n\nKind: your check\nWhy: no phone here\nAffects: nothing\nClosing it takes: a look\nJudged: dforge:judge-opus\n`
 
 /** A run in the plan's worktree, whose session writes a clean report; the main checkout's copy has the same lines. */
 export async function reportsThere($: any, on: any, act: (w: World) => void = () => {}) {

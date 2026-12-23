@@ -849,7 +849,7 @@ test('an approved plan asks once how to build it, in the words the cockpit hears
   assert.match(skill, /each with the whole text below as its description/);
   const auto = /- `Auto run`: (.*?) - `This session`/.exec(skill)[1];
   assert.match(auto, /waits at each prompt the permission mode raises/);
-  assert.match(auto, /under `bypassPermissions` only its rules stop a push or a deletion/);
+  assert.match(auto, /under `bypassPermissions` only its rules stop a deletion/);
 });
 
 test('D1, D4: a Build dialog the cockpit sends back is asked again in its words, and the answer ends the turn on its note', () => {
@@ -2017,6 +2017,27 @@ test('runs to the end: the landing session, from the prompt the cockpit sends to
   // The worktree goes on the owner's Remove; a branch in the main checkout by git's own refusing delete.
   assert.match(landing, /its folder and its branch stay for the owner's Remove/);
   assert.match(landing, /never `-D`/);
+  // The run left the gates on CI to this push, and nobody else would read what they say (E3.138).
+  assert.match(last, /`Pull request: <link>`, once the plan has that line; above it say that its checks run now, and that `\/steward`, typed by the owner in a session on its branch, watches them/);
+});
+
+test("a landing goes out with this plan alone, nothing secret and nothing of the owner's, and waits at no sign-in (E3.140, E3.157, E3.161, E3.169, F3.40, F3.48, F3.52, C3.95)", () => {
+  const landing = flatText('skills/verifying/landing.md');
+  const two = landing.split('## 2. ')[1].split('## 3. ')[0];
+  const three = landing.split('## 3. Land it')[1].split('## 4. ')[0];
+  // A window of Git's credential manager waits all night for somebody.
+  assert.match(two, /`git fetch` first, with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never` set, here and at the push/);
+  assert.match(two, /On a conflict `git merge --abort`, and end: `Not landed: <default> has a conflict in <files>`\. Whoever solves it takes steps 2 and 3 after it\./);
+  // The check of the report asks for a judge where its two commits differ: a merge of the default branch is no new code.
+  assert.match(two, /its `\*\*Reviewed:\*\*` line as it was/);
+  // An ordinary commit takes along all that is staged, the owner's half-done file too.
+  assert.match(landing, /Commit by path, `git commit -- <files>`/);
+  // Nothing that a push has published comes back: both looks are before it.
+  inOrder(three, ['look through what the branch adds under `docs/dforge` for keys and tokens', '`Not landed: a key in <file>`', '`git log --oneline origin/<default>..<sha7>`', "name it in the request and in the last message", '`git push -u origin <branch>`', '`gh pr create']);
+  // By the From line's commit: what landed on this machine after the branch was made does not go along.
+  assert.match(three, /<sha7>`, by the plan's `\*\*From:\*\*` line/);
+  assert.match(three, /a body of its asks, each with its row of the report, its design decisions with their reasons, a line each, and the gates left to CI, all files named from the repository's root/);
+  assert.match(three, /Closed without a merge: take that line out, and give a worktree's copy its `\*\*Worktree:\*\*` line back; the plan is then where its report left it\./);
 });
 
 test('runs to the end: Verify names an item for every row left open, and lands nothing (D4, D8)', () => {
@@ -2033,6 +2054,15 @@ test('runs to the end: Verify names an item for every row left open, and lands n
   assert.match(read('skills/verifying/report-template.md'), /\| 2 \| <item> \| not verified \| item <n>: /);
   assert.match(flatText('skills/handoff/auto-run.md'), /a `gap` row that names the choice and its item/);
   assert.match(flatText('skills/verifying/reviewer.md'), /`Owner choice` line is not a finding, nor is one left to an item of `deferred\.md`/);
+});
+
+test("an item that is the owner's check names the judge who confirmed it, in the form the cockpit reads (E3.48)", async () => {
+  const { parseItems } = await import('../../plugins/dforge/hooks/cockpit/deferred.mjs');
+  const at = deferredText().split('## At Verify')[1].split('## Planning the items')[0];
+  const [, line] = /That judge's seat goes on the item, `(- Judged: [^`]+)`: without that line `your check` keeps the branch too/.exec(at);
+  assert.equal(parseItems(`## 1. a\n\n- Kind: your check\n${line}\n`)[0].judged, 'dforge:judge-opus');
+  // A review that found nothing had none, and then every run with such an item would be kept.
+  assert.match(at, /A review without findings had no judge: start one for the items/);
 });
 
 test('runs to the end: the items picked become a plan, on their kept branch where they have one (D14)', async () => {
@@ -2087,4 +2117,124 @@ test('the README says where the cockpit keeps what it keeps, by the names the co
   // What stood here cost the owner the runs that had stopped.
   assert.doesNotMatch(readme, /`\.dforge\/` folder is left alone and ignored; delete it when you like|plugin's own storage/);
   assert.match(readme.split('### Auto run in Codex')[1], /does not start beside one of Claude Code in the same checkout/);
+});
+
+// ---- What lands is what was checked (plan 2026-12-22-2350-what-lands): the report, filled in at the end of long work ----
+
+const template = () => read('skills/verifying/report-template.md');
+
+test("the report's template is short: 5,000 bytes", () => {
+  const size = Buffer.byteLength(template());
+  assert.ok(size <= 5000, `${size} bytes`);
+});
+
+// The template filled in as its hints say, one ask, one gate and one screen; `over` changes a line of it.
+function filledReport(over = text => text) {
+  const example = /`(\*\*Reviewed:\*\* 1a2b3c4 by [^`]+)`/.exec(template())[1];
+  const text = template().split('\n').filter(line => !/^<.*>$/.test(line) && !/^\| [23] \|/.test(line)).join('\n')
+    .replace(/\*\*Head:\*\* <[^>]*>/, '**Head:** 1a2b3c4')
+    .replace(/\*\*Reviewed:\*\* <.*/, example)
+    .replace(/\*\*(Confirmed and not fixed|Not confirmed by the review):\*\* <.*/g, '**$1:** none')
+    .replace(/(\| <name> \| `<command>` \|)[^|]+\|/, '$1 pass (212 tests, 0 fail) |')
+    .replace(/(\| A2, UX-1 to UX-3 \|[^|]+\|[^|]+\|)[^|]+\|/, '$1 yes |');
+  return over(text);
+}
+const PLAN_FOR_IT = '# T\n\n**Asked:** 1. a\n**Approved:** 2026-05-02\n**Branch:** dforge/x\n**From:** main at abc1234\n**Lands by:** merge\n\n## Phases\n\n### Phase 1: a (done)\n\n## Acceptance\n\n- A2 UI (asked 1): the list\n\n## Gates\n\n- <name>: `npm test`\n';
+
+test('a report filled in as the template says lets its branch land, and its session is told nothing (D2, D4, D12)', async () => {
+  const { parsePlan, parseReport } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const { outcomeOf } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
+  const plan = parsePlan(PLAN_FOR_IT);
+  const read = text => ({ end: outcomeOf(plan, parseReport(text), []), told: problemsOf('verify', text, { plan, items: [] }).map(one => one.words) });
+  assert.deepEqual(read(filledReport()), { end: { kind: 'land', by: 'merge', isOnCi: false, why: null }, told: [] });
+  // Left as it is, nothing of it counts as said.
+  assert.equal(read(template()).end.kind, 'kept');
+  const [, nobody] = /`(\*\*Reviewed:\*\* nobody, <why>)`/.exec(template());
+  assert.equal(read(filledReport(text => text.replace(/\*\*Reviewed:\*\* .*/, nobody))).end.why, 'no review on record');
+});
+
+test('each result the template offers for a gate is read as it is meant, and none is told to be taken back (E3.107, E3.116, E3.117, E3.119, E3.137)', async () => {
+  const { parsePlan, parseReport } = await import('../../plugins/dforge/hooks/cockpit/model.mjs');
+  const { outcomeOf } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const { problemsOf } = await import('../../plugins/dforge/hooks/cockpit/check.mjs');
+  const plan = parsePlan(PLAN_FOR_IT);
+  const [, cell] = /\| <name> \| `<command>` \| ([^|]+) \|/.exec(template());
+  const fill = form => form.replace('<test>', 'exports a big file').replace('<why>', 'no docker here').replace('<id>', '51019646113').replace('<sha7>', '1a2b3c4');
+  const ends = cell.split(' / ').map(form => {
+    const text = filledReport(report => report.replace('pass (212 tests, 0 fail)', fill(form)));
+    assert.deepEqual(problemsOf('verify', text, { plan, items: [] }), [], form);
+    return [form.split(/[ :,(]/)[0], outcomeOf(plan, parseReport(text), []).kind];
+  });
+  // What the plan runs here may not be left to CI.
+  assert.deepEqual(ends, [['pass', 'land'], ['pass', 'kept'], ['pass', 'land'], ['fail', 'kept'], ['not', 'kept'], ['on', 'open'], ['pass', 'land']]);
+});
+
+test('the template asks for what was lost: each line that a hole of the study named', () => {
+  const text = flatText('skills/verifying/report-template.md');
+  const gates = text.split('## Gates')[1].split('## UI')[0];
+  const ui = text.split('## UI')[1].split('## Review')[0];
+  const review = text.split('## Review')[1].split('## Not in scope')[0];
+  const noticed = text.split('## Not in scope, noticed')[1].split('## For the project')[0];
+  for (const [id, part, words] of [
+    ['E3.102', gates, /A gate passes by its own exit code, never by a pipe's/],
+    ['E3.105', gates, /`git status` first: what the work needs is committed before a gate runs/],
+    ['E3.107', gates, /a run of no tests has failed/],
+    ['E3.116', gates, /one that was cut off is `not run`/],
+    ['E3.126', gates, /the file in `evidence\/` with the output of a gate that did not simply pass/],
+    ['E3.134', gates, /\| Time of budget \|[^#]*\| <time> of <budget> \|/],
+    ['E3.137', gates, /on CI, until its run is read/],
+    ['G3.119', ui, /\| A2, UX-1 to UX-3 \|/],
+    ['G3.126', ui, /<flow, state, size, theme, data>/],
+    ['G3.124, E3.113', ui, /<path, taken since the last change to what it shows>/],
+    ['G3.123', ui, /tests only: <why>[^#]*`tests only` stands in the item's evidence too/],
+    ['G3.120', ui, /After a `no` its asked item is a gap until the screen is fixed, or not verified when only the owner's yes is missing/],
+    ['E3.55', ui, /the last column has the word of the agent that compared the screenshots with the mockups/],
+    ['G3.130, C3.84', ui, /one that no test holds either, or that they leave for later, is an item `your check` in the plan's `deferred\.md` too/],
+    ['E3.68, E3.110', text, /An ask that a reviewer could not confirm needs evidence that answers it, or it is `not verified`/],
+    ['E3.04', review, /A fix made after the review goes to the judge, and the line then names that fix's commit/],
+    ['E3.72', review, /; <n> confirmed, <m> refuted/],
+    ['E3.112', review, /any fix that changed a test or a gate/],
+    ['E3.202', review, /what the reviewers did not check/],
+    ['D3.15', noticed, /the Log's `Noticed:` lines/],
+    ['C3.92', noticed, /what of the note's Gotchas the next plan here will meet/],
+    ['C3.82', noticed, /One that somebody should mend is an item `later` of `deferred\.md`, unless `## Next` has it/],
+    ['A3.80', text, /## For the project's rules <what the owner ruled here that every later plan has to keep, as it would stand in `CLAUDE\.md`; mostly there is none, and then no such section>/],
+    ['F3.07', text, /\*\*Approved steps:\*\* <only for a plan with Approvals: each line, how often it ran and on what, by the Log, or "not run">/],
+    ['G3.143', text, /\*\*Took:\*\* <hours[^>]*> · <n> sessions · </],
+  ]) assert.match(part, words, id);
+  // Two driven Verifies copied a landing from the example into their next steps.
+  assert.doesNotMatch(template().split('\n## Next\n')[1], /git push|git merge/);
+  assert.match(text, /How the branch lands is no step/);
+});
+
+test('the README tells the owner what a run is refused, what lands by itself and how a landing is ended, as the cockpit does it', async () => {
+  const { sendWhy } = await import('../../plugins/dforge/hooks/cockpit/landing.mjs');
+  const readme = flatText('README.md');
+  const part = (from, to) => readme.split(from)[1].split(to)[0];
+  const run = part('### Auto run ', '### What a run leaves to you');
+  const [, refused] = /In a run the cockpit refuses ([^.]*?), in whatever permission mode, unless you approved the command in the plan's \[Approvals\]\(#what-a-run-leaves-to-you\); a `--dry-run` goes/.exec(run);
+  const commands = [...refused.matchAll(/`([^`]+)`/g)].map(match => match[1]);
+  assert.equal(commands.length, 5);
+  for (const one of commands) assert.deepEqual([sendWhy(one) !== null, sendWhy(`${one} --dry-run`)], [true, null], one);
+  // The owner's own word in a run's session is refused like the run's: it says what to do first.
+  assert.match(run, /To have the run's own session push something for you, stop the run first/);
+  assert.doesNotMatch(readme, /only its rules stop a push\./);
+  const steps = part('### What a run leaves to you', "### After a run's report");
+  assert.match(steps, /The same command in another spelling is the same step/);
+  assert.match(steps, /`count: 1`: a call with another amount is another step/);
+  const landing = part("### After a run's report", '### Auto run in Codex');
+  for (const words of [
+    'Every ask is done, every phase is built and every gate has passed',
+    'Somebody other than its builder has read the change',
+    'no code was committed after that review',
+    'your asks and answers stand as you gave them',
+    'no other plan you approved is still to be built on it',
+    'Its commits hold no change of yours',
+    '`Continue <plan>: <why>`',
+    '`/dforge:cockpit stop`',
+    '`/dforge:cockpit run <plan>` starts that plan',
+    "take the plan's `**Pull request:**` line out and give a worktree's copy its `**Worktree:**` line back",
+  ]) assert.ok(landing.includes(words), words);
+  assert.match(readme, /When a session writes a `plan\.md`, a `design\.md`, a `verify\.md` or a `deferred\.md`, with a tool or from the shell, it is told once which lines the cockpit does not read/);
 });

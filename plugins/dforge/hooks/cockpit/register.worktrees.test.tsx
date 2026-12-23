@@ -588,7 +588,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
   put(w, `${tree}/${second}`, ON('dforge/2026-12-18-0900-second', OTHER('Second piece').replace(' (done)', '')))
   linked(w, tree)
   w.sessionRoot = tree
-  w.detect = detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' })
+  w.detect = (path: string) => (norm(path).startsWith(tree) ? detect({ root: tree, mainRoot: '/repo', branch: 'dforge/2026-12-18-0900-second' }) : detect({ mainRoot: '/repo' }))
   await picks($, w, 'Auto run', {}, 'Build', `How should ${second} be built?`)
   await turn($, w, 'The cockpit starts it.')
   expect([w.toasts, w.clears, recordAt(w, tree)?.plan]).toEqual([[], 1, second])
@@ -599,9 +599,7 @@ test('D15, D3: with another plan in the way Where is asked alone, and the sessio
 test('one checkout, two spellings: a live run kept under the other blocks a start, and is stopped and dismissed under its own key', async ($, on) => {
   const w = await runSession($, on, { files: { [D1]: UNMARKED, [SECOND]: OTHER('Other plan') }, sessionRoot: 'D:/repo', detect: SPELLED })
   w.stored.runs = { 'd:/repo': { ...LIVE_THERE, stampedAt: w.clock.now() } }
-  await answered($, `run ${D1}`)
-  await w.clock.advance(SETTLE)
-  expect(w.logs).toEqual(['Auto run not started: A run is on in another session.'])
+  expect(await answered($, `run ${D1}`)).toBe('Auto run not started: A run is on in another session.')
   expect(await answered($, 'stop')).toBe('Auto run stopped.')
   expect(Object.entries(w.stored.runs as Record<string, any>).map(([at, one]) => [at, one.state, one.kind])).toEqual([['d:/repo', 'stopped', 'owner']])
   // Its session says nothing more: three minutes on, it is dead.
@@ -1029,10 +1027,10 @@ test('worktrees: a Close is told once that it stands in the main checkout, whate
   placedAt(w, '/repo')
   await ownerTypes($, LAND('merge'))
   await turn($, w, 'Merged.')
-  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+  expect(w.said().filter((one: string) => one.startsWith(closeWhereWords('/repo'))).length).toBe(1)
   await ownerTypes($, 'go on')
   await turn($, w, 'Still here.')
-  expect(w.said().filter((one: string) => one === closeWhereWords('/repo')).length).toBe(1)
+  expect(w.said().filter((one: string) => one.startsWith(closeWhereWords('/repo'))).length).toBe(1)
 })
 
 test('worktrees: a clear ends the closing: no claim is taken after it (D6)', async ($, on) => {
@@ -1071,6 +1069,23 @@ test('worktrees: a pull request opened and pushed shows It is merged; a failed p
     await w.clock.advance(5000)
     expect(await buttonsOf(pane)).toEqual(['Merge', 'Pull request'])
   }
+})
+
+test("worktrees: a pull request closed without a merge: both buttons are back once the worktree's copy has its Worktree line again, and not by the request's line alone (E3.140)", async ($, on) => {
+  const { w, pane } = await landing($, on)
+  const PR = '**Pull request:** https://github.com/acme/orders/pull/7\n'
+  const [main, theirs] = [w.files[`/repo/${D1}`]!.text, WT_MAIN().replace(`**Branch:** dforge/export-csv\n**Worktree:** ${BUILT_IN}\n`, '')]
+  const opened = (text: string) => text.replace(/(\*\*Approved:\*\* [^\n]*\n)/, `$1${PR}`)
+  const lies = async (here: string, there: string, at: number) => {
+    put(w, D1, here, NOW + at)
+    w.files[`${WORKTREE}/${D1}`] = { text: there, mtimeMs: NOW + at }
+    await w.clock.advance(5000)
+    return buttonsOf(pane)
+  }
+  w.git = 'origin/dforge/export-csv\t\n'
+  expect(await lies(opened(main), opened(theirs), 60)).toEqual(['It is merged'])
+  expect(await lies(main, theirs, 61)).toEqual(['It is merged'])
+  expect(await lies(main, WT_MAIN(), 62)).toEqual(['Merge', 'Pull request'])
 })
 
 test('worktrees: Repo lists a landed worktree; the first press reads and shows what goes, and removes nothing; Keep it brings the row back (WT4, WT4b, UX-5)', async ($, on) => {

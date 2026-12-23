@@ -9,7 +9,8 @@ no other. Nobody is at the prompt: ask nothing. Where dforge:planning's
 
 In no case: never push the default branch, merge no pull request, force nothing,
 stash or commit nothing of the owner's, and delete a branch by `git branch -d`
-alone, never `-D`.
+alone, never `-D`. Commit by path, `git commit -- <files>`: else all that is staged
+goes along.
 
 A landing that broke off may have done a part of this: look before each step, and
 do what is left.
@@ -33,9 +34,11 @@ end: `Not landed: src/export.ts has an uncommitted change in the way`.
 
 ## 2. Has the default branch moved
 
-With a remote `git fetch` first; one that fails ends the landing. Then ask `git
-merge-base --is-ancestor <one> <branch>`, in a call of its own, of each that the
-landing goes by. Exit code 1, with nothing printed, says that `<branch>` lacks it:
+With a remote `git fetch` first, with `GIT_TERMINAL_PROMPT=0` and
+`GCM_INTERACTIVE=never` set, here and at the push; one that fails ends the landing.
+Then ask `git merge-base --is-ancestor <one> <branch>`, in a call of its own, of each
+that the landing goes by. Exit code 1, with nothing printed, says that `<branch>`
+lacks it:
 
 - `merge`: `<default>`, and `origin/<default>` where there is a remote.
 - `pull request`: `origin/<default>` alone, so that nothing merged only on this
@@ -44,13 +47,14 @@ landing goes by. Exit code 1, with nothing printed, says that `<branch>` lacks i
 When `<branch>` holds them, go on with 3. Else, on `<branch>`:
 
 1. `git merge` each one it lacks. On a conflict `git merge --abort`, and end: `Not
-   landed: <default> has a conflict in <files>`.
+   landed: <default> has a conflict in <files>`. Whoever solves it takes steps 2 and
+   3 after it.
 2. Then run the plan's Gates again as §2 of [SKILL.md](SKILL.md) says, those on CI
    left to CI.
 3. Bring the report up to date: its `**Head:**`, every gate's row, `pass` or
-   `fail` alone as its result, and under
-   `## Review` that `<default>` was merged in after it. Commit it, where Git tracks
-   the folder.
+   `fail` alone as its result, and under `## Review` that `<default>` was merged in
+   after it, its `**Reviewed:**` line as it was. Commit it, where Git tracks the
+   folder.
 4. A gate that fails now: fix nothing, its row says `fail`, and end: `Not landed: the
    gate "<name>" failed after <default> was merged in`.
 
@@ -79,13 +83,20 @@ differences:
 - **`merge`, the plan in this checkout:** as its last paragraph says. When the merge
   does not go, `git switch` back to `<branch>`. When `git branch -d` refuses, the
   plan has landed all the same: say that the branch is still there.
-- **`pull request, before the push`:** after `git push -u origin <branch>` open it:
-  `gh pr create --base <default> --head <branch>`, with the plan's title, and a body
-  of its asks, each with its row of the report, and the gates left to CI, as the
-  project's rules want it. One that is open already is taken. Where `gh` cannot, the
-  link is the one the push printed. Write `**Pull request:** <link>` under
-  `**Approved:**` in the plan, and in the main checkout's copy of a worktree's;
-  where Git tracks the folder commit it on `<branch>` and push that too.
+- **`pull request, before the push`:** first look through what the branch adds under
+  `docs/dforge` for keys and tokens; one ends the landing: `Not landed: a key in
+  <file>`. What `git log --oneline origin/<default>..<sha7>`, by the plan's
+  `**From:**` line, prints goes along: name it in the request and in the last message.
+  After `git push -u origin <branch>` open it: `gh pr create --base <default> --head
+  <branch>`, with the plan's title, and a body of its asks, each with its row of the
+  report, its design decisions with their reasons, a line each, and the gates left to
+  CI, all files named from the repository's root, as the project's rules want it. One
+  that is open already is taken. Where `gh` cannot, the link is the one the push
+  printed. Write `**Pull request:** <link>` under `**Approved:**` in the plan, and in
+  the main checkout's copy of a worktree's; where Git tracks the folder commit it on
+  `<branch>` and push that too. Closed without a merge: take that line out, and give
+  a worktree's copy its `**Worktree:**` line back; the plan is then where its report
+  left it.
 
 ## 4. The last line
 
@@ -93,6 +104,8 @@ Say in a line or two what was done. The message then ends with one of these, alo
 and nothing after it:
 
 - `Landed: <commit>`, on the default branch, once the plan has its `**Landed:**` line
-- `Pull request: <link>`, once the plan has that line
+- `Pull request: <link>`, once the plan has that line; above it say that its checks
+  run now, and that `/steward`, typed by the owner in a session on its branch,
+  watches them
 - `Brought up to date: <commit>`
 - `Not landed: <why>`: a few words that name the file or the gate, the branch kept
