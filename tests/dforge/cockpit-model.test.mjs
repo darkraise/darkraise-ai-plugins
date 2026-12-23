@@ -1217,6 +1217,23 @@ test('check: a design needs its status and its asks', () => {
   assert.match(told('design', '# T\n\n## Asked\n\n1. a\n')[0], /No "\*\*Status:\*\*" line/);
 });
 
+// The owner lost four of 22 asks so: every part landed clean, and no list had them (C3.69, E3.37).
+test('check: an ask of a design that no part of its roadmap takes is told', () => {
+  const design = (roadmap, asked = '1. a\n2. b\n3. c\n4. d') => `# T\n**Status:** partly planned — 1 of 2 parts\n\n## Asked\n\n${asked}\n\n## Roadmap\n\n${roadmap}\n\n## Next\n\nPart 9.\n`;
+  const table = (...cells) => `| Part | Asks | Areas it changes | Depends on | Folder |\n|---|---|---|---|---|\n${cells.map((asks, i) => `| ${i + 1} | ${asks} | src/ | - | - |`).join('\n')}`;
+  const [one, ...others] = told('design', design(table('1, 2', '4')));
+  assert.match(one, /^11: ask 3 is in no part of the roadmap: give it to one, or strike it out under "## Asked" with the reason/);
+  assert.deepEqual(others, []);
+  assert.match(told('design', design(table('2')))[0], /^11: asks 1, 3, 4 are in no part/);
+  // The forms that real roadmaps have.
+  for (const cells of [['1, 2', '3, 4'], ['1-3', '4'], ['1 to 4'], ['1 and 2', '3', "4's button"], ['1 (Codex), 2', 'from 3 (A2) the skill files', '9 (4)'], ['1', 'all the others'], ['1, 2; one merge at a time (3)', '4']]) assert.deepEqual(told('design', design(table(...cells))), [], cells.join(' | '));
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n~~3. c~~ — dropped: not wanted\n4. d')), [], 'one that is struck out');
+  assert.deepEqual(told('design', design(table('1, 2', '4'), '1. a\n2. b\n3. ~~c~~ dropped: not wanted\n4. d')), [], 'or behind its number');
+  assert.deepEqual(told('design', design('One plan; no parts.')), []);
+  assert.deepEqual(told('design', design('| Part | What |\n|---|---|\n| 1 | the reader |')), [], 'a table with no asks');
+  assert.deepEqual(told('design', design(table('1')).replace('## Roadmap', '## Ways')), [], 'and one that is no roadmap');
+});
+
 test('check: a report is held against the asks of its plan', () => {
   const plan = askedPlan(1, 2, 3);
   assert.deepEqual(told('verify', reportOf([ONE, TWO, '| 3 | Three | gap | c |']), { plan }), []);
