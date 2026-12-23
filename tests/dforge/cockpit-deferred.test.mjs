@@ -209,7 +209,11 @@ test("an approved command is counted and refused past its count, whichever shell
   for (const command of ['cd x && bash drive.sh', 'bash drive.sh --all', 'timeout 45m bash drive.sh', 'A=1 bash drive.sh', 'ls; bash drive.sh; ls', '(bash drive.sh)', 'ls\nbash drive.sh > out.txt']) {
     assert.match(ask(shell(command)).refuse, /line 5 .*alone, exactly/, command);
   }
-  for (const command of ['ls', 'bash drive.shx', 'grep "bash drive.sh" plan.md', 'git commit -m "after rm -rf build/old"', 'npm test']) assert.equal(ask(shell(command)), null, command);
+  // A value with a blank in it, in quotes or put in by the shell, ends where the shell ends it.
+  for (const value of ['"hello world"', "'hello world'", 'a"b c"d', '"say \\"hi you\\" twice"', '"it\\"s mine"', '\\"a', '"$(cat a.txt)"', '$(date +%s)', '"" B=\'c d\'']) {
+    for (const before of ['A=', 'ls; A=', 'env A=', 'timeout 5 env A=']) assert.match(ask(shell(`${before}${value} bash drive.sh`))?.refuse ?? 'starts', /line 5 .*alone, exactly/, `${before}${value}`);
+  }
+  for (const command of ['ls', 'bash drive.shx', 'grep "bash drive.sh" plan.md', 'git commit -m "after rm -rf build/old"', 'npm test', 'A="run bash drive.sh once" node x.mjs', "A='bash drive.sh' ls", 'A="$B" echo bash drive.sh']) assert.equal(ask(shell(command)), null, command);
   assert.equal(verdictOf(null, planOf(), shell('ls')), null);
   assert.match(verdictOf(null, planText(), shell('rm -rf build/old')).refuse, /not approved/, 'with no file of answers nothing is');
 });
@@ -1065,7 +1069,7 @@ test('check: a report is held against the phases of its plan and the items besid
 
 test('check: no approval text freezes it', () => {
   const MB = 1_000_000;
-  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`]) {
+  for (const text of [`1. ${'`a` with '.repeat(MB / 9)}`, `1. ${'`'.repeat(MB)}`, '1. `x` — approved\n'.repeat(MB / 19), `1. \`x\`${' —'.repeat(MB / 3)} approved`, `Needs: ${'phase '.repeat(MB / 6)}`, `## 1. a\nAffects: ${'phases 1,'.repeat(MB / 9)}`, Array.from({ length: MB / 20 }, (_, i) => `## ${i}. a\n\nAffects: `).join('\n'), '(git push --dry-run '.repeat(MB / 20), `"${'\\"'.repeat(MB / 2)}`, '"a '.repeat(MB / 3), `sh${' -sh'.repeat(MB / 4)}`, `${'then git push --x '.repeat(MB / 18)}"`, `rm -rf ${'./a// "b c" '.repeat(MB / 12)}`, `A=${'a$(b)'.repeat(30)}" x`]) {
     const since = performance.now();
     approvalsOf(planOf({ approvals: text }));
     problemsOf('plan', planOf({ approvals: text }), { isOwnerHere: true });
