@@ -524,6 +524,8 @@ declare module 'claude-code' {
       remote: Shaped<boolean | null>
       repo: CockpitRepo | null
       minute: number
+      /** The time that the ages of what runs are drawn from. */
+      beat: number
       theme: string | null
       version: string | null
       handoff: CockpitHandoff

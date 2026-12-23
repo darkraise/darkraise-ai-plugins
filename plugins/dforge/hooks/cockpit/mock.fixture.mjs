@@ -4,7 +4,7 @@ import LAYOUT from './layout.fixture.mjs';
 import TODAY from './mockups.fixture.mjs';
 
 /** The cards that have moved, by their key. */
-export const MOVED = new Set(['account', 'context']);
+export const MOVED = new Set(['account', 'context', 'agents']);
 
 const isMoved = one => one.kind === 'card' && MOVED.has(one.key);
 

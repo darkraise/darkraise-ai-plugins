@@ -38,8 +38,16 @@ test('a resumed agent runs again and is not counted again', () => {
 test("a request of an agent that does not run goes to the type given, else to other, which is no agent", () => {
   const agents = addUse(addUse(NO_AGENTS, 'x', use(10, 0, 1)), 'y', use(20, 0, 2), 'Explore');
   const totals = agentTotals(agents);
-  assert.deepEqual(totals.types.map(one => [one.type, one.count, one.input]), [['Explore', 0, 20], ['other', 0, 10]]);
-  assert.equal(totals.count, 0);
+  assert.deepEqual(agents.types.map(one => [one.type, one.count, one.input]), [['other', 0, 10], ['Explore', 0, 20]]);
+  assert.deepEqual([totals.count, totals.types, totals.total], [0, [], use(30, 0, 3)]);
+});
+
+test('the kinds stand by how often they were called, the first called first among equals; one that was never called is none', () => {
+  let agents = spawn(spawn(spawn(NO_AGENTS, 'a', { type: 'Plan' }), 'b'), 'c', { type: 'judge-fable' });
+  agents = addUse(addUse(spawn(agents, 'd', { type: 'judge-fable' }), 'd', use(1, 0, 1)), 'fork', use(9000, 0, 1));
+  const totals = agentTotals(agents);
+  assert.deepEqual(totals.types.map(one => [one.type, one.count]), [['judge-fable', 2], ['Plan', 1], ['Explore', 1]]);
+  assert.deepEqual([totals.count, totals.total.input], [4, 9001]);
 });
 
 test("a workflow's agents are in the totals and not among the running ones", () => {

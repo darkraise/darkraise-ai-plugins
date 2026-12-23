@@ -4,7 +4,7 @@ import type { Register, TurnUsage } from 'claude-code'
 import type { CockpitAgents, CockpitAsk, CockpitAway, CockpitContext, CockpitDeferred, CockpitEngine, CockpitHand, CockpitHandoff, CockpitKnown, CockpitNext, CockpitNote, CockpitOptions, CockpitPicking, CockpitRemoval, CockpitRepo, CockpitRun, CockpitSeen, CockpitSeenEntry, CockpitShown, CockpitShownRun, CockpitSnapshot, CockpitStrays, CockpitTokens, CockpitUsage, CockpitView, CockpitWaiting, CockpitWorktree } from '../../types'
 import { accountFrom, effortValue, modelName, startEffort } from './account.mjs'
 import type { Account } from './account.mjs'
-import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
+import { NO_AGENTS, addAgent, addUse, agentTotals, agentsFrom, asksAbove, asksOwner, awayText, endAgent, idleStep, sessionsIn, isHeldFile, isJudge, isWatch, keepRunning, leftoverRows, leftoverText, nameOf, plainPath, readingJudge, readingWords, settleLeftover, shellName, waitAge, waitingOf, wakeText, watchText, workWords } from './agents.mjs'
 import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -119,6 +119,8 @@ const versionAtom = atom({ plugin: 'dforge', key: 'version' } as const, null as 
 const repoAtom = atom({ plugin: 'dforge', key: 'repo' } as const, null as CockpitRepo | null)
 // The time the limit rows are drawn at, moved on each minute (UX-9).
 const minuteAtom = atom({ plugin: 'dforge', key: 'minute' } as const, 0)
+/** The time that the ages of what runs are drawn from: that of the last beat at which one of them reads otherwise (plan 2026-12-23-0010-cockpit-layout, D2). */
+const beatAtom = atom({ plugin: 'dforge', key: 'beat' } as const, 0)
 // What the model was told of the budget (UX-10). Every write keeps it with the
 // transcript, so a resume brings it back and /clear starts without it.
 const handoffAtom = atom({ plugin: 'dforge', key: 'handoff' } as const, { told: false, noted: null } as CockpitHandoff)
@@ -1923,8 +1925,11 @@ function letStay(kept: readonly Running[]): void {
 
 async function showWaiting($: any): Promise<void> {
   const { running } = agentTotals(await agentsNow($))
-  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, await $.clock.now())
+  const now = await $.clock.now()
+  const value = waitingOf({ isTurnLive, isAsking: doing.status === 'waiting', open: [...openCalls.values()], left: otherWork(), running, kept: wakes }, now)
   if (!same(await read($, waitingAtom), value)) await update($, waitingAtom, () => value)
+  const beat = await read($, beatAtom)
+  if (running.some(one => waitAge(now - one.startedAt) !== waitAge(beat - one.startedAt))) await update($, beatAtom, () => now)
   const watching = watchText(watches)
   if ((await read($, watchingAtom)) !== watching) await update($, watchingAtom, () => watching)
 }
@@ -8208,7 +8213,7 @@ export const register: Register = on => {
     const width = Math.max(10, columns - 4)
     const isNarrow = columns < NARROW
     // Asked for at once: each read is a trip to the engine (D8).
-    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
+    const [view, snapshot, options, context, account, usage, repo, engine, remote, minute, beat, spent, theme, version, shownRun, agents, waiting, asides, watching, step, listOpen, page, picked, hand, worktree, linked, removals, strays, landings, groups, picking, pressed] = await Promise.all([
       read($, viewAtom),
       read($, snapshotAtom),
       read($, optionsAtom),
@@ -8219,6 +8224,7 @@ export const register: Register = on => {
       read($, engineAtom),
       read($, remoteAtom),
       read($, minuteAtom),
+      read($, beatAtom),
       read($, tokensAtom),
       read($, themeAtom),
       read($, versionAtom),
@@ -8274,7 +8280,7 @@ export const register: Register = on => {
               width,
             ),
       context: () => contextCard({ context, effective, hand: hand.words === null && !hand.isWriting && hand.lacks === null ? null : { ...hand, hasButton: canResume && hasHandButton(hand, shownRun) }, spent: tokensFrom(spent) }, width),
-      agents: () => (totals.count === 0 ? null : agentsCard({ totals, earlier: shownRun?.isHere ? earlierAgents(shownRun.run) : null, now: minute }, width)),
+      agents: () => (totals.count === 0 ? null : agentsCard({ totals, now: beat }, width)),
       plans: () =>
         snapshot === null
           ? null

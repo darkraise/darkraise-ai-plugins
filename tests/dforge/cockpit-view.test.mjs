@@ -175,6 +175,10 @@ test('C2: building, at 380k with a 50% budget', () => {
   }));
 });
 
+test('C2 with the other two sets of icons, the cards that have moved', () => {
+  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set))] }));
+});
+
 test('C3: past a 40% budget, compaction at 65%', () => {
   assertState('C3', width => ({
     cards: [context(450_000, width, { context: { tokens: 450_000, window: M, compactAt: 650_000 }, effective: 40, ...hand(due(D1), true) }), plans(D1, width, { note: NOTE })],
@@ -565,49 +569,59 @@ test('V1: a gate left to CI is neither passed nor failed', () => {
 
 const MIN = 60_000;
 const K = 1000;
-/** A count with `types` as [type, count, input, output] and `running` as [description, type, minutes, input, output]. */
-const counted = (types, running, cached) => {
-  const agents = { types: types.map(([type, count, input, output]) => ({ type, count, input, cached: input * cached, output })), running: [] };
-  const started = running.map(([description, type, minutes, input, output], i) => ({ id: `a${i}`, type, description, startedAt: NOW - minutes * MIN, input, output }));
-  return agentTotals({ ...agents, running: started });
-};
-const RUNNING = [['Review the plan through every lens', 'judge-fable', 3, 1.2 * M, 18 * K], ['Build phase 3', 'general-purpose', 1, 0, 0]];
-const TYPES = [['Explore', 2, 640 * K, 9 * K], ['general-purpose', 4, 2.3 * M, 41 * K], ['judge-fable', 1, 1.2 * M, 18 * K]];
-const agents = (totals, width, earlier = null) => agentsCard({ totals, earlier, now: NOW }, width);
+/** A count with `types` as [type, count] and `running` as [description, type, minutes]. */
+const counted = (types, running = []) => agentTotals({
+  types: types.map(([type, count]) => ({ type, count, input: 0, cached: 0, output: 0 })),
+  running: running.map(([description, type, minutes], i) => ({ id: `a${i}`, type, description, startedAt: NOW - minutes * MIN, input: 0, output: 0 })),
+});
+const RUNNING = [['Review the plan through every lens', 'judge-fable', 3], ['Build phase 3', 'general-purpose', 1]];
+const TYPES = [['Explore', 2], ['general-purpose', 4], ['judge-fable', 1]];
+const agents = (totals, width, ic = undefined) => agentsCard({ totals, now: NOW }, width, ic);
+const LONG_WORK = 'Compare every state of the importer with its mockup at both widths';
+const MANY = counted(
+  [['general-purpose', 22], ['a-very-long-agent-type-name-of-a-plugin', 6], ['judge-opus', 4], ['Explore', 3], ['judge-fable', 2], ['Plan', 2], ['web-fetch', 1], ['statusline-setup', 1]],
+  // Not in the order of their start: the longest stands first whatever the list says.
+  [[LONG_WORK, 'a-very-long-agent-type-name-of-a-plugin', 72], ...[2, 3, 4, 5, 6, 7, 8, 9].map(n => [`Build phase ${n}`, 'general-purpose', n])],
+);
 
-test('G1: two agents running, one before its first answer; the totals by type, then for all', () => {
-  assertState('G1', width => ({ cards: [agents(counted(TYPES, RUNNING, 0.955), width)] }));
+test('G1: two agents running, by what they do and since when; then every call so far by its kind', () => {
+  assertState('G1', width => ({ cards: [agents(counted(TYPES, RUNNING), width)] }));
 });
 
-test('G2: four of nine running agents, five of eight types, and the sessions before in one row', () => {
-  const build = n => [`Build phase ${n}`, 'general-purpose', n, 3.4 * M, 52 * K];
-  const long = ['Compare every state of the importer with its mockup at both widths', 'a-very-long-agent-type-name', 72, 48.2 * M, 1.1 * M];
-  const types = [['general-purpose', 22, 61.5 * M, 1.4 * M], ['a-very-long-agent-type-name', 6, 50.1 * M, 1.2 * M], ['judge-opus', 4, 9.8 * M, 88 * K], ['Explore', 3, 2.2 * M, 31 * K], ['judge-fable', 2, 1.9 * M, 24 * K], ['x', 2, 300 * K, 20 * K], ['y', 1, 100 * K, 10 * K], ['z', 1, 50 * K, 5 * K]];
-  const totals = counted(types, [long, ...[2, 3, 4, 5, 6, 7, 8, 9].map(build)], 0.965);
-  assertState('G2', width => ({ cards: [agents(totals, width, { count: 63, input: 212 * M, output: 4.9 * M })] }));
+test('G2: three of nine running agents, the longest first, and how many more; five of eight kinds, and the others', () => {
+  inEverySet('G2', (width, ic) => ({ cards: [agents(MANY, width, ic)] }));
 });
 
 test('G3: every agent finished, open and folded', () => {
   assertState('G3', width => {
-    const card = agents(counted(TYPES, [], 0.955), width);
+    const card = agents(counted(TYPES), width);
     return { cards: [card, card] };
   });
 });
 
-test('the Agents card: under a minute, a description left out, one type left over, and tokens that are no agent\'s', () => {
-  let count = addAgent(NO_AGENTS, { id: 'a', type: 'Explore', description: '', startedAt: NOW - 59_000 });
+test('the Agents card: a description left out, a name with control characters, one call, and what no agent used', () => {
+  const evil = '\u001b[2J\u202E';
+  let count = addAgent(NO_AGENTS, { id: 'a', type: `Expl${evil}ore`, description: '', startedAt: NOW - 59_000 });
+  // The engine's own fork is no call: its tokens count, and the bar is of the calls.
   count = addUse(count, 'fork', { input: 900, cached: 0, output: 12 });
-  assert.deepEqual(agents(agentTotals(count), 52).rows.map(text), [
-    `● Explore${' '.repeat(40)}<1m`,
-    '  Explore · starting',
-    '─'.repeat(52),
-    `other${' '.repeat(32)}900 in · 12 out`,
-    `Explore${' '.repeat(29)}×1  0 in · 0 out`,
-    '↓ 900 in  ◈ 0% cached  ↑ 12 out',
-  ]);
-  const six = agentTotals({ types: 'abcdef'.split('').map(type => ({ type, count: 1, input: 1, cached: 0, output: 1 })), running: [] });
-  assert.equal(text(agents(six, 52).rows[5]), '+1 more type');
-  for (const width of [10, 12, 20]) for (const row of agents(counted(TYPES, RUNNING, 0.5), width).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
+  const card = agents(agentTotals(count), 52);
+  assert.deepEqual([text(card.headline), ...rowTexts(card)], ['1 running · 1 call', `● Explore${' '.repeat(38)}1m00s`, '█'.repeat(52), '■ Explore 1']);
+  assert.equal(agentTotals(count).total.input, 900);
+  // No kind is lost beside one that was called a thousand times.
+  const uneven = agents(counted([['general-purpose', 1000], ...'abcdefg'.split('').map(type => [type, 1])]), 36);
+  assert.deepEqual(uneven.rows[0].map(one => [one.text.length, one.color]), [[31, 'blue'], [1, 'orange'], [1, 'green'], [1, 'magenta'], [1, 'cyan'], [1, 'gray']]);
+  for (const width of [10, 12, 20]) for (const row of agents(MANY, width).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
+});
+
+test('a run says what it is, for a surface that draws it as something else: the blank between a row\'s ends, a bar with its share and mark, a stack with the share of each (plan 2026-12-23-0010-cockpit-layout, Interfaces)', () => {
+  const kinds = row => row.filter(one => one.kind).map(({ kind, share, mark }) => [kind, share, mark]);
+  const [running, , stack] = agents(counted(TYPES, RUNNING), 52).rows;
+  assert.deepEqual(kinds(running), [['gap', undefined, undefined]]);
+  assert.deepEqual(kinds(stack), [4, 2, 1].map(count => ['stack', count / 7, undefined]));
+  const [bar, press] = context(560_000, 52, hand(due(D1), true)).rows;
+  assert.deepEqual(kinds(bar), [['bar', 0.56, 0.5], ...Array(3).fill(['bar', undefined, undefined])]);
+  assert.deepEqual(kinds(press), [['gap', undefined, undefined]]);
+  assert.deepEqual(kinds(limitsAt(52, ['seven_day', 41, 4 * DAY]).rows[1]), [['bar', 0.41, undefined], ['bar', undefined, undefined]]);
 });
 
 /** The waiting rows of a state against its mockup, at the pane's whole width. */
@@ -1047,17 +1061,20 @@ function assertFits(card, width, label) {
   for (const one of card.rows.flat().filter(run => run.button)) assert.equal(one.text, `[ ${one.button} ]`, `${label}@${width}`);
 }
 
-test('at every width from 36 to 100 a card has its headline beside its title, no row too wide and no button cut (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
+test('at every width from 36 to 100, with each set of icons, a card has its headline beside its title, no row too wide and no button cut (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
   const longest = accountFrom({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Enterprise' } }, '', HOME);
   const spent = [{ kind: 'spend_limit', percent: 100, resetsAt: null }, ...LIMITS_2];
-  for (let width = 36 - 4; width <= 100 - 4; width += 1) {
-    for (const isStale of [false, true]) assertFits(account(width, { account: { ...longest, isStale }, limits: spent }), width, `Account${isStale ? ', stale' : ''}`);
-    assertFits(account(width, { account: accountFrom(null, 'D:/a/very/deep/folder/for/the/profile/of/an/api/key/.claude-api', HOME), limits: spent }), width, 'Account with no login');
-    const old = { context: { tokens: 1_990_000, window: 2 * M, compactAt: null, isStale: true }, effective: 90, ...hit(100) };
-    for (const [what, hand] of [['nothing to do', null], ['on no plan', { words: due(null), hasButton: true }], ['due', { words: due(D1, { isFar: true }), hasButton: true }], ['writing', { isWriting: true, hasButton: false }], ['lacks', { lacks: 'the right commit, plugins/dforge/hooks/cockpit/register.test.tsx, the plan, +2 more', hasButton: true }]]) {
-      const card = context(0, width, { ...old, hand });
-      assertFits(card, width, `Context, ${what}`);
-      assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
+  for (const ic of SETS.map(set => iconsOf(set))) {
+    for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+      for (const isStale of [false, true]) assertFits(account(width, { account: { ...longest, isStale }, limits: spent }, ic), width, `Account${isStale ? ', stale' : ''}`);
+      assertFits(account(width, { account: accountFrom(null, 'D:/a/very/deep/folder/for/the/profile/of/an/api/key/.claude-api', HOME), limits: spent }, ic), width, 'Account with no login');
+      const old = { context: { tokens: 1_990_000, window: 2 * M, compactAt: null, isStale: true }, effective: 90, ...hit(100) };
+      for (const [what, hand] of [['nothing to do', null], ['on no plan', { words: due(null), hasButton: true }], ['due', { words: due(D1, { isFar: true }), hasButton: true }], ['writing', { isWriting: true, hasButton: false }], ['lacks', { lacks: 'the right commit, plugins/dforge/hooks/cockpit/register.test.tsx, the plan, +2 more', hasButton: true }]]) {
+        const card = context(0, width, { ...old, hand }, ic);
+        assertFits(card, width, `Context, ${what}`);
+        assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
+      }
+      assertFits(agents(MANY, width, ic), width, 'Agents');
     }
   }
 });

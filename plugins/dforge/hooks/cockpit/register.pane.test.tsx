@@ -1157,6 +1157,9 @@ test('tokens: every request counts, a subagent\'s too, cached input apart, and t
   for (const one of w.tokenSets) expect(one.lasts).toBe('transcript')
 })
 
+/** The agents by their type as they are counted: how often each was called, and its tokens. */
+const typesIn = (w: World) => w.agentSets.at(-1)?.value.types.map((one: any) => [one.type, one.count, one.input, one.output])
+
 test('agents: none is drawn before one starts, a refused one is none, and the count lasts with the transcript', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
@@ -1166,8 +1169,33 @@ test('agents: none is drawn before one starts, a refused one is none, and the co
   expect(await pane.find({ key: 'agents' })).toBeUndefined()
   await spawns($, w, 'a', 'Look')
   await uses($, w, 'a', 5000, 50)
-  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).slice(-3).map(one => one.replace(/ +/g, ' '))]).toEqual(['1 running · 1 in all', ['Explore ×1 5k in · 50 out', 'other 1k in · 10 out', '↓ 6k in ◈ 95% cached ↑ 60 out']])
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).map(one => one.replace(/[ █]+/g, ' ').trim())]).toEqual(['1 running · 1 call', ['● Look 0s', '', '■ Explore 1']])
+  expect(typesIn(w)).toEqual([['other', 0, 1000, 10], ['Explore', 1, 5000, 50]])
   for (const one of w.agentSets) expect(one.lasts).toBe('transcript')
+})
+
+test('agents: the age of one that runs goes on every five seconds, and nothing is drawn anew while none does (plan 2026-12-23-0010-cockpit-layout, D2, G3.30)', async ($, on) => {
+  const w = world(on)
+  let beats = 0
+  on('state.set', { plugin: 'dforge', key: 'beat' }, (_: unknown, e: any, next: any) => {
+    beats += 1
+    return next(e)
+  })
+  const pane = await opened($)
+  await w.clock.advance(20_000)
+  expect(beats).toBe(0)
+  await spawns($, w, 'a', 'Look')
+  const age = async () => /\S+$/.exec((await rowText(pane, 'agents'))[0]!)?.[0]
+  const seen = [await age()]
+  for (const ms of [12_000, 48_000]) {
+    await w.clock.advance(ms)
+    seen.push(await age())
+  }
+  // An age is told to the nearest five seconds: it is another every five.
+  expect([seen, beats]).toEqual([['0s', '10s', '1m00s'], 12])
+  await ends($, w, 'a')
+  await w.clock.advance(20_000)
+  expect(beats).toBe(12)
 })
 
 test("agents: one that ended unheard leaves at the next tick, and one woken with no spawn counts by its type", async ($, on) => {
@@ -1175,21 +1203,21 @@ test("agents: one that ended unheard leaves at the next tick, and one woken with
   const pane = await opened($)
   await spawns($, w, 'a', 'Look')
   await w.clock.advance(5000)
-  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 call')
   w.agents = [{ ...w.agents[0]!, status: 'killed' }]
   await w.clock.advance(1000)
-  expect(await headline(pane, 'agents')).toBe('1 finished')
+  expect(await headline(pane, 'agents')).toBe('1 call')
   // With none running the engine is not asked.
   const asked = w.listed
   await w.clock.advance(5000)
   expect(w.listed).toBe(asked)
   w.agents = [{ ...w.agents[0]!, status: 'running' }]
   await uses($, w, 'a', 5000, 50)
-  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).at(-2)?.replace(/ +/g, ' ')]).toEqual(['1 running · 1 in all', 'Explore ×1 5k in · 50 out'])
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).at(-1), typesIn(w)]).toEqual(['1 running · 1 call', '■ Explore 1', [['Explore', 1, 5000, 50]]])
   // A request that ends after its agent did is still of its type, and starts nothing.
   await ends($, w, 'a')
   await uses($, w, 'a', 1000, 10)
-  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).length]).toEqual(['1 finished', 2])
+  expect([await headline(pane, 'agents'), (await rowText(pane, 'agents')).at(-1), typesIn(w)]).toEqual(['1 call', '■ Explore 1', [['Explore', 1, 6000, 60]]])
 })
 
 test("agents: a resumed one runs again and is one agent, and a workflow's is counted and not drawn", async ($, on) => {
@@ -1198,12 +1226,12 @@ test("agents: a resumed one runs again and is one agent, and a workflow's is cou
   await spawns($, w, 'a', 'Look')
   await ends($, w, 'a')
   await spawns($, w, 'a', 'Look', 'Explore', { resume: { agentId: 'a' } })
-  expect(await headline(pane, 'agents')).toBe('1 running · 1 in all')
+  expect(await headline(pane, 'agents')).toBe('1 running · 1 call')
   await ends($, w, 'a')
   await spawns($, w, 'w', 'tiny', 'workflow-subagent', { workflow: { runId: 'wf_1', agentIndex: 1 } })
   w.agents = []
   await w.clock.advance(2000)
-  expect(await headline(pane, 'agents')).toBe('2 finished')
+  expect(await headline(pane, 'agents')).toBe('2 calls')
 })
 
 test('no cap: a run past the cap its record keeps relays on, and leaves no prompt row (D4)', async ($, on) => {

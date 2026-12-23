@@ -731,16 +731,13 @@ test('D9: a turn that ends on a running shell is not judged; the turn its end st
   expect([w.clears, prompts(w).at(-1)]).toEqual([2, NEXT_PROMPT])
 })
 
-test("run: the record keeps each session's agents, and the card adds the earlier sessions in one row", async ($, on) => {
+test("run: the record keeps each session's agents", async ($, on) => {
   const w = await started($, on)
   await spawns($, w, 'a', 'Look')
   await uses($, w, 'a', 5000, 50)
   await ends($, w, 'a')
   await turn($, w, READY, 'answer', () => builds(w))
   expect(record(w).sessions.map((one: any) => one.agents)).toEqual([{ count: 1, input: 5000, output: 50 }, undefined])
-  await spawns($, w, 'b', 'Look again')
-  const pane = await $.ui.mount({ ...PANE(), surface: 'terminal' })
-  expect((await rowText(pane, 'agents')).at(-1)).toBe('earlier in this run: 1 agent · 5k in · 50 out')
 })
 
 test('run: says what it waits for, and until when, in place of its session; then goes on by then (A13)', async ($, on) => {
