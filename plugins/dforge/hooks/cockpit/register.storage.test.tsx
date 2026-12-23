@@ -358,6 +358,8 @@ test('settings: a press that the disk does not take says so, and leaves what is 
   await pressSlowly(pane, w, 'budget-lower')
   await pane.press({ key: 'options-reset' })
   await pressSlowly(pane, w, 'reset-confirm')
+  // A press has its answer before the disk's last try.
+  await w.clock.advance(1000)
   expect(w.logs).toEqual(Array.from({ length: 8 }, () => notChanged('EPERM')))
   expect([optionsSet(w), w.fetches]).toEqual([{ budget: 40 }, []])
   // The disk takes it again: the same press goes through, and nothing is said.
