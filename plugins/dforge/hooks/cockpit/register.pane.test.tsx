@@ -435,29 +435,48 @@ test("the header and a page's Back name no key to the host in the terminal, whic
     const header = [await keyOf('plan-previous'), await keyOf('plan-next'), await keyOf('pane-settings'), await keyOf('pane-refresh')]
     await pane.press({ key: 'pane-settings' })
     const page = [await keyOf('settings-back'), await keyOf('options-reset')]
-    await pane.press({ key: 'settings-back' })
+    await answered($, 'run')
+    const question = await keyOf('run-back')
+    await pane.press({ key: 'run-back' })
     await pane.unmount()
-    return [...header, ...page]
+    return [...header, ...page, question]
   }
-  expect(await keysOf('terminal')).toEqual(Array(6).fill(undefined))
+  expect(await keysOf('terminal')).toEqual(Array(7).fill(undefined))
   // Reset options has no key any more, on either.
-  expect(await keysOf('desktop')).toEqual(['[', ']', 's', 'r', 'b', undefined])
+  expect(await keysOf('desktop')).toEqual(['[', ']', 's', 'r', 'b', undefined, 'b'])
 })
 
 test('RM-3: Settings opened by its button, or by the command, has the ring on Back, where a second Enter changes nothing', async ($, on) => {
   const w = world(on)
   const pane = await opened($)
   const rings = () => w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  // No ring stands in a pane without the keys, and the command was typed in the prompt: it asks for them, the pane open already or not.
+  const keysAsked = () => w.calls.filter(one => one === 'open dforge-cockpit focus').length
   await pane.press({ key: 'pane-settings' })
   await pane.press({ key: 'settings-back' })
+  const before = keysAsked()
   await $.command.run(run('settings'))
+  expect(keysAsked()).toBe(before + 1)
   await pane.press({ key: 'settings-back' })
   w.isPaneUp = false
   await $.command.run(run('settings'))
-  expect(w.calls.filter(one => one.startsWith('open ')).at(-1)).toBe('open dforge-cockpit focus')
+  expect(keysAsked()).toBe(before + 2)
   // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
   if (rings().length === 0) return
   expect(rings()).toEqual(['settings-back', 'pane-settings', 'settings-back', 'pane-settings', 'settings-back'])
+})
+
+test("Back puts the ring on the button that opened the page: the auto run's, or Settings (UX-3, UX-4)", async ($, on) => {
+  const w = await runSession($, on)
+  const pane = await paneOf($)
+  await answered($, 'run')
+  await pane.press({ key: 'run-back' })
+  await pane.press({ key: 'pane-settings' })
+  await pane.press({ key: 'settings-back' })
+  const rings = w.calls.filter(one => one.startsWith('focus ')).map(one => one.slice('focus '.length))
+  // The kit of Claude Code 2.1.345 raises no ui.focus of a plugin's own.
+  if (rings.length === 0) return
+  expect(rings).toEqual(['run-cancel', 'run-ask', 'settings-back', 'pane-settings'])
 })
 
 test('the plans folder is docs/dforge/plans under the repository root, from a session started in a subfolder', async ($, on) => {
@@ -984,6 +1003,20 @@ test('UX-3: the plans step in order, the shown one is held by path, and a remove
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Plan A')
   expect(await place(pane)).toBe('')
+})
+
+test("the header's arrows step one plan on and one plan back, round both ends, and from the Deferred list to the plan on show", async ($, on) => {
+  const titled = (name: string, age: number) => ({ text: OTHER(`Plan ${name}`), mtimeMs: NOW - age * 1000 })
+  world(on, { files: { [`${FOLDER}/a.md`]: titled('A', 1), [`${FOLDER}/b.md`]: titled('B', 2), [`${FOLDER}/c.md`]: titled('C', 3) } })
+  const pane = await opened($)
+  const after = async (key: string) => {
+    await pane.press({ key })
+    return `${await place(pane)}: ${(await rowText(pane, 'plans'))[0]}`
+  }
+  expect([await after('plan-next'), await after('plan-previous'), await after('plan-previous'), await after('plan-next')]).toEqual(['2 of 3: Plan B', '1 of 3: Plan A', '3 of 3: Plan C', '1 of 3: Plan A'])
+  await answered($, 'deferred')
+  expect(await place(pane)).toBe('3 plans')
+  expect(await after('plan-next')).toBe('1 of 3: Plan A')
 })
 
 test('a closed plan, by its line or by a clean report, is neither shown nor counted, and there is no way to one', async ($, on) => {

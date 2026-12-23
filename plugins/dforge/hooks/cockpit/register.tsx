@@ -8219,8 +8219,8 @@ export const register: Register = on => {
     await loadOptions($).catch(() => undefined)
     if (args === 'settings') {
       await showView($, 'settings')
-      // A pane waiting for room is not open to the person: asking places it.
-      const opened = (await isPlaced($)) ? { isPlaced: true } : await openPane($, true)
+      // Asked for a pane that stands too: it was typed in the prompt, and without the keys no ring stands in the pane.
+      const opened = await openPane($, true)
       await focus($, 'settings-back')
       return { text: opened.isPlaced ? OPENED : `Cockpit waiting: ${opened.reason ?? 'no surface placed it'}` }
     }
