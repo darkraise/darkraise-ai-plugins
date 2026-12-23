@@ -1391,6 +1391,83 @@ test('stop: in the main checkout it reaches the landing that another session car
   expect(await answered($, 'stop')).toBe(`The landing of "${CSV}" in another session is stopped: it takes no further step.${NO_LONGER}`)
 })
 
+/** Carries `act` out in the moment that a file is written while `isDue`: as the run's record comes to say finished, unless told otherwise. Resolves once that is done. */
+function asItFinishes(w: World, act: () => Promise<unknown>, at: 'onWritten' | 'onWrite' = 'onWritten', isDue = (): boolean => record(w)?.state === 'finished'): () => Promise<unknown> {
+  let done: Promise<unknown> = Promise.reject(new Error('that moment never came'))
+  done.catch(() => undefined)
+  const waits = () => void (w[at] = () => (isDue() ? void (done = act()) : waits()))
+  waits()
+  return () => done
+}
+const reportsNow = (w: World) => {
+  put(w, D1, LANDS('merge'), NOW + 1000)
+  put(w, REPORT, GREEN, NOW + 1000)
+}
+
+for (const [name, act] of [
+  ['stop', ($: any) => answered($, 'stop')],
+  ['a clear', ($: any) => $.command.run({ command: 'clear' } as any)],
+  ['words of theirs', ($: any) => ownerTypes($, 'One thing first.')],
+] as [string, ($: any) => Promise<unknown>][]) {
+  test(`${name}, typed as the run has just finished and before its landing begins: nothing is sent, and the plan kept to follow does not start (F3.70, G3.45, G3.94)`, async ($, on) => {
+    const w = await started($, on, { files: TWO_PLANS, tokens: 100_000 })
+    branchIs(w)
+    setRuns(w, { '/repo': { ...record(w), then: SECOND } })
+    let done = async (): Promise<unknown> => null
+    await turn($, w, 'Verified.', 'answer', () => (reportsNow(w), (done = asItFinishes(w, () => act($)))))
+    await done()
+    await w.clock.advance(3 * SETTLE)
+    expect([closes(w), record(w)?.plan === SECOND, w.notices.at(-1)]).toEqual([[], false, expect.stringContaining(WAITS_TOO.trim())])
+  })
+}
+
+for (const [name, at, isDue, said] of [
+  ['before its landing begins', 'onWritten', undefined, 'Not stopped: it has finished.'],
+  // The pane has brought the plan's file up to date: what goes in next is the landing's first word.
+  ['as its landing begins', 'onWrite', (w: World) => record(w)?.state === 'finished' && w.calls.at(-1) === `write ${landingAt()}`, `The landing of "${CSV}" is stopped, its branch is kept.`],
+] as [string, 'onWritten' | 'onWrite', ((w: World) => boolean) | undefined, string][]) {
+  test(`stop: pressed as the run has just finished, ${name}, the pane still showing the button: nothing is sent (F3.70)`, async ($, on) => {
+    const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+    branchIs(w)
+    await answered($, '')
+    const pane = await paneOf($)
+    await pane.press({ key: 'pane-refresh' })
+    await w.clock.advance(1000)
+    let done = async (): Promise<unknown> => null
+    await turn($, w, 'Verified.', 'answer', () => (reportsNow(w), (done = asItFinishes(w, () => pane.press({ key: 'run-stop' }), at, isDue && (() => isDue(w))))))
+    await done()
+    await w.clock.advance(3 * SETTLE)
+    expect([closes(w), w.logs[0]]).toEqual([[], said])
+  })
+}
+
+test("stop: the disk is busy as it goes in, and the run's end gets there first: the landing that began meanwhile ends (F3.70)", async ($, on) => {
+  const w = await started($, on, { files: { [D1]: LANDS('merge', UNMARKED) }, tokens: 100_000 })
+  branchIs(w)
+  await says($, w, 'busy')
+  await mainStep($)
+  reportsNow(w)
+  await turnEnd($, { ...TURN, answer: 'Verified.' })
+  await says($, w, 'idle')
+  await w.clock.advance(SETTLE - 50)
+  w.failProject = () => true
+  const said = answered($, 'stop')
+  await w.clock.advance(10)
+  w.failProject = null
+  await w.clock.advance(3 * SETTLE)
+  expect([await said, closes(w), told(w)]).toEqual([`The landing of "${CSV}" is stopped, its branch is kept.`, [], NOT_LANDED('you stopped it')])
+})
+
+test('stop: typed as the landing ends: it has landed, and the plan kept to follow does not start (G3.45)', async ($, on) => {
+  const w = await followed($, on)
+  let done = async (): Promise<unknown> => null
+  await turn($, w, 'Landed: abc1234.', 'answer', () => (putLanded(w), (done = asItFinishes(w, () => answered($, 'stop'), 'onWrite'))))
+  await w.clock.advance(3 * SETTLE)
+  await done()
+  await passes(w, 60_000)
+  expect([told(w).state, record(w)?.plan === SECOND]).toEqual(['landed', false])
+})
+
 test("stop: in a plan's worktree it reaches that plan's landing in another session, and no other's (F3.70)", async ($, on) => {
   const w = await runSession($, on)
   inWorktree(w)
