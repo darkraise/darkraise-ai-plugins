@@ -4601,10 +4601,22 @@ async function startBackground($: any, plan: string, worktree: string): Promise<
   const ran = await $.process.run(argv, { cwd: worktree, timeoutMs: START_MS, ...(profile === null ? {} : { env: { CLAUDE_CONFIG_DIR: profile } }) }).catch((error: unknown) => ({ exitCode: null, stdout: '', stderr: String((error as Error)?.message ?? error) }))
   const id = /backgrounded\s*·\s*([0-9a-f]{6,})/i.exec(String(ran?.stdout ?? ''))?.[1] ?? null
   if (ran?.exitCode === 0 && id !== null) {
-    agentsSeen = null
+    // The list has it from now on, until it is asked for anew.
+    agentsSeen = { at: await $.clock.now(), list: Promise.resolve([...list, { id, sessionId: id, kind: 'background', cwd: worktree }]) }
     return { isStarted: true, id, why: null, mode, worktree }
   }
   return refused(firstLine(ran?.stderr) || firstLine(ran?.stdout) || `claude --bg ended with ${ran?.exitCode ?? 'no exit code'}`)
+}
+
+/** The background starts at work, by their worktree: whoever asks for another there meanwhile, by a press, a pick or a line, waits for that one (plan 2026-12-22-2352-removing-pressing-showing, D3). */
+const starting = new Map<string, Promise<Started>>()
+function startOnce($: any, plan: string, worktree: string): Promise<Started> {
+  const at = folderKey(worktree)
+  const first = starting.get(at)
+  if (first !== undefined) return first
+  const ended = startBackground($, plan, worktree).finally(() => starting.delete(at))
+  starting.set(at, ended)
+  return ended
 }
 
 /** What the owner reads of a start: the session, where its run shows, how to see and stop it; or why nothing started. */
@@ -4618,7 +4630,7 @@ async function startAtStop($: any, start: { kind: 'background' | 'move'; plan: s
   const place = await worktreeOf($, start.plan)
   if (place === null) return null
   if (start.kind === 'move') return moveIn($, place.worktree, start.plan)
-  const started = await startBackground($, start.plan, place.worktree)
+  const started = await startOnce($, start.plan, place.worktree)
   const profile = await profileOf($)
   if (started.isStarted) {
     const named = profile === null ? '' : ` claude attach and claude stop need this session's profile, ${slash(profile)}, set as CLAUDE_CONFIG_DIR.`
@@ -4644,7 +4656,7 @@ async function backgroundRun($: any, written: string): Promise<string | null> {
   if (found === null || folderKey(here) !== folderKey(mainRoot)) return null
   const place = await worktreeOf($, found.plan)
   if (place === null || (found.folder !== null && folderKey(found.folder) !== folderKey(place.worktree))) return null
-  const started = await startBackground($, found.plan, place.worktree)
+  const started = await startOnce($, found.plan, place.worktree)
   await readWorktree($, true).catch(() => undefined)
   return started.isStarted ? startedWords(started) : `Auto run not started: ${started.why}.`
 }
@@ -4656,14 +4668,17 @@ async function noPlace($: any, path: string, plan: Plan | null): Promise<string>
   return isThere ? `its worktree is there without the plan: its making broke off. Say here: finish the worktree of ${pieceName(path)}, as "Make it" in dforge:planning's worktree.md says from step 2 on` : `${path} has no worktree here`
 }
 
-/** Run in background (WT1e, UX-3): the same start for the shown plan; its answer stands in place of the button. */
+/** Run in background (WT1e, WT1h, WT1i, UX-3): the same start for the shown plan. The row says that it starts, then the session's stands there, or why it did not start beside the button. */
 async function pressBackground($: any): Promise<void> {
   const shown = (await read($, snapshotAtom))?.shown ?? null
   if (shown === null) return
   const place = await worktreeOf($, shown.path)
-  const words = place === null ? `Background session not started: ${await noPlace($, shown.path, shown.plan)}.` : startedWords(await startBackground($, shown.path, place.worktree))
+  const start = place === null ? null : startOnce($, shown.path, place.worktree)
+  if (start !== null) await readWorktree($, true).catch(() => undefined)
+  const started = await start
+  const said = started === null ? `Background session not started: ${await noPlace($, shown.path, shown.plan)}.` : started.isStarted ? null : startedWords(started)
   const before = await read($, worktreeAtom)
-  await update($, worktreeAtom, () => ({ path: shown.path, view: before?.path === shown.path ? before.view : null, said: words }))
+  await update($, worktreeAtom, () => ({ path: shown.path, view: before?.path === shown.path ? before.view : null, said }))
   await readWorktree($, true).catch(() => undefined)
 }
 
@@ -4695,6 +4710,7 @@ async function readWorktree($: any, isForced = false): Promise<void> {
     const report = text === null ? null : parseReport(text)
     let view: WorktreeView
     if (isReadable(report)) view = { kind: 'report', summary: reportSummary(report as any) }
+    else if (starting.has(folderKey(folder))) view = { kind: 'starting' }
     else {
       const list = await agentsListed($, LIST_MS)
       const sessions = sessionsIn(list ?? [], folder)
@@ -4704,7 +4720,7 @@ async function readWorktree($: any, isForced = false): Promise<void> {
     }
     const live = isReadable(report) ? await planText($, `${folder}/${shown.path}`) : null
     const landed = live === null ? NO_LANDING : await landOf($, mainRoot, plan, { plan: live, report: report as Report, items: await itemsAt($, folder, shown.path) }, before, shown.path)
-    // A start's answer stands until the worktree shows a session, a run or a report.
+    // Why a start came to nothing stands until the worktree shows a session, a run or a report, or the next start.
     value = { path: shown.path, view, said: view.kind === 'none' ? said : null, ...landed }
   } else if (shown !== null && plan !== null && here !== null && mainRoot !== null && shown.stands === 'here' && folderKey(here) !== folderKey(mainRoot)) {
     // The worktree's own cockpit: the main checkout's copy says whether it is landed (D4).

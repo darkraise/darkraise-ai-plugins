@@ -802,7 +802,7 @@ test('worktrees: the main checkout shows the run a background session builds, it
   expect(await headline(pane, 'plans')).toBe('in a worktree · 6 of 6 checked')
 })
 
-test('worktrees: Run in background starts the session as the pick does, and its answer stands in place of the button (WT1e, UX-3)', async ($, on) => {
+test('worktrees: Run in background starts the session as the pick does; its row stands in place of the button at once, and a start that failed says why beside it (WT1e, WT1i, UX-3; plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
   const w = await runSession($, on)
   w.mode = 'acceptEdits'
   inWorktree(w)
@@ -813,7 +813,8 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
   expect(bgCall(w)).toEqual([[WT_ARGV('acceptEdits'), WORKTREE, {}, 8000]])
-  expect(undriven((await rowText(pane, 'plans')).join(' ').replace(/\s+/g, ' '))).toContain(`▲ no session builds it ${WT_STARTED('acceptEdits')}`)
+  // `claude --bg` named it: no list has to.
+  expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
   w.agentsList = [BG_SESSION]
   await w.clock.advance(30_000)
   expect((await wtRows(pane)).slice(1)).toEqual(['◷ background session 5f3a9c1e · no run yet', '  claude attach 5f3a9c1e shows why'])
@@ -822,7 +823,38 @@ test('worktrees: Run in background starts the session as the pick does, and its 
   await w.clock.advance(30_000)
   await pane.press({ key: 'run-background' })
   await w.clock.advance(0)
-  expect((await rowText(pane, 'plans')).slice(-3)).toEqual(['▲ no session builds it', '  Background session not started: error: not logged', '  in.'])
+  expect((await rowText(pane, 'plans')).slice(-4)).toEqual(['▲ no session builds it', '× Background session not started: error: not logged', '  in.', '  '])
+  // The words stay, and so does the way to try again.
+  await w.clock.advance(60_000)
+  expect(await buttonsOf(pane)).toEqual(['Run in background'])
+  w.bgAnswer = { exitCode: 0, stdout: 'backgrounded · 5f3a9c1e', stderr: '' }
+  await pane.press({ key: 'run-background' })
+  await w.clock.advance(0)
+  expect([(await wtRows(pane))[1], w.bgCalls.length]).toEqual(['◷ background session 5f3a9c1e · no run yet', 3])
+})
+
+test('worktrees: a second press of Run in background while the first is at work starts nothing more, and the row says from the first moment that it starts (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.46)', async ($, on) => {
+  const w = await runSession($, on)
+  w.mode = 'acceptEdits'
+  inWorktree(w)
+  await answered($, '')
+  const pane = await paneOf($)
+  await w.clock.advance(SETTLE)
+  let answer = () => {}
+  w.holdProc = argv => (argv[1] === '--bg' ? new Promise(resolve => (answer = resolve)) : undefined)
+  const presses = [pane.press({ key: 'run-background' }), pane.press({ key: 'run-background' })]
+  await w.clock.advance(0)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  // The card's own readings meanwhile, each of 5 s, bring no button back.
+  await w.clock.advance(12_000)
+  expect([(await rowText(pane, 'plans')).at(-1), await buttonsOf(pane)]).toEqual(['◷ its background session starts…', []])
+  // The line typed beside it is one start too, and hears how that went.
+  const typed = answered($, `run ${D1}`)
+  await w.clock.advance(0)
+  answer()
+  expect(undriven(await typed)).toBe(WT_STARTED('acceptEdits'))
+  await Promise.all(presses)
+  expect([w.bgCalls.length, (await wtRows(pane))[1]]).toEqual([1, '◷ background session 5f3a9c1e · no run yet'])
 })
 
 /** How often the list of sessions was asked for. */

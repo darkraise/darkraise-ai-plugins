@@ -67,6 +67,7 @@ export type WorktreeView =
   | { kind: 'session'; id: string }
   | { kind: 'none'; said?: string | null }
   | { kind: 'unlisted' }
+  | { kind: 'starting' }
   | { kind: 'report'; summary: { done: number; total: number; gatesPass: number; gatesTotal: number; finished: boolean } }
 /** Land it (D4), or a pull request open (D3); a refusal under it. */
 export type LandView = { kind: 'land' | 'pull request'; refusal?: string | null }
