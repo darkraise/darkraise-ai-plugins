@@ -200,8 +200,10 @@ export function approvalsLeft(record, text) {
   });
 }
 
+// A shell that is given a text to run: its name, the quote that ends its path, and its options, one with a word of its own too.
+const SHELL = String.raw`\b(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?["']?(?: +(?:-[\w-]*|/{1,2}[\w:]+)(?: +\w+)?)+ +`;
 // What may stand before a command that begins there: the text's start, a separator or a shell's own word, then words that only start another.
-const BEGINS = /(?:^|[;&|({\n]|\b(?:then|do|else)\s|\b(?:ba|z)?sh(?:\s+-\w+)+\s+["']|\b(?:pwsh|powershell|cmd)(?:\.exe)?(?:\s+[-/]\w+)+\s+["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|[A-Za-z_]\w*=\S*)\s+)*$/;
+const BEGINS = new RegExp(String.raw`(?:^|[;&|({\n]|\b(?:then|do|else)\s|${SHELL}["'])\s*(?:(?:timeout(?:\s+[-\d]\S*){1,4}|nohup|env|sudo|time|exec|command|if|elif|while|until|!|[A-Za-z_]\w*=\S*)\s+)*$`);
 const BEFORE = 200;
 
 // Whether `command` stands in a shell line as it is written, among others or with more words: where a command begins, not inside a quoted text or a longer word. `isSo`: whether what follows it lets it count.
@@ -216,7 +218,7 @@ function beginsIn(line, command, isSo = () => true) {
 
 // What a shell takes for the same words, for `bare`: one space between them, no quotes round a plain word, no `./` before a path. Quotes that keep something from the shell stay, with all that is in them.
 const WORDS = /(?<![^\s;&|(])(["'])([\w./:=+ -]+)\1(?![^\s;&|)])|"[^"]*"|'[^']*'|[ \t]+|(?<![^\s;&|(])(?:\.\/)+(?=[\w.*])/g;
-// For `rm` its flags too, and no slash behind a path, which means something to other commands.
+// For `rm` its flags too, and no slash behind a path, which means something to other commands; behind a glob too, for a wider call that is counted, or refused beside a rejected line, is better than one that no line speaks of.
 const RM = /(?<![^\s;&|(])rm [^;&|\n]*/g;
 function bareRm(text) {
   const flags = text.replace(/^rm((?: (?:-[rRf]{1,2}|--recursive|--force))+)(?= )/, (_, said) => {
@@ -245,11 +247,11 @@ const textsIn = value => (typeof value === 'object' && value !== null ? Object.v
 const fieldsIn = (value, name) => (typeof value === 'object' && value !== null ? Object.entries(value).flatMap(([key, one]) => [...(key === name ? [String(one)] : []), ...fieldsIn(one, name)]) : []);
 
 const FIELD = /^"?([\w.-]+)"?:\s*(.*)$/;
-// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
+// Whether a tool's input holds a word of its line. One that names a field, `count: 1`, is an amount, and each field of that name has to hold it: 10 is another, and a text that says it is none (plan 2026-12-22-2350-what-lands, D9).
 function isHeld(input, word) {
   const [, name, value] = FIELD.exec(word) ?? [];
   const fields = name === undefined ? [] : fieldsIn(input, name);
-  return fields.length > 0 ? fields.includes(value) : textsIn(input).some(one => one.includes(word));
+  return fields.length > 0 ? fields.every(one => one === value) : textsIn(input).some(one => one.includes(word));
 }
 
 // Whether a call's tool is the one a line names: by its whole name, or by the short one that a server's tool ends in.
@@ -299,8 +301,15 @@ function besideLine(lines, command, plain, tool) {
 }
 
 const SENDS = ['git push', 'gh pr create', 'gh pr merge', 'gh release create', 'npm publish'];
-// What follows such a command, up to the next one, when it is only tried or asked about.
-const IS_TRIED = /^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s--(?:dry-run|help)(?![\w=-])/;
+// A text whose quotes stand where a word begins and where one ends: an apostrophe, or a quote inside a here-document, would hide the command behind it.
+const TEXT = /(?<=^|[\s=(,])(?:"(?:[^"\\]|\\[^])*"|'[^']*')(?=$|[\s),;|&>])/g;
+const IS_GIVEN = new RegExp(`${SHELL}$`);
+// Such a text names commands and runs none, so its last word alone stays, which may be a shell's own; but what a shell is given to run, or what holds a `$(`, stays whole.
+const withoutTexts = line => line.replace(TEXT, (text, at) => (text.includes('$(') || IS_GIVEN.test(line.slice(Math.max(0, at - BEFORE), at)) ? text : text.replace(/^(.)[^]*\s/, '$1')));
+// What follows such a command, up to the next one, when it is only tried or asked about: by one of these `flags`.
+const tried = flags => new RegExp(String.raw`^(?:"[^"]*"|'[^']*'|[^"';&|\n])*?\s(?:${flags})(?![\w=-])`);
+const IS_TRIED = tried('--dry-run|--help');
+const IS_PUSH_TRIED = tried('--dry-run|--help|-n');
 const BEHIND = 2000;
 
 /**
@@ -311,8 +320,9 @@ const BEHIND = 2000;
  * test has made needs.
  */
 export function sendWhy(line) {
-  const plain = isText(line) ? bare(line) : null;
-  const isSent = plain !== null && SENDS.some(one => isWithin(line, plain, one, rest => !IS_TRIED.test(rest.slice(0, BEHIND))));
+  const said = isText(line) ? withoutTexts(line) : '';
+  const plain = bare(said);
+  const isSent = SENDS.some(one => isWithin(said, plain, one, rest => !(one === 'git push' ? IS_PUSH_TRIED : IS_TRIED).test(rest.slice(0, BEHIND))));
   return isSent ? `dforge: no session of a run pushes, merges, releases or publishes without a line of the plan's Approvals that names the command, exactly as it stands. After the report the cockpit lands the branch. Go on without it; only a step of the plan that needs it is deferred, as dforge:handoff's deferred.md says. ${TEXT_GOES}` : null;
 }
 
@@ -468,7 +478,7 @@ export function isEvidence(report, path) {
   return EVIDENCE.some(heading => (section(rows, heading) ?? []).some(row => named.test(row)));
 }
 
-// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own.
+// Git's options ahead of its command: `-C <folder>` and `-c <name>=<value>` take a word of their own. A text or a comment that names a step counts too: a call held wrongly costs one try, one let go wrongly is a merge that the owner stopped.
 const STEP = /\bgit(?:\s+-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|\s+--[\w-]+(?:=\S+)?)*\s+(?:push|pull|merge(?![^;&|\n]*--abort))(?![\w-])|\bgh\s+pr\s+(?:create|merge)\b/;
 /** Whether a shell line takes a step that lands a branch: a merge, a push, a pull or a pull request. */
 export const isLandingStep = line => isText(line) && STEP.test(line);
@@ -495,19 +505,22 @@ const FILES = 20;
  * under `skills`, for a session that was cleared for one line has read none;
  * what speaks against the landing and the owner has not read on the card,
  * `doubts`; that the default branch, `into`, `hasMoved`; the `others` that lie
- * uncommitted where the plan was built. The landing after a run has asked all
- * but the last itself, and its prompt names its own rules.
+ * uncommitted where the plan was built. `isLate`: the look took too long, so the
+ * session looks itself. The landing after a run has asked all but the last
+ * itself, and its prompt names its own rules.
  */
-export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false }) {
+export function closeLookWords({ landing, skills, branch = null, into = null, doubts = [], hasMoved = false, others = [], isPart = false, isAfterRun = false, isLate = false }) {
   const loose = others.length === 0 ? [] : [`Not committed where it was built, and so not in the branch: ${others.slice(0, FILES).join(', ')}${others.length > FILES ? `, and ${others.length - FILES} more` : ''}. Name that in your message and leave it as it is; it holds nothing up.`];
   const isIn = branch === null || into === null ? '' : `\`git merge-base --is-ancestor ${branch} ${into}\` or `;
+  const bringUp = `first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`;
   const rows = isAfterRun
     ? loose
     : [
         `Read \`${skills}/planning/worktree.md\`, "Close it", first, and look before each step: a Close that broke off may have done a part.`,
         ...(landing === 'pr-merged' ? [`Write its Landed line only when, after the pull, ${isIn}\`gh pr view${branch === null ? '' : ` ${branch}`}\` says that it is merged; else write nothing and say so.`] : []),
+        ...(isLate && landing !== 'pr-merged' ? [`The cockpit could not look at the branch in time: look yourself. When code was committed after the commits that the report's Head and Reviewed lines name, say so and ask the owner before you land anything. When the default branch has commits that the branch lacks, ${bringUp}`] : []),
         ...(doubts.length === 0 ? [] : [`The cockpit sees what the owner may not know: ${doubts.join('; ')}. Say so and ask them before you land anything.`]),
-        ...(hasMoved ? [`${into} has commits that the branch lacks: first bring the branch up to date as §2 of \`${skills}/verifying/landing.md\` says, its gates too; once they pass land it in this same turn, else land nothing and say why.`] : []),
+        ...(hasMoved ? [`${into} has commits that the branch lacks: ${bringUp}`] : []),
         ...loose,
         ...(isPart ? [`It is a part of a design: when it is the last one to land, take "The last part to land" of \`${skills}/planning/parts.md\` too.`] : []),
       ];
