@@ -4,6 +4,8 @@ import type { SessionRepo, VcsDetectResult, VcsStatusResult } from 'claude-code'
 export type ChangeState = 'conflict' | 'modified' | 'added' | 'deleted' | 'untracked'
 export type RepoReading = {
   name: string
+  /** The folder of the checkout, null when the engine names none. */
+  path?: string | null
   branch?: string | null
   revision?: string | null
   unpublished?: number

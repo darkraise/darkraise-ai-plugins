@@ -14,7 +14,7 @@ import { choiceWords, clockWords, isLimitWait, limitWaitWords, plannedSessions, 
 export const TITLES = { account: 'Account', context: 'Context', agents: 'Agents', plans: 'Plans', repo: 'Repo' };
 export const COLORS = { account: 'gray', context: 'cyan', agents: 'green', plans: 'magenta', repo: 'blue' };
 // The icons of the cards that have not moved to the new layout yet (plan 2026-12-23-0010-cockpit-layout).
-const OLD_ICONS = { plans: '◆', repo: '⬢' };
+const OLD_ICONS = { plans: '◆' };
 /** Narrower than this, the headlines shorten and the settings rows split. */
 export const NARROW = 48;
 // From this width on a card has room for `on another branch · approved <date>` beside its title.
@@ -45,6 +45,8 @@ export function wrap(text, width) {
   return rows;
 }
 
+// Between two words, but not between a size and its unit.
+const BETWEEN = /\s+(?!(?<=\d\s)[KMGT]?B\b)/;
 /** Words over as many rows as they take, none cut: one longer than a row is broken after a slash or a dash. */
 function wrapWhole(text, width) {
   const rows = [''];
@@ -53,18 +55,25 @@ function wrapWhole(text, width) {
     if (cellWidth(joined) <= width) rows[rows.length - 1] = joined;
     else rows.push(part);
   };
-  for (const word of String(withoutControls(text)).split(/\s+/).filter(Boolean)) {
+  for (const word of String(withoutControls(text)).split(BETWEEN).filter(Boolean)) {
     if (cellWidth(word) <= width) add(word, ' ');
     else (word.match(/[^/-]*[/-]|[^/-]+/g) ?? []).flatMap(part => (cellWidth(part) <= width ? [part] : [...part])).forEach((part, index) => add(part, index === 0 ? ' ' : ''));
   }
   return rows.filter(row => row !== '');
 }
 
-/** A path kept to `width` cells by dropping folders from its front. */
+/** A path kept to `width` cells by as many of its last folders as fit; by its end where not even its last part does. */
 export function shortPath(path, width) {
   if (cellWidth(path) <= width) return path;
-  const name = path.split('/').pop();
-  const kept = `…/${name}`;
+  const folders = path.split('/');
+  const from = folders.findIndex((_, at) => at > 0 && cellWidth(`…/${folders.slice(at).join('/')}`) <= width);
+  return from < 0 ? endOf(path, width) : `…/${folders.slice(from).join('/')}`;
+}
+
+// A path as Plans and the question of a run still cut it: its last part alone.
+function lastOfPath(path, width) {
+  if (cellWidth(path) <= width) return path;
+  const kept = `…/${path.split('/').pop()}`;
   return cellWidth(kept) <= width ? kept : runsCut([{ text: kept }], width).map(one => one.text).join('');
 }
 
@@ -80,7 +89,7 @@ function endOf(name, width) {
 // The row under a plan's title: its piece's name, or in the older layout its path.
 function placeText(path, width) {
   const { name, isOld } = placeOf(path);
-  return isOld ? shortPath(path, width) : endOf(name, width);
+  return isOld ? lastOfPath(path, width) : endOf(name, width);
 }
 
 // A worktree's folder: whole, or by its last part.
@@ -144,15 +153,16 @@ const clean = one => ({ ...one, text: withoutControls(one.text) });
 const TITLE_LEAST = 10;
 
 // A card: every run cleaned, every row cut to the width. A title of its own
-// (Account's email) is drawn in the ink and cut at its end so that the
-// headline stays whole; `titleColor` is '' then, else the card's colour.
-function card(key, headline, rows, width, color = COLORS[key], icon = OLD_ICONS[key], own = null) {
+// (Account's email, Repo's name) is cut at its end so that the headline stays
+// whole; with `isInk` it is drawn in the ink, and `titleColor` is '' then, else
+// the card's colour.
+function card(key, headline, rows, width, color = COLORS[key], icon = OLD_ICONS[key], own = null, isInk = false) {
   const head = (Array.isArray(headline) ? headline : [dim(headline)]).map(clean).filter(one => one.text !== '');
   const title = own === null ? TITLES[key] : cutText(withoutControls(own), Math.max(TITLE_LEAST, width - cellWidth(`▾ ${icon} `) - runsWidth(head) - 1));
   return {
     key,
     title,
-    titleColor: own === null ? color : '',
+    titleColor: isInk ? '' : color,
     icon,
     color,
     headline: head,
@@ -326,7 +336,7 @@ export function accountCard({ account, engine, remote, limits, hasReply, now, sh
   const room = width - cellWidth(`▾ ${ic('account')} `) - TITLE_LEAST - 1;
   let shown = width < NARROW - 4 ? 1 : says.length;
   while (shown > 1 && runsWidth(headOf(shown)) > room) shown -= 1;
-  return card('account', headOf(shown), rows, width, color, ic('account'), account.email || null);
+  return card('account', headOf(shown), rows, width, color, ic('account'), account.email || null, Boolean(account.email));
 }
 
 // ---- Context ----
@@ -490,7 +500,7 @@ export function waitingRows(waiting, width) {
 
 // ---- Plans ----
 
-const rule = (color, width) => [run('─'.repeat(width), tone(`${color}-rule`))];
+const rule = (color, width) => [run('─'.repeat(width), { ...tone(`${color}-rule`), kind: 'rule' })];
 
 function sessionRow(plan, current, isReported) {
   const { sessions } = plan;
@@ -953,8 +963,8 @@ function wtDetail(parts, width, joiner = SEPARATOR) {
   return rows.map(text => [dim(`  ${text}`)]);
 }
 
-// A mark, then words wrapped under it, indented two.
-const saidRows = (mark, look, text, width) => wrapWhole(text, width - 2).map((one, index) => [index === 0 ? run(mark, look) : run('  '), run(one)]);
+// A mark or an icon, then words wrapped under it, indented by what it takes.
+const saidRows = (mark, look, text, width) => wrapWhole(text, width - cellWidth(mark)).map((one, index) => [index === 0 ? run(mark, look) : run(' '.repeat(cellWidth(mark))), run(one)]);
 
 // "lead: what" on one row when it fits, else the words under the lead.
 function wtLead(lead, look, what, width) {
@@ -1150,11 +1160,28 @@ export function deferredCard({ groups, page, picks, said = null }, width) {
   return card('plans', [run('deferred', loud('blue'))], rows, width);
 }
 
+// Buttons at the right end of their row.
+const endKeys = (labels, width) => spread([], labels.flatMap((label, index) => [...(index === 0 ? [] : [run('  ')]), button(label)]), width);
+
 // Repo in a linked worktree: its name and Leave (WT3), a refusal under them.
-function inWorktreeRows({ piece, refusal = null }, width) {
-  const lead = [run('⌂ ', tone('blue')), run(`worktree ${piece}`), run('  '), button('Leave')];
-  const rows = runsWidth(lead) <= width ? [lead] : [[lead[0], run('worktree'), run('  '), lead[3]], [run(`  ${endOf(piece, width - 2)}`)]];
+function inWorktreeRows({ piece, refusal = null }, width, ic) {
+  const name = String(withoutControls(piece));
+  const lead = [run(`${ic('tree')} `, tone('green')), dim('worktree ')];
+  const leave = [button('Leave')];
+  const indent = runsWidth(lead.slice(0, 1));
+  const isOne = runsWidth([...lead, run(name), ...leave]) < width;
+  const rows = isOne ? [spread([...lead, run(name)], leave, width)] : [spread(lead, leave, width), [run(' '.repeat(indent)), run(endOf(name, width - indent))]];
   return refusal === null ? rows : [...rows, ...saidRows('× ', loud('red'), `Not left: ${refusal}`, width)];
+}
+
+// The checkout's folder with Copy (plan 2026-12-23-0010-cockpit-layout, D16, X8), and why it was not copied, the folder whole. Copied is that button in other words, so that the ring stays on it.
+function folderRows(path, copied, width, ic) {
+  const folder = String(withoutControls(path));
+  const refusal = copied?.path === path ? copied.refusal : undefined;
+  const icon = run(`${ic('path')} `);
+  const copy = refusal === null ? { ...button('Copy'), text: 'Copied', ...tone('green') } : button('Copy');
+  const row = spread([icon, run(shortPath(folder, width - runsWidth([icon, copy]) - 1))], [copy], width);
+  return refusal ? [row, ...saidRows('× ', loud('red'), `${refusal} The folder is ${folder}`, width)] : [row];
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -1173,7 +1200,7 @@ export function sizeText(bytes) {
 const IGNORED_COUNTED = '20,000';
 const named = (names, shown) => `${names.slice(0, shown).join(', ')}${names.length > shown ? `, and ${names.length - shown} more` : ''}`;
 // A name is never cut: a long one goes on in the next row.
-const itemRows = (mark, look, text, width) => wrapWhole(text, width - 4).map((one, index) => (index === 0 ? [run('  '), run(mark, look), run(one)] : [run(`    ${one}`)]));
+const itemRows = (mark, look, text, width) => saidRows(mark, look, text, width - 2).map(row => [run('  '), ...row]);
 const untrackedOf = status => status.filter(one => one.state === 'untracked').map(one => one.path);
 const changedOf = status => status.filter(one => one.state !== 'untracked').map(one => one.path);
 const entryWords = one => `${one.name} ${one.bytes === null ? 'size not read' : one.isOver ? `over ${IGNORED_COUNTED} files` : sizeText(one.bytes)}`;
@@ -1207,7 +1234,7 @@ export function staysWords({ base, hasRemote, isAsked }) {
  * untracked or changed files would go. `isUnseen`: on Linux and macOS, where a
  * terminal standing in the folder is not seen.
  */
-export function goesWith({ status, ignored, made = [], more = [], missing = [], sessions, branch, stays = null, isUnseen = false }, width) {
+export function goesWith({ status, ignored, made = [], more = [], missing = [], sessions, branch, stays = null, isUnseen = false }, width, ic = iconsOf()) {
   const [untracked, changed] = [untrackedOf(status), changedOf(status)];
   const rows = [];
   const add = (mark, look, text) => rows.push(...itemRows(mark, look, text, width));
@@ -1221,7 +1248,7 @@ export function goesWith({ status, ignored, made = [], more = [], missing = [], 
   const isBare = rows.length === 0;
   const head = !isBare ? [[run('  Goes with it:')]] : wrap(`Goes with it: ${stays === null ? 'its branch, nothing else' : 'nothing but the folder'}.`, width - 2).map(text => [run(`  ${text}`)]);
   if (stays !== null) add('▲ ', loud('yellow'), `its branch stays: ${stays}`);
-  else if (!isBare) rows.push([run('  ▸ '), run(cutText(`its branch ${withoutControls(branch)}`, width - 4))]);
+  else if (!isBare) add(`${ic('branch')} `, tone('green'), `its branch ${branch}`);
   const unseen = isUnseen ? wrap('A terminal standing in it is not seen here.', width - 2).map(text => [dim(`  ${text}`)]) : [];
   return { rows: [...head, ...rows, ...unseen], button: untracked.length + changed.length > 0 ? 'Force remove' : 'Remove' };
 }
@@ -1242,29 +1269,33 @@ export function changedSince(before, now) {
 }
 
 // The landed worktrees in the main checkout's Repo (WT4), and the one a Remove is on (WT4b-WT4i).
-function removalRows(removals, width) {
+function removalRows(removals, width, ic) {
+  const tree = run(`${ic('tree')} `, tone('green'));
   const listed = removals.filter(one => one.step.kind === 'listed');
   // One goes at a time: meanwhile a press on another does nothing, and its button says so (plan 2026-12-22-2352-removing-pressing-showing, D3).
   const isAtWork = removals.some(one => one.step.kind === 'reading' || one.step.kind === 'removing');
   const own = (label, piece) => (isAtWork ? dim(label) : button(label, piece));
-  const rows = listed.length === 0 ? [] : [[run('⌂ ', tone('blue')), run('landed, to remove:')]];
-  listed.forEach(({ piece }) => {
-    if (width >= NARROW - 4) rows.push([run(`  ${cutText(piece, width - 14)}`), run('  '), own('Remove', piece)]);
-    else rows.push([run(`  ${cutText(piece, width - 2)}`)], [run('  '), own('Remove', piece)]);
-  });
+  const endedBy = (piece, room) => run(endOf(String(withoutControls(piece)), room));
+  const rows = listed.length === 0 ? [] : [[tree, run('landed, to remove:')]];
+  const room = width - runsWidth([button('Remove')]) - 3;
+  for (const { piece } of listed) rows.push(spread([run('  '), endedBy(piece, room)], [own('Remove', piece)], width));
+  const atWork = words => [run('  '), dim(`${ic('wait')} ${words}`)];
   for (const { piece, branch, step } of removals.filter(one => one.step.kind !== 'listed')) {
-    const head = [[run('⌂ ', tone('blue')), run(cutText(piece, width - 2))]];
-    if (step.kind === 'reading') rows.push(...head, [dim('  ◷ reading what goes with it…')]);
-    else if (step.kind === 'removing') rows.push(...head, [dim(`  ◷ removing…${step.size ? ` (${sizeText(step.size)})` : ''}`)]);
+    const head = [tree, endedBy(piece, width - runsWidth([tree]))];
+    if (step.kind === 'reading') rows.push(head, atWork('reading what goes with it…'));
+    else if (step.kind === 'removing') rows.push(head, atWork(`removing…${step.size ? ` (${sizeText(step.size)})` : ''}`));
     else if (step.kind === 'seen') {
-      const { rows: list, button: label } = goesWith(step.seen, width);
-      rows.push(...head, ...(step.changed ? saidRows('▲ ', loud('yellow'), `Changed since you looked: ${step.changed}`, width) : []), ...list, ...keyRows(label, 'Keep it'));
+      const { rows: list, button: label } = goesWith(step.seen, width, ic);
+      rows.push(head, ...(step.changed ? saidRows('▲ ', loud('yellow'), `Changed since you looked: ${step.changed}`, width) : []), ...list, endKeys([label, 'Keep it'], width));
     } else if (step.kind === 'held') {
-      const words = step.session ? `In use: session ${step.session} stands in it. Leave it there, or close it, then Retry.` : 'In use: a terminal or a program stands in the folder. Close it, then Retry.';
-      rows.push(...head, ...saidRows('▲ ', loud('yellow'), words, width), ...keyRows('Retry', 'Keep it'));
-    } else if (step.kind === 'failed') rows.push(...head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), ...keyRows('Retry', 'Keep it'));
+      const words = step.session ? `In use: session ${step.session} stands in it. Leave it there, or close it, then Retry.` : 'In use: a terminal or a program stands in the folder, or has a file of it open. Close it, then Retry.';
+      rows.push(head, ...saidRows('▲ ', loud('yellow'), words, width), endKeys(['Retry', 'Keep it'], width));
+    } else if (step.kind === 'failed') rows.push(head, ...saidRows('× ', loud('red'), `Not removed: ${step.words}`, width), endKeys(['Retry', 'Keep it'], width));
     else if (step.kind === 'kept') {
-      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed: git branch -D ${branch}`, width), [run('  '), own('OK', piece)]);
+      rows.push(...saidRows('✓ ', loud('green'), `${piece} removed`, width), ...saidRows('▲ ', loud('yellow'), `Its branch is kept: ${step.why}. Once it is not needed:`, width));
+      // On rows of its own, to be copied in one piece wherever it fits (RM-9).
+      for (const one of wrapWhole(`git branch -D ${branch}`, width - 2)) rows.push([run('  '), run(one, tone('cyan'))]);
+      rows.push(spread([], [own('OK', piece)], width));
     }
   }
   return rows;
@@ -1273,9 +1304,9 @@ function removalRows(removals, width) {
 // The left-over branches that have a row of their own.
 const STRAYS_SHOWN = 4;
 /** The `dforge/` branches that are in no default branch and in no other card (plan 2026-12-22-2352-removing-pressing-showing, D7, WT4m), by the default branches that git was asked of: the one here, origin's as last fetched, or both. */
-function strayRows({ base, isHere, isFetched, branches }, width) {
+function strayRows({ base, isHere, isFetched, branches }, width, ic) {
   const where = isHere ? `${base} here${isFetched ? ' or as last fetched' : ''}` : `origin/${base} as last fetched`;
-  const rows = saidRows('▸ ', tone('green'), `not in ${where}:`, width);
+  const rows = saidRows(`${ic('branch')} `, tone('green'), `not in ${where}:`, width);
   for (const { branch, hasWorktree } of branches.slice(0, STRAYS_SHOWN)) rows.push(...wrapWhole(`${branch}${hasWorktree ? ', in a worktree' : ''}`, width - 4).map((one, index) => [run(`${index === 0 ? '  ' : '    '}${one}`)]));
   return branches.length > STRAYS_SHOWN ? [...rows, [dim(`  and ${branches.length - STRAYS_SHOWN} more`)]] : rows;
 }
@@ -1293,17 +1324,32 @@ const CHANGE_PARTS = {
 // How far the branch stands from its upstream (D2): ahead and behind, the
 // numbers above 0, or up to date; without git's answer, what no remote holds.
 // A detached head shows only what no remote holds, when there is any (follow-up F3).
-function trackParts(repo) {
+// Without `hasWords` the marks and the numbers alone.
+function trackParts(repo, hasWords) {
   const unpublished = repo.unpublished > 0 ? [run(`↑${repo.unpublished} `, loud('green')), run('unpublished')] : [dim('nothing unpublished')];
   const track = repo.track ?? null;
   if (repo.branch === null) return repo.unpublished > 0 ? [unpublished] : [];
   if (track === null) return [unpublished];
   if (track.upstream === null) return [unpublished, [dim('no upstream')]];
   if (track.isGone) return [[run('▲ ', loud('yellow')), run('upstream gone', tone('yellow'))], unpublished];
+  const part = (mark, look, words) => (hasWords ? [run(`${mark} `, look), run(words)] : [run(mark, look)]);
   const parts = [];
-  if (track.ahead > 0) parts.push([run(`↑${track.ahead} `, loud('green')), run('ahead')]);
-  if (track.behind > 0) parts.push([run(`↓${track.behind} `, loud('yellow')), run('behind')]);
-  return parts.length > 0 ? parts : [[run('✓ ', tone('green')), run('up to date')]];
+  if (track.ahead > 0) parts.push(part(`↑${track.ahead}`, loud('green'), 'ahead'));
+  if (track.behind > 0) parts.push(part(`↓${track.behind}`, loud('yellow'), 'behind'));
+  return parts.length > 0 ? parts : [part('✓', tone('green'), 'up to date')];
+}
+
+// The branch, or the commit of a detached head, with how far it stands from its
+// upstream beside it: with the words of the numbers, else without; where not
+// even that fits the branch is kept by its end and the words stand under it.
+function whereRows(repo, width, ic) {
+  const icon = run(`${ic('branch')} `, tone('green'));
+  const branch = repo.branch === null ? null : String(withoutControls(repo.branch));
+  const where = room => (branch === null ? [icon, dim('detached '), ...(repo.revision ? [run(`@${repo.revision.slice(0, 7)}`, tone('cyan'))] : [])] : [icon, run(endOf(branch, room), tone('cyan'))]);
+  const beside = hasWords => [...where(Infinity), ...trackParts(repo, hasWords).flatMap(part => [run('  '), ...part])];
+  const inline = [beside(true), beside(false)].find(row => runsWidth(row) <= width);
+  const under = trackParts(repo, true);
+  return inline ? [inline] : [where(width - runsWidth([icon])), ...(under.length > 0 ? wrapParts(under, width) : [])];
 }
 
 // "2h", "just now" under a minute.
@@ -1314,45 +1360,54 @@ const agoText = ms => (ms < 60_000 ? 'just now' : `${ageOf(ms)} ago`);
 // another's with where it came from. Only for a branch with an upstream.
 function fetchParts(repo, now, width) {
   const fetch = repo.fetch ?? null;
-  if (fetch === null || repo.branch === null || !repo.track?.upstream) return { age: [], failure: [] };
-  const age = text => [[dim('◷ '), dim(text)]];
-  if (fetch.isRunning) return { age: age('fetching…'), failure: [] };
-  const good = age(fetch.goodAt === null ? 'never fetched' : `fetched ${agoText(now - fetch.goodAt)}`);
+  if (fetch === null || repo.branch === null || !repo.track?.upstream) return { age: null, failure: [] };
+  if (fetch.isRunning) return { age: 'fetching…', failure: [] };
+  const good = fetch.goodAt === null ? 'never fetched' : `fetched ${agoText(now - fetch.goodAt)}`;
   if (fetch.failedAt === null) return { age: good, failure: [] };
   const when = agoText(now - fetch.failedAt);
-  if (!fetch.own) return { age: [], failure: [[run('× ', loud('red')), run(`last fetch failed ${when}`, tone('red'))], [dim('  in another session or a terminal')]] };
+  if (!fetch.own) return { age: null, failure: [[run('× ', loud('red')), run(`last fetch failed ${when}`, tone('red'))], [run('  '), dim('in another session or a terminal')]] };
   const words = wrap(withoutControls(fetch.own.words), width - 2);
   const said = [words[0], ...(words.length > 1 ? [cutText(words.slice(1).join(' '), width - 2)] : [])].filter(Boolean);
   return { age: good, failure: [[run('× ', loud('red')), run(`fetch failed ${when}`, tone('red'))], ...said.map(text => [run('  '), dim(text)])] };
 }
 
+// The changes by state, and at the right end of their last row how old the last fetch is; on a row of its own where it does not fit.
+function changeRows(changes, age, width) {
+  const rows = wrapParts(changes.length > 0 ? changes : [[run('✓ no changes', tone('green'))]], width);
+  if (age === null) return rows;
+  const isBeside = runsWidth(rows.at(-1)) + 1 + cellWidth(age) <= width;
+  return [...(isBeside ? rows.slice(0, -1) : rows), spread(isBeside ? rows.at(-1) : [], [dim(age)], width)];
+}
+
 /**
- * The Repo card (C8, D1C-D1H): the name, the branch and how far it stands from
- * its upstream, the changes by state and the last fetch. `state` is repoFrom's;
- * `failed` keeps the reading, stale.
+ * The Repo card (C8, D1C-D1J), titled with the repository's name: the branch
+ * and how far it stands from its upstream, the worktree, the checkout's folder,
+ * the changes by state and the last fetch, then what landed and what has not.
+ * `state` is repoFrom's; `failed` keeps the reading, stale; `copied` is the
+ * folder that Copy was pressed for.
  */
-export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [], strays = null }, width) {
-  if (state === 'none' || repo === null) return card('repo', 'none', [[dim('Not a git repository.')]], width);
-  const name = [run('⬢ ', tone('blue')), run(repo.name, { bold: true })];
-  if (state === 'untrusted') return card('repo', 'not read', [name, ...wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)])], width);
-  if (state === 'reading') return card('repo', 'reading', [name], width);
-  const where =
-    repo.branch !== null
-      ? [run('▸ ', tone('green')), run(repo.branch, tone('cyan'))]
-      : [dim('◇ detached '), ...(repo.revision ? [run(`@${repo.revision.slice(0, 7)}`, tone('cyan'))] : [])];
-  const track = trackParts(repo);
+export function repoCard({ repo, failed, state, now = 0, worktree = null, removals = [], strays = null, copied = null }, width, ic = iconsOf()) {
+  const draw = (headline, rows, name = null) => card('repo', headline, rows, width, COLORS.repo, ic('repo'), name);
+  if (state === 'none' || repo === null) return draw('none', [[dim('Not a git repository.')]]);
+  if (state === 'untrusted') return draw('not read', wrap('Status is read only in a trusted workspace.', width).map(text => [dim(text)]), repo.name);
+  if (state === 'reading') return draw('reading', [], repo.name);
   const changes = CHANGE_STATES.filter(key => repo.counts[key] > 0).map(key => CHANGE_PARTS[key](repo.counts[key]));
   const { age, failure } = fetchParts(repo, now, width);
-  const below = [...(changes.length > 0 ? changes : [[run('✓ no changes', tone('green'))]]), ...age];
-  const rows = [name, ...(worktree === null ? [] : inWorktreeRows(worktree, width))];
-  if (runsWidth(where) > width) rows.push(where, ...wrapParts([...track, ...below], width));
-  else rows.push(...wrapParts([where, ...track], width), ...wrapParts(below, width));
-  rows.push(...failure);
+  const rows = [
+    ...whereRows(repo, width, ic),
+    ...(worktree === null ? [] : inWorktreeRows(worktree, width, ic)),
+    ...(repo.path ? folderRows(repo.path, copied, width, ic) : []),
+    ...changeRows(changes, age, width),
+    ...failure,
+  ];
   if (failed) rows.push([run('× ', loud('red')), dim('last read failed; reading kept')]);
-  const last = [...removalRows(removals, width), ...(strays === null ? [] : strayRows(strays, width))];
+  const last = [...removalRows(removals, width, ic), ...(strays === null ? [] : strayRows(strays, width, ic))];
   if (last.length > 0) rows.push(rule('blue', width), ...last);
   const look = repo.counts.conflict > 0 ? run('× conflict', loud('red')) : changes.length > 0 ? run('● dirty', loud('yellow')) : run('✓ clean', loud('green'));
-  return card('repo', failed ? [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }] : [look], rows, width);
+  const stale = [run('stale', loud('yellow')), { ...look, text: ` · ${look.text}` }];
+  // The first alone where both do not leave the name its cells, as in Account.
+  const isRoom = cellWidth(`▾ ${ic('repo')} `) + TITLE_LEAST + 1 + runsWidth(stale) <= width;
+  return draw(!failed ? [look] : isRoom ? stale : stale.slice(0, 1), rows, repo.name);
 }
 
 // ---- The auto run's question (R2) ----
@@ -1398,7 +1453,7 @@ const isWhose = ask => ask.unlisted !== null && ask.unlisted.length > 0;
 // A file as the question names it: its path cut from the front, a big folder with how many files it holds.
 function unlistedRow(path, count, width) {
   const of = count === undefined ? '' : ` (${count} files${count >= FOLDER_COUNTED ? ' or more' : ''})`;
-  return [run(`  ${shortPath(String(withoutControls(path)), width - 2 - cellWidth(of))}${of}`)];
+  return [run(`  ${lastOfPath(String(withoutControls(path)), width - 2 - cellWidth(of))}${of}`)];
 }
 
 /** The button the question opens on: never one that starts something, but for the stopped session's own Go on (UX-1, UX-5). */

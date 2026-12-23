@@ -46,7 +46,7 @@ export function repoFrom(repo, detect, status, track = null, fetch = null) {
   if (working === null || !status || !Array.isArray(status.changes)) return { repo: { name }, state: 'reading' };
   const counts = Object.fromEntries(CHANGE_STATES.map(state => [state, status.changes.filter(change => change.state === state).length]));
   return {
-    repo: { name, branch: working.branch, revision: working.revision, unpublished: Number(status.unpublished) || 0, counts, track: track ?? null, fetch: fetch ?? null },
+    repo: { name, path: working.root ? slashes(working.root) : null, branch: working.branch, revision: working.revision, unpublished: Number(status.unpublished) || 0, counts, track: track ?? null, fetch: fetch ?? null },
     state: null,
   };
 }

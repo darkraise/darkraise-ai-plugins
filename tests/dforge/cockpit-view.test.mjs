@@ -97,8 +97,9 @@ function merged(pairs) {
   }
   return out;
 }
-// An item of the Deferred list is a button with words of its own: they count.
-const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : run.button === 'Pick' ? { button: run.button, runs: [[run.text, classOf(run)]] } : run)));
+const isPlain = run => run.text === `[ ${run.button} ]`;
+// An item of the Deferred list and Copied are buttons with words of their own: they count.
+const drawn = runs => merged(runs.map(run => (run.button === undefined ? [run.text, classOf(run)] : isPlain(run) ? run : { button: run.button, runs: [[run.text, classOf(run)]] })));
 
 function assertCard(card, mock, label) {
   assert.equal(card.key, mock.key, `${label}: key`);
@@ -149,13 +150,14 @@ const PATH = 'docs/dforge/plans/2026-12-10-export-csv.md';
 const VERIFY_PATH = 'docs/dforge/plans/2026-12-10-export-csv.verify.md';
 const plans = (text, width, over = {}) => plansCard({ plan: parsePlan(text), path: PATH, note: null, error: null, last: null, ...over }, width);
 
-const SESSION_REPO = { root: 'C:/src/orders', remote: 'https://github.com/acme/orders.git', internal: false, name: null };
-const detect = over => ({ vcs: 'git', root: 'C:/src/orders', mainRoot: null, revision: 'a1b2c3d4e5f60718', branch: 'feat/export-csv', defaultBranch: 'main', remote: SESSION_REPO.remote, ...over });
+const ROOT = 'D:/work/acme/orders';
+const SESSION_REPO = { root: ROOT, remote: 'https://github.com/acme/orders.git', internal: false, name: null };
+const detect = over => ({ vcs: 'git', root: ROOT, mainRoot: null, revision: 'a1b2c3d4e5f60718', branch: 'feat/export-csv', defaultBranch: 'main', remote: SESSION_REPO.remote, ...over });
 const changes = counts => Object.entries(counts).flatMap(([state, n]) => Array.from({ length: n }, (_, i) => ({ path: `${state}-${i}`, state })));
 const MINUTE = 60_000;
 const fetched = (goodAt, over = {}) => ({ goodAt, failedAt: null, isRunning: false, ...over });
 const DIRTY = repoFrom(SESSION_REPO, detect(), { changes: changes({ modified: 2, added: 1, untracked: 1 }), unpublished: 3 }, trackFrom('origin/feat/export-csv\tahead 3, behind 5\n'), fetched(NOW - 120 * MINUTE));
-const repo = (width, reading = DIRTY, failed = false) => repoCard({ ...reading, failed, now: NOW }, width);
+const repo = (width, reading = DIRTY, over = {}, ic = undefined) => repoCard({ ...reading, failed: false, now: NOW, ...over }, width, ic);
 const CLEAN = repoFrom(SESSION_REPO, detect({ branch: 'main' }), { changes: [], unpublished: 0 }, trackFrom('origin/main\t\n'), fetched(NOW - 4 * MINUTE));
 
 const due = (text, over = {}) => dueWords({ plan: text === null ? null : parsePlan(text), ...over });
@@ -176,7 +178,7 @@ test('C2: building, at 380k with a 50% budget', () => {
 });
 
 test('C2 with the other two sets of icons, the cards that have moved', () => {
-  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set))] }));
+  for (const set of ['nerd', 'plain']) assertState(`C2 ${set}`, width => ({ cards: [account(width, {}, iconsOf(set)), context(380_000, width, hit(96), iconsOf(set)), repo(width, DIRTY, {}, iconsOf(set))] }));
 });
 
 test('C3: past a 40% budget, compaction at 65%', () => {
@@ -265,7 +267,7 @@ test('C8: clean, a detached head with a conflict, a failed read kept, reading, n
     cards: [
       repo(width, CLEAN),
       repo(width, conflict),
-      repo(width, DIRTY, true),
+      repo(width, DIRTY, { failed: true }),
       repo(width, repoFrom(SESSION_REPO, undefined, undefined)),
       repo(width, repoFrom(null, null, null)),
       repo(width, repoFrom(SESSION_REPO, detect(), { unknown: 'untrusted workspace' })),
@@ -473,16 +475,39 @@ test('D1J: a detached head with commits no remote holds, then the worst case', (
   assertState('D1J', width => ({ cards: [repo(width, detached(2)), repo(width, detached(128))] }));
 });
 
-test('Repo: the fetch age reads in whole units, and a failure under a minute old is just now', () => {
-  const age = goodAt => text(repo(52, onMain(BEHIND_2, fetched(goodAt))).rows.at(-1));
-  assert.deepEqual([NOW - 59_999, NOW - MINUTE, NOW - 119 * MINUTE, NOW - 2 * DAY - 5 * H].map(age), ['✓ no changes  ◷ fetched just now', '✓ no changes  ◷ fetched 1m ago', '✓ no changes  ◷ fetched 1h ago', '✓ no changes  ◷ fetched 2d ago']);
+/** The two ends of a row: its words, and what stands at its right end. */
+const endsOf = row => text(row).split(/ {3,}/);
+
+test('Repo: the fetch age reads in whole units at the end of the changes, and a failure under a minute old is just now', () => {
+  const last = goodAt => repo(52, onMain(BEHIND_2, fetched(goodAt))).rows.at(-1);
+  const times = [NOW - 59_999, NOW - MINUTE, NOW - 119 * MINUTE, NOW - 2 * DAY - 5 * H].map(last);
+  assert.deepEqual(times.map(endsOf), ['just now', '1m ago', '1h ago', '2d ago'].map(ago => ['✓ no changes', `fetched ${ago}`]));
+  assert.deepEqual(times.map(row => cellWidth(text(row))), [52, 52, 52, 52]);
   const failed = repo(52, onMain(BEHIND_2, fetched(NOW - H, { failedAt: NOW - 5000, own: { at: NOW - 5000, words: 'x' } })));
   assert.ok(failed.rows.some(row => text(row) === '× fetch failed just now'));
   const gone = repoFrom(SESSION_REPO, detect({ branch: 'feat/old-export' }), { changes: [], unpublished: 2 }, trackFrom('origin/feat/old-export\tgone\n'), fetched(NOW - H));
-  assert.equal(text(repo(52, gone).rows[1]), '▸ feat/old-export  ▲ upstream gone  ↑2 unpublished');
-  assert.equal(text(repo(52, onMain('\t\n', null)).rows[1]), '▸ main  nothing unpublished  no upstream');
-  assert.equal(text(repo(52, onMain('origin/main\tahead 4\n', null)).rows[1]), '▸ main  ↑4 ahead', 'only the numbers above 0');
+  assert.equal(text(repo(52, gone).rows[0]), '🌿 feat/old-export  ▲ upstream gone  ↑2 unpublished');
+  assert.equal(text(repo(52, onMain('\t\n', null)).rows[0]), '🌿 main  nothing unpublished  no upstream');
+  assert.equal(text(repo(52, onMain('origin/main\tahead 4\n', null)).rows[0]), '🌿 main  ↑4 ahead', 'only the numbers above 0');
   assert.equal(text(repo(52, onMain('origin/main\tahead 4\n', null)).rows.at(-1)), '✓ no changes', 'no fetch reading: no age');
+});
+
+const DEEP = 'D:/work/customers/acme/projects/webshop/shop';
+const SHOP = repoFrom({ ...SESSION_REPO, remote: 'https://github.com/acme/shop.git' }, detect({ root: DEEP, branch: 'main' }), { changes: changes({ modified: 3, untracked: 1 }), unpublished: 2 }, trackFrom('origin/main\tahead 2, behind 5\n'), fetched(NOW - 120 * MINUTE));
+
+test('X8: the folder copied, and a copy that failed, which says why with the folder whole (plan 2026-12-23-0010-cockpit-layout, D16)', () => {
+  assertState('X8', width => ({ cards: [repo(width, SHOP, { copied: { path: DEEP, refusal: null } }), repo(width, SHOP, { copied: { path: DEEP, refusal: 'Not copied: no clipboard here.' } })] }));
+  // The press on another checkout than the one on show says nothing of this one.
+  assert.deepEqual(repo(52, SHOP, { copied: { path: ROOT, refusal: null } }), repo(52, SHOP));
+});
+
+test('Repo: the folder stands with Copy at its end, whole where there is room, else by as many of its last folders as fit; what the engine does not name has no row (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
+  const folder = width => text(repo(width, SHOP).rows[1]).replace(/ +\[ Copy \]$/, '');
+  assert.deepEqual([60, 52, 36, 26].map(folder), [`📁 ${DEEP}`, '📁 …/customers/acme/projects/webshop/shop', '📁 …/projects/webshop/shop', '📁 …/webshop/shop']);
+  // A folder whose own name has no room keeps its end.
+  assert.equal(text(repo(20, SHOP, { ...repoFrom(SESSION_REPO, detect({ root: 'D:/work/a-long-name-of-a-checkout' }), { changes: [], unpublished: 0 }) }).rows.at(-2)), '📁 …heckout [ Copy ]');
+  const nameless = repoFrom(SESSION_REPO, detect({ root: undefined }), { changes: [], unpublished: 0 });
+  assert.deepEqual(repo(52, nameless).rows.map(text), ['🌿 feat/export-csv  nothing unpublished', '✓ no changes']);
 });
 
 // ---- Plans open, closed and building (P1-P5, V1) ----
@@ -633,7 +658,7 @@ test('the Agents card: a description left out, a name with control characters, o
   for (const width of [10, 12, 20]) for (const row of agents(MANY, width).rows) assert.ok(cellWidth(text(row)) <= width, text(row));
 });
 
-test('a run says what it is, for a surface that draws it as something else: the blank between a row\'s ends, a bar with its share and mark, a stack with the share of each (plan 2026-12-23-0010-cockpit-layout, Interfaces)', () => {
+test('a run says what it is, for a surface that draws it as something else: the blank between a row\'s ends, a bar with its share and mark, a stack with the share of each, a rule (plan 2026-12-23-0010-cockpit-layout, Interfaces)', () => {
   const kinds = row => row.filter(one => one.kind).map(({ kind, share, mark }) => [kind, share, mark]);
   const [running, , stack] = agents(counted(TYPES, RUNNING), 52).rows;
   assert.deepEqual(kinds(running), [['gap', undefined, undefined]]);
@@ -642,6 +667,8 @@ test('a run says what it is, for a surface that draws it as something else: the 
   assert.deepEqual(kinds(bar), [['bar', 0.56, 0.5], ...Array(3).fill(['bar', undefined, undefined])]);
   assert.deepEqual(kinds(press), [['gap', undefined, undefined]]);
   assert.deepEqual(kinds(limitsAt(52, ['seven_day', 41, 4 * DAY]).rows[1]), [['bar', 0.41, undefined], ['bar', undefined, undefined]]);
+  const { rows } = repo(52, CLEAN, { strays: { base: 'main', isHere: true, isFetched: false, branches: [{ branch: 'dforge/x', hasWorktree: false }] } });
+  assert.deepEqual(rows.map(kinds).map(all => all.map(([kind]) => kind)), [[], ['gap'], ['gap'], ['rule'], [], []]);
 });
 
 /** The waiting rows of a state against its mockup, at the pane's whole width. */
@@ -1068,6 +1095,15 @@ test('a stale headline fits beside its title, the least of it dropped', () => {
   assert.match(text(card.headline), /^stale · all 11 built$/);
 });
 
+test('Repo: where its name would keep less than ten cells beside both, a reading that failed says stale alone', () => {
+  const conflict = repoFrom(SESSION_REPO, detect(), { changes: changes({ conflict: 1 }), unpublished: 0 });
+  const head = width => {
+    const card = repo(width, conflict, { failed: true });
+    return [card.title, text(card.headline)];
+  };
+  assert.deepEqual([32, 33, 34, 36].map(head), [['acme/orders', 'stale'], ['acme/orders', 'stale'], ['acme/orde…', 'stale · × conflict'], ['acme/orders', 'stale · × conflict']]);
+});
+
 test('Account draws at any width the pane allows, a spend limit included', () => {
   for (const width of [10, 12, 20]) {
     for (const kind of ['spend_limit', 'five_hour']) account(width, { limits: [{ kind, percent: 64, resetsAt: NOW + 1000 }] });
@@ -1078,8 +1114,23 @@ test('Account draws at any width the pane allows, a spend limit included', () =>
 function assertFits(card, width, label) {
   assert.ok(cellWidth(`▾ ${card.icon} ${card.title} ${text(card.headline)}`) <= width, `${label}@${width}: ${card.title} ${text(card.headline)}`);
   for (const row of card.rows) assert.ok(cellWidth(text(row)) <= width, `${label}@${width}: ${text(row)}`);
-  for (const one of card.rows.flat().filter(run => run.button)) assert.equal(one.text, `[ ${one.button} ]`, `${label}@${width}`);
+  // One in the row's middle would be pushed out of sight by a longer name: each stands at its row's end, Copied in its own words.
+  for (const row of card.rows.filter(cells => cells.some(run => run.button))) {
+    for (const one of row.filter(run => run.button)) assert.ok(isPlain(one) || (one.button === 'Copy' && one.text === 'Copied'), `${label}@${width}: ${text(row)}`);
+    if (card.key === 'repo') assert.deepEqual([row.at(-1).button === undefined, cellWidth(text(row))], [false, width], `${label}@${width}: ${text(row)}`);
+  }
 }
+
+const THERE = `${ROOT}/.claude/worktrees/2026-12-20-1946-a-much-longer-name-for-the-importer-rework`;
+const removing = (step, ...others) => ({ removals: [{ piece: THERE.slice(THERE.lastIndexOf('/') + 1), branch: 'dforge/a-branch', step }, ...others] });
+/** Repo with what takes most room: a long branch and folder, both buttons and why neither worked, a read that failed; each step of a Remove. */
+const REPOS = [
+  ['in a worktree', repoFrom(SESSION_REPO, detect({ root: THERE, branch: 'dforge/2026-12-20-1946-a-much-longer-name-for-the-importer-rework' }), { changes: changes({ conflict: 12, modified: 128, added: 44, deleted: 7, untracked: 4096 }), unpublished: 0 }, trackFrom('origin/x\tahead 1200, behind 1043\n'), fetched(NOW - 30 * DAY)), { failed: true, worktree: { piece: '2026-12-20-1946-a-much-longer-name-for-the-importer-rework', refusal: '/cd was refused: the folder is not trusted.' }, copied: { path: THERE, refusal: 'Not copied: no clipboard here.' } }],
+  ['copied', repoFrom(SESSION_REPO, detect({ root: THERE, branch: null }), { changes: [], unpublished: 12_000 }), { copied: { path: THERE, refusal: null } }],
+  ['a worktree to remove', repoFrom(SESSION_REPO, detect(), { changes: [], unpublished: 0 }), removing({ kind: 'listed' })],
+  ['what goes with it', repoFrom(SESSION_REPO, detect(), { changes: [], unpublished: 0 }), removing({ kind: 'seen', seen: { status: [{ path: 'src/a/very/deep/folder/of/generated/things/index.js', state: 'untracked' }], ignored: [], sessions: ['5f3a9c1e'], branch: 'dforge/a-branch', isUnseen: true }, changed: '1 more untracked file, x.' })],
+  ['held', repoFrom(SESSION_REPO, detect(), { changes: [], unpublished: 0 }), removing({ kind: 'held', session: null }, { piece: 'kept', branch: 'dforge/kept', step: { kind: 'kept', why: 'the default branch is not known here' } })],
+];
 
 test('at every width from 36 to 100, with each set of icons, a card has its headline beside its title, no row too wide and no button cut (plan 2026-12-23-0010-cockpit-layout, D2)', () => {
   const longest = accountFrom({ oauthAccount: { emailAddress: LONG_EMAIL, planDisplayName: 'Claude Enterprise' } }, '', HOME);
@@ -1099,6 +1150,7 @@ test('at every width from 36 to 100, with each set of icons, a card has its head
         assert.equal(card.rows.flat().filter(one => one.button).length, hand?.hasButton ? 1 : 0, `Context, ${what}@${width}`);
       }
       assertFits(agents(MANY, width, ic), width, 'Agents');
+      for (const [what, reading, over] of REPOS) assertFits(repo(width, reading, over, ic), width, `Repo, ${what}`);
     }
   }
 });
@@ -1170,8 +1222,16 @@ test('control characters in a plan, a note, an email and a branch never reach a 
   assert.doesNotMatch(text(plans(D1, 52, { run: running({ state: 'stopped', kind: 'session', reason: `no${evil}` }), choices: [{ n: 1, name: `a${evil}` }], report: FAILED_GATE, reportPath: VERIFY_PATH })), bad);
   assert.doesNotMatch(text({ headline: [], rows: askRows({ ...GO_ON, title: `t${evil}`, branch: `b${evil}`, choices: [{ n: 1, name: `a${evil}` }] }, 56) }), bad);
   assert.doesNotMatch(text(accountCard({ account: who, engine: ENGINE, remote: true, limits: [], hasReply: true, now: NOW, showLimits: true }, 52)), bad);
-  const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}` }), { changes: [], unpublished: 0 });
-  assert.doesNotMatch(text(repoCard({ ...branch, failed: false }, 52)), bad);
+  const branch = repoFrom(SESSION_REPO, detect({ branch: `main${evil}`, root: `D:/a${evil}/b` }), { changes: [], unpublished: 0 });
+  const seen = { status: [{ path: `x${evil}`, state: 'untracked' }], ignored: [], sessions: [], branch: `dforge/x${evil}` };
+  for (const width of [52, 20]) {
+    const steps = [{ kind: 'listed' }, { kind: 'seen', seen, changed: `x${evil}` }, { kind: 'failed', words: `x${evil}` }, { kind: 'kept', why: `x${evil}` }];
+    const removals = steps.map(step => ({ piece: `piece${evil}`, branch: `dforge/x${evil}`, step }));
+    const card = repo(width, branch, { worktree: { piece: `piece${evil}`, refusal: `x${evil}` }, copied: { path: `D:/a${evil}/b`, refusal: `x${evil}` }, removals, strays: { base: `m${evil}`, isHere: true, isFetched: true, branches: [{ branch: `dforge/x${evil}`, hasWorktree: false }] } });
+    assert.doesNotMatch(`${card.title}${text(card)}`, bad);
+    // An escape sequence goes whole, also where its name is cut or wrapped.
+    assert.doesNotMatch(text(card), /\[2J/, `${width}`);
+  }
 });
 
 test("D6: the pane's own chip can be read, dark and light", () => {
@@ -1241,12 +1301,12 @@ test('WT2b-WT2f: the same seen from the main checkout: its report, refusals, a p
   assertState('WT2f', width => ({ cards: [wtPlans(width, { worktree: CHECKED, land: { kind: 'pull request' } })] }));
 });
 
-const IN_WT = repoFrom(SESSION_REPO, detect({ branch: `dforge/${WP}` }), { changes: [], unpublished: 0 }, trackFrom(`origin/dforge/${WP}\tahead 4\n`), null);
+const IN_WT = repoFrom(SESSION_REPO, detect({ root: `${ROOT}/.claude/worktrees/${WP}`, branch: `dforge/${WP}` }), { changes: [], unpublished: 0 }, trackFrom(`origin/dforge/${WP}\tahead 4\n`), null);
 const LONG_WP = '2026-12-20-1946-a-much-longer-name-for-the-importer-rework';
 
 test('WT3-WT3c: Repo in a linked worktree, with Leave and its refusals', () => {
-  const inWt = (refusal, width) => repoCard({ ...IN_WT, failed: false, now: NOW, worktree: { piece: WP, refusal } }, width);
-  assertState('WT3', width => ({ cards: [inWt(null, width)] }));
+  const inWt = (refusal, width, ic) => repo(width, IN_WT, { worktree: { piece: WP, refusal } }, ic);
+  inEverySet('WT3', (width, ic) => ({ cards: [inWt(null, width, ic)] }));
   assertState('WT3b', width => ({ cards: [inWt('a turn is running.', width)] }));
   assertState('WT3c', width => ({ cards: [inWt('/cd was refused: the folder is not trusted.', width)] }));
 });
@@ -1264,21 +1324,21 @@ const NO_MAIN = staysWords({ base: 'main', hasRemote: true, isAsked: true });
 test('WT4m: the branches of dforge that are in no default branch stand under the landed worktrees, by the words git was asked (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)', () => {
   const branches = [`dforge/${LONG_WP}`, 'dforge/2026-12-19-1336-parallel-bg-sessions', 'dforge/2026-12-18-0800-prices', 'dforge/2026-12-02-0900-bag', 'dforge/2026-12-01-1415-dates', 'dforge/2026-11-30-1000-first'].map((branch, index) => ({ branch, hasWorktree: index === 1 }));
   const removals = [{ piece: WP, branch: `dforge/${WP}`, step: { kind: 'listed' } }];
-  const main = (over, width) => repoCard({ ...CLEAN, failed: false, now: NOW, ...over }, width);
+  const main = (over, width) => repo(width, CLEAN, over);
   assertState('WT4m', width => ({
     cards: [main({ removals, strays: { base: 'main', isHere: true, isFetched: true, branches } }, width), main({ strays: { base: 'main', isHere: true, isFetched: false, branches: [{ branch: 'dforge/2026-12-02-0900-bag', hasWorktree: true }] } }, width)],
   }));
   const words = (over, width = 52) => main({ strays: { base: 'trunk', isHere: true, isFetched: true, branches: branches.slice(2, 3), ...over } }, width).rows.slice(-2).map(text);
-  assert.deepEqual(words({}), ['▸ not in trunk here or as last fetched:', '  dforge/2026-12-18-0800-prices']);
-  assert.deepEqual(words({ isHere: false }), ['▸ not in origin/trunk as last fetched:', '  dforge/2026-12-18-0800-prices'], 'no such branch here');
+  assert.deepEqual(words({}), ['🌿 not in trunk here or as last fetched:', '  dforge/2026-12-18-0800-prices']);
+  assert.deepEqual(words({ isHere: false }), ['🌿 not in origin/trunk as last fetched:', '  dforge/2026-12-18-0800-prices'], 'no such branch here');
   assert.deepEqual(main({ strays: null }, 52).rows.length, main({}, 52).rows.length, 'none');
 });
 
 test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', () => {
-  const main = (removals, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals }, width);
-  const one = step => width => ({ cards: [main([{ piece: WP, branch: `dforge/${WP}`, step }], width)] });
+  const main = (removals, width, ic) => repo(width, CLEAN, { removals }, ic);
+  const one = step => (width, ic) => ({ cards: [main([{ piece: WP, branch: `dforge/${WP}`, step }], width, ic)] });
   assertState('WT4', width => ({ cards: [main([WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'].map(piece => ({ piece, branch: `dforge/${piece}`, step: { kind: 'listed' } })), width)] }));
-  assertState('WT4b', one({ kind: 'seen', seen: SEEN, changed: null }));
+  inEverySet('WT4b', one({ kind: 'seen', seen: SEEN, changed: null }));
   assertState('WT4u', one({ kind: 'seen', seen: { ...SEEN, isUnseen: true }, changed: null }));
   assertState('WT4c', one({ kind: 'seen', seen: { status: [], ignored: [], sessions: [], branch: `dforge/${WP}` }, changed: null }));
   const five = { status: [...SEEN.status, { path: 'out.csv', state: 'untracked' }], ignored: [], sessions: [], branch: `dforge/${WP}` };
@@ -1299,14 +1359,29 @@ test('WT4-WT4l: Repo in the main checkout, landed worktrees and their removal', 
 test('WT4: while one worktree is looked at or removed the buttons of the others are words, for a press on them does nothing; else each names its worktree (plan 2026-12-22-2352-removing-pressing-showing, D3)', () => {
   const [listed, kept, active] = [WP, LONG_WP, '2026-12-19-1336-parallel-bg-sessions'];
   const row = (piece, step) => ({ piece, branch: `dforge/${piece}`, step });
-  const runs = (step, width) => repoCard({ ...CLEAN, failed: false, now: NOW, removals: [row(listed, { kind: 'listed' }), row(kept, { kind: 'kept', why: NO_MAIN }), row(active, step)] }, width).rows.flat();
+  const runs = (step, width) => repo(width, CLEAN, { removals: [row(listed, { kind: 'listed' }), row(kept, { kind: 'kept', why: NO_MAIN }), row(active, step)] }).rows.flat();
   const buttons = (step, width) => runs(step, width).filter(one => one.button).map(one => [one.button, one.at]);
   for (const [, width] of SIZES) {
-    assert.deepEqual(buttons({ kind: 'held', session: null }, width), [['Remove', listed], ['OK', kept], ['Retry', undefined], ['Keep it', undefined]]);
+    assert.deepEqual(buttons({ kind: 'held', session: null }, width), [['Copy', undefined], ['Remove', listed], ['OK', kept], ['Retry', undefined], ['Keep it', undefined]]);
     for (const step of [{ kind: 'reading' }, { kind: 'removing' }]) {
-      assert.deepEqual(buttons(step, width), []);
+      assert.deepEqual(buttons(step, width), [['Copy', undefined]]);
       assert.deepEqual(runs(step, width).filter(one => ['Remove', 'OK'].includes(one.text)).map(one => one.dim), [true, true]);
     }
+  }
+});
+
+test('Remove at every width: a size stays with its unit, the branch that goes is whole, and the command that deletes one that stayed is one row wherever it fits (plan 2026-12-23-0010-cockpit-layout, RM-8, RM-9)', () => {
+  const branch = `dforge/${LONG_WP}`;
+  const sizes = [90, 1.5 * 1024 ** 2, 2048, 1.2 * 1024 ** 3, 3 * 1024 ** 4].map((bytes, index) => ({ name: `log.${index}`, bytes, isOver: false }));
+  const [short, command] = [`dforge/${WP}`, `git branch -D dforge/${WP}`];
+  const rowsOf = (width, step, name) => repo(width, CLEAN, { removals: [{ piece: WP, branch: name, step }] }).rows.map(text);
+  for (let width = 36 - 4; width <= 100 - 4; width += 1) {
+    const list = rowsOf(width, { kind: 'seen', seen: { status: [], ignored: sizes, made: [{ name: 'dist 2/', bytes: 345 * 1024 ** 2, isOver: true }], sessions: [], branch }, changed: null }, branch);
+    list.forEach((row, index) => assert.doesNotMatch(`${row}\n${list[index + 1]}`, /\d\n +[KMGT]?B\b/, `${width}`));
+    assert.ok(list.map(row => row.trim()).join('').includes(branch.replace(/ /g, '')), `${width}: ${list.join('\n')}`);
+    const kept = rowsOf(width, { kind: 'kept', why: NO_MAIN }, short);
+    assert.equal(kept.includes(`  ${command}`), cellWidth(command) + 2 <= width, `${width}: ${kept.join('\n')}`);
+    assert.equal(kept.some(row => row.endsWith(short)), cellWidth(short) + 2 <= width, `${width}: the branch in one piece`);
   }
 });
 

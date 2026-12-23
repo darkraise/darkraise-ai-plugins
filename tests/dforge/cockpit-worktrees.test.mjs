@@ -433,7 +433,7 @@ test('goesWith: what goes with a worktree, and which button removes it', () => {
     '  ◌ a build makes again: dist/, node_modules/, over',
     '    345 MB',
     '  ■ background session 5f3a9c1e will be stopped',
-    '  ▸ its branch dforge/2026-12-21-0930-export-csv',
+    '  🌿 its branch dforge/2026-12-21-0930-export-csv',
   ]);
   const changed = goesWith({ ...SEEN, status: [{ path: 'src/a.mjs', state: 'changed' }], ignored: [], made: [], sessions: [] }, 52);
   assert.equal(changed.button, 'Force remove', 'a changed file goes too');
@@ -453,9 +453,9 @@ test('goesWith: untracked and changed files are named, twenty each, ahead of any
   ]);
   const wide = goesWith({ ...SEEN, status: [], more: Array.from({ length: 23 }, (_, i) => ({ folder: `p${i}/`, count: 2 })) }, 900);
   assert.match(text(wide.rows)[1], /, and 2 more in p0\/, 2 in p1\/, .*, 2 in p19\/, 6 in 3 other folders$/);
-  // A size that could not be read is said to be unknown, not nothing; a long name is broken after a slash or a dash, never cut.
+  // A size that could not be read is said to be unknown, not nothing; a long name is broken after a slash or a dash, never cut, the branch's too (RM-8).
   const long = goesWith({ ...SEEN, status: [], sessions: [], made: [], ignored: [{ name: 'docs/dforge/work/2026-12-10-0930-export-csv/evidence/run.log', bytes: null, isOver: false }] }, 36);
-  assert.deepEqual(text(long.rows).slice(1, 4), ['  ◌ ignored: docs/dforge/work/2026-', '    12-10-0930-export-csv/evidence/', '    run.log size not read']);
+  assert.deepEqual(text(long.rows).slice(1), ['  ◌ ignored: docs/dforge/work/2026-', '    12-10-0930-export-csv/evidence/', '    run.log size not read', '  🌿 its branch dforge/2026-12-21-', '     0930-export-csv']);
 });
 
 test("goesWith: the plan's files that the main checkout lacks, sessions that could not be listed, and a branch that stays (A3.46, R6, E3.173)", () => {
@@ -463,7 +463,7 @@ test("goesWith: the plan's files that the main checkout lacks, sessions that cou
   assert.deepEqual(text(goesWith({ ...seen, missing: ['verify.md', 'evidence/export.png'] }, 80).rows), [
     '  Goes with it:',
     '  ▲ the main checkout lacks, or has older: verify.md, evidence/export.png',
-    '  ▸ its branch dforge/2026-12-21-0930-export-csv',
+    '  🌿 its branch dforge/2026-12-21-0930-export-csv',
   ]);
   const unlisted = goesWith({ ...seen, sessions: null }, 80);
   assert.deepEqual([text(unlisted.rows).slice(1, 2), unlisted.button], [['  ▲ who stands in it could not be listed: no session is stopped'], 'Remove']);

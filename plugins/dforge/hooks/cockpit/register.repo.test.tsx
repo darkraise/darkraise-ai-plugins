@@ -157,7 +157,7 @@ test('Fetch remote: turned on it fetches at once, never asking a password, then 
   expect(norm(one!.env.GIT_ASKPASS!) in w.files).toBe(false)
   expect(Object.keys(one!.env).filter(key => /SSH_COMMAND|CONFIG/.test(key))).toEqual([])
   await pane.press({ key: 'settings-back' })
-  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  expect(await repoRows(pane)).toContain('fetched just now')
   await w.clock.advance(14 * 60_000)
   expect(w.fetches.length).toBe(1)
   await w.clock.advance(90_000)
@@ -171,14 +171,14 @@ test('Fetch remote: one at a time; none on a reading that is not whole, with no 
   w.onFetch = () => new Promise(done => (finish = done))
   const pane = await opened($)
   expect(w.fetches.length).toBe(1)
-  expect(await repoRows(pane)).toContain('◷ fetching…')
+  expect(await repoRows(pane)).toContain('fetching…')
   await w.clock.advance(70_000)
   await pane.press({ key: 'pane-refresh' })
   expect(w.fetches.length).toBe(1)
   w.files['/repo/.git/FETCH_HEAD'] = { text: 'e\n', mtimeMs: w.clock.now() }
   finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
   await w.clock.advance(0)
-  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  expect(await repoRows(pane)).toContain('fetched just now')
   w.onFetch = null
   const due = () => (w.files['/repo/.git/FETCH_HEAD'] = { text: 'f\n', mtimeMs: w.clock.now() - HOUR })
   // Each case once the last try is over 15 minutes old: only the case keeps the fetch away.
@@ -213,11 +213,11 @@ test("Fetch remote: a failure keeps the last good age; no start, and an exit wit
     throw new Error('spawn git ENOENT')
   }
   const pane = await opened($)
-  expect(await repoRows(pane)).toContain('◷ fetched 3h ago\n× fetch failed just now\n  git could not start')
+  expect(await repoRows(pane)).toContain('fetched 3h ago\n× fetch failed just now\n  git could not start')
   w.onFetch = fetchFailsWith(w, '  \n', 1)
   await w.clock.advance(16 * 60_000)
   expect(w.fetches.length).toBe(2)
-  expect(await repoRows(pane)).toContain('◷ fetched 3h ago\n× fetch failed')
+  expect(await repoRows(pane)).toContain('fetched 3h ago\n× fetch failed')
   expect(await repoRows(pane)).toContain('  git ended with code 1')
 })
 
@@ -229,7 +229,7 @@ test('Fetch remote: an empty FETCH_HEAD from elsewhere holds a due fetch back fo
   emptied(w, NOW - 8 * MINUTE)
   await w.clock.advance(30_000)
   expect(w.fetches.length).toBe(0)
-  expect(await repoRows(pane)).toContain('◷ fetched 15m ago')
+  expect(await repoRows(pane)).toContain('fetched 15m ago')
   expect(await repoRows(pane)).not.toContain('×')
   w.files['/repo/.git/FETCH_HEAD'] = { text: 'g\n', mtimeMs: w.clock.now() }
   await w.clock.advance(14 * MINUTE)
@@ -246,7 +246,7 @@ test("Fetch remote: this session's fetch of a remote with no refs ends well, and
   expect(await repoRows(pane)).toContain('× fetch failed just now')
   w.onFetch = fetchesNoRefs(w)
   await untilFetched(w, 2)
-  expect(await repoRows(pane)).toContain('◷ fetched just now')
+  expect(await repoRows(pane)).toContain('fetched just now')
   expect(await repoRows(pane)).not.toContain('×')
 })
 
@@ -299,7 +299,7 @@ test("Repo: a good fetch of one repository counts in no other; nothing is kept u
   emptied(w)
   finish({ value: { exitCode: 0, stdout: '', stderr: '' } })
   await w.clock.advance(5000)
-  expect(await repoRows(pane)).toContain('◷ never fetched')
+  expect(await repoRows(pane)).toContain('never fetched')
   expect(Object.keys(fetchedOf(w))).toEqual(['/repo/.git'])
   expect(fetchedOf(w)['/repo/.git']).toBe(NOW + 1000)
 })
@@ -350,7 +350,7 @@ test("Repo: another session's good fetch of a remote with no refs, kept after th
     await w.clock.advance(wait)
     expect(await repoRows(pane)).not.toContain('×')
   }
-  expect(await repoRows(pane)).toContain('◷ fetched 1m ago')
+  expect(await repoRows(pane)).toContain('fetched 1m ago')
 })
 
 for (const surface of SURFACES) {
@@ -457,7 +457,7 @@ test('a root moved within the session (/cd, a worktree) is followed within a sec
   await w.clock.advance(1000)
   expect((await rowText(pane, 'plans'))[0]).toBe('Moved plan')
   expect(w.vcsPaths.at(-1)).toBe('/wt')
-  expect((await rowText(pane, 'repo'))[1]).toMatch(/^▸ moved  /)
+  expect((await rowText(pane, 'repo'))[0]).toMatch(/^🌿 moved  /)
 })
 
 test('a root moved to a folder with no plan drops the old plan, and one within the repository changes nothing', async ($, on) => {
@@ -543,6 +543,9 @@ test('Repo: git runs again only when the branch, the revision, the unpublished c
   expect(runs()).toBe(first + 4) // a minute on
 })
 
+/** Repo's rows without the blanks at their ends, which hold a button or what stands at the right. */
+const trimmed = async (pane: any) => (await rowText(pane, 'repo')).map(row => row.trim())
+
 test('Repo: no git where the engine reads no whole folder, on a detached head, or while Repo is folded; git failing shows the engine\'s reading (D2, D3)', async ($, on) => {
   const w = world(on, { status: { unknown: 'untrusted workspace' } })
   const pane = await opened($)
@@ -565,7 +568,7 @@ test('Repo: no git where the engine reads no whole folder, on a detached head, o
   w.git = null
   await pane.press({ key: 'pane-refresh' })
   expect(runs()).toBe(2)
-  expect((await rowText(pane, 'repo')).slice(1, 3)).toEqual(['▸ feat/export-csv  ↑3 unpublished', '● 2 modified  +1 added  ? 1 untracked'])
+  expect(await trimmed(pane)).toEqual(['🌿 feat/export-csv  ↑3 unpublished', '📁 /repo', '● 2 modified  +1 added  ? 1 untracked'])
 })
 
 test('Repo: ahead and behind, and the age of the last fetch from any FETCH_HEAD of the repository, a linked worktree\'s too (D2, D4)', async ($, on) => {
@@ -573,7 +576,7 @@ test('Repo: ahead and behind, and the age of the last fetch from any FETCH_HEAD 
   w.files['/repo/.git/worktrees/wt/FETCH_HEAD'] = { text: 'c\n', mtimeMs: NOW - 30 * 60_000 }
   for (const dir of ['/repo/.git/worktrees', '/repo/.git/worktrees/wt']) w.dirs.add(dir)
   const pane = await opened($)
-  expect((await rowText(pane, 'repo')).slice(1)).toEqual(['▸ feat/export-csv  ↑3 ahead  ↓5 behind', '● 2 modified  +1 added  ? 1 untracked', '◷ fetched 30m ago'])
+  expect(await trimmed(pane)).toEqual(['🌿 feat/export-csv  ↑3 ahead  ↓5 behind', '📁 /repo', '● 2 modified  +1 added  ? 1 untracked', 'fetched 30m ago'])
   // A failed fetch empties the file: newer than the good one, it is a failure, here from elsewhere.
   w.files['/repo/.git/FETCH_HEAD'] = { text: '', mtimeMs: NOW - 10 * 60_000 }
   await pane.press({ key: 'pane-refresh' })
@@ -600,18 +603,18 @@ const FIVE_BRANCHES = (): Record<string, KeptBranch> => ({ [`dforge/${KEPT}`]: {
 /** The Repo card's rows from the left-over branches on, null for none. */
 const strays = async (pane: any): Promise<string[] | null> => {
   const rows = (await rowText(pane, 'repo')).map(row => row.trimEnd())
-  const from = rows.findIndex(row => row.startsWith('▸ not in '))
+  const from = rows.findIndex(row => row.startsWith('🌿 not in '))
   return from === -1 ? null : rows.slice(from)
 }
 
 test("Repo: the branch of a plan that was kept or given up stands there until a default branch has it; not one whose plan is open or has landed, nor the one out here (plan 2026-12-22-2352-removing-pressing-showing, D7, E3.178, E3.177)", async ($, on) => {
   const { w, pane, git } = await defers($, on, FOUR_PLANS, { ...FIVE_BRANCHES(), 'dforge/out-here': { folder: '/repo' } })
-  expect(await strays(pane)).toEqual(['▸ not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`, `  dforge/${KEPT}`])
+  expect(await strays(pane)).toEqual(['🌿 not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`, `  dforge/${KEPT}`])
   // Merged on the remote, and fetched since.
   git.branches[`dforge/${KEPT}`]!.isFetched = true
   put(w, '/repo/.git/refs/remotes/origin/main', 'x\n', w.clock.now())
   await w.clock.advance(35_000)
-  expect(await strays(pane)).toEqual(['▸ not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`])
+  expect(await strays(pane)).toEqual(['🌿 not in main here or as last fetched:', '  dforge/by-hand', `  dforge/${GIVEN_UP}, in a worktree`])
   // Given up in its turn, the open one joins them; landed, it leaves with the rest.
   put(w, `/repo/${IN_PIECE(STILL_OPEN)}`, FOUR_PLANS[IN_PIECE(STILL_OPEN)]!.replace('**Lands by:** merge', '**Closed:** 2026-12-22 — given up'), w.clock.now())
   await w.clock.advance(35_000)
@@ -632,14 +635,14 @@ test('Repo: the row on these branches names what git was asked of; where no defa
     return strays(pane)
   }
   w.onProc = argv => (gone.some(ref => argv[2]?.endsWith(`=${ref}`)) ? { exitCode: 128, stdout: '', stderr: `fatal: malformed object name ${argv[2]}` } : answers(argv))
-  expect(await without()).toEqual(['▸ not in main here or as last fetched:', `  dforge/${KEPT}`])
-  expect(await without('refs/remotes/origin/main')).toEqual(['▸ not in main here:', `  dforge/${KEPT}`])
-  expect(await without('refs/heads/main')).toEqual(['▸ not in origin/main as last fetched:', `  dforge/${KEPT}`])
+  expect(await without()).toEqual(['🌿 not in main here or as last fetched:', `  dforge/${KEPT}`])
+  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main here:', `  dforge/${KEPT}`])
+  expect(await without('refs/heads/main')).toEqual(['🌿 not in origin/main as last fetched:', `  dforge/${KEPT}`])
   expect(await without('refs/heads/main', 'refs/remotes/origin/main')).toBe(null)
   expect(await without('refs/heads/main', 'refs/remotes/origin/main', 'HEAD')).toBe(null)
   // With no remote only a plan names the default branch, by the line that says what it was made from.
   w.detect = detect({ mainRoot: '/repo', branch: 'main', defaultBranch: null, remote: null })
-  expect(await without('refs/remotes/origin/main')).toEqual(['▸ not in main here:', `  dforge/${KEPT}`])
+  expect(await without('refs/remotes/origin/main')).toEqual(['🌿 not in main here:', `  dforge/${KEPT}`])
   delete w.files[`/repo/${IN_PIECE(SQUASHED)}`]
   expect(await without('refs/remotes/origin/main')).toBe(null)
 })
@@ -660,7 +663,7 @@ test('Repo: these branches are asked of only once something moved, never while R
   inWorktree(w)
   placedAt(w, WORKTREE)
   await w.clock.advance(5000)
-  expect([await strays(pane), (await cardText(pane, 'repo')).includes('⌂ worktree')]).toEqual([null, true])
+  expect([await strays(pane), (await cardText(pane, 'repo')).includes('🌳 worktree')]).toEqual([null, true])
 })
 
 test("Repo: in another repository none of the first one's branches stands there, from its first reading on (D7)", async ($, on) => {
@@ -669,14 +672,14 @@ test("Repo: in another repository none of the first one's branches stands there,
   moved(w, '/other')
   w.detect = detect({ root: '/other', branch: 'main' })
   await w.clock.advance(5000)
-  expect([await strays(pane), (await cardText(pane, 'repo')).includes('▸ main')]).toEqual([null, true])
+  expect([await strays(pane), (await cardText(pane, 'repo')).includes('🌿 main')]).toEqual([null, true])
 })
 
 test('Repo: git reads ahead and behind in the C locale, whatever language it speaks (review F1)', async ($, on) => {
   const w = world(on, { isGerman: true })
   const pane = await opened($)
-  expect((await rowText(pane, 'repo'))[1]).toBe('▸ feat/export-csv  ↑3 ahead  ↓5 behind')
+  expect((await rowText(pane, 'repo'))[0]).toBe('🌿 feat/export-csv  ↑3 ahead  ↓5 behind')
   w.git = 'origin/feat/export-csv\tgone\n'
   await pane.press({ key: 'pane-refresh' })
-  expect((await rowText(pane, 'repo'))[1]).toContain('upstream gone')
+  expect((await rowText(pane, 'repo'))[0]).toContain('upstream gone')
 })

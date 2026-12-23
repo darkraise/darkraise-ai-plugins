@@ -1014,7 +1014,7 @@ test('worktrees: over 75% of the budget the conversation is cleared first (UX-1)
 test('worktrees: Merge in the worktree leaves it first, by ExitWorktree or after its no-op by /cd, then sends its Close (WT2, UX-2)', async ($, on) => {
   const { w, pane } = await landing($, on, WORKTREE)
   expect(await buttonsOf(pane)).toContain('Merge')
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Leave'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Leave', 'Copy'])
   await pressKey(pane, w, 'land-merge')
   expect([w.exits, w.cds, w.sessionRoot, prompts(w)]).toEqual([['keep'], ['/repo'], '/repo', [LAND('merge')]])
   expect([...w.logs, ...w.toasts].filter(text => /EnterWorktree/.test(text))).toEqual([])
@@ -1037,12 +1037,12 @@ test('worktrees: a failed Leave refuses the Merge and clears nothing (WT3c, UX-1
 
 test('worktrees: Leave goes by ExitWorktree, after its no-op by /cd, and the cockpit draws the main checkout (WT3, UX-2)', async ($, on) => {
   const { w, pane } = await landing($, on, WORKTREE)
-  expect(await rowText(pane, 'repo')).toContain('⌂ worktree export-csv  ')
+  expect(await cardText(pane, 'repo')).toContain('🌳 worktree export-csv 📁 ')
   await pressKey(pane, w, 'leave')
   expect([w.exits, w.cds, w.sessionRoot]).toEqual([['keep'], ['/repo'], '/repo'])
   expect([...w.logs, ...w.toasts].filter(text => /EnterWorktree/.test(text))).toEqual([])
   await w.clock.advance(5000)
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual([])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy'])
 })
 
 test('worktrees: Leave in a worktree this session entered goes by ExitWorktree alone (UX-2)', async ($, on) => {
@@ -1427,16 +1427,16 @@ test("worktrees: a pull request closed without a merge: both buttons are back on
 
 test('worktrees: Repo lists a landed worktree; the first press reads and shows what goes, and removes nothing; Keep it brings the row back (WT4, WT4b, UX-5)', async ($, on) => {
   const { w, pane } = await removable($, on)
-  expect(await rowText(pane, 'repo')).toContain('⌂ landed, to remove:')
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove'])
+  expect(await rowText(pane, 'repo')).toContain('🌳 landed, to remove:')
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove'])
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   const text = await cardText(pane, 'repo')
-  for (const part of ['Goes with it:', 'a build makes again: node_modules/, 2 KB', `▸ its branch ${RM_BRANCH}`]) expect(text).toContain(part)
+  for (const part of ['Goes with it:', 'a build makes again: node_modules/, 2 KB', `🌿 its branch ${RM_BRANCH}`]) expect(text).toContain(part)
   expect(text).not.toContain('not seen here')
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'Keep it'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove', 'Keep it'])
   expect(gits(w)).toEqual([])
   await pressKey(pane, w, 'remove-keep')
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove'])
 })
 
 test('worktrees: a file added between the presses shows what changed and removes nothing (WT4d, A5)', async ($, on) => {
@@ -1445,7 +1445,7 @@ test('worktrees: a file added between the presses shows what changed and removes
   w.status = status({ untracked: 1 }, 0)
   await pressKey(pane, w, 'remove')
   expect(await cardText(pane, 'repo')).toContain('Changed since you looked: 1 more untracked file, untracked-0.')
-  expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Force remove', 'Keep it']])
+  expect([gits(w), await buttonsOf(pane, 'repo-row-')]).toEqual([[], ['Copy', 'Force remove', 'Keep it']])
 })
 
 test('worktrees: after the list of Remove, after one that changed or could not be done, and after Reset options the ring stands on the button that destroys nothing (plan 2026-12-22-2352-removing-pressing-showing, D3, G3.54)', async ($, on) => {
@@ -1459,7 +1459,7 @@ test('worktrees: after the list of Remove, after one that changed or could not b
   gitSays(w, { 'worktree move': { exitCode: 1, stderr: `fatal: failed to move '${RM_FOLDER}': Permission denied` } })
   await pressKey(pane, w, 'remove-force')
   await w.clock.advance(MINUTE)
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Retry', 'Keep it'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Retry', 'Keep it'])
   await pressKey(pane, w, 'pane-settings')
   await pressKey(pane, w, 'options-reset')
   await pressKey(pane, w, 'reset-keep')
@@ -1489,7 +1489,7 @@ test('worktrees: Remove stops the background session there, checks the hold, rem
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`, `branch -D ${RM_BRANCH}`])
   expect(w.procs.find(one => one.argv.includes('remove'))?.timeoutMs).toBe(600_000)
   expect(w.toasts).toContain(`Removed ${RM_PIECE} and its branch.`)
-  expect(await rowText(pane, 'repo')).not.toContain('⌂ landed, to remove:')
+  expect(await rowText(pane, 'repo')).not.toContain('🌳 landed, to remove:')
   expect(gits(w).length).toBe(REMOVED)
 })
 
@@ -1543,7 +1543,7 @@ test('worktrees: a stopped session that never lets go of the folder gives WT4f a
   for (let n = 0; n < 12; n += 1) await w.clock.advance(1_000)
   await pressed
   await w.clock.advance(SETTLE)
-  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder. Close it, then Retry.')
+  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder, or has a file of it open. Close it, then Retry.')
   expect(gits(w)).toEqual(Array(10).fill(move))
 })
 
@@ -1565,7 +1565,7 @@ test('worktrees: a held folder runs no git removal: a session listed there, a mo
   expect(gits(w)).toEqual([])
   w.agentsList = []
   await pressKey(pane, w, 'remove-retry')
-  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder. Close it, then Retry.')
+  expect(await cardText(pane, 'repo')).toContain('In use: a terminal or a program stands in the folder, or has a file of it open. Close it, then Retry.')
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`])
   gitSays(w)
   await pressKey(pane, w, 'remove-retry')
@@ -1589,9 +1589,9 @@ test('worktrees: a branch that no default branch holds stays: the list says so, 
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   const why = 'not in main here nor in origin/main as last fetched (a squash reads so too)'
   expect(await cardText(pane, 'repo')).toContain(`▲ its branch stays: ${why}`)
-  expect(await cardText(pane, 'repo')).not.toContain('▸ its branch')
+  expect(await cardText(pane, 'repo')).not.toContain('🌿 its branch')
   // No file of the owner's goes for it: the button is no forced one.
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'Keep it'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove', 'Keep it'])
   await pressKey(pane, w, 'remove')
   expect(gits(w)).toEqual([`worktree move ${RM_FOLDER} ${RM_ASIDE}`, `worktree move ${RM_ASIDE} ${RM_FOLDER}`, `worktree remove ${RM_FOLDER}`])
   const text = await cardText(pane, 'repo')
@@ -1616,9 +1616,9 @@ test("worktrees: after one whose branch was kept, the buttons of the next one's 
   await pressKey(pane, w, `remove-${RM_PIECE}`)
   await pressKey(pane, w, 'remove')
   await pressKey(pane, w, `remove-${other}`)
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['OK', 'Remove', 'Keep it'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'OK', 'Remove', 'Keep it'])
   await pressKey(pane, w, 'remove-keep')
-  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Remove', 'OK'])
+  expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Remove', 'OK'])
   await pressKey(pane, w, `remove-${other}`)
   await pressKey(pane, w, 'remove')
   expect(gits(w)).toEqual([...removes(RM_FOLDER), ...removes(folder)])
@@ -1665,11 +1665,11 @@ test('worktrees: a look that git did not answer removes nothing, at either press
     gitSays(w, { 'status ': answer })
     await pressKey(pane, w, LOOK)
     expect(await cardText(pane, 'repo')).toContain(`× Not removed: what goes with it could not be read: ${why}`)
-    expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Retry', 'Keep it'])
+    expect(await buttonsOf(pane, 'repo-row-')).toEqual(['Copy', 'Retry', 'Keep it'])
     // The first look that works shows its list, and no more.
     gitSays(w)
     await pressKey(pane, w, 'remove-retry')
-    expect([await goes(pane), gits(w)]).toEqual([`Goes with it: ◌ a build makes again: node_modules/, 2 KB ▸ its branch ${RM_BRANCH}`, []])
+    expect([await goes(pane), gits(w)]).toEqual([`Goes with it: ◌ a build makes again: node_modules/, 2 KB 🌿 its branch ${RM_BRANCH}`, []])
     gitSays(w, { 'status ': answer })
     await pressKey(pane, w, 'remove')
     expect(await cardText(pane, 'repo')).toContain(`× Not removed: what goes with it could not be read: ${why}`)
@@ -1692,7 +1692,7 @@ test('worktrees: each ignored entry stands in the list by its whole path, as the
   holds(w, { 'Dữ liệu/a.txt': 3072, '.env': 90, 'packages/api/.env': 40, 'packages/api/a.ts': 400_000, 'my notes.db': 2048, 'dist/a.js': 1024 })
   ignores(w, '.env', 'Dữ liệu/', 'dist/', 'my notes.db', 'node_modules/', 'packages/api/.env')
   await pressKey(pane, w, LOOK)
-  expect(await goes(pane)).toBe(`Goes with it: ◌ ignored: .env 90 B, Dữ liệu/ 3 KB, my notes.db 2 KB, packages/api/.env 40 B ◌ a build makes again: dist/, node_modules/, 3 KB ▸ its branch ${RM_BRANCH}`)
+  expect(await goes(pane)).toBe(`Goes with it: ◌ ignored: .env 90 B, Dữ liệu/ 3 KB, my notes.db 2 KB, packages/api/.env 40 B ◌ a build makes again: dist/, node_modules/, 3 KB 🌿 its branch ${RM_BRANCH}`)
   // What cannot be looked at is said to be unknown, never nothing.
   w.failStat.add(`${RM_FOLDER}/.env`)
   w.failList.add(`${RM_FOLDER}/Dữ liệu`)
@@ -1717,7 +1717,7 @@ test('worktrees: of a build among the sources the one .env is named, the rest co
   await pressKey(pane, w, LOOK)
   const text = await goes(pane)
   expect(text).toContain('ignored: packages/api/v1/.env 40 B, lib/a.o')
-  expect(text).toContain(', and 1,998 more in src/ ▸')
+  expect(text).toContain(', and 1,998 more in src/ 🌿')
   expect(looked.filter(path => path.startsWith(`${RM_FOLDER}/`)).length).toBeLessThan(21)
 })
 
@@ -1872,7 +1872,7 @@ for (const [name, os, act] of [
   ['elsewhere the second press is refused with the way by hand', {}, async (w: World, pane: any) => {
     await pressKey(pane, w, 'remove')
     expect(await cardText(pane, 'repo')).toContain(`× Not removed: who stands in it could not be listed. Retry, or by hand: git worktree remove .claude/worktrees/${RM_PIECE}`)
-    expect([await buttonsOf(pane, 'repo-row-'), gits(w)]).toEqual([['Retry', 'Keep it'], []])
+    expect([await buttonsOf(pane, 'repo-row-'), gits(w)]).toEqual([['Copy', 'Retry', 'Keep it'], []])
     w.agentsList = []
     await pressKey(pane, w, 'remove-retry')
     expect(await goes(pane)).not.toContain('could not be listed')
