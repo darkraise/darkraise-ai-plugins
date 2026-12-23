@@ -325,6 +325,33 @@ test('D7: a write takes only the answers it changed itself: one that a run chang
   assert.deepEqual(answersTaken(record, altered, FACTS), record, 'with no text from before nothing is known to be theirs');
 });
 
+test('D7: of two lines for one command a write takes the one it changed: the other keeps its uses, and what its owner gave it (A3.81, B3.62)', () => {
+  const purge = (n, most, often = '') => `${n}. \`npm run purge\`${often}: the cache; at most ${most} GB — approved`;
+  const plan = (...lines) => planText(lines.join('\n'));
+  const said = record => record.approvals.map(one => [one.limit, one.used]);
+  const [staging, live] = [purge(1, 1), purge(2, 2)];
+  const both = withUse(answersTaken(null, plan(staging, live), FACTS), 0);
+  // Changed, added or taken out, a line says nothing of the uses of the other.
+  const wider = plan(staging, purge(2, 3));
+  const taken = answersTaken(both, wider, FACTS, plan(staging, live));
+  assert.deepEqual(said(taken), [['at most 1 GB', 1], ['at most 3 GB', 0]]);
+  assert.match(verdictOf(withUse(taken, 1), wider, shell('npm run purge')).refuse, /is used up/, 'each once');
+  const first = withUse(answersTaken(null, plan(staging), FACTS), 0);
+  assert.deepEqual(said(answersTaken(first, plan(staging, live), FACTS, plan(staging))), [['at most 1 GB', 1], ['at most 2 GB', 0]]);
+  assert.deepEqual(said(answersTaken(both, plan(live), FACTS, plan(staging, live))), [['at most 2 GB', 0]]);
+  // Where both change nobody knows which of them ran: each counts as the one that did.
+  assert.deepEqual(said(answersTaken(both, plan(purge(1, 5), purge(2, 6)), FACTS, plan(staging, live))), [['at most 5 GB', 1], ['at most 6 GB', 1]]);
+  // What a run made of a line, or added beside it, is no answer of the owner's as they change the other one: its own stays, and so does its use.
+  const raised = [purge(1, 100), live, purge(3, 50)];
+  const beside = plan(raised[0], purge(2, 3), raised[2]);
+  const kept = answersTaken(both, beside, FACTS, plan(...raised));
+  assert.deepEqual([said(kept), answersChanged(kept, beside)], [said(taken), 'line 1 of its Approvals is not as you answered it']);
+  assert.deepEqual(said(answersTaken(kept, wider, FACTS, beside)), said(taken), 'and holds again once they put it back');
+  // A line that they change themselves after the run did has the use of the one it was.
+  assert.deepEqual(said(answersTaken(both, plan(purge(1, 7), live), FACTS, plan(raised[0], live))), [['at most 7 GB', 1], ['at most 2 GB', 0]]);
+  assert.deepEqual(said(answersTaken(first, plan(purge(1, 7)), FACTS, plan())), [['at most 7 GB', 1]], 'also after the run took it out');
+});
+
 test('what counts is the command or tool, the limit and the answer: a line changed in one of them since is not approved', () => {
   const kept = answersTaken(null, planText(), FACTS);
   const after = (from, to, call = shell('rm -rf build/old')) => verdictOf(kept, planText(LINES.replace(from, to)), call);
@@ -356,6 +383,10 @@ test('with the file of answers cut off, or gone from a build that has begun, eac
   assert.deepEqual(answersLost(planText(more), FACTS, planText('')).approvals.map(one => one.used), [0, 0, 0, 0, 0, 0, 0]);
   // One that ran as often as needed, and has a count now, may have run as often as that.
   assert.deepEqual(answersLost(planText('1. `bash drive.sh`, 3 times: real sessions — approved'), FACTS, planText()).approvals.map(one => one.used), [3]);
+  // Of two lines for one command each may have run as often as it lets it itself, and one that the write adds not at all.
+  const [often, once] = ['1. `npm run purge`, 5 times: the cache; at most 1 GB — approved', '2. `npm run purge`: the cache; at most 2 GB — approved'];
+  const two = planText(`${often}\n${once}`);
+  assert.deepEqual([two, planText(often)].map(was => answersLost(two, FACTS, was).approvals.map(one => one.used)), [[5, 1], [5, 0]]);
 });
 
 test('the owner is told that the uses of their approved steps are lost, and how one is allowed again; not where none was approved (D14)', () => {
