@@ -120,6 +120,7 @@ type Start = Place & { isClosed: boolean; blocker: string | null }
 export function standsWords(plan: Place): string | null
 export function cannotBuild(plan: Start): string | null
 export function refusalWords(why: string): string
+export function codexSays(line: string): string
 export function codexWords(line: string, isResume?: boolean): string
 export function cannotRun(plan: Start & { isTerminal: boolean; approved: string | null; hasReport: boolean; building: readonly number[] }): string | null
 export function modeRefusal(mode: string | undefined): string | null

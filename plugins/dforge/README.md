@@ -433,7 +433,8 @@ stays on disk.
   this conversation ended with, else the only note there is, and opens the list
   when there are several. A session that starts with the pane closed says in one
   `dforge:` line that an auto run stopped here and how it goes on, else how many
-  handoffs wait here, or which phase is marked as being built.
+  handoffs wait here, or which phase is marked as being built. Of a plan that Codex
+  builds it gives the plan's Run line instead.
 
 A press does nothing, and a `dforge: not resumed:` line says why, while this
 session works or a dialog is open, while the input holds text you have not sent,
@@ -448,9 +449,10 @@ your input. The desktop app shows the notes with no button: only the terminal
 lets a mod clear a conversation.
 
 A `Continue …` that you type or paste goes in whatever else is on. When an auto
-run of that plan is on in another session, or the session that took this handoff
-is at work in this checkout, or any other one while a phase is marked as being
-built, a `dforge:` line says so, and the session asks you before it changes a file.
+run of that plan is on in another session or, by its Run line, in Codex, or the
+session that took this handoff is at work in this checkout, or any other one while
+a phase is marked as being built, a `dforge:` line says so, and the session asks
+you before it changes a file.
 
 ### Hand off
 

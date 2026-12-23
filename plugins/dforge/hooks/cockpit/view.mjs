@@ -555,6 +555,8 @@ function elsewhereRows(plan, path, stands, width, wt, land) {
 function leftRows(plan, path, width) {
   const building = buildingPhases(plan.phases);
   const words = `${phaseWords(building)} ${building.length === 1 ? 'was' : 'were'} building before this session`;
+  // One that Codex builds is no plan to go on with here while its run is on.
+  if (plan.codexRun) return [[run(`▲ ${words}`, loud('yellow'))], ...wrap(`Its Run line says "${withoutControls(plan.codexRun)}". Go on here only once that run is over.`, width - 2).map(text => [run(`  ${text}`)])];
   return [[run(`▲ ${words}`, loud('yellow'))], ...sayRows('Not in another terminal? Say: Continue', path, width - 2).map(text => [run(`  ${text}`)])];
 }
 
