@@ -53,10 +53,11 @@ const listAfter = (text, word) => [...text.matchAll(word)].flatMap(match => numb
 // The phases and asks an Affects line names; null when it names neither and does not say nothing.
 function affectsOf(value) {
   if (value === null) return null;
-  if (/^(?:nothing|none|no\s)/i.test(value)) return { phases: [], asks: [] };
-  const phases = listAfter(value, /\bphases?\s+((?:[\d\s,–—-]|and|to)+)/gi);
+  // "nothing later; asked 2": no phase waits, and the ask does.
+  const isNothing = /^(?:nothing|none|no\s)/i.test(value);
+  const phases = isNothing ? [] : listAfter(value, /\bphases?\s+((?:[\d\s,–—-]|and|to)+)/gi);
   const asks = listAfter(value, /\bask(?:ed|s)?\s+((?:[\d\s,–—-]|and|to)+)/gi);
-  return phases.length + asks.length === 0 ? null : { phases, asks };
+  return !isNothing && phases.length + asks.length === 0 ? null : { phases, asks };
 }
 
 /** The items of a deferred.md, each with the line it begins on, from 0, for the cockpit's check (check.mjs). */
