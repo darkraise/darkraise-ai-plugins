@@ -334,7 +334,7 @@ async function changeCockpit($: any, at: string, change: (value: Values, name: s
   if (!(await $.fs.exists(`${at}/docs/dforge`).catch(() => false))) return
   const spot = await spotOf($, at)
   const path = cockpitFile(spot.main)
-  await readyState($, spot.main, path).catch((error: Error) => {
+  await readyState($, spot.main).catch((error: Error) => {
     tellOnce($, error.message)
     throw error
   })
@@ -2710,7 +2710,7 @@ function ownKept(path: string, at: string): Values | null {
 /** The file of a run that is on here has gone: it is made anew from what stood in it, the runs set aside among it, and the owner is told once (D7). A checkout that is gone itself took its run along. */
 async function remadeRuns($: any, at: string, main: string, path: string, own: Values): Promise<Values> {
   if (!(await $.fs.exists(at).catch(() => true))) return {}
-  const isMade = await readyState($, main, path).then(() => putKept($, path, own, 0), () => false)
+  const isMade = await readyState($, main).then(() => putKept($, path, own, 0), () => false)
   if (!isMade) {
     // Another session was first, or the disk will not have it: the next look tries again.
     const kept = await lookKept($, path)
@@ -2803,7 +2803,10 @@ async function changeRuns($: any, at: string, change: (runs: Runs, now: number, 
   if (known.isUnread && !mayMend) throw new Refused(`${path} cannot be read.`)
   let split = null as ReturnType<typeof splitRuns> | null
   let isReal = false
-  const changed = (value: Values, now: number): Values | undefined => {
+  const changed = (read: Values, now: number): Values | undefined => {
+    // Git may take the file away in the middle of this: what stood there a moment ago counts (D7).
+    const isGone = Object.keys(read).length === 0
+    const value = isGone ? known.value : read
     const file = value === known.value ? known.shown : value
     const joined = joinRuns(file, untaken(stored), at, now, isHeld(runFrom(file.run, 0), at))
     const next = change(joined.runs, now, joined)
@@ -2813,12 +2816,12 @@ async function changeRuns($: any, at: string, change: (runs: Runs, now: number, 
     // A copy's run that only counts as on stays what it is.
     const after = { ...value, ...split.file, ...(split.file.run === file.run ? { run: value.run ?? null } : {}) }
     const before = { run: null, aside: {}, ...value }
-    isReal = !isOnlyStamped(before, after)
+    isReal = isGone || !isOnlyStamped(before, after)
     return same(before, after) ? undefined : after
   }
   // No folder is made for a change that needs no write.
   if (changed(known.value, await $.clock.now()) !== undefined) {
-    await readyState($, main, path)
+    await readyState($, main)
     await changeKept($, path, changed, waits, mayMend ? () => known.value : undefined)
   }
   const done = split as ReturnType<typeof splitRuns> | null
