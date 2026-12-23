@@ -93,9 +93,11 @@ request ]`. A press is your word on the report as it stands. It is refused, with
 the reason under the buttons, while this session works, holds unsent text or runs
 an auto run; while the main checkout is not on its default branch, has a build in
 hand or has tracked changes; and while another session lands a plan into the same
-main checkout (press again to land all the same). Otherwise a session in the
-worktree first goes back to the main checkout, and `Close <the plan in the
-worktree>: merge.` (or `pull request, before the push.`) goes into the
+main checkout (press again to land all the same). It is refused once, too, when
+you wrote into the main checkout's copy of the plan while the worktree built it:
+the landing takes that copy away, so the card names your words first. Otherwise a
+session in the worktree first goes back to the main checkout, and `Close <the plan
+in the worktree>: merge.` (or `pull request, before the push.`) goes into the
 conversation, cleared first only when its context is over 75% of the handoff
 budget. The pull request's Close pushes `dforge/<name>` with `-u`; you open the
 pull request. Once the branch is pushed, Plans shows `[ It is merged ]`, which
@@ -580,7 +582,8 @@ the report up to date first. Nothing pushes the default branch, and a pull reque
 yours to merge: `[ It is merged ]` closes the plan then.
 
 Anything else keeps the branch, and the Plans card says why: an ask that is not
-done, a gate that failed, a conflict. `Land it  [ Merge ]  [ Pull request ]` stays
+done, a gate that failed, a conflict, words of yours in the main checkout's copy of
+a worktree's plan. `Land it  [ Merge ]  [ Pull request ]` stays
 there for you, but after a failed gate. Each plan's landing has a row of its own
 also once another plan is on show; `Dismiss` takes it away. A plan kept to follow the
 run starts when the landing has ended. A plan with no landing line keeps its branch.

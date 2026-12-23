@@ -17,4 +17,7 @@ export function mergeClaimWords(claim: Claim, now?: number): string
 export function mergeTurnWords(claim: Claim, now?: number): string
 export function mergeTakenWords(claim: Claim | null): string
 export function mergeLostWords(claim: Claim): string
+export function moreWords(more: readonly string[]): string | null
+export function moreAgainWords(words: string): string
+export function moreTurnWords(more: readonly string[], copy: string): string
 export function closeWhereWords(mainRoot: string): string

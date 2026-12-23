@@ -466,6 +466,7 @@ for (const [name, act, why] of [
   ['the main checkout stands on another branch', (w: World) => placedAt(w, WORKTREE, detect({ mainRoot: '/repo', branch: 'fix/tax' })), 'the main checkout is on fix/tax, not main'],
   ['the main checkout has uncommitted changes', (w: World) => (w.status = status({ modified: 1 }, 0)), 'the main checkout has 1 uncommitted change: modified-0'],
   ['the session cannot leave', (w: World) => (w.cdRefusal = 'the folder is not trusted'), '/cd was refused: the folder is not trusted'],
+  ["the owner wrote into the main checkout's copy meanwhile (plan 2026-12-22-2352-removing-pressing-showing, D6)", (w: World) => put(w, D1, w.files[`/repo/${D1}`]!.text.replace('## Phases', '7. Leave out the test orders.\n\n## Phases'), NOW + 600_000), 'your copy of the plan in the main checkout says more: "7. Leave out the test orders."'],
 ] as [string, (w: World) => void, string][]) {
   test(`landing by itself: from a worktree, ${name}: nothing is sent (D8)`, async ($, on) => {
     const w = await reportsThere($, on, act)

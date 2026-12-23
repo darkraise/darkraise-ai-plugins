@@ -9,7 +9,7 @@ import type { Settled, Task, Work } from './agents.mjs'
 import { checkWords, kindOf, problemsOf } from './check.mjs'
 import { OLD_LIST, deferredCount, deferredGroups, itemNumbers, itemsPath, parseItems, pickKey, pickOne, pickedGroups, planItemsPrompt, plansOnce } from './deferred.mjs'
 import type { Group, Item, Place } from './deferred.mjs'
-import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
+import { CLAIMS_FOLDER, claimFrom, claimName, claimText, claimWords, isMergeStale, MERGE_STALE_MS, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, moreAgainWords, moreTurnWords, moreWords, closeWhereWords, landingHereWords, staleClaims } from './claims.mjs'
 import type { Claim } from './claims.mjs'
 import { RUN_GOES_ON, budgetWords, compactedWords, groupFiles, isNextTooBig, lacksWords, largestPhase, madeWork, marksMade, mendPrompt, noteLacks, phaseEndWords, pieceOf, planIn, pressPrompt, promptWork, runLacks, secondWords, sizesFrom, sizesWords, transcriptWords, withPhase, workNamed, worksInWork } from './handoff.mjs'
 import type { NoteGap, PlanSizes } from './handoff.mjs'
@@ -19,7 +19,7 @@ import { checkoutName, cockpitFile, cockpitFrom, cockpitUnreadWords, copyFile, g
 import type { Joined, Origin } from './kept.mjs'
 import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
-import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
+import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, isClosed, isInFlight, isOver, isToLand, landingState, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, piecesIn, ownersLines, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
@@ -4974,8 +4974,9 @@ async function pressOther($: any, landing: 'merge' | 'pr' | 'pr-merged', piece: 
 
 /** Lands a plan that a worktree built, from the main checkout. */
 async function landWorktrees($: any, mainRoot: string, worktree: string, path: string, landing: 'merge' | 'pr' | 'pr-merged'): Promise<string | null> {
-  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
-  return why ?? sendClose($, landingPrompt(`${worktreeFolder({ worktree }, mainRoot)}/${path}`, landing))
+  const folder = worktreeFolder({ worktree }, mainRoot)
+  const why = (await leaveRefusal($, mainRoot)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot)) ?? (await moreRefusal($, mainRoot, folder, path))
+  return why ?? sendClose($, landingPrompt(`${folder}/${path}`, landing))
 }
 
 /** Lands a plan that the main checkout built itself, whatever branch is out there (D11): the landing session goes to the plan's, which no other build may be standing on. What Git then refuses for a file of the owner's ends that landing. */
@@ -4995,7 +4996,7 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
   if (!isInside && plan.worktree === null) return landHere($, mainRoot, path, plan.branch, landing)
   if (!(isInside && stands === 'here') && plan.worktree === null) return null
   const folder = isInside && stands === 'here' ? here : worktreeFolder({ worktree: plan.worktree! }, mainRoot)
-  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot))
+  const why = (await leaveRefusal($, here)) ?? (await closeRefusal($, mainRoot)) ?? (await mergeRefusal($, mainRoot)) ?? (await moreRefusal($, mainRoot, folder, path))
   if (why !== null) return why
   if (isInside) {
     const left = await leaveWorktree($, mainRoot)
@@ -5003,6 +5004,33 @@ async function landShown($: any, path: string, plan: Plan, landing: 'merge' | 'p
     void readRepo($, true).catch(() => undefined)
   }
   return sendClose($, landingPrompt(`${folder}/${path}`, landing))
+}
+
+/** How long the making of a worktree may still write into the plan's copy here: its step 2 comes right after the folder. */
+const MAKING_MS = 5 * MINUTE_MS
+/** What the owner wrote into the main checkout's copy of a plan that the worktree at `folder` builds, and that the live one lacks (plan 2026-12-22-2352-removing-pressing-showing, D6): the landing takes that copy away. Nothing when nobody wrote into it since the worktree was made. */
+async function moreHere($: any, mainRoot: string, folder: string, path: string): Promise<string[]> {
+  const [written, made] = await Promise.all([`${mainRoot}/${path}`, `${folder}/.git`].map(file => $.fs.stat(file).then((one: any) => Number(one.mtimeMs), () => null)))
+  if (written !== null && made !== null && written - made < MAKING_MS) return []
+  const [copy, live] = await Promise.all([mainRoot, folder].map(at => $.fs.read(`${at}/${path}`).catch(() => null)))
+  return copy === null || live === null ? [] : ownersLines(copy, live)
+}
+
+/** What the owner was last told of it, by the copy it stands in: pressed again while that says the same, the plan lands. */
+let toldMore: { copy: string; said: string } | null = null
+/** Those lines while nobody was told of them; they count as told from here on. */
+async function untoldMore($: any, mainRoot: string, folder: string, path: string): Promise<string[]> {
+  const copy = `${mainRoot}/${path}`
+  const more = await moreHere($, mainRoot, folder, path)
+  const said = more.join('\n')
+  if (more.length === 0 || (toldMore?.copy === copy && toldMore.said === said)) return []
+  toldMore = { copy, said }
+  return more
+}
+/** Why a press does not land that plan yet; null when the copy says no more, or the owner was told. */
+async function moreRefusal($: any, mainRoot: string, folder: string, path: string): Promise<string | null> {
+  const words = moreWords(await untoldMore($, mainRoot, folder, path))
+  return words === null ? null : moreAgainWords(words)
 }
 
 /** Why a plan of the main checkout does not land while another is built there; null for none. */
@@ -5098,7 +5126,7 @@ async function mergeRefusal($: any, mainRoot: string): Promise<string | null> {
 }
 
 /** The Close this session carries out in a main checkout: from its prompt until the plan's main copy has its Landed line, a clear, or the session's end (D6). */
-let closing: { mainRoot: string; main: string; isTold: boolean } | null = null
+let closing: { mainRoot: string; path: string; main: string; live: string; isTold: boolean } | null = null
 /** The merge claim this turn holds, the version it stands at, and the minute's stamp that keeps it (plan 2026-12-22-2352-removing-pressing-showing, D5). */
 let mergeHeld: { file: string; version: number; beat: { cancel: () => void } } | null = null
 /** The stamp under way: the next one, and the giving back, go by the version that it leaves. */
@@ -5112,7 +5140,8 @@ async function heardClose($: any, text: string): Promise<void> {
   const mainRoot = await mainRootOf($, here)
   const at = close.plan.indexOf('/docs/dforge/')
   if (at === -1 || folderKey(here) !== folderKey(mainRoot)) return
-  closing = { mainRoot, main: `${mainRoot}/${close.plan.slice(at + 1)}`, isTold: false }
+  const path = close.plan.slice(at + 1)
+  closing = { mainRoot, path, main: `${mainRoot}/${path}`, live: close.plan.slice(0, at), isTold: false }
 }
 
 /** Whether the closing's plan has landed: its main copy has its Landed line. */
@@ -5133,7 +5162,7 @@ async function takeMerge($: any): Promise<void> {
   const made = await $.fs.write(file, own, { ifVersion: 0 })
   if (made?.isSet) {
     holdMerge($, file, made.version)
-    await tellWhere($)
+    await tellClosing($)
     return
   }
   const { version } = await $.fs.stat(file)
@@ -5149,7 +5178,7 @@ async function takeMerge($: any): Promise<void> {
   const over = await $.fs.write(file, own, { ifVersion: version })
   if (!over?.isSet) return
   holdMerge($, file, over.version)
-  await tellWhere($)
+  await tellClosing($)
   // Of a claim pressed over a second time the owner was told.
   if (!isTold && (claim === null || !ownSessions.has(claim.session))) await tell($, mergeTakenWords(claim))
 }
@@ -5159,6 +5188,15 @@ function holdMerge($: any, file: string, version: number): void {
   mergeHeld?.beat.cancel()
   mergeHeld = { file, version, beat: $.clock.every(MINUTE_MS, () => void stampMerge($).catch(() => undefined)) }
   if (toldMerge?.file === file) toldMerge = null
+}
+
+/** Once a Close: where it stands, and what the main checkout's copy of the plan says more, of which a typed one had nobody told (D6). */
+async function tellClosing($: any): Promise<void> {
+  if (closing === null || closing.isTold) return
+  const { mainRoot, path, main, live } = closing
+  await tellWhere($)
+  const more = await untoldMore($, mainRoot, live, path)
+  if (more.length > 0) await tell($, moreTurnWords(more, main))
 }
 
 /** Once a Close: where this session stands, whatever folder a cd left its shell in (phase 5's pr drive). */
@@ -5379,7 +5417,7 @@ async function landRefusal($: any, own: OwnLanding, live: (Live & { text: string
   if (tip === null || !(await isCovered($, own, live, tip))) return "its report does not cover the branch's last commit"
   const run = await runRefusal($, await currentRoot($))
   if (run !== null) return run
-  if (!isInMain(own)) return closeRefusal($, own.mainRoot)
+  if (!isInMain(own)) return (await closeRefusal($, own.mainRoot)) ?? moreWords(await untoldMore($, own.mainRoot, own.at, own.path))
   const branch = await readBranch($, own.mainRoot)
   if (branch !== plan.branch) return `this checkout is on ${withoutControls(branch ?? 'a detached head')}, not on ${withoutControls(plan.branch)}`
   return buildRefusal($, own.mainRoot)

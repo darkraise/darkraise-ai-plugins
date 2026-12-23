@@ -9,8 +9,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { sessionsIn } from '../../plugins/dforge/hooks/cockpit/agents.mjs';
-import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, MERGE_STALE_MS, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
-import { isClosed, isOver, landingState, parsePlan, parseReport, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
+import { claimFrom, claimText, isMergeStale, landingHereWords, mergeClaimName, mergeClaimWords, mergeLostWords, mergeTakenWords, mergeTurnWords, MERGE_STALE_MS, moreAgainWords, moreTurnWords, moreWords, staleClaims } from '../../plugins/dforge/hooks/cockpit/claims.mjs';
+import { isClosed, isOver, landingState, parsePlan, parseReport, ownersLines, toRemove } from '../../plugins/dforge/hooks/cockpit/model.mjs';
 import { LOOSE_FILES, SEES_ALL, ignoredIn, statusFrom, trackFrom } from '../../plugins/dforge/hooks/cockpit/repo.mjs';
 import { BACKGROUND_WHY, backgroundArgv, backgroundWords, closeOf, landingAsk, landingPrompt } from '../../plugins/dforge/hooks/cockpit/run.mjs';
 import { changedSince, goesWith, sizeText, staysWords } from '../../plugins/dforge/hooks/cockpit/view.mjs';
@@ -62,6 +62,40 @@ test('landingState: land, a pull request opened, a Close stopped after its step 
   assert.equal(landingState(IN_WT, IN_WT, { error: 'x' }, none), null);
   assert.equal(landingState(PLAIN, PLAIN, CLEAN, none), null, 'not a plan in a worktree');
   assert.equal(landingState(IN_WT, null, CLEAN, none), null, 'no live copy');
+});
+
+test("ownersLines: what the owner wrote into the main checkout's copy of a plan that a worktree builds, and nothing that the build or a landing did (A3.48, R7)", () => {
+  const main = withLines(PLAN).replace('## Phases', '- The notes: C:/src/orders/docs/dforge/work/x/notes.md\n- [ ] Write the reader\n- Check: `npm test`\n\nA paragraph that somebody\nwrapped by hand.\n\n<one line per decision made during the build>\n\n## Phases');
+  const built = main
+    .replace('**Worktree:**', '**Landing:** see worktree.md\n**Worktree:**')
+    .replace('C:/src/orders/docs', 'C:/src/orders/.claude/worktrees/x/docs')
+    .replace('- [ ] Write', '- [x] Write')
+    .replace('- Check: `npm test`', '- Check: `npm test -- --run`')
+    .replace('A paragraph that somebody\nwrapped by hand.', 'A paragraph that\nsomebody wrapped by hand.')
+    .replace('<one line per decision made during the build>', '- 2026-12-21 phase 3: streams, not one string')
+    .replace(/(### Phase 3: [^\n]+)/, '$1 (building from 1a2b3c4)');
+  assert.notEqual(built, main);
+  assert.deepEqual(ownersLines(main, main), []);
+  assert.deepEqual(ownersLines(main, built), []);
+  // A landing takes lines out of the live copy, and writes the pull request's into both.
+  const pushed = main.replace(LINES, '').replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Pull request:** https://github.com/acme/orders/pull/7');
+  assert.deepEqual(ownersLines(main.replace('**Approved:** 2026-12-10', '**Approved:** 2026-12-10\n**Pull request:** https://github.com/acme/orders/pull/7'), pushed), []);
+  // The owner's: a line of its own anywhere, an ask behind the others of its line, a clause behind a step.
+  const added = (text, from, to) => text.replace(from, () => to);
+  assert.deepEqual(ownersLines(added(main, '## Phases', '7. Leave out the test orders.\n\n## Phases'), built), ['7. Leave out the test orders.']);
+  assert.deepEqual(ownersLines(`${main}\nP.S. the header stays bold`, built), ['P.S. the header stays bold']);
+  const asked = /\*\*Asked:\*\*[^\n]*/.exec(main)[0];
+  assert.deepEqual(ownersLines(added(main, asked, `${asked} 9. And as PDF.`), built), ['9. And as PDF.']);
+  assert.deepEqual(ownersLines(added(main, '- Check: `npm test`\n', '- Check: `npm test`\n- Later: ask Nam about the header\n'), built), ['- Later: ask Nam about the header']);
+});
+
+test("the words of what the main checkout's copy says more: each line quoted, five at most, a long one cut (D6)", () => {
+  assert.equal(moreWords([]), null);
+  assert.equal(moreWords(['3. Leave out the test orders.', 'P.S. bold']), 'your copy of the plan in the main checkout says more: "3. Leave out the test orders.", "P.S. bold"');
+  assert.equal(moreWords(Array.from({ length: 7 }, (_, i) => `line ${i}`)), 'your copy of the plan in the main checkout says more: "line 0", "line 1", "line 2", "line 3", "line 4", and 2 more lines');
+  assert.equal(moreWords(['x'.repeat(300)]), `your copy of the plan in the main checkout says more: "${'x'.repeat(120)}…"`);
+  assert.equal(moreAgainWords(moreWords(['a b'])), 'your copy of the plan in the main checkout says more: "a b". Press again to land all the same.');
+  assert.equal(moreTurnWords(['a b'], 'C:/src/orders/docs/dforge/work/x/plan.md'), 'dforge: the copy of this plan in the main checkout, C:/src/orders/docs/dforge/work/x/plan.md, says more than the one that lands: "a b". Once the branch is in, that copy goes: before your first step name these words to the owner and ask what becomes of them.');
 });
 
 test('toRemove: landed worktrees of dforge, no other', () => {

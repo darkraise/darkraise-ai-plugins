@@ -1072,6 +1072,34 @@ export function landingState(main, live, report, track) {
   return live.worktree === null && isPushed ? 'pull request' : 'land';
 }
 
+// The head lines that dforge writes by itself, into one copy of a plan or both.
+const OWN_LINE = /^\*\*(?:Design|Panel|Approved|Closed|Landed|Branch|From|Worktree|Landing|Lands by|Pull request|Takes|Where|Run|Stacked on|Status|Plan)\b/i;
+// What a build puts another line in the place of: a hint of the template's, "None yet."
+const NO_WORDS = /^(?:<.*>|(?:- )?none\b.*|\S*)$/i;
+// A line without its tick and its spare spaces, and the words it is known by when it was changed: its label, else the first three.
+const plainLine = line => line.trim().replace(/^([-*]|\d+\.)\s+\[[ x]\]\s+/i, '$1 ').replace(/\s+/g, ' ');
+const leadOf = line => /^.{1,40}?:(?= |$)/.exec(line)?.[0] ?? line.split(' ', 3).join(' ');
+
+/**
+ * What the main checkout's copy of a plan says more than the live one that a
+ * worktree builds (plan 2026-12-22-2352-removing-pressing-showing, D6): the
+ * owner wrote it into the copy they had open. A line counts that the live plan
+ * has nowhere, however it is wrapped there, and no changed one in its place,
+ * for a build ticks, marks and rewords; of one that goes on where a live line
+ * ends, what is added. dforge's own head lines do not count.
+ */
+export function ownersLines(main, live) {
+  const [here, there] = [main, live].map(text => lines(text).map(plainLine).filter(Boolean));
+  const [all, base] = [there, here].map(rows => rows.join(' '));
+  const changed = new Set(there.filter(line => !base.includes(line)).map(leadOf));
+  return here.flatMap(line => {
+    if (all.includes(line) || OWN_LINE.test(line) || NO_WORDS.test(line)) return [];
+    const [from] = there.filter(one => one.includes(' ') && line.startsWith(`${one} `)).sort((a, b) => b.length - a.length);
+    if (from !== undefined) return [line.slice(from.length + 1)];
+    return changed.has(leadOf(line)) ? [] : [line];
+  });
+}
+
 /**
  * The landed worktrees to remove (D7): each `.claude/worktrees/<piece>` of the
  * main checkout, the first of `worktrees`, on `dforge/<piece>`, whose piece is
