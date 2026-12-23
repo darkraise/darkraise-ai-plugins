@@ -383,6 +383,9 @@ async function findRoot($: any, start: string): Promise<string> {
   }
 }
 
+/** Whether a folder is in a repository, as the files there tell it: Git is not asked. */
+const isInGit = async ($: any, at: string): Promise<boolean> => $.fs.exists(`${await findRoot($, at)}/.git`).catch(() => true)
+
 /** Where a path really is, as the disk names it; the path itself when it cannot be resolved. */
 async function realOf($: any, path: string): Promise<string> {
   const real = (await $.fs.stat(path, { resolve: true }).catch(() => null))?.realPath
@@ -1554,9 +1557,11 @@ async function problemsAt($: any, file: string): Promise<string | null> {
   const beside = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/plan.md`).catch(() => null) : null
   // The items a Takes line may name; none is said to be missing when they cannot be read (plan 2026-12-22-0422-runs-to-the-end, D15).
   const known = kind === 'plan' && parsePlan(text).takes !== null ? await readItems($, true).then(({ plans, old }) => itemNumbers(plans, old)).catch(() => null) : null
-  // What only the owner answers is told while they are here, and in no run (D15).
   const items = kind === 'verify' ? await $.fs.read(`${dirOf(whole)}/deferred.md`).then(parseItems).catch(() => []) : null
-  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere: isInteractive && !(await isRuns($)) })
+  // What only the owner answers is told while they are here, and in no run (D15).
+  const isOwnerHere = isInteractive && !(await isRuns($))
+  const hasGit = kind !== 'plan' || !isOwnerHere || (await isInGit($, whole === path ? await currentRoot($) : whole.slice(0, -path!.length - 1)))
+  const problems = problemsOf(kind, text, { plan: beside === null ? null : parsePlan(beside), known, items, isOwnerHere, isInGit: hasGit })
   const words = problems.map(one => one.words)
   const told = toldProblems.get(folderKey(whole)) ?? []
   toldProblems.set(folderKey(whole), words)

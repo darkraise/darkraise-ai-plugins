@@ -142,24 +142,24 @@ function approvalProblems(text, rows, plan, isOwnerHere) {
 
 const ASK = 'ask the owner, never fill it in';
 
-// What only the owner can answer of an approved plan: how its branch lands, unless it is built on a branch of theirs, and each step of its Approvals (D15); and, before it is built, that nobody has read it.
-function ownerProblems(text, plan, fields) {
+// What only the owner can answer of an approved plan: how its branch lands, unless it is built on a branch of theirs or outside Git, and each step of its Approvals (D15); and, before it is built, that nobody has read it.
+function ownerProblems(text, plan, fields, isInGit) {
   if (plan.approved === null || plan.closed !== null || plan.landed !== null) return [];
   const steps = approvalsOf(text).filter(one => one.answer === null).map(one => ({ at: one.at, isOwners: true, words: `line ${one.n} of the Approvals ends in neither "approved" nor "rejected": ${ASK}` }));
   const panel = plan.panel !== null || plan.marked ? [] : [{ at: (fields.get('Panel') ?? fields.get('Approved')).at, isOwners: true, words: 'no reviewer has read this plan: say so to the owner before it is built' }];
   const never = plan.landsBy === null ? null : neverLands(plan);
   if (never !== null) return [{ at: fields.get('Lands by').at, isOwners: true, words: `"**Lands by:** ${plan.landsBy}" lands nothing: ${never}. Ask the owner for a pull request or keep` }, ...steps, ...panel];
-  if (plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return [...steps, ...panel];
+  if (!isInGit || plan.landsBy !== null || (plan.branch !== null && plan.from === null)) return [...steps, ...panel];
   const line = fields.get('Lands by');
   return [{ at: (line ?? fields.get('Approved')).at, isOwners: true, words: `${line === undefined ? 'No "**Lands by:**" line, which is merge, pull request or keep' : '"**Lands by:**" is not merge, pull request or keep alone'}: ${ASK}` }, ...steps, ...panel];
 }
 
-function planProblems(text, { known, isOwnerHere }) {
+function planProblems(text, { known, isOwnerHere, isInGit }) {
   const { rows, top, fields, plan, problems } = readPlan(text);
   const labels = labelProblems(top, fields);
   // Asks that go unread for their label are told once, by the label.
   const isLabelled = one => one.words.startsWith('No asks read') && labels.some(label => label.words.includes('**Asked:**'));
-  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan, isOwnerHere), ...(isOwnerHere ? ownerProblems(text, plan, fields) : [])];
+  return [...labels, ...problems.filter(one => !isLabelled(one)).map(one => ({ ...one, words: withForm(one.words) })), ...phaseProblems(rows, plan.phases), ...markProblems(rows, plan.phases), ...needsProblems(rows, plan.phases), ...takesProblems(fields, known), ...gatesProblems(rows), ...approvalProblems(text, rows, plan, isOwnerHere), ...(isOwnerHere ? ownerProblems(text, plan, fields, isInGit) : [])];
 }
 
 function designProblems(text) {
@@ -309,10 +309,11 @@ const LONGEST = 300;
  * For a plan, `known`: the items there are, their numbers by the piece whose
  * list holds them. `isOwnerHere`: also the answers a plan lacks, marked
  * `isOwners`, which nobody is told in a run (D15), and no word of a judge that a
- * run needs for what it leaves to them.
+ * run needs for what it leaves to them. `isInGit`: a plan outside Git has no
+ * branch to land.
  */
-export function problemsOf(kind, text, { plan = null, known = null, items = null, isOwnerHere = false } = {}) {
-  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere }) : kind === 'design' ? designProblems(text) : kind === 'deferred' ? itemProblems(text, isOwnerHere) : verifyProblems(text, plan, items, isOwnerHere);
+export function problemsOf(kind, text, { plan = null, known = null, items = null, isOwnerHere = false, isInGit = true } = {}) {
+  const found = kind === 'plan' ? planProblems(text, { known, isOwnerHere, isInGit }) : kind === 'design' ? designProblems(text) : kind === 'deferred' ? itemProblems(text, isOwnerHere) : verifyProblems(text, plan, items, isOwnerHere);
   return found.sort((a, b) => a.at - b.at).map(({ at, words, ...of }) => ({ line: at + 1, words: cutTo(words, LONGEST), ...of }));
 }
 
