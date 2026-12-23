@@ -135,12 +135,17 @@ jobs:
 
       # dforge 6 is skills and agents plus the cockpit mod: validate it and
       # test the mod; its text and parser tests run with the other node suites.
-      # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for 414 tests on 2026-12-17).
+      # Its kit tests outgrew 180 s on GitHub's runner on 2026-12-18 (156 s for
+      # 414 tests on 2026-12-17) and 360 s on 2026-12-22, so the step warns once
+      # they take three quarters of the limit.
       - name: Validate dforge
         timeout-minutes: 8
         run: |
           timeout 60s "$CLAUDE" plugin validate plugins/dforge
+          SECONDS=0
           timeout 360s "$CLAUDE" plugin test plugins/dforge
+          [ "$SECONDS" -le 270 ] || printf '::warning::'
+          echo "claude plugin test plugins/dforge took ${SECONDS}s of its 360s limit"
 
   # The suites outgrew one job on GitHub's runner (1500 s on 2026-11-30), so
   # they run split over these jobs, which start beside validate.
