@@ -21,7 +21,7 @@ import { kTokens, withoutControls } from './meter.mjs'
 import { paint, paletteFor } from './palette.mjs'
 import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, folderKey, hasForm, inTheWay, insideOf, isClosed, isInFlight, isOver, isToLand, landingState, ownersLines, pieceName, toRemove, reportSummary, namedNote, namesNote, nextPrompt, noteNames, noteStands, notesIn, parseHandoff, parsePlan, parseReport, phaseWords, piecesIn, placeOf, planOrder, promptForm, settledPhases, standsIn, stuckOf, stuckWords, whereOf, withItems, worktreeFolder } from './model.mjs'
 import type { GoodReport, Plan, Report, Stands } from './model.mjs'
-import { FETCH_TIMEOUT_MS, LOOSE_FILES, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
+import { FETCH_TIMEOUT_MS, LOOSE_FILES, NAMED, SEES_ALL, UNLANDED_FORMAT, committedArgs, committedFrom, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, ignoredIn, repoFrom, statusFrom, trackFrom, unlandedFrom, unreadArgs } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
 import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, codexWords, countDenials, cutText, decide, dueThen, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, isUnderWay, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, theirFiles, unknownFiles, waitWords, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
@@ -7009,11 +7009,13 @@ async function seeIn($: any, one: CockpitRemoval): Promise<{ kind: 'held'; sessi
   const ran = await gitAt($, folder, [...LOOSE_FILES])
   if (ran.exitCode !== 0) throw unread(gitWords(ran))
   if (ran.isStdoutTruncated) throw unread('git lists more than the cockpit reads')
-  const { status, ignored: names } = statusFrom(ran.stdout)
+  const { status: found, ignored: names } = statusFrom(ran.stdout)
   const { made, named, more } = ignoredIn(names)
-  const sized = (list: readonly string[]): Promise<CockpitSeenEntry[]> =>
-    Promise.all(list.map(async name => ({ name, ...(await sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))) })))
-  const missing = await notBrought($, folder, piece, [...status.map(({ path }) => path), ...names]).catch((error: unknown) => {
+  const weigh = (name: string) => sizeOf($, `${folder}/${name.replace(/\/$/, '')}`, name.endsWith('/'))
+  const sized = (list: readonly string[]): Promise<CockpitSeenEntry[]> => Promise.all(list.map(async name => ({ name, ...(await weigh(name)) })))
+  const shown = new Set(found.filter(one => one.state === 'untracked').slice(0, NAMED).map(one => one.path))
+  const status = await Promise.all(found.map(async one => (shown.has(one.path) ? { ...one, ...(await weigh(one.path)) } : one)))
+  const missing = await notBrought($, folder, piece, [...found.map(({ path }) => path), ...names]).catch((error: unknown) => {
     throw unread(String((error as Error)?.message ?? error))
   })
   const seen: CockpitSeen = { status, ignored: await sized(named), made: await sized(made), more, missing, sessions: who === null ? null : who.background, branch, stays: await branchStays($, one), ...((await isWindows($)) ? {} : { isUnseen: true }) }
