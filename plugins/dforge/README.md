@@ -378,8 +378,8 @@ interactive session, with the pane open or closed. None has a switch.
   own: look once whether the work moves, say so in one line, change nothing.
   Three in a row at most, until you write or answer; each costs about a tenth of
   what writing the cache again would. The row under the header counts them. There
-  is none in an auto run, while a dialog is open, or for a cache of five
-  minutes. It cannot help a machine that sleeps.
+  is none in an auto run, while a dialog is open or words stand in the prompt
+  box, or for a cache of five minutes. It cannot help a machine that sleeps.
 - **A handoff when you are away.** A question you have not answered for 50
   minutes, in a dialog or in chat, makes the session hand off: the dialog closes,
   the open questions go into a handoff note with their options and the
@@ -425,7 +425,10 @@ and a stop line take its place. So does a question, a next step or a hand-off in
 turn that a command which ran on starts.
 
 A command that runs on is watched and no more: it holds back no next step and no
-Resume, and is not asked about again. One that no call of this conversation, or of
+Resume, and is not asked about again. A `Stays:` line at the end of any other turn
+does that too, for a dev server say; a wake-up reminds the session of it. Only in
+an auto run is the command waited for until the hand-off, since it may be the gate
+that the session waits for. One that no call of this conversation, or of
 this auto run, started is never listed and never stopped: another session's, or one
 you started yourself.
 

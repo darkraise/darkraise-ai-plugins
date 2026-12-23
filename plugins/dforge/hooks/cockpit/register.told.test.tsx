@@ -222,3 +222,13 @@ test("Stays: in a run's own turn the command is waited for all the same, till th
   await passes(w, 45 * MINUTE)
   expect([record(w).state, prompts(w).length, w.clears]).toEqual(['running', 1, 1])
 })
+
+test('wake-up: none while words stand in the prompt box, and one a minute after it is empty (B3.109)', async ($, on) => {
+  const w = await waitsFor($, on)
+  w.draft = 'a long answer, half typed'
+  await passes(w, 8 * MINUTE)
+  expect(wakeUps(w)).toEqual([])
+  w.draft = ''
+  await passes(w, MINUTE)
+  expect(wakeUps(w)).toEqual([wakeWords(9, '1 shell')])
+})

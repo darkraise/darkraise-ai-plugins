@@ -1940,6 +1940,8 @@ async function keepCache($: any): Promise<void> {
   const isRunning = held !== null && isLive(await readRun($, held.root))
   if (isRunning || (state ?? doing).status === 'waiting') return lookIn($, MINUTE_MS)
   if (step.act === 'handoff') return handOffChat($, now - askedAt!)
+  // Its owner is typing: their Enter would wait for this turn (plan 2026-12-22-2351-runs-and-sessions, D8).
+  if (((await $.prompt.read().catch(() => null))?.text ?? '').trim() !== '') return lookIn($, MINUTE_MS)
   if (isTurnLive) return
 
   wakes += 1
