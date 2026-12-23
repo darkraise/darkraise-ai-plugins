@@ -2,8 +2,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { World } from './register.fixture'
 import {
-  D1, GREEN, HALF_BUILT, LANDS, LONG, MINUTE, NOTE, NOTE_TEXT, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, WORKTREE, answered, builds, changes, closedSession, closes, compacts, cutRun,
-  cutTurn, described, edits, judges, landsHere, mainStep, passes, pressKey, prompts, put, record, runSession, runsFileOf, says, setRuns, started, starts, stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords,
+  D1, GREEN, HALF_BUILT, HOME, LANDS, LONG, MINUTE, NOTE, NOTE_TEXT, PLACES, PLAN_TEXT, READS, READY, REPORT, RUN, SETTLE, SHELL, TO_BUILD, TURN, UNMARKED, WHERE, WORKTREE, answered, builds, changes, closedSession,
+  closes, compacts, cutRun, cutTurn, described, edits, judges, landsHere, mainStep, makesWorktree, passes, picks, pressKey, prompts, put, record, recordAt, runSession, runsFileOf, says, setRuns, stands, started, starts,
+  stopsWith, turn, turnEnd, waitText, waitsFor, wakeUps, wakeWords,
 } from './register.fixture'
 
 test("prompts: each session of a run is told where the skills of this version are, by their whole path (B3.24)", async ($, on) => {
@@ -232,3 +233,29 @@ test('wake-up: none while words stand in the prompt box, and one a minute after 
   await passes(w, MINUTE)
   expect(wakeUps(w)).toEqual([wakeWords(9, '1 shell')])
 })
+
+// ---- Whose the files are that stand uncommitted as a run begins (D6) ----
+
+const LOCK = 'package-lock.json'
+const SET_UP = `Uncommitted as the run began in this new worktree: ${LOCK}. What its set-up wrote (an install, a generator) is the build's: a phase may change it, and commits it then. Any other is the owner's: list it in the plan's Log and leave it alone.`
+const THE_OWNERS = `These files have uncommitted changes of the owner's, made outside the run: ${LOCK}. List them in the plan's Log and leave them alone.`
+const IN_BACKGROUND = { env: { HOME, CLAUDE_CONFIG_DIR: '', CLAUDE_JOB_DIR: 'C:\\jobs\\1' } }
+
+for (const [where, given, isMoved, text, row] of [
+  ["one that the cockpit moved this session into: its set-up's, or the owner's", {}, true, UNMARKED, SET_UP],
+  ['one that it started this background session in: the same', IN_BACKGROUND, false, UNMARKED, SET_UP],
+  ["one that the owner opened by hand: the owner's", {}, false, UNMARKED, THE_OWNERS],
+  ["one where a phase of the plan is done: the owner's", IN_BACKGROUND, false, PLAN_TEXT, THE_OWNERS],
+] as [string, object, boolean, string, string][])
+  test(`new worktree: what is uncommitted as a run begins in ${where} (D3.06)`, async ($, on) => {
+    const w = await runSession($, on, { status: { changes: [{ path: LOCK, state: 'modified' }], unpublished: 0 }, ...given })
+    if (isMoved) await picks($, w, 'New worktree', {}, 'Where', WHERE, PLACES)
+    makesWorktree(w, text)
+    expect((await stopsWith($, [], 'Made.')) !== undefined).toBe(isMoved)
+    stands(w, WORKTREE)
+    await picks($, w, 'Auto run')
+    await turn($, w, 'The cockpit starts it.')
+    expect(prompts(w)[0]!.split('\n').slice(1).filter((one: string) => one.includes(LOCK))).toEqual([row])
+    // Guarded as the owner's are, whichever it is: a note need not name it, and a stop with nothing else left is clean.
+    expect(recordAt(w, WORKTREE).ownerFiles).toEqual([LOCK])
+  })
