@@ -23,7 +23,7 @@ import { PLANS_FOLDER, WORK_FOLDER, buildingPhases, choicesOf, currentPhase, fol
 import type { Plan, Report, Stands } from './model.mjs'
 import { FETCH_TIMEOUT_MS, UNLANDED_FORMAT, fetchFrom, fetchHeadPaths, fetchWords, gitDirOf, repoFrom, trackFrom, unlandedFrom } from './repo.mjs'
 import type { Fetch, FileStat, Track } from './repo.mjs'
-import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, closeOf, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, unknownFiles, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
+import { EARLIER, NUDGE, PLANNING_LINE, RETRY, STALE_MS, advance, askedFolder, asideKey, asideKeyIn, asideRuns, backgroundArgv, backgroundPick, worktreePick, backgroundWords, cannotBuild, cannotRun, checkQuestion, claudeLines, closeOf, countDenials, cutText, decide, dueThen, earlierAgents, elsewhereWords, endingOf, endingWith, freshPrompt, fullLimit, goOn, handoffPrompt, hasPrompt, herePrompt, holdsPlan, isCleanStop, isEnding, isInside, isLimitWait, isPathIn, isTurnElsewhere, landingAsk, landingPrompt, missedPick, modeRefusal, newRun, newSessionPrompt, oldRunAsk, ownerFilesOf, planAt as planPathAt, plannedSessions, profileWords, questionPlan, recordsAt, refusalWords, relayed, resetWords, rulesAgain, runFrom, runPlanOf, sessionWords, standsRefusal, standsWords, setAside, startPick, startWords, statusText, stopRow, stopWords, takeBack, unknownFiles, waitingNudge, withDeed, withOwnerEdits, withThen, withoutUnset } from './run.mjs'
 import type { QuestionFacts, Stop } from './run.mjs'
 import { BUDGET, CARDS, DEFAULT_OPTIONS, ESCAPE_FOCUS, OPEN_AT_START, OPTION_KEYS, differWords, effectiveBudget, escapeStep, givenOptions, handoffLines, optionsFrom, stepBudget, unreadWords, withGiven } from './settings.mjs'
 import type { CardKey } from './settings.mjs'
@@ -2082,12 +2082,15 @@ async function stepped($: any, e: { model: string; effort?: unknown }, isTurnsFi
   await decideAtStep($, isTurnsFirst)
 }
 
-/** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), and this conversation's transcript, for a handoff note (D9). */
+/** What the cockpit knows that a skill asks for: how big the phases built here were, for planning (D1), the profile that a line to paste has to name, for the two that write one, and this conversation's transcript, for a handoff note (D9). */
 async function knownFor($: any, skill: string): Promise<string[]> {
-  if (skill === 'planning') {
+  if (skill === 'planning' || skill === 'verifying') {
+    const profile = await profileOf($)
+    const lines = profile === null ? [] : [profileWords(profile)]
+    if (skill === 'verifying') return lines
     const { sizes } = await cockpitAt($, await currentRoot($))
     const words = sizesWords(sizes, (await read($, contextAtom))?.window)
-    return words === null ? [] : [words]
+    return words === null ? lines : [words, ...lines]
   }
   if (skill !== 'handoff') return []
   const { transcriptPath } = await $.session.info()
@@ -4825,7 +4828,8 @@ async function moveIn($: any, worktree: string, plan: string): Promise<string> {
     return `dforge: this session now stands in ${worktree}: ask Build for ${worktree}/${plan}, as dforge:planning §5 says.`
   }
   const why = firstLine(called?.text ?? called?.result ?? called?.deny) || 'the move was refused'
-  return `dforge: this session could not move into ${worktree} (${why}). End your message with this line, last and alone in backticks: cd '${worktree}'; claude 'Ask how ${worktree}/${plan} is built (dforge:planning §5).'`
+  const lines = claudeLines(worktree, quote => quote(`Ask how ${worktree}/${plan} is built (dforge:planning §5).`), await profileOf($))
+  return [`dforge: this session could not move into ${worktree} (${why}). End your message with ${endingWith(lines)}:`, ...lines].join('\n')
 }
 
 /** `/dforge:cockpit run <plan>` in a main checkout for a plan one of its worktrees builds (D1): its background session starts; null for any other plan. */
@@ -6435,7 +6439,8 @@ async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: Re
   const over = planRefusal(beside)
   if (over !== null) return over
   // The session has moved to another checkout since it was drawn.
-  if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step)
+  const profile = await profileOf($)
+  if (drawnIn !== at) return standsRefusal({ kind: 'folder', folder: drawnIn }, file, step, profile)
   const copy = await copyNow($, at)
   if (copy === undefined) return NO_BRANCH
   const mainRoot = slash(copy?.mainRoot ?? copy?.root ?? at)
@@ -6448,7 +6453,7 @@ async function noteRefusal($: any, at: string, { root: drawnIn, path, text }: Re
     branch: copy?.branch,
     worktrees: await worktreesAt($, mainRoot),
   })
-  return standsRefusal(stands, file, step)
+  return standsRefusal(stands, file, step, profile)
 }
 
 /** Why a step that an answer ended with cannot be sent here now (D9); null when it can. */

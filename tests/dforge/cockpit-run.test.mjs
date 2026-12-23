@@ -18,6 +18,7 @@ import {
   asideKey,
   backgroundPick,
   backgroundWords,
+  claudeLines,
   asideKeyIn,
   asideRuns,
   cannotBuild,
@@ -53,6 +54,7 @@ import {
   runPlanOf,
   keptAt,
   pasteLine,
+  profileWords,
   planAt,
   recordsAt,
   rulesAgain,
@@ -1244,6 +1246,20 @@ test('D11: a run set aside under another spelling is shown, and taken back to th
   assert.equal(asideKeyIn(runs, 'D:/Repo', 'b.md'), null);
   const back = takeBack(runs, 'D:/Repo', 'a.md');
   assert.deepEqual([back['D:/Repo'], Object.hasOwn(back, 'd:/repo#aside:a.md'), back['D:/Repo#aside:a.md']], [later, false, old], 'the other one is kept');
+});
+
+test('a line to paste starts the session\'s own profile, once for each shell (H3.09)', () => {
+  const profile = 'C:\\Users\\me\\.claude-work\\';
+  const step = "phase 3, write the writer's test";
+  const bash = "cd '/srv/it'\\''s' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude 'Continue from /srv/it'\\''s/handoff.md: phase 3, write the writer'\\''s test.'";
+  const ps = "cd '/srv/it''s'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe 'Continue from /srv/it''s/handoff.md: phase 3, write the writer''s test.'";
+  assert.deepEqual(claudeLines("/srv/it's", quote => quote(handoffPrompt("/srv/it's/handoff.md", step)), profile), [bash, ps]);
+  assert.equal(standsRefusal({ kind: 'folder', folder: "/srv/it's" }, "/srv/it's/handoff.md", step, profile), `it belongs to another folder. Paste this in bash:\n${bash}\nor in PowerShell:\n${ps}`);
+  assert.deepEqual(claudeLines('/srv/app', quote => quote('Ask how it is built.'), null), ["cd '/srv/app'; claude 'Ask how it is built.'"], 'the same in both shells where nothing needs a quote of its own');
+  assert.equal(
+    profileWords(profile),
+    "This session has a profile of its own. A line to paste that starts `claude` names it, or another account and another cockpit answer there. Give it twice, each alone in backticks, for bash and for PowerShell:\ncd '<folder>' && CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work' command claude '<prompt>'\ncd '<folder>'; $env:CLAUDE_CONFIG_DIR='C:/Users/me/.claude-work'; claude.exe '<prompt>'",
+  );
 });
 
 test('pasteLine: one line for both shells, whatever quotes the step holds', () => {
