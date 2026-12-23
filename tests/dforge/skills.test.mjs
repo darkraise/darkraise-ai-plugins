@@ -118,6 +118,7 @@ test('the planning skill names each lens panel.md defines, and the panel has a j
   assert.match(read('skills/planning/panel.md'), /^## The judge$/m);
   const skill = read('skills/planning/SKILL.md');
   for (const lens of lenses) assert.ok(skill.includes(`\`${lens}\``), `planning names the ${lens} lens`);
+  assert.match(flatText('skills/planning/SKILL.md'), /Then one judge \(`dforge:judge-opus`\)/, 'its findings go to a judge before anything is fixed');
 });
 
 test('the panel is one reviewer over every lens, and a further round only for a lens the judge names', () => {
@@ -399,6 +400,8 @@ test('D10: gates follow the changed files, and one that CI runs is not run here'
 test('D11: the long gates run beside the review, a timed one alone and last, and only reached ones again', () => {
   const verifying = flatText('skills/verifying/SKILL.md');
   assert.match(verifying, /long gates first, in the background/);
+  assert.match(verifying, /the review and the UI go on beside them/);
+  assert.match(verifying, /Run each gate the plan names once/);
   assert.match(verifying, /measures time runs alone, last/);
   assert.match(verifying, /only the gates those fixes can reach/);
 });

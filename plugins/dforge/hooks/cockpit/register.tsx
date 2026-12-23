@@ -5147,6 +5147,8 @@ let worktreeReads = 0
 async function readWorktree($: any, isForced = false): Promise<void> {
   const now = await $.clock.now()
   if (!isForced && now - worktreeReadAt < REPO_MS) return
+  // Nothing draws it while Plans is hidden, and the list of sessions is a process each time (A3.90).
+  if (!isForced && (await read($, optionsAtom)).hidden.includes('plans')) return
   worktreeReadAt = now
   const no = (worktreeReads += 1)
   const shown = (await read($, snapshotAtom))?.shown ?? null
